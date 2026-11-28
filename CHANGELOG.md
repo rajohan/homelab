@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.2](https://github.com/rajohan/homelab/compare/v0.31.1...v0.31.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **ui:** use native scroll indicators on iOS ([#306](https://github.com/rajohan/homelab/issues/306)) ([f36ead0](https://github.com/rajohan/homelab/commit/f36ead0f5c43b44d6db19599c64ad74d6416b126))
+
 ## [0.31.1](https://github.com/rajohan/homelab/compare/v0.31.0...v0.31.1) (2026-11-27)
 
 
