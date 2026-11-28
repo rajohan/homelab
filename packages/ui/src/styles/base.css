@@ -100,7 +100,7 @@
     }
 
     @media (forced-colors: none) {
-        /* On iOS let OverlayScrollbars measure and hide the unstyled native scrollbar. */
+        /* Keep iOS WebKit's native overlay indicators unstyled, including during measurement. */
         @supports not (-webkit-touch-callout: none) {
             /* Chromium's standard scrollbar properties override its scrollbar part styles. */
             @supports not selector(::-webkit-scrollbar) {
