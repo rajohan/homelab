@@ -27,6 +27,11 @@ export function useOverlayScrollbars(
                 : target,
             {
                 overflow: { x: viewport ? "scroll" : "hidden", y: "scroll" },
+                // Let iOS WebKit paint the thumb in sync with momentum scrolling.
+                showNativeOverlaidScrollbars: CSS.supports(
+                    "-webkit-touch-callout",
+                    "none"
+                ),
                 scrollbars: { theme: "os-theme-homelab", clickScroll: "instant" },
             }
         );
