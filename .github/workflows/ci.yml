@@ -1,35 +1,35 @@
 name: CI
 
 on:
-  pull_request:
-  workflow_dispatch:
-  workflow_call:
-    inputs:
-      build:
-        type: boolean
-        default: true
+    pull_request:
+    workflow_dispatch:
+    workflow_call:
+        inputs:
+            build:
+                type: boolean
+                default: true
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - name: Check formatting, lint and types
-        run: bun run check
-      - name: Check migration metadata
-        run: bun run db:check:auth && bun run db:check:dashboard
-      - name: Build applications
-        if: github.event_name != 'release' || inputs.build
-        run: bun run build
+    verify:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: ./.github/actions/setup-bun
+            - run: bun install --frozen-lockfile --ignore-scripts
+            - name: Check formatting, lint and types
+              run: bun run check
+            - name: Check migration metadata
+              run: bun run db:check:auth && bun run db:check:dashboard
+            - name: Build applications
+              if: github.event_name != 'release' || inputs.build
+              run: bun run build

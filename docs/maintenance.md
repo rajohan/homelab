@@ -154,6 +154,14 @@ gateway, DNS, login interface, inhibitors, and Docker daemon identity and API.
 The worker then checks dashboard readiness from a fresh SSH login and requires
 Linux to clear the pending restart. Docker and the guest stay running.
 
+Sentinel's Debian 13 profile restores NetworkManager locally when its binding
+to the system bus stops it. Admission requires a working DNS peer, an answering
+local resolver, a reachable gateway and a live APC UPS on mains. The runner
+recovers previously connected clients and checks the original management address,
+route, DNS service, UPS monitor connections and sleep inhibitors. The worker
+checks local DNS and the cleared Linux report over a new SSH connection.
+All three restart paths retain the shared Sentinel and Adguard maintenance locks.
+
 Automation tokens are refused even if assigned that capability. Each restart has
 one attempt, an audit history and ordinary job notifications. A host request may
 disconnect SSH; the worker only polls afterward and never resends the reboot.

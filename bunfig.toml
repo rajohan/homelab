@@ -43,10 +43,6 @@ stylesheet = "scripts/format.css"
 config = "tailwind.config.ts"
 
 [[fmt.overrides]]
-files = ["*.yaml", "*.yml"]
-options = { tabWidth = 2 }
-
-[[fmt.overrides]]
 files = [".bun-test-timings.json", ".bun-browser-test-timings.json"]
 options = { tabWidth = 2 }
 

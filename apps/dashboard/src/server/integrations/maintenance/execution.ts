@@ -2,18 +2,23 @@ import * as v from "valibot";
 
 import type { UpdateTarget } from "../updates/configuration";
 import { updateSshArguments } from "../updates/execution";
+import busClients from "./bus_clients.py" with { type: "text" };
 import type { MaintenanceTarget } from "./configuration";
 import program from "./remote.py" with { type: "text" };
+import sentinelBus from "./sentinel_bus.py" with { type: "text" };
 import serviceReport from "./service_report.py" with { type: "text" };
 import systemBus from "./system_bus.py" with { type: "text" };
 import ubuntuBus from "./ubuntu_bus.py" with { type: "text" };
 
-const busProgram = serviceReport + "\n" + ubuntuBus + "\n" + systemBus;
+const busProgram = [serviceReport, busClients, ubuntuBus, sentinelBus, systemBus].join(
+    "\n"
+);
 
 export const busRecoveryMessages = {
     qualified: null,
     network:
         "The host could not verify its default gateway or an uncached dashboard DNS lookup.",
+    ups: "Sentinel could not verify mains power and a connected UPS monitor.",
     workloads:
         "The host could not confirm its Docker workload or package maintenance prerequisites.",
     implementation:

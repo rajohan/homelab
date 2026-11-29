@@ -1,102 +1,102 @@
 name: CodeQL
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: "35 3 * * 1"
-  workflow_dispatch:
+    push:
+        branches: [main]
+    pull_request:
+    schedule:
+        - cron: "35 3 * * 1"
+    workflow_dispatch:
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+    group: codeql-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  analyze:
-    name: Analyze JavaScript and TypeScript
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          languages: javascript-typescript
-          build-mode: none
-          queries: security-extended
-          config-file: .github/codeql/codeql-config.yml
-      - name: Analyze and upload results
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          category: /language:javascript-typescript
+    analyze:
+        name: Analyze JavaScript and TypeScript
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            actions: read
+            security-events: write
+        steps:
+            - name: Check out source
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: Initialize CodeQL
+              uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  languages: javascript-typescript
+                  build-mode: none
+                  queries: security-extended
+                  config-file: .github/codeql/codeql-config.yml
+            - name: Analyze and upload results
+              uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  category: /language:javascript-typescript
 
-  analyze-windows:
-    name: Analyze Windows consent host
-    runs-on: windows-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Bun
-        uses: ./.github/actions/setup-bun
-      - name: Initialize C# analysis
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          languages: csharp
-          build-mode: manual
-          queries: security-extended
-      - name: Install locked dependencies for the shared desktop UI
-        run: bun install --frozen-lockfile --ignore-scripts
-      - name: Compile the Windows app and consent host with the shared dialog
-        run: bun --no-env-file scripts/buildWindowsDialogHost.ts
-      - name: Compile the actual Windows worker supervisor without third-party restore
-        run: bun --no-env-file scripts/buildWindowsWorkerHost.ts
-      - name: Analyze and upload results
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          category: /language:csharp
+    analyze-windows:
+        name: Analyze Windows consent host
+        runs-on: windows-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            actions: read
+            security-events: write
+        steps:
+            - name: Check out source
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: Set up Bun
+              uses: ./.github/actions/setup-bun
+            - name: Initialize C# analysis
+              uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  languages: csharp
+                  build-mode: manual
+                  queries: security-extended
+            - name: Install locked dependencies for the shared desktop UI
+              run: bun install --frozen-lockfile --ignore-scripts
+            - name: Compile the Windows app and consent host with the shared dialog
+              run: bun --no-env-file scripts/buildWindowsDialogHost.ts
+            - name: Compile the actual Windows worker supervisor without third-party restore
+              run: bun --no-env-file scripts/buildWindowsWorkerHost.ts
+            - name: Analyze and upload results
+              uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  category: /language:csharp
 
-  analyze-window-capture:
-    name: Analyze Windows window capture
-    runs-on: windows-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Bun
-        uses: ./.github/actions/setup-bun
-      - name: Initialize C++ analysis
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          languages: c-cpp
-          build-mode: manual
-          queries: security-extended
-      - name: Compile the window-only capture candidate without third-party restore
-        run: bun --no-env-file scripts/buildWindowsCapture.ts "${{ runner.temp }}/mira-window-capture-analysis"
-      - name: Analyze and upload results
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          category: /language:c-cpp
+    analyze-window-capture:
+        name: Analyze Windows window capture
+        runs-on: windows-latest
+        timeout-minutes: 20
+        permissions:
+            contents: read
+            actions: read
+            security-events: write
+        steps:
+            - name: Check out source
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: Set up Bun
+              uses: ./.github/actions/setup-bun
+            - name: Initialize C++ analysis
+              uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  languages: c-cpp
+                  build-mode: manual
+                  queries: security-extended
+            - name: Compile the window-only capture candidate without third-party restore
+              run: bun --no-env-file scripts/buildWindowsCapture.ts "${{ runner.temp }}/mira-window-capture-analysis"
+            - name: Analyze and upload results
+              uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  category: /language:c-cpp

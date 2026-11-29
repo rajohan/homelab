@@ -1,6 +1,6 @@
 name: Homelab security analysis
 
 paths-ignore:
-  - "**/node_modules/**"
-  - "**/dist/**"
-  - "**/coverage/**"
+    - "**/node_modules/**"
+    - "**/dist/**"
+    - "**/coverage/**"

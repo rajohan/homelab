@@ -92,8 +92,10 @@ def bus_login():
 
 def bus_preflight(operator_uid, profile=None):
     release = platform.freedesktop_os_release()
-    main = profile == "ubuntu-main" and (release.get("ID"), release.get("VERSION_ID")) == ("ubuntu", "26.04")
-    if (not (main or (release.get("ID"), release.get("VERSION_ID")) == ("debian", "13")) or os.geteuid() != 0
+    main = profile == "ubuntu-main"
+    sentinel = profile == "debian-sentinel"
+    if ((release.get("ID"), release.get("VERSION_ID")) != (("ubuntu", "26.04") if main else ("debian", "13"))
+            or profile not in (None, "ubuntu-main", "debian-sentinel") or os.geteuid() != 0
             or not os.access("/usr/bin/systemd-run", os.X_OK)):
         raise BusUnavailable("implementation")
     if not re.match(r"systemd 259\b" if main else r"systemd 257\b", bus_cmd(["/usr/bin/systemctl", "--version"])) or not re.search(
@@ -104,7 +106,8 @@ def bus_preflight(operator_uid, profile=None):
     if (props.get("Id") != BUS_UNIT or props.get("ActiveState") != "active" or not re.fullmatch(r"[0-9a-f]{32}", props.get("InvocationID",""))
             or not bus_executable(props["MainPID"], "/usr/bin/dbus-daemon")):
         raise BusUnavailable("implementation")
-    if any(props.get(k) != "" for k in ("RequiredBy", "BoundBy", "ConsistsOf", "PropagatesStopTo")) or any(
+    if props.get("BoundBy") != ("NetworkManager.service" if sentinel else "") or any(
+            props.get(k) != "" for k in ("RequiredBy", "ConsistsOf", "PropagatesStopTo")) or any(
             props.get(k) != "no" for k in ("RefuseManualStart","RefuseManualStop")):
         raise BusUnavailable("unit-policy")
     login = bus_fields(LOGIN_UNIT, "ActiveState", "MainPID", "InvocationID", "RefuseManualStop", "RefuseManualStart")
@@ -117,6 +120,10 @@ def bus_preflight(operator_uid, profile=None):
         rows, connected, pids = main_clients(rows, True)
         extra["main"] = main_baseline(connected, pids)
         allowed_names = BUS_NAMES | {MAIN_BUS_UNITS[u] for u in connected if MAIN_BUS_UNITS.get(u)}
+    elif sentinel:
+        rows, connected, pids = sentinel_clients(rows, True)
+        extra["sentinel"] = sentinel_baseline(connected, pids)
+        allowed_names = BUS_NAMES | {SENTINEL_CLIENTS[u] for u in connected if SENTINEL_CLIENTS[u]}
     owners, users = bus_endpoints(rows, operator_uid, int(login["MainPID"]))
     if owners != BUS_NAMES:
         raise BusUnavailable("login")
@@ -132,7 +139,7 @@ def bus_preflight(operator_uid, profile=None):
     for unit, pid in users.items():
         if pid <= 1 or bus_fields(unit,"MainPID").get("MainPID") != str(pid) or not bus_executable(pid,"/usr/lib/systemd/systemd"):
             raise BusUnavailable("clients")
-    if not main:
+    if not (main or sentinel):
         inhibitors = bus_cmd(["/usr/bin/busctl", "--system", "--timeout=3", "--auto-start=no", "call",
                               "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"])
         if inhibitors != "a(ssssuu) 0":
@@ -197,6 +204,8 @@ def bus_restored(snapshot, uid, confirmed=False):
         if not pid or current.get("ActiveState") != "active" or current.get("MainPID") != str(pid) or not bus_executable(pid, "/usr/lib/systemd/systemd"):
             return False
     bus_login()
+    if "sentinel" in snapshot:
+        return sentinel_verified(snapshot["sentinel"], rows)
     return "main" not in snapshot or main_verified(snapshot["main"], rows)
 
 
@@ -239,6 +248,8 @@ def bus_execute(directory):
             if not any(s["unit"] == BUS_UNIT and s["restartable"] and s["invocationId"] == expected["invocationId"] for s in report["services"]):
                 raise BusUnavailable("requirement")
             snapshot = bus_preflight(uid, request.get("profile"))
+            if "sentinel" in snapshot:
+                bus_cmd(request["health"], timeout=10)
             if (snapshot["invocation"] != expected["invocationId"] or
                     Path("/proc/sys/kernel/random/boot_id").read_text().strip() != expected["bootId"] or time.time() > request["expires"]):
                 raise BusUnavailable("identity")
@@ -249,6 +260,10 @@ def bus_execute(directory):
                 bus_cmd(["/usr/bin/systemctl", "try-restart", "--", BUS_UNIT], timeout=30)
             except (OSError, subprocess.SubprocessError):
                 pass
+            if "sentinel" in snapshot:
+                # BindsTo can stop NetworkManager with the bus. Queue its return locally
+                # even if the original SSH session or the subsequent login checks fail.
+                bus_cmd(["/usr/bin/systemctl", "--no-block", "start", "--", "NetworkManager.service"])
             until = time.monotonic() + 20
             while time.monotonic() < until:
                 try:
@@ -261,7 +276,12 @@ def bus_execute(directory):
                 raise RuntimeError("New system bus not confirmed")
             bus_recover(snapshot, uid)
             if "main" in snapshot:
-                main_restore_clients(snapshot["main"])
+                restore_profile_clients(snapshot["main"], MAIN_BUS_UNITS, main_clients, main_inhibitors)
+            if "sentinel" in snapshot:
+                baseline = snapshot["sentinel"]
+                for unit in baseline["auxiliaries"]:
+                    bus_cmd(["/usr/bin/systemctl", "--no-block", "start", "--", unit])
+                restore_profile_clients(baseline, SENTINEL_CLIENTS, sentinel_clients, sentinel_inhibitors)
             until = time.monotonic() + 25
             while time.monotonic() < until:
                 try:
