@@ -1,6 +1,13 @@
 import type { ElementContent, Root } from "hast";
 import { SKIP, visit } from "unist-util-visit";
 
+declare module "hast" {
+    interface ElementData {
+        /** Distinct task numbers collected from this document's rendered prose. */
+        taskReferences?: string;
+    }
+}
+
 /** Check an ISO calendar day, including leap years, without shifting time zones.
  * @param value - ISO calendar date.
  * @returns Whether the date exists.
@@ -100,6 +107,7 @@ export function markdownMentions(text: string): MarkdownMention[] {
  */
 export function dashboardMentions() {
     return (tree: Root) => {
+        const tasks = new Set<string>();
         visit(tree, (node, index, parent) => {
             if (
                 node.type === "element" &&
@@ -110,7 +118,10 @@ export function dashboardMentions() {
                 return;
             const chunks: ElementContent[] = [];
             let previous = 0;
-            for (const { start, end, kind, href } of markdownMentions(node.value)) {
+            for (const { start, end, kind, href, value } of markdownMentions(
+                node.value
+            )) {
+                if (kind === "task") tasks.add(value);
                 if (previous < start)
                     chunks.push({
                         type: "text",
@@ -130,5 +141,16 @@ export function dashboardMentions() {
             parent.children.splice(index, 1, ...chunks);
             return index + chunks.length;
         });
+        if (tasks.size > 0) {
+            tree.children = [
+                {
+                    type: "element",
+                    tagName: "div",
+                    properties: {},
+                    data: { taskReferences: [...tasks].toSorted().join(",") },
+                    children: tree.children.filter((child) => child.type !== "doctype"),
+                },
+            ];
+        }
     };
 }

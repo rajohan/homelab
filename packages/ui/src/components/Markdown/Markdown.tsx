@@ -5,9 +5,9 @@ import ReactMarkdown from "react-markdown";
 
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { markdownContentStyles } from "./markdownContentStyles";
+import { MarkdownComponentsContext } from "./MarkdownContexts";
 import { markdownHtmlPlugins } from "./markdownDocument";
 import { MarkdownImage } from "./MarkdownImage";
-import { MarkdownLinkContext } from "./MarkdownLinkContext";
 
 /**
  * Render untrusted Markdown with sanitized markup and responsive images.
@@ -23,7 +23,7 @@ export function Markdown({
     readonly tone?: "default" | "onAccent";
 }) {
     const id = useId();
-    const link = useContext(MarkdownLinkContext) ?? "a";
+    const components = useContext(MarkdownComponentsContext);
     const common = {
         remarkPlugins: markdownPlugins,
         rehypePlugins: markdownHtmlPlugins(id),
@@ -46,7 +46,7 @@ export function Markdown({
             <ReactMarkdown
                 {...common}
                 components={{
-                    a: link,
+                    ...components,
                     pre: MarkdownCodeBlock,
                     img: ({ src, alt, title, node }) => (
                         <MarkdownImage

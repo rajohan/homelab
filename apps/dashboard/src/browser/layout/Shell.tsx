@@ -1,7 +1,7 @@
 import {
     IconButton,
+    MarkdownComponentsContext,
     MarkdownEditorPluginContext,
-    MarkdownLinkContext,
     type PageOutline,
     PageOutlineContext,
     type PopoverControl,
@@ -16,6 +16,7 @@ import { JobActivity } from "../features/jobs/JobActivity";
 import { JobActivityContext } from "../features/jobs/JobActivityContext";
 import { DashboardEditorReferences } from "../features/mira/DashboardEditorReferences";
 import { MarkdownDashboardLink } from "../features/mira/MarkdownDashboardLink";
+import { MarkdownTaskScope } from "../features/mira/MarkdownTaskScope";
 import { NotificationCenter } from "../features/notifications/NotificationCenter";
 import { MobileNavigation } from "./MobileNavigation";
 import { Sidebar } from "./Sidebar";
@@ -155,13 +156,18 @@ export function Shell() {
                         tabIndex={-1}
                     >
                         <PageOutlineContext value={setOutline}>
-                            <MarkdownLinkContext value={MarkdownDashboardLink}>
+                            <MarkdownComponentsContext
+                                value={{
+                                    a: MarkdownDashboardLink,
+                                    div: MarkdownTaskScope,
+                                }}
+                            >
                                 <MarkdownEditorPluginContext
                                     value={<DashboardEditorReferences />}
                                 >
                                     <Outlet />
                                 </MarkdownEditorPluginContext>
-                            </MarkdownLinkContext>
+                            </MarkdownComponentsContext>
                         </PageOutlineContext>
                     </main>
                     {!chatWorkspace && (

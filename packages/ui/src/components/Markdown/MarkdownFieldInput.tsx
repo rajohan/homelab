@@ -26,9 +26,9 @@ import { usesNativeTouchScroll } from "../../lib/usesNativeTouchScroll";
 import { fieldAppearance } from "../Input/inputStyles";
 import { MarkdownCodeLanguage } from "./MarkdownCodeLanguage";
 import { markdownContentStyles } from "./markdownContentStyles";
+import { MarkdownEditorPluginContext } from "./MarkdownContexts";
 import { registerFieldScroll } from "./markdownFieldScroll";
 import { registerMarkdownKeys } from "./markdownKeyboard";
-import { MarkdownEditorPluginContext } from "./MarkdownLinkContext";
 import { MarkdownToolbar } from "./MarkdownToolbar";
 import { useEditorFrame } from "./useEditorFrame";
 
