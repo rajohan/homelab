@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.32.2](https://github.com/rajohan/homelab/compare/v0.32.1...v0.32.2) (2026-11-29)
+
+
+### Dependencies
+
+* **deps:** bump drizzle-orm from 1.0.0-rc.5 to 1.0.0-rc.6 ([#314](https://github.com/rajohan/homelab/issues/314)) ([e689a74](https://github.com/rajohan/homelab/commit/e689a749b35689932d7dca5b80dbeda66eb8b359))
+* **deps:** refresh application packages and audited dependencies ([#318](https://github.com/rajohan/homelab/issues/318)) ([9a6f39f](https://github.com/rajohan/homelab/commit/9a6f39f443268b5c05e9c6a59de75e8b30836b69))
+* **deps:** update Impeccable skill to 4.12.0 ([#316](https://github.com/rajohan/homelab/issues/316)) ([fa8026e](https://github.com/rajohan/homelab/commit/fa8026e7ee151a4a706db7ed3d191950d59a08bb))
+
 ## [0.32.1](https://github.com/rajohan/homelab/compare/v0.32.0...v0.32.1) (2026-11-29)
 
 
