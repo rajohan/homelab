@@ -1,5 +1,4 @@
 """Additional checks for the Homelab Ubuntu Main profile, composed with system_bus.py."""
-import fcntl
 import ipaddress
 
 
@@ -17,9 +16,9 @@ MAIN_BUS_UNITS = {
     "unattended-upgrades.service": None,
 }
 MAIN_DELAYS = {
-    "ModemManager.service": ("sleep", "ModemManager"),
-    "upower.service": ("sleep", "UPower"),
-    "unattended-upgrades.service": ("shutdown", "Unattended Upgrades Shutdown"),
+    "ModemManager.service": ("sleep", "ModemManager", 0),
+    "upower.service": ("sleep", "UPower", 0),
+    "unattended-upgrades.service": ("shutdown", "Unattended Upgrades Shutdown", 0),
 }
 MAIN_NETWORK = {"systemd-networkd.service", "systemd-resolved.service"}
 
@@ -61,88 +60,21 @@ def main_docker():
 
 
 def main_inhibitors(pids):
-    result = bus_cmd(["/usr/bin/busctl", "--system", "--timeout=3", "--json=short", "--auto-start=no", "call",
-                      "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"])
-    rows, = json.loads(result)["data"]
-    held = set()
-    for what, who, _, mode, uid, pid in rows:
-        unit = pids.get(pid)
-        if uid != 0 or mode != "delay" or MAIN_DELAYS.get(unit) != (what, who):
-            raise BusUnavailable("inhibitors")
-        held.add(unit)
-    return held
+    return profile_inhibitors(pids, MAIN_DELAYS)
 
 
 def main_clients(rows, strict):
-    """Bind each reviewed unit's anonymous/owned names to its actual MainPID."""
-    units = {r.get("unit") for r in rows} & (MAIN_BUS_UNITS.keys() | {"docker.service"})
-    pids = {int(bus_fields(unit, "MainPID")["MainPID"]): unit for unit in units}
-    remaining, connected, owners = [], set(), set()
-    for row in rows:
-        unit, name = row.get("unit"), row["name"]
-        if unit not in units:
-            remaining.append(row)
-            continue
-        if pids.get(row["pid"]) != unit or not (name.startswith(":") or name == MAIN_BUS_UNITS.get(unit)):
-            if strict:
-                raise BusUnavailable("clients")
-            continue
-        if name.startswith(":"):
-            connected.add(unit)
-        else:
-            owners.add(unit)
-    ready = {unit for unit in connected if not MAIN_BUS_UNITS.get(unit) or unit in owners}
-    if strict and (ready != units or not MAIN_NETWORK <= ready):
-        raise BusUnavailable("clients")
-    return remaining, ready, pids
+    return profile_clients(rows, {**MAIN_BUS_UNITS, "docker.service": None}, MAIN_NETWORK, strict)
 
 
 def main_baseline(connected, pids):
-    # Do not interrupt an unrelated installer or a client with unaudited stop dependencies.
-    for path in ["/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"]:
-        try:
-            with open(path, "r+") as lock:
-                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            raise BusUnavailable("workloads") from error
+    check_package_locks()
     for unit in connected - {"docker.service"}:
-        flags = bus_fields(unit, "RefuseManualStart", "RefuseManualStop", "RequiredBy", "BoundBy", "ConsistsOf", "PropagatesStopTo")
         allowed = ({"ModemManager.service"} if unit == "polkit.service" else
                    {"systemd-networkd-wait-online.service", "systemd-networkd-persistent-storage.service"} if unit == "systemd-networkd.service" else set())
-        affected = set(" ".join(flags[k] for k in ("RequiredBy", "BoundBy", "ConsistsOf", "PropagatesStopTo")).split())
-        if affected - allowed or flags["RefuseManualStop"] != "no" or flags["RefuseManualStart"] != "no":
-            raise BusUnavailable("unit-policy")
+        check_client_policy(unit, allowed)
     return {"clients": sorted(connected - {"docker.service"}), "inhibitors": sorted(main_inhibitors(pids)),
             "docker": main_docker(), "uplink": main_network()}
-
-
-def main_restore_clients(snapshot):
-    """Recover a disconnected service at most once, even across verification retries."""
-    deadline = time.monotonic() + 65
-    attempted = set()
-    time.sleep(3)
-    while time.monotonic() < deadline:
-        try:
-            _, ready, pids = main_clients(bus_connections(), False)
-            missing = set(snapshot["clients"]) - ready
-            if not missing:
-                missing = set(snapshot["inhibitors"]) - main_inhibitors(pids)
-        except (KeyError, OSError, ValueError, subprocess.SubprocessError, BusUnavailable):
-            time.sleep(1)
-            continue
-        if not missing:
-            return
-        for unit in MAIN_BUS_UNITS:
-            if unit in missing and unit not in attempted:
-                if bus_fields(unit, "ActiveState").get("ActiveState") in {"activating", "deactivating", "reloading"}:
-                    continue
-                attempted.add(unit)
-                # The service may have exited on bus disconnect. Restart also starts
-                # it in that case, and is restricted to this preflight's active set.
-                bus_cmd(["/usr/bin/systemctl", "--no-block", "restart", "--", unit])
-                break
-        time.sleep(1)
-    raise RuntimeError("Expected system bus clients or inhibitors did not return")
 
 
 def main_verified(snapshot, rows):

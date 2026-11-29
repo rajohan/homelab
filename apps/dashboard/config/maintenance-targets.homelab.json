@@ -68,6 +68,7 @@
     },
     {
         "id": "sentinel-host",
+        "systemBusProfile": "debian-sentinel",
         "connection": "sentinel-apt",
         "label": "Sentinel",
         "impact": "Backup DNS, UPS status and Sentinel remote access will be unavailable. Adguard must answer DNS and the UPS must be on mains power before restart.",
