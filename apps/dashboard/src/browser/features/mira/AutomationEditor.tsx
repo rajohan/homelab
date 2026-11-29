@@ -177,7 +177,7 @@ export function AutomationEditor({
                 </Fieldset>
                 {schedule.kind === "daily" && (
                     <TimePicker
-                        label="Daily time Â· Europe/Oslo"
+                        label="Daily time · Europe/Oslo"
                         value={schedule.time}
                         onChange={(time) => setSchedule({ kind: "daily", time })}
                     />
@@ -199,7 +199,7 @@ export function AutomationEditor({
                     </FormField>
                 )}
                 {schedule.kind === "cron" && (
-                    <FormField label="Five-field cron Â· Europe/Oslo">
+                    <FormField label="Five-field cron · Europe/Oslo">
                         <Input
                             value={schedule.expression}
                             maxLength={200}

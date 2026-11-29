@@ -1,5 +1,6 @@
 import { $isCodeNode, CodeNode } from "@lexical/code-core";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { useLexicalEditable } from "@lexical/react/useLexicalEditable";
 import { $getNodeByKey, $nodesOfType } from "lexical";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -20,6 +21,7 @@ interface Block {
  */
 export function MarkdownCodeLanguage() {
     const [editor] = useLexicalComposerContext();
+    const editable = useLexicalEditable();
     const [blocks, setBlocks] = useState<Block[]>([]);
     useLayoutEffect(() => {
         const sync = () =>
@@ -59,11 +61,13 @@ export function MarkdownCodeLanguage() {
                 <Select
                     compact
                     label="Code language"
+                    disabled={!editable}
                     value={language}
                     options={[...new Set(["", ...markdownCodeLanguages, language])].map(
                         (value) => ({ value, label: value || "Plain text" })
                     )}
                     onChange={(value) => {
+                        if (!editor.isEditable()) return;
                         editor.update(() => {
                             const node = $getNodeByKey(key);
                             if ($isCodeNode(node)) {

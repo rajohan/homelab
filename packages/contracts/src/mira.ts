@@ -125,9 +125,10 @@ export const miraConversationReadSchema = v.strictObject({
     id: idSchema,
     before: v.optional(idSchema),
 });
+export const miraProgressMaxLength = 4000;
 export const miraProgressInputSchema = v.strictObject({
     taskId: idSchema,
-    text: v.pipe(text(4000), v.minLength(1)),
+    text: v.pipe(text(miraProgressMaxLength), v.minLength(1)),
 });
 export const miraReportInputSchema = v.strictObject({
     title,
