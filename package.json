@@ -51,7 +51,7 @@
         "@trycua/cua-driver": "0.55.0",
         "clsx": "2.1.1",
         "date-fns": "4.4.0",
-        "drizzle-orm": "1.0.0-rc.5",
+        "drizzle-orm": "1.0.0-rc.6",
         "effect": "4.1.4",
         "emoji-picker-react": "5.1.4",
         "gemoji": "8.1.0",
