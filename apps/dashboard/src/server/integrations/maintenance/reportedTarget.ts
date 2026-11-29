@@ -33,10 +33,13 @@ export function discoveredMaintenanceTarget(
     const manager = unit === "systemd-manager";
     const systemBus = unit === "dbus.service";
     const broker = unit === "dbus-broker.service";
+    const homeAssistant = Boolean(host.homeAssistant);
     const supported =
         host.restartReportedServices === true &&
         !broker &&
-        (manager || serviceName.test(unit));
+        (homeAssistant
+            ? /^ha:(?:core|supervisor|addon:[a-z0-9][a-z0-9_-]{0,99})$/.test(unit)
+            : manager || serviceName.test(unit));
     const dependent = requiresNewSshConnection(unit);
     // The classic bus uses its own detached systemd receipt on the target.
     const controller = supported && dependent && !systemBus ? host.proxmox : undefined;
@@ -66,6 +69,7 @@ export function discoveredMaintenanceTarget(
         connection: host.connection,
         kind: "service",
         reportedOn: host.id,
+        ...(homeAssistant ? { homeAssistant: true as const } : {}),
         ...(systemBus && host.systemBusProfile
             ? { systemBusProfile: host.systemBusProfile }
             : {}),
@@ -75,7 +79,10 @@ export function discoveredMaintenanceTarget(
         workerIndependent: supported && !controller,
         ...(controller ? { proxmox: controller } : {}),
         externalReason,
-        health: dependent ? host.health : ["/usr/bin/systemctl", "is-active", "--", unit],
+        health:
+            homeAssistant || dependent
+                ? host.health
+                : ["/usr/bin/systemctl", "is-active", "--", unit],
         preflight:
             host.preflight ??
             (/^ssh(d)?\.service$/.test(unit) ? ["/usr/sbin/sshd", "-t"] : undefined),

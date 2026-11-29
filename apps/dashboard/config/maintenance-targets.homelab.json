@@ -1285,5 +1285,16 @@
             "http://127.0.0.1:3115/ready"
         ],
         "workerIndependent": true
+    },
+    {
+        "id": "ha-host",
+        "connection": "ha-os",
+        "label": "Home Assistant",
+        "kind": "host",
+        "impact": "Reboot the Home Assistant OS guest. Automations and installed apps will be unavailable until it returns.",
+        "homeAssistant": true,
+        "restartReportedServices": true,
+        "workerIndependent": true,
+        "health": ["/usr/bin/ha", "supervisor", "info"]
     }
 ]

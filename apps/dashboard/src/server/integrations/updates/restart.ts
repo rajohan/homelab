@@ -1,8 +1,10 @@
 import * as v from "valibot";
 
 import type { JobHandler } from "../../jobs/types";
+import homeAssistantReport from "../maintenance/home_assistant.py" with { type: "text" };
 import type { UpdateTarget } from "./configuration";
 import { updateSshArguments } from "./execution";
+import homeAssistantGuest from "./home_assistant.py" with { type: "text" };
 import { recordRestartObservation, restartObservationTime } from "./restartObservation";
 
 const program = `import json, os
@@ -27,8 +29,16 @@ export async function readRestartRequired(
     signal: AbortSignal
 ): Promise<boolean | null> {
     signal.throwIfAborted();
-    const process = Bun.spawn(updateSshArguments(target, program), {
-        stdin: "ignore",
+    const ha = target.driver.kind === "home-assistant";
+    const script = ha
+        ? [
+              homeAssistantGuest,
+              homeAssistantReport,
+              "import sys\nprint(json.dumps(ha_reboot_required(json.load(sys.stdin), time.monotonic()+12)))",
+          ].join("\n")
+        : program;
+    const process = Bun.spawn(updateSshArguments(target, script), {
+        stdin: ha ? new TextEncoder().encode(JSON.stringify(target.driver)) : "ignore",
         stdout: "pipe",
         stderr: "ignore",
         signal,

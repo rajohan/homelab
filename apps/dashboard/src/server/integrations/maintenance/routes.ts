@@ -14,6 +14,7 @@ import { OperationFailure } from "../../operations/errors";
 import { admitRestartBatch, restartBatchStatus } from "./batch";
 import { dispatchRestart } from "./dispatch";
 import { fleetMaintenancePlans } from "./fleetPlans";
+import { maintenanceAddress } from "./hosts";
 import { latestProxmoxRestart } from "./proxmox";
 
 async function restartOperator(ctx: OperationsContext) {
@@ -83,7 +84,7 @@ export const maintenanceRouter = trpc.router({
                         actor,
                         input,
                         rows,
-                        new Map(connections.map((c) => [c.id, c.host]))
+                        new Map(connections.map((c) => [c.id, maintenanceAddress(c)]))
                     );
                 });
             })

@@ -14,6 +14,7 @@ import {
 import type { MaintenanceTarget } from "./configuration";
 import { dispatchRestart, type FleetEntry } from "./dispatch";
 import { fleetMaintenancePlans } from "./fleetPlans";
+import { maintenanceAddress } from "./hosts";
 import { requiresNewSshConnection } from "./reportedTarget";
 
 async function childState(tx: TransactionSQL, step: RestartStep) {
@@ -201,7 +202,7 @@ export async function coordinateRestartBatches(
             const addresses = new Map(
                 connections.map((connection) => [
                     connection.id,
-                    connection.host.toLowerCase(),
+                    maintenanceAddress(connection),
                 ])
             );
             const visited = new Set(busyHosts);

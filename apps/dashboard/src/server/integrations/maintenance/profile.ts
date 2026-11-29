@@ -46,5 +46,19 @@ export function deploymentMaintenanceTargets(
             ...(usePoolProbe ? { health: shipped.health } : {}),
         };
     });
+    const ha = catalog.find((entry) => entry.homeAssistant);
+    const configured =
+        ha &&
+        connections.some(
+            (entry) =>
+                entry.id === ha.connection &&
+                entry.driver.kind === "home-assistant" &&
+                entry.driver.item === "ha:os"
+        );
+    if (
+        configured &&
+        !merged.some((entry) => entry.connection === ha.connection || entry.id === ha.id)
+    )
+        return parseMaintenanceTargets(JSON.stringify([...merged, ha]), connections);
     return parseMaintenanceTargets(JSON.stringify(merged), connections);
 }

@@ -2,8 +2,11 @@ import * as v from "valibot";
 
 import type { UpdateTarget } from "../updates/configuration";
 import { updateSshArguments } from "../updates/execution";
+import homeAssistantGuest from "../updates/home_assistant.py" with { type: "text" };
 import busClients from "./bus_clients.py" with { type: "text" };
 import type { MaintenanceTarget } from "./configuration";
+import homeAssistantReport from "./home_assistant.py" with { type: "text" };
+import homeAssistantRemote from "./home_assistant_remote.py" with { type: "text" };
 import program from "./remote.py" with { type: "text" };
 import sentinelBus from "./sentinel_bus.py" with { type: "text" };
 import serviceReport from "./service_report.py" with { type: "text" };
@@ -45,7 +48,7 @@ const refusalMessages = {
     ...busRecoveryMessages,
     authority: "This service requires a different restart method.",
     identity: "The host or service identity changed before the restart.",
-    requirement: "Linux no longer reports this instance as needing a restart.",
+    requirement: "The host no longer reports this instance as needing a restart.",
     preflight: "The host's restart prerequisites could not be verified.",
     prerequisites: "The service does not meet its restart prerequisites.",
 } as const;
@@ -57,6 +60,10 @@ const refusalSchema = v.strictObject({
 const invocationSchema = v.nullable(v.pipe(v.string(), v.regex(/^[a-f0-9]{32}$/)));
 const unitSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(255));
 const reportedUnitSchema = v.strictObject({
+    required: v.optional(v.nullable(v.boolean())),
+    label: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(160))),
+    active: v.optional(v.nullable(v.picklist(["active", "inactive"]))),
+    healthy: v.optional(v.boolean()),
     unit: unitSchema,
     aliases: v.optional(v.pipe(v.array(unitSchema), v.maxLength(64))),
     invocationId: invocationSchema,
@@ -114,10 +121,16 @@ export const probeMaintenance: MaintenanceProbe = async (
     operationId
 ) => {
     signal.throwIfAborted();
-    const child = Bun.spawn(updateSshArguments(connection, busProgram + "\n" + program), {
+    if (Boolean(target.homeAssistant) !== (connection.driver.kind === "home-assistant"))
+        throw new MaintenanceRefused("The maintenance authority changed.");
+    const script = target.homeAssistant
+        ? [homeAssistantGuest, homeAssistantReport, homeAssistantRemote].join("\n")
+        : busProgram + "\n" + program;
+    const child = Bun.spawn(updateSshArguments(connection, script), {
         stdin: new TextEncoder().encode(
             JSON.stringify({
                 target,
+                ...(target.homeAssistant ? { driver: connection.driver } : {}),
                 mode,
                 expected,
                 requiredOnly,

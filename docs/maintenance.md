@@ -37,6 +37,21 @@ release-reporting settings to dashboard and worker. Supply the nonsecret recipe
 through the normal deployment environment; do not mount the worker's credentials
 into the web app.
 
+The Homelab profile also enables maintenance on the Home Assistant OS guest when
+the `ha-os` update connection is configured. The worker checks the guest's VMID,
+configured name and boot ID through Proxmox. The **Restarts** page lists Core,
+Supervisor and each installed app under **Home Assistant**. A separate status
+check reads HAOS's staged version and Supervisor's reboot repair. A disabled
+reboot check can leave the reboot requirement unknown. Component rows show
+restart requests published by Supervisor. Core also tracks integration restart
+requests in its own authenticated API. When only Supervisor is accessible, Core
+shows an unknown requirement unless Supervisor explicitly requests a restart.
+
+Service batches and post-update jobs act only on explicit service restart requests.
+A host reboot requires an operator action. The worker verifies a new boot ID or
+service instance, Supervisor status and, for guest and Core restarts, Core's HTTP
+readiness. Overview uses these same readings to show pending maintenance.
+
 ```json
 [
     {
