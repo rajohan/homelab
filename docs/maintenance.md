@@ -260,6 +260,16 @@ process or container references them. Keep production checkouts and explicitly
 identified recovery backups. Do not replace this with a broad age-based purge of
 `/srv` or `/var/tmp`; those locations also hold runtime state and recovery evidence.
 
+## Docker image retention
+
+Main and Edge use `deploy/maintenance/retain-docker-images.py` for their digest-pinned Compose projects. The default invocation lists eligible registry digests. It takes the same project directory locks as deployment and image updates. A busy lock skips the run.
+
+An image is eligible only when its repository is pinned in Compose and has a running container. Both its build and last tag must be at least seven days old. The cleaner keeps tagged images, container bindings including stopped containers, the immediate predecessor of the oldest running build, Compose and environment pins, and Mira's runtime, browser and code image bindings. It also protects the last successful deployment's rollback pins and journals with an unresolved outcome. Changed or unfamiliar configuration can stop cleanup. Docker removes selected images by ID without force or parent pruning.
+
+Install the script as `/usr/local/lib/homelab-maintenance/retain-docker-images.py` and run `sudo python3 -I -B /usr/local/lib/homelab-maintenance/retain-docker-images.py main` or use `edge` on the Auth host. After reviewing its output, install the matching `homelab-docker-image-cleanup.service` and `.timer` in `/etc/systemd/system/`, run `systemctl daemon-reload`, then `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
+
+For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
+
 ## Retiring the legacy agent
 
 The packaged catalog no longer includes AIOManager, OpenClaw, or the Codex CLI
