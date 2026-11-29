@@ -9,7 +9,7 @@ const binary = lintRequire.resolve(`@oven/bun-${platform}-${arch}/bin/${executab
 const revision = Bun.spawnSync([binary, "--no-env-file", "-p", "Bun.revision"]);
 if (
     revision.exitCode !== 0 ||
-    revision.stdout.toString().trim() !== "4ce14ba8b150c3c7315284f3df8480eb4158b38a"
+    revision.stdout.toString().trim() !== "618c2546e60bb59832ece3a522da4a3eda7c06bf"
 )
     throw new Error("Unexpected Bun lint runtime revision.");
 

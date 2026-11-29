@@ -8,7 +8,7 @@ Bun application updates are checked at 06:00, with up to five open version-updat
 
 CI and Docker bootstrap the same stable version. Update both pin files, `packageManager`, and the sandbox profile together, qualify both operating systems, and publish a new check image before changing the Main/Daytona image binding. The new harness refuses older snapshots. Daytona's policy fingerprint includes the exact runtime revision and requires fresh operator qualification; older policy fingerprints remain valid only for observing and cleaning up existing attempts.
 
-The separate `oxfmt`, `oxlint` and `oxlint-tsgolint` engines and the unused preset package have been removed. Stable Bun supplies formatting. Stable 1.4.5 does not include the lint command, so `bun run lint` resolves the pinned development-only Canary package and checks revision `4ce14ba8b150c3c7315284f3df8480eb4158b38a` before running the existing type-aware lint policy in `bunfig.toml`. The reviewed preset rules are now explicit in that file; the existing `oxlint-tailwindcss` and ESLint JSDoc/React plugins remain pinned. JSDoc parameter selectors preserve the previous native rule's typed-function exemptions. The resolved native lint policy and intentional diagnostics were compared with the original setup. Formatting preserves the existing printing style and Tailwind ordering while adopting Bun's named-import sorting and import merging, as approved for this migration.
+The separate `oxfmt`, `oxlint` and `oxlint-tsgolint` engines and the unused preset package have been removed. Stable Bun supplies formatting. Stable 1.4.5 does not include the lint command, so `bun run lint` resolves the pinned development-only Canary package and checks revision `618c2546e60bb59832ece3a522da4a3eda7c06bf` before running the existing type-aware lint policy in `bunfig.toml`. The reviewed preset rules are now explicit in that file; the existing `oxlint-tailwindcss` and ESLint JSDoc/React plugins remain pinned. JSDoc parameter selectors preserve the previous native rule's typed-function exemptions. The resolved native lint policy and intentional diagnostics were compared with the original setup. Formatting preserves the existing printing style and Tailwind ordering while adopting Bun's named-import sorting and import merging, as approved for this migration.
 
 Dependabot version updates, security updates and alerts remain separate features. Continue running `bun audit` and reviewing security findings. The first hosted Bun update after this configuration reaches the default branch must preserve lockfile version 2, install with the pinned Bun version and pass CI.
 
@@ -29,7 +29,7 @@ Dependabot reads its configuration from the default branch, so re-enabling versi
 
 ## Current audit follow-up
 
-The root override pins `postcss-selector-parser` to 7.1.7 while
+The root override pins `postcss-selector-parser` to 7.2.1 while
 `@tailwindcss/typography` still requests vulnerable 6.0.10. This addresses
 [GHSA-rj75-hqrm-r3gf](https://github.com/advisories/GHSA-rj75-hqrm-r3gf);
 remove the override when typography accepts a fixed parser. The application build checks the override against our actual typography stylesheet.
