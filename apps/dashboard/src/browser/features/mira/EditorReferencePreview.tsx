@@ -2,7 +2,7 @@ import { useFloating } from "@floating-ui/react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useEffectEvent, useLayoutEffect, useState } from "react";
 
-import type { EditorReference } from "./editorReferences";
+import { type EditorReference, measureReference } from "./editorReferences";
 import { referenceCardPosition } from "./referenceCardPosition";
 import { ReferencePreviewCard } from "./ReferencePreviewCard";
 
@@ -14,22 +14,22 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
     const [active, setActive] = useState<EditorReference | null>(null);
     const [floating, setFloating] = useState<HTMLDivElement | null>(null);
     const shown = active && mentions.includes(active) ? active : null;
-    const root = editor.getRootElement();
+    const [root, setRoot] = useState<HTMLElement | null>(null);
+    useLayoutEffect(() => editor.registerRootListener(setRoot), [editor]);
     const { floatingStyles, refs } = useFloating({
         ...referenceCardPosition,
         open: Boolean(shown),
         elements: { reference: root, floating },
     });
     useLayoutEffect(() => {
-        refs.setPositionReference(
-            shown && root
-                ? {
-                      getBoundingClientRect: () => shown.range.getBoundingClientRect(),
-                      getClientRects: () => shown.range.getClientRects(),
-                      contextElement: root,
-                  }
-                : null
-        );
+        const range = shown && measureReference(shown.range);
+        if (range && root) {
+            refs.setPositionReference({
+                getBoundingClientRect: () => range.getBoundingClientRect(),
+                getClientRects: () => range.getClientRects(),
+                contextElement: root,
+            });
+        } else refs.setPositionReference(null);
     }, [shown, root, refs]);
     const hitTest = useEffectEvent((e: PointerEvent) => {
         if (e.pointerType !== "mouse" || e.buttons || !(e.target instanceof Element))
@@ -42,7 +42,7 @@ export function EditorReferencePreview({ mentions }: { mentions: EditorReference
                 (m) =>
                     m.kind !== "pr" &&
                     target.contains(m.range.startContainer) &&
-                    [...m.range.getClientRects()].some(
+                    [...(measureReference(m.range)?.getClientRects() ?? [])].some(
                         (r) =>
                             e.clientX >= r.left &&
                             e.clientX < r.right &&

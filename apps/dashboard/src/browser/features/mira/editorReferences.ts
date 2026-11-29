@@ -2,7 +2,21 @@ import { type MarkdownMention, markdownMentions } from "@homelab/markdown/mentio
 import { $getRoot, type LexicalEditor, type TextNode } from "lexical";
 
 export interface EditorReference extends MarkdownMention {
-    range: Range;
+    range: StaticRange;
+}
+
+/** Measure a highlighted text span in its current editor viewport.
+ * @param span - Text and offsets captured after Lexical reconciled the document.
+ * @returns A DOM range for hit testing and positioning, or null if the editor replaced the text.
+ */
+export function measureReference(span: StaticRange): Range | null {
+    const text = span.startContainer;
+    if (!(text instanceof Text) || !text.isConnected || span.endOffset > text.length)
+        return null;
+    const range = text.ownerDocument.createRange();
+    range.setStart(text, span.startOffset);
+    range.setEnd(text, span.endOffset);
+    return range;
 }
 
 /** Check whether text belongs to ordinary editable prose.
@@ -21,7 +35,7 @@ export function isReferenceProse(node: TextNode) {
     );
 }
 
-/** Read live DOM ranges without modifying editor nodes, selection or undo history.
+/** Anchor references to committed text nodes, including when the scroll viewport reparents them.
  * @param editor - Current Markdown editor, inside a Lexical read.
  * @returns References in committed editor text.
  */
@@ -38,9 +52,12 @@ export function editorReferences(editor: LexicalEditor): EditorReference[] {
             .nextNode();
         if (!text || text.textContent !== node.getTextContent()) continue;
         for (const mention of matches) {
-            const range = el.ownerDocument.createRange();
-            range.setStart(text, mention.start);
-            range.setEnd(text, mention.end);
+            const range = new StaticRange({
+                startContainer: text,
+                startOffset: mention.start,
+                endContainer: text,
+                endOffset: mention.end,
+            });
             result.push({ ...mention, range });
         }
     }
