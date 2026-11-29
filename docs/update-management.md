@@ -14,6 +14,18 @@ setting. Pending and unavailable upstream versions are shown individually.
 The two managed Homelab Compose stacks publish verified image pin changes
 through [the host-side publication queue](stack-publication.md).
 
+## Home Assistant
+
+The worker asks Supervisor for installed and available versions of Core, Supervisor,
+Home Assistant OS and installed apps. **Check updates** also discovers newly
+installed apps. Each app gets its own automatic-update setting, initially off.
+Eligible Core, Supervisor and app updates follow their individual policies.
+
+Install an OS update from its individual software entry and confirm **Update and
+restart VM**. The worker verifies the active OS boot slot and checks Supervisor
+and Core after the VM returns. Group updates and automation do not authorize
+an OS restart. Restarts and Overview use the guest's reported restart requests.
+
 ## Authority and lifecycle
 
 - `updates:read` reads inventory and policies. `updates:publish` can publish only the
