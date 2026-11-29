@@ -118,8 +118,8 @@
     "config": {
         "skills": {
             "impeccable": {
-                "version": "4.11.1",
-                "revision": "2fc5e1459efbbf06d92c7306517c286bf12490cf",
+                "version": "4.12.0",
+                "revision": "e8bb44356318379e054dc61c46b1340060945d4f",
                 "update": {
                     "kind": "github",
                     "repository": "pbakaus/impeccable",
@@ -136,7 +136,7 @@
                     "README.md"
                 ],
                 "entrypoint": ".agents/skills/impeccable/SKILL.md",
-                "contentHash": "3f1396151711bd5e9dbe3923d10c47c8fc5cde7d637f4c588ac76338ed677940"
+                "contentHash": "655c7a187374a798ac968213fef48f461b74c403c88f38e7c8793fd92d69dadc"
             },
             "intent": {
                 "version": "1.7.5",
