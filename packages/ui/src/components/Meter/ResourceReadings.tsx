@@ -25,7 +25,7 @@ export function ResourceReadings({
     readonly perCore?: boolean;
     readonly memory: number | null;
     readonly capacity: number | null;
-    readonly disk?: { used: number | null; size: number | null };
+    readonly disk?: { used: number | null; size: number | null; mount: string | null };
     readonly runtime?:
         | readonly { label: string; value: string; detail?: string }[]
         | undefined;
@@ -94,7 +94,11 @@ export function ResourceReadings({
                         />
                         {disk && (
                             <CapacityReading
-                                label="System disk (/)"
+                                label={
+                                    disk.mount
+                                        ? `System disk (${disk.mount})`
+                                        : "System disk"
+                                }
                                 value={formatMetric(disk.used, "bytes")}
                                 capacity={`of ${formatMetric(disk.size, "bytes")}`}
                                 percent={utilization(disk.used, disk.size)}
