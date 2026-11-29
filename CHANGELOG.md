@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/rajohan/homelab/compare/v0.32.2...v0.33.0) (2026-11-29)
+
+
+### Features
+
+* **dashboard:** manage Home Assistant updates and restarts ([#321](https://github.com/rajohan/homelab/issues/321)) ([8af9de5](https://github.com/rajohan/homelab/commit/8af9de58d8df6e9bbe652c262cbd46b429cb9db3))
+
 ## [0.32.2](https://github.com/rajohan/homelab/compare/v0.32.1...v0.32.2) (2026-11-29)
 
 
