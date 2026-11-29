@@ -243,8 +243,8 @@ procedure for Auth/dashboard/worker and their infrastructure dependencies.
 Main uses the checked-in `deploy/maintenance/homelab-build-cache-cleanup.service`
 and `.timer` to prune unused records in Docker's default builder at 04:30, with
 up to fifteen minutes of random delay. Persistent scheduling catches up after a
-missed run. `docker buildx prune --max-used-space 20GB --all --force` reduces the
-cache toward 20 GB when eligible records are available; actively used records can
+missed run. `docker buildx prune --max-used-space 4GB --all --force` reduces the
+cache toward 4 GB when eligible records are available; actively used records can
 keep usage above that target. This is not a filesystem quota.
 
 Install both units in `/etc/systemd/system/`, run `systemctl daemon-reload`, then
