@@ -366,6 +366,36 @@ def service_changes(before, after):
     return {"bootId": boot, "services": changes}
 
 
+def signed_kernel_dependency(cache, package, change):
+    """Recognize the next signed image of an already installed Proxmox kernel series."""
+    series = re.fullmatch(r"proxmox-kernel-([0-9]+\.[0-9]+)", package.shortname)
+    if not series:
+        return False
+    version = package.candidate
+    image = change.candidate
+    pattern = re.escape(series[1]) + r"\.[0-9]+-[0-9]+"
+    if not all(re.fullmatch(pattern, v.version) for v in (package.installed, version)):
+        return False
+    old_image = f"proxmox-kernel-{package.installed.version}-pve-signed:{version.architecture}"
+    name = f"proxmox-kernel-{version.version}-pve-signed"
+    if (old_image not in cache or not cache[old_image].installed or
+            cache[old_image].installed.version != package.installed.version or
+            change.shortname != name or image.version != version.version or
+            image.architecture != version.architecture or
+            image.source_name != f"proxmox-kernel-signed-{series[1]}"):
+        return False
+    def repositories(candidate):
+        origins = [origin for origin in candidate.origins if origin.site]
+        if not all(origin.trusted and origin.origin == "Proxmox" for origin in origins):
+            return set()
+        return {(origin.site, origin.archive, origin.component) for origin in origins}
+    image_sources = repositories(image)
+    return bool(image_sources) and image_sources <= repositories(version) and any(
+        dependency.name == name for group in version.get_dependencies("Depends")
+        for dependency in group.or_dependencies
+    )
+
+
 def apt_update(item, automatic):
     """Use APT for an exact package candidate, preserving holds and refusing removals."""
     import apt
@@ -388,12 +418,18 @@ def apt_update(item, automatic):
         raise UpdateRefusal("apt_removal_required")
     if cache.broken_count or any(change._pkg.selected_state == apt_pkg.SELSTATE_HOLD for change in changes):
         raise RuntimeError("The update would change held software or leave broken dependencies")
+    new_kernel = None
     for change in changes:
         if not change.candidate or (change.installed and apt_pkg.version_compare(change.candidate.version, change.installed.version) < 0):
             raise RuntimeError("Package downgrades are not permitted")
-        if automatic:
-            if not change.installed or int(change.installed.version.rpartition(":")[0] or 0) != int(change.candidate.version.rpartition(":")[0] or 0):
-                raise RuntimeError("A dependency requires manual approval")
+        if not change.installed:
+            if signed_kernel_dependency(cache, package, change):
+                new_kernel = change.fullname
+            elif automatic:
+                raise UpdateRefusal("apt_dependency_review")
+        elif automatic:
+            if int(change.installed.version.rpartition(":")[0] or 0) != int(change.candidate.version.rpartition(":")[0] or 0):
+                raise UpdateRefusal("apt_dependency_review")
             if change.name == "tzdata":
                 pattern = r"(?:(\d+):)?(\d{4}z*[a-z])(?:-[0-9][A-Za-z0-9.+]*)?"
                 before = re.fullmatch(pattern, change.installed.version)
@@ -405,7 +441,7 @@ def apt_update(item, automatic):
             if (not old or not new) and compatible_apt_change(change.installed.version, change.candidate.version):
                 continue
             if not old or not new or old[0] != new[0] or new < old:
-                raise RuntimeError("A dependency requires manual approval")
+                raise UpdateRefusal("apt_dependency_review")
     versions = [change.fullname + "=" + change.candidate.version for change in changes]
     if not versions or len(versions) > 500:
         raise RuntimeError("Unsupported package update plan")
@@ -419,6 +455,12 @@ def apt_update(item, automatic):
     installed = cache[name].installed
     if not installed or installed.version != item["available"]:
         raise RuntimeError("Installed package version does not match the approved update")
+    if new_kernel:
+        image = cache[new_kernel].installed
+        if not image or image.version != installed.version:
+            raise RuntimeError("Installed kernel image does not match its metapackage")
+        # Explicit version pins otherwise turn each new kernel image into a manual install.
+        command(["/usr/bin/apt-mark", "auto", new_kernel])
     return installed.version, {"restartChanges": service_changes(before, service_snapshot())}
 
 

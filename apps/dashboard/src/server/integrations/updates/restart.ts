@@ -83,7 +83,7 @@ export function restartStatusJob(
             capability: "updates:refresh",
             resourceKeys: ["snapshot:updates-restart"],
             timeoutMs: Math.max(60_000, Math.ceil(sources.length / 4) * 15_000 + 5000),
-            attemptLimit: 1,
+            attemptLimit: 2,
             retrySafe: true,
             intervalSeconds: 60,
             validate: (input) => v.parse(v.strictObject({}), input),
