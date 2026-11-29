@@ -3,6 +3,8 @@ import { EmptyState, SectionPanel } from "@homelab/ui";
 import { isSameDay } from "date-fns";
 import { Bell, CalendarClock, ChevronRight, MapPin } from "lucide-react";
 
+import { calendarEventTime } from "./calendarDays";
+
 const dayFormat = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -47,9 +49,6 @@ export function CalendarAgenda({
             {events.length > 0 ? (
                 <ul className="divide-y divide-primary-700 @min-[44rem]/calendar:max-h-[max(15rem,calc(100dvh-19rem))] @min-[44rem]/calendar:overflow-y-auto">
                     {events.map((event) => {
-                        const start = new Date(event.startsAt),
-                            end = new Date(event.endsAt);
-                        const clock = isSameDay(start, end) ? time : dateTime;
                         const reminders = [
                             formatReminder("You", event.operatorReminderAt, day),
                             formatReminder("Mira", event.miraReminderAt, day),
@@ -64,11 +63,7 @@ export function CalendarAgenda({
                                 >
                                     <span className="min-w-0 flex-1">
                                         <span className="block text-xs font-semibold text-accent-300 tabular-nums">
-                                            {event.allDay
-                                                ? "All day"
-                                                : clock.format(start) +
-                                                  " – " +
-                                                  clock.format(end)}
+                                            {calendarEventTime(event)}
                                         </span>
                                         <span className="mt-1 block font-semibold wrap-anywhere text-primary-50">
                                             {event.title}

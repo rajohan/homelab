@@ -32,7 +32,7 @@ export function ChatMessage({
                 </div>
             )}
             <div
-                className={`min-w-0 text-primary-100 [&_.prose]:text-base [&_.prose]:leading-relaxed ${user ? "max-w-[90%] rounded-2xl rounded-br-md bg-surface-card px-4 py-2.5 sm:max-w-[84%]" : "w-full"}`}
+                className={`min-w-0 text-primary-100 ${user ? "max-w-[90%] rounded-2xl rounded-br-md bg-surface-card px-4 py-2.5 sm:max-w-[84%]" : "w-full"}`}
             >
                 {message.content && <Markdown>{message.content}</Markdown>}
                 {message.attachmentIds.length > 0 && (

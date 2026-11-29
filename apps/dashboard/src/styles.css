@@ -70,3 +70,28 @@ body:has(header.h-shell-header) > .os-scrollbar-vertical {
         color: var(--color-primary-950);
     }
 }
+.document-page #main-content {
+    --field-scroll-margin: var(--spacing-shell-header);
+}
+@media (pointer: coarse) {
+    /* Anchor the composer to the bottom of the visible screen. Allow the chat
+       headers to move above it when the keyboard pans the page. */
+    [data-chat-workspace="visual"] {
+        position: fixed;
+        inset: 0 0 auto;
+        height: calc(var(--visual-top, 0px) + var(--visual-height, 100dvh));
+    }
+    [data-chat-workspace="visual"] .chat-welcome-scroll {
+        margin-block-start: auto;
+        max-block-size: var(--visual-height, 100dvh);
+    }
+    .viewport-workspace:not([data-chat-workspace]):has(
+            .markdown-editor:focus-within,
+            textarea:focus
+        ) {
+        height: var(--visual-height, 100dvh);
+    }
+    .document-page:has(.markdown-editor:focus-within, textarea:focus) {
+        padding-block-end: max(0px, calc(100dvh - var(--visual-height, 100dvh)));
+    }
+}

@@ -12,6 +12,7 @@ import { calendarLocation } from "./features/calendar/calendarLocation";
 import { jobLocation } from "./features/jobs/jobLocation";
 import { restartLocation } from "./features/maintenance/restartLocation";
 import { ReportFromLocation } from "./features/mira/ReportFromLocation";
+import { taskLocation } from "./features/mira/taskByNumber";
 import { Shell } from "./layout/Shell";
 import { Alerts } from "./pages/Alerts";
 import { Backups } from "./pages/Backups";
@@ -69,7 +70,12 @@ export function createDashboardRouter(history?: RouterHistory) {
                 validateSearch: (raw) => v.parse(calendarLocation, raw),
                 component: Calendar,
             }),
-            createRoute({ getParentRoute: () => root, path: "/tasks", component: Tasks }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/tasks",
+                validateSearch: (raw) => v.parse(taskLocation, raw),
+                component: Tasks,
+            }),
             reports.addChildren([
                 createRoute({
                     getParentRoute: () => reports,

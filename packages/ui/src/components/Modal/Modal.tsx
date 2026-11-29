@@ -9,6 +9,7 @@ import { type LucideIcon, X } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
 import { cn } from "../../lib/classNames";
+import { trackVisualViewport } from "../../lib/trackVisualViewport";
 import { IconButton } from "../Button/IconButton";
 import { BreakableName } from "../Inventory/BreakableName";
 
@@ -55,9 +56,13 @@ export function Modal({
                 transition
                 className="fixed inset-0 bg-black/65 transition duration-200 data-closed:opacity-0 motion-reduce:transition-none"
             />
-            <div className="fixed inset-[env(safe-area-inset-top)_env(safe-area-inset-right)_env(safe-area-inset-bottom)_env(safe-area-inset-left)] p-3 sm:p-5 lg:p-8">
+            <div
+                ref={trackVisualViewport}
+                className="fixed top-[calc(var(--visual-top,0px)+env(safe-area-inset-top))] right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)] h-[calc(var(--visual-height,100dvh)-env(safe-area-inset-top)-env(safe-area-inset-bottom))] p-3 sm:p-5 lg:p-8"
+            >
                 <div className="flex h-full min-h-0 items-center justify-center">
                     <DialogPanel
+                        data-ui="dialog-panel"
                         transition
                         className={cn(
                             "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition duration-150 data-closed:translate-y-2 data-closed:opacity-0 motion-reduce:transition-none",
@@ -66,7 +71,7 @@ export function Modal({
                             ]
                         )}
                     >
-                        <div className="flex max-h-[44dvh] shrink-0 flex-wrap items-start gap-3 overflow-y-auto border-b border-primary-700 bg-surface-heading px-4 py-3 sm:px-6 sm:py-4">
+                        <div className="flex max-h-[calc(var(--visual-height,100dvh)*0.44)] shrink-0 flex-wrap items-start gap-3 overflow-y-auto border-b border-primary-700 bg-surface-heading px-4 py-3 sm:px-6 sm:py-4">
                             {Icon && (
                                 <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-lg bg-surface-panel text-accent-300">
                                     <Icon size={21} aria-hidden="true" />

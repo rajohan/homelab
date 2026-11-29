@@ -14,9 +14,9 @@ import {
     Fieldset,
     FormField,
     Input,
+    MarkdownField,
     Modal,
     Select,
-    Textarea,
     TimePicker,
 } from "@homelab/ui";
 import { CalendarClock } from "lucide-react";
@@ -116,12 +116,12 @@ export function AutomationEditor({
                     />
                 </FormField>
                 <FormField label="Instructions">
-                    <Textarea
+                    <MarkdownField
+                        label="Instructions"
                         required
                         maxLength={32_000}
                         value={prompt}
-                        onChange={(event) => setPrompt(event.target.value)}
-                        rows={6}
+                        onChange={setPrompt}
                     />
                 </FormField>
                 <Fieldset legend="Model">
@@ -177,7 +177,7 @@ export function AutomationEditor({
                 </Fieldset>
                 {schedule.kind === "daily" && (
                     <TimePicker
-                        label="Daily time · Europe/Oslo"
+                        label="Daily time Â· Europe/Oslo"
                         value={schedule.time}
                         onChange={(time) => setSchedule({ kind: "daily", time })}
                     />
@@ -199,7 +199,7 @@ export function AutomationEditor({
                     </FormField>
                 )}
                 {schedule.kind === "cron" && (
-                    <FormField label="Five-field cron · Europe/Oslo">
+                    <FormField label="Five-field cron Â· Europe/Oslo">
                         <Input
                             value={schedule.expression}
                             maxLength={200}

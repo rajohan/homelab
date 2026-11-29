@@ -1,12 +1,11 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Button, IconButton } from "@homelab/ui";
+import { Button, IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
 import { SlidersHorizontal, Square } from "lucide-react";
 import { useRef } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
-import { MessageField } from "./MessageField";
 import { MiraVoice } from "./MiraVoice";
 import { SendMessageButton } from "./SendMessageButton";
 import type { MiraVoiceConnection } from "./voiceConnection";
@@ -52,17 +51,23 @@ export function ChatComposer({
     readonly onSend: () => void;
     readonly onBrowse: () => void;
 }) {
-    const field = useRef<HTMLTextAreaElement>(null);
+    const field = useRef<MarkdownFieldHandle>(null);
     const placeholder = active ? "Add guidance while Mira works…" : "Message Mira…";
     // Cancellation remains part of a terminal run's history, not a composer lock.
     const blocked = active && (stopping || stopPending || !steerable);
-    const canSend = Boolean(text.trim()) && !blocked && !uploading && !sending;
+    const canSend =
+        Boolean(text.trim()) &&
+        text.length <= 32_000 &&
+        !blocked &&
+        !uploading &&
+        !sending;
     return (
         <form
+            data-editor-frame
             className={
                 onSetup
                     ? "w-full"
-                    : "chat-column max-h-[50%] shrink-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:28rem)]:py-1"
+                    : "chat-column max-h-[min(100%,max(50%,13rem))] shrink-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:28rem)]:py-1"
             }
             onSubmit={(event) => {
                 event.preventDefault();
@@ -89,8 +94,7 @@ export function ChatComposer({
                     controls={
                         <>
                             <ChatEmojiPicker
-                                field={field}
-                                onText={onText}
+                                onInsert={(text) => field.current?.insertText(text)}
                                 disabled={sending}
                             />
                             {voice && <MiraVoice voice={voice} />}
@@ -121,12 +125,14 @@ export function ChatComposer({
                         </>
                     }
                 >
-                    <MessageField
-                        rows={onSetup ? 2 : 1}
-                        field={field}
+                    <MarkdownField
+                        label="Message Mira"
+                        chat
+                        maxLength={32_000}
+                        ref={field}
                         value={text}
                         onChange={onText}
-                        canSend={canSend}
+                        canSubmitOnEnter={canSend}
                         disabled={sending}
                         placeholder={
                             blocked

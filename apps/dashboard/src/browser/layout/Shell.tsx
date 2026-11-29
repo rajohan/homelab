@@ -1,8 +1,12 @@
 import {
     IconButton,
+    MarkdownEditorPluginContext,
+    MarkdownLinkContext,
     type PageOutline,
     PageOutlineContext,
     type PopoverControl,
+    trackVisualViewport,
+    usesNativeTouchScroll,
 } from "@homelab/ui";
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -10,6 +14,8 @@ import { useRef, useState } from "react";
 
 import { JobActivity } from "../features/jobs/JobActivity";
 import { JobActivityContext } from "../features/jobs/JobActivityContext";
+import { DashboardEditorReferences } from "../features/mira/DashboardEditorReferences";
+import { MarkdownDashboardLink } from "../features/mira/MarkdownDashboardLink";
 import { NotificationCenter } from "../features/notifications/NotificationCenter";
 import { MobileNavigation } from "./MobileNavigation";
 import { Sidebar } from "./Sidebar";
@@ -26,6 +32,7 @@ export function Shell() {
         location.pathname === "/mira" || location.pathname.startsWith("/mira/");
     const taskWorkspace = location.pathname === "/tasks";
     const viewportWorkspace = chatWorkspace || taskWorkspace;
+    const nativeChat = chatWorkspace && usesNativeTouchScroll();
     const [navigationPath, setNavigationPath] = useState<string>();
     const [compactNavigation, setCompactNavigation] = useState(() => {
         try {
@@ -67,7 +74,11 @@ export function Shell() {
     return (
         <JobActivityContext value={revealActivity}>
             <div
-                className={`${viewportWorkspace ? "h-dvh overflow-hidden" : "min-h-dvh"} bg-primary-950 text-primary-50`}
+                ref={nativeChat ? undefined : trackVisualViewport}
+                data-chat-workspace={
+                    chatWorkspace ? (nativeChat ? "native" : "visual") : undefined
+                }
+                className={`${viewportWorkspace ? "viewport-workspace h-dvh overflow-hidden" : "document-page min-h-dvh"} bg-primary-950 text-primary-50`}
             >
                 <SkipToContent />
                 <aside
@@ -144,7 +155,13 @@ export function Shell() {
                         tabIndex={-1}
                     >
                         <PageOutlineContext value={setOutline}>
-                            <Outlet />
+                            <MarkdownLinkContext value={MarkdownDashboardLink}>
+                                <MarkdownEditorPluginContext
+                                    value={<DashboardEditorReferences />}
+                                >
+                                    <Outlet />
+                                </MarkdownEditorPluginContext>
+                            </MarkdownLinkContext>
                         </PageOutlineContext>
                     </main>
                     {!chatWorkspace && (

@@ -1,28 +1,65 @@
+import { imageSize } from "@homelab/markdown/imageLayout";
+import { markdownPlugins } from "@homelab/markdown/syntax";
+import { useContext, useId } from "react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
+import { markdownContentStyles } from "./markdownContentStyles";
+import { markdownHtmlPlugins } from "./markdownDocument";
+import { MarkdownImage } from "./MarkdownImage";
+import { MarkdownLinkContext } from "./MarkdownLinkContext";
 
 /**
- * Render untrusted Markdown without raw HTML, executable URLs or remote image loads.
+ * Render untrusted Markdown with sanitized markup and responsive images.
  * @returns A responsive document using the shared typography and surface colors.
  */
 export function Markdown({
     children,
     tone = "default",
+    compact = false,
 }: {
     readonly children: string;
+    readonly compact?: boolean;
     readonly tone?: "default" | "onAccent";
 }) {
-    return (
-        <div
-            className={`prose prose-sm max-w-none wrap-anywhere prose-invert prose-code:before:content-none prose-code:after:content-none prose-pre:overflow-x-auto prose-pre:bg-primary-950/60 [&_table]:block [&_table]:overflow-x-auto ${tone === "onAccent" ? "prose-headings:text-white prose-p:text-white prose-a:text-white prose-strong:text-white prose-code:text-white prose-th:text-white prose-td:text-white/90" : "prose-headings:text-primary-100 prose-p:text-primary-200 prose-a:text-accent-300 prose-th:text-primary-200 prose-td:text-primary-300"}`}
-        >
+    const id = useId();
+    const link = useContext(MarkdownLinkContext) ?? "a";
+    const common = {
+        remarkPlugins: markdownPlugins,
+        rehypePlugins: markdownHtmlPlugins(id),
+    };
+    if (compact)
+        return (
             <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{ pre: MarkdownCodeBlock }}
-                skipHtml
-                disallowedElements={["img"]}
+                {...common}
+                allowedElements={["p", "br"]}
+                unwrapDisallowed
+                components={{
+                    p: ({ children }) => <span className="block">{children}</span>,
+                }}
+            >
+                {children}
+            </ReactMarkdown>
+        );
+    return (
+        <div className={markdownContentStyles(tone)}>
+            <ReactMarkdown
+                {...common}
+                components={{
+                    a: link,
+                    pre: MarkdownCodeBlock,
+                    img: ({ src, alt, title, node }) => (
+                        <MarkdownImage
+                            {...imageSize(
+                                node?.properties.dataImageLayout,
+                                node?.properties.width
+                            )}
+                            src={typeof src === "string" ? src : undefined}
+                            alt={alt}
+                            title={title}
+                        />
+                    ),
+                }}
             >
                 {children}
             </ReactMarkdown>

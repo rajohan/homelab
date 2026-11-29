@@ -9,10 +9,10 @@ import {
     Fieldset,
     FormField,
     Input,
+    MarkdownField,
     Modal,
     Select,
     Switch,
-    Textarea,
 } from "@homelab/ui";
 import { useState } from "react";
 
@@ -108,12 +108,11 @@ export function TaskEditor({
                     />
                 </FormField>
                 <FormField label="Description">
-                    <Textarea
+                    <MarkdownField
+                        label="Description"
                         value={value.description}
                         maxLength={32_000}
-                        onChange={(event) =>
-                            setValue({ ...value, description: event.target.value })
-                        }
+                        onChange={(description) => setValue({ ...value, description })}
                     />
                 </FormField>
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -176,11 +175,12 @@ export function TaskEditor({
                     />
                 </FormField>
                 <FormField label="Completion criteria">
-                    <Textarea
+                    <MarkdownField
+                        label="Completion criteria"
                         value={value.completionCriteria}
                         maxLength={4000}
-                        onChange={(event) =>
-                            setValue({ ...value, completionCriteria: event.target.value })
+                        onChange={(completionCriteria) =>
+                            setValue({ ...value, completionCriteria })
                         }
                         placeholder="What must be true before this task is done?"
                     />
@@ -209,6 +209,7 @@ export function TaskEditor({
                         busy={save.isPending}
                         disabled={
                             !value.title.trim() ||
+                            value.description.length > 32_000 ||
                             (hasDue && !Number.isFinite(dateTimePickerTimestamp(due)))
                         }
                     >

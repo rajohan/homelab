@@ -12,8 +12,8 @@ import {
     FormField,
     InfiniteScrollTrigger,
     Markdown,
+    MarkdownField,
     Modal,
-    Textarea,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -244,7 +244,7 @@ export function TaskDetail({
                                 className="space-y-2 border-b border-primary-700 pb-3"
                             >
                                 <p className="text-xs text-primary-400">
-                                    {entry.actor.startsWith("mira:") ? "Mira" : "You"} ·{" "}
+                                    {entry.actor.startsWith("mira:") ? "Mira" : "You"} Â·{" "}
                                     {formatDateTime(entry.createdAt)}
                                 </p>
                                 <Markdown>{entry.content}</Markdown>
@@ -263,10 +263,11 @@ export function TaskDetail({
                         }
                     />
                     <FormField label="Add progress">
-                        <Textarea
+                        <MarkdownField
+                            label="Add progress"
                             value={progress}
                             maxLength={4000}
-                            onChange={(event) => setProgress(event.target.value)}
+                            onChange={setProgress}
                         />
                     </FormField>
                     {add.error && <ErrorNotice error={add.error} />}

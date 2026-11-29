@@ -1,9 +1,22 @@
 import { type MiraTask } from "@homelab/contracts/mira";
-import { Button, FilterBar, PageHeader, SearchInput, Select } from "@homelab/ui";
+import {
+    Button,
+    ErrorNotice,
+    FilterBar,
+    LoadingState,
+    Modal,
+    PageHeader,
+    SearchInput,
+    Select,
+} from "@homelab/ui";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ListTodo, Plus, Users } from "lucide-react";
 import { useState } from "react";
+import * as v from "valibot";
 
 import { TaskBoard } from "../features/mira/TaskBoard";
+import { taskByNumber, taskLocation } from "../features/mira/taskByNumber";
 import { TaskDetail } from "../features/mira/TaskDetail";
 import { TaskEditor } from "../features/mira/TaskEditor";
 import { useTaskColumn } from "../features/mira/useTaskColumn";
@@ -21,8 +34,18 @@ export function Tasks() {
         blocked: useTaskColumn("blocked", search, assignee),
         done: useTaskColumn("done", search, assignee),
     };
-    const [selected, setSelected] = useState<MiraTask>();
-    const [editing, setEditing] = useState(false);
+    const { task: number } = v.parse(taskLocation, useSearch({ from: "/tasks" }));
+    const navigate = useNavigate({ from: "/tasks" });
+    const client = useQueryClient();
+    const linked = useQuery({
+        ...taskByNumber(number ?? 0),
+        enabled: number !== undefined,
+    });
+    const [editing, setEditing] = useState<MiraTask | "new">();
+    const close = () => {
+        setEditing(undefined);
+        if (number) void navigate({ search: {}, replace: true, resetScroll: false });
+    };
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
             <PageHeader
@@ -30,8 +53,7 @@ export function Tasks() {
                 actions={
                     <Button
                         onClick={() => {
-                            setSelected(undefined);
-                            setEditing(true);
+                            setEditing("new");
                         }}
                     >
                         <Plus size={16} aria-hidden="true" />
@@ -68,27 +90,36 @@ export function Tasks() {
                 columns={columns}
                 search={search}
                 assignee={assignee}
-                onSelect={setSelected}
+                onSelect={(task) => {
+                    client.setQueryData(taskByNumber(task.number).queryKey, task);
+                    void navigate({ search: { task: task.number }, resetScroll: false });
+                }}
             />
-            {editing ? (
+            {editing && (editing === "new" || editing.number === number) ? (
                 <TaskEditor
-                    task={selected}
-                    onClose={() => {
-                        setEditing(false);
-                        setSelected(undefined);
-                    }}
+                    task={editing === "new" ? undefined : editing}
+                    onClose={close}
                 />
             ) : (
-                selected && (
+                number &&
+                (linked.data ? (
                     <TaskDetail
-                        task={selected}
-                        onClose={() => setSelected(undefined)}
-                        onEdit={(task) => {
-                            setSelected(task);
-                            setEditing(true);
-                        }}
+                        key={linked.data.id}
+                        task={linked.data}
+                        onClose={close}
+                        onEdit={setEditing}
                     />
-                )
+                ) : (
+                    <Modal title={"Task #" + number} onClose={close}>
+                        {linked.isPending && <LoadingState label="Opening task…" />}
+                        {linked.isError && <ErrorNotice error={linked.error} />}
+                        {linked.isSuccess && (
+                            <p className="text-sm text-primary-300">
+                                This task is no longer available.
+                            </p>
+                        )}
+                    </Modal>
+                ))
             )}
         </div>
     );

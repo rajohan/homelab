@@ -89,7 +89,7 @@ isolated synthetic preview before production deployment.
   services and version checks.
 - Chat preserves streamed output in PostgreSQL, uses a durable idempotency key per
   submission, and can be reopened after the browser closes. Markdown, GFM tables and
-  bounded code highlighting use shared components and the Monokai Sublime theme.
+  bounded code highlighting use shared components and Prism's Okaidia theme.
   Conversations and messages have separate scroll areas; controls remain available
   at small viewport sizes. Messages include their date and time. Chat settings use
   the isolated runtime's model catalog, refreshed every 30 seconds, including
