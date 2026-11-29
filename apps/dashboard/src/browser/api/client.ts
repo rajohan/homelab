@@ -13,8 +13,14 @@ const transport = {
 export const api = createTRPCClient<AppRouter>({
     links: [
         splitLink({
-            // Transcript refreshes must not wait for unrelated operational queries.
-            condition: (operation) => operation.path.startsWith("mira.conversations."),
+            // A paginated sort or transcript refresh should not hold other responses in its batch.
+            condition: ({ path, input }) =>
+                path.startsWith("mira.conversations.") ||
+                path === "mira.runs.list" ||
+                (typeof input === "object" &&
+                    input !== null &&
+                    "sort" in input &&
+                    Boolean(input.sort)),
             true: httpLink(transport),
             false: httpBatchLink(transport),
         }),

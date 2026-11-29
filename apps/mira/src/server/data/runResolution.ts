@@ -1,7 +1,19 @@
 import { type MiraRunResolution, miraRunResolveSchema } from "@homelab/contracts/mira";
 import * as v from "valibot";
 
-import { auditMira, type MiraContext, MiraFailure } from "./context";
+import { auditMira, type MiraContext, MiraFailure, type MiraQuery } from "./context";
+
+/**
+ * Identify terminal runs requiring operator follow-up, including uncertain tool effects.
+ * @param query - Database connection used by the enclosing query with mira_runs aliased as r.
+ * @returns A SQL predicate independent of any recorded follow-up decision.
+ */
+export function miraRunNeedsFollowup(query: MiraQuery) {
+    return query`r.state NOT IN ('queued','running') AND (
+        r.state IN ('failed','needs_attention') OR (r.state='interrupted' AND NOT r.cancel_requested)
+        OR EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id AND t.state='unknown')
+    )`;
+}
 
 /**
  * Close human follow-up without changing execution results or authorizing more work.
@@ -18,8 +30,8 @@ export async function resolveMiraRun(
         throw new MiraFailure("FORBIDDEN", "Only the operator can close follow-up.");
     return context.client.begin(async (query) => {
         const [run] = await query<
-            { state: string; resolution: MiraRunResolution | null; uncertain: boolean }[]
-        >`SELECT state,followup_resolution AS resolution,EXISTS(SELECT 1 FROM mira_tool_receipts WHERE run_id=r.id AND state='unknown') AS uncertain FROM mira_runs r WHERE id=${checked.id} AND owner=${context.owner} FOR UPDATE`;
+            { resolution: MiraRunResolution | null; eligible: boolean }[]
+        >`SELECT followup_resolution AS resolution,(${miraRunNeedsFollowup(query)}) AS eligible FROM mira_runs r WHERE id=${checked.id} AND owner=${context.owner} FOR UPDATE`;
         if (!run) throw new MiraFailure("NOT_FOUND", "Run not found.");
         if (run.resolution) {
             if (
@@ -32,11 +44,7 @@ export async function resolveMiraRun(
                 );
             return run.resolution;
         }
-        if (
-            ["queued", "running"].includes(run.state) ||
-            (!run.uncertain &&
-                !["failed", "interrupted", "needs_attention"].includes(run.state))
-        )
+        if (!run.eligible)
             throw new MiraFailure(
                 "PRECONDITION_FAILED",
                 "This run has no terminal follow-up to close."

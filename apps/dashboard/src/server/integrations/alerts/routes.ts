@@ -66,13 +66,28 @@ export const alertsRouter = trpc.router({
                 const sorted = input.sort
                     ? await sortedPage<Incident>(
                           transaction,
-                          transaction`SELECT ${columns}, concat_ws(' ', host, service) AS "hostService" FROM operational_incidents WHERE (${input.state} = 'resolved' AND state = 'resolved') OR (${input.state} = 'current' AND state != 'resolved')`,
                           {
-                              name: "name",
-                              host: "hostService",
-                              state: "state",
-                              time:
-                                  input.state === "resolved" ? "resolvedAt" : "startedAt",
+                              columns,
+                              fromWhere: transaction`FROM operational_incidents WHERE ${input.state === "resolved" ? transaction`state = 'resolved'` : transaction`state != 'resolved'`}`,
+                              id: transaction`id`,
+                              fields: {
+                                  name: { key: transaction`lower(name)` },
+                                  host: {
+                                      key: transaction`lower(concat_ws(' ', host, service))`,
+                                  },
+                                  state: { key: transaction`state` },
+                                  time:
+                                      input.state === "resolved"
+                                          ? {
+                                                key: transaction`resolved_at`,
+                                                type: "timestamp",
+                                                nullable: true,
+                                            }
+                                          : {
+                                                key: transaction`started_at`,
+                                                type: "timestamp",
+                                            },
+                              },
                           },
                           input.sort,
                           input.cursor,

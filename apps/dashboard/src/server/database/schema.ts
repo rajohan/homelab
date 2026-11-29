@@ -101,6 +101,15 @@ export const jobRuns = pgTable(
         uniqueIndex("job_runs_idempotency").on(table.idempotencyKey),
         index("job_runs_queue").on(table.state, table.availableAt, table.priority),
         index("job_runs_action_history").on(table.action, table.id),
+        index("job_runs_sort_label").on(sql`lower(${table.label})`, table.id),
+        index("job_runs_sort_state").on(table.state, table.id),
+        index("job_runs_sort_size").on(table.resourceClass, table.id),
+        index("job_runs_sort_attempt").on(table.attempt, table.id),
+        index("job_runs_sort_created").on(table.createdAt, table.id),
+        index("job_runs_sort_actor").on(
+            sql`lower(CASE WHEN starts_with(${table.requestedBy}, 'human:') THEN 'User: ' || substring(${table.requestedBy} FROM 7) ELSE ${table.requestedBy} END)`,
+            table.id
+        ),
         check(
             "job_runs_state",
             sql`${table.state} in ('queued','running','succeeded','failed','timed_out','cancelled')`

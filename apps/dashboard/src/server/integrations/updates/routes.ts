@@ -286,17 +286,15 @@ export const updatesRouter = trpc.router({
                 );
             const report = await readUpdateReport(operations.client, input.source);
             const stale = staleUpdateReport(report);
-            const matches = (report?.items ?? [])
-                .filter(
-                    (item) =>
-                        (input.category === "all" ||
-                            (input.category === "toolchains") ===
-                                (item.kind === "runtime")) &&
-                        (input.state === "all" || item.status !== "current" || stale) &&
-                        item.name.toLowerCase().includes(input.search.toLowerCase()) &&
-                        (input.sort || !input.after || item.id > input.after)
-                )
-                .toSorted((left, right) => (left.id < right.id ? -1 : 1));
+            const matches = (report?.items ?? []).filter(
+                (item) =>
+                    (input.category === "all" ||
+                        (input.category === "toolchains") ===
+                            (item.kind === "runtime")) &&
+                    (input.state === "all" || item.status !== "current" || stale) &&
+                    item.name.toLowerCase().includes(input.search.toLowerCase()) &&
+                    (input.sort || !input.after || item.id > input.after)
+            );
             const sorted = input.sort
                 ? sortedInventory(
                       matches,
@@ -312,7 +310,11 @@ export const updatesRouter = trpc.router({
                       input.limit
                   )
                 : null;
-            const items = sorted?.items ?? matches.slice(0, input.limit);
+            const items =
+                sorted?.items ??
+                matches
+                    .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+                    .slice(0, input.limit);
             return {
                 items: items.map((item) => {
                     const targets = (operations.updateTargets ?? []).filter(

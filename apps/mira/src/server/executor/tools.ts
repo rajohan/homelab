@@ -35,6 +35,7 @@ import { createMiraQuestionTools, parseMiraProposal } from "../data/proposals";
 import type { MiraClaim } from "../data/queue";
 import { readMiraRecallPolicy } from "../data/recall";
 import { isMiraReportRun, miraReportRunAllowed } from "../data/reportAccess";
+import { miraRunNeedsFollowup } from "../data/runResolution";
 import {
     addTaskProgress,
     listTasks,
@@ -359,7 +360,7 @@ export function createMiraTools(
             name: "mira_runs_list",
             readOnly: true,
             description:
-                "Read owned run history and operator follow-up decisions. Defaults to unresolved failed/interrupted/needs-attention runs. recentlyClosed records operator decisions that supersede older reports or memories about those runs. Closed follow-up does not prove action success or authorize replay. Use includeResolved=true to inspect closed history.",
+                "Read owned run history and operator follow-up decisions. Defaults to runs that need follow-up. An intentionally stopped run only needs review if an action outcome is uncertain. recentlyClosed records operator decisions that supersede older reports or memories about those runs. Closed follow-up does not prove action success or authorize replay. Use includeResolved=true to inspect closed history.",
             inputSchema: object({
                 before: uuid,
                 includeResolved: { type: "boolean" },
@@ -401,7 +402,7 @@ export function createMiraTools(
                     WHERE r.owner=${run.owner} AND c.owner=${run.owner} AND c.deleted_at IS NULL
                     AND (${parsed.before ?? null}::uuid IS NULL OR r.id<${parsed.before ?? null}::uuid)
                     AND (${parsed.includeResolved} OR r.followup_resolution IS NULL)
-                    AND (CASE WHEN ${parsed.state ?? null}::text IS NULL THEN r.state IN ('failed','interrupted','needs_attention') ELSE r.state=${parsed.state ?? null} END)
+                    AND (CASE WHEN ${parsed.state ?? null}::text IS NULL THEN (${miraRunNeedsFollowup(client)}) ELSE r.state=${parsed.state ?? null} END)
                     ORDER BY r.id DESC LIMIT 30`;
                 const recentlyClosed = await client<
                     Record<string, unknown>[]

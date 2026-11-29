@@ -349,6 +349,8 @@ export const miraRuns = pgTable(
         index("mira_runs_queue").on(t.state, t.priority, t.id),
         index("mira_runs_conversation").on(t.conversationId, t.manual),
         index("mira_runs_owner").on(t.owner, t.id),
+        index("mira_runs_owner_created").on(t.owner, t.createdAt, t.id),
+        index("mira_runs_owner_state").on(t.owner, t.state, t.id),
         index("mira_runs_conversation_history").on(t.conversationId, t.id),
         index("mira_runs_conversation_task")
             .on(t.owner, t.conversationId, t.taskId)
