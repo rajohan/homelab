@@ -1,11 +1,12 @@
+import { taskReferenceBatchSize } from "@homelab/contracts/mira";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useState } from "react";
 
+import { api } from "../../api/client";
 import { EditorReferencePreview } from "./EditorReferencePreview";
 import { type EditorReference, editorReferences } from "./editorReferences";
 import { ReferenceSuggestions } from "./ReferenceSuggestions";
-import { taskByNumber } from "./taskByNumber";
 import { useReferenceQuery } from "./useReferenceQuery";
 
 /** Decorate confirmed dashboard references and offer completions in editable Markdown.
@@ -28,14 +29,26 @@ export function DashboardEditorReferences() {
         .toSorted()
         .join(",");
     const settled = useReferenceQuery(key);
-    const tasks = useQueries({
-        queries: settled ? settled.split(",").map((n) => taskByNumber(Number(n))) : [],
+    const tasks = useQuery({
+        queryKey: ["operations", "mira", "task-references", settled],
+        enabled: Boolean(settled),
+        staleTime: 15_000,
+        queryFn: async ({ signal }) => {
+            const ids = settled.split(",").map(Number);
+            const result: number[] = [];
+            for (let i = 0; i < ids.length; i += taskReferenceBatchSize) {
+                const batch = ids.slice(i, i + taskReferenceBatchSize);
+                result.push(
+                    ...(await api.mira.tasks.references.query(batch, { signal }))
+                );
+            }
+            return result;
+        },
     });
-    const valid = tasks
-        .flatMap((q) => (q.data && !q.isError ? [q.data.number] : []))
-        .join(",");
-    const numbers = new Set(valid.split(","));
-    const mentions = refs.filter((r) => r.kind !== "task" || numbers.has(r.value));
+    const numbers = new Set(tasks.isError ? [] : tasks.data);
+    const mentions = refs.filter(
+        (r) => r.kind !== "task" || numbers.has(Number(r.value))
+    );
     useEffect(() => {
         if (typeof Highlight === "undefined" || !globalThis.CSS?.highlights) return;
         const name = "dashboard-reference";

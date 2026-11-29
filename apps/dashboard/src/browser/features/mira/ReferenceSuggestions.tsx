@@ -7,6 +7,7 @@ import {
     type TriggerFn,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { useQuery } from "@tanstack/react-query";
+import { addDays, format } from "date-fns";
 import {
     $getSelection,
     $isRangeSelection,
@@ -47,13 +48,6 @@ const trigger: TriggerFn = (text) => {
     };
 };
 
-const oslo = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Oslo",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-});
-
 const suggestionPosition = {
     ...referenceCardPosition,
     middleware: [
@@ -72,15 +66,13 @@ const suggestionPosition = {
 
 function dateOptions(part: string) {
     if (!part || part.startsWith("#")) return [];
-    const today = oslo.format(new Date());
+    const today = new Date();
     if (part.startsWith("@"))
         return ["Today", "Tomorrow"].map((label, index) => {
-            const d = new Date(today + "T12:00:00Z");
-            d.setUTCDate(d.getUTCDate() + index);
-            const key = d.toISOString().slice(0, 10).split("-").toReversed().join(".");
+            const key = format(addDays(today, index), "dd.MM.yyyy");
             return { key, title: label + " · " + key };
         });
-    const year = Number(today.slice(0, 4));
+    const year = today.getFullYear();
     return [year, year + 1].flatMap((y) => {
         const ref = markdownMentions(part + (/[./]$/.test(part) ? "" : " ") + y)[0];
         if (ref?.kind !== "day" || !isCalendarDay(ref.value)) return [];
@@ -156,11 +148,31 @@ export function ReferenceSuggestions() {
         })
     );
     const visible = options.length > 0 && query !== null;
-    const { floatingStyles, isPositioned } = useFloating({
+    const { floatingStyles, isPositioned, refs, update } = useFloating({
         ...suggestionPosition,
         open: visible,
-        elements: { reference: visible ? root : null, floating: panel },
+        elements: { floating: panel },
     });
+    useLayoutEffect(() => {
+        if (!visible || !root) return;
+        const doc = root.ownerDocument;
+        refs.setPositionReference({
+            contextElement: root,
+            getBoundingClientRect() {
+                const selection = doc.getSelection();
+                if (selection?.rangeCount && root.contains(selection.focusNode))
+                    return selection.getRangeAt(0).getBoundingClientRect();
+                return root.getBoundingClientRect();
+            },
+        });
+        doc.addEventListener("selectionchange", update);
+        root.addEventListener("scroll", update);
+        return () => {
+            doc.removeEventListener("selectionchange", update);
+            root.removeEventListener("scroll", update);
+            refs.setPositionReference(null);
+        };
+    }, [refs, root, update, visible]);
     if (!root) return null;
     return (
         <>

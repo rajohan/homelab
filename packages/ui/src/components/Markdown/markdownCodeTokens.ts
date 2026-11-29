@@ -12,9 +12,17 @@ import {
 } from "lexical";
 import "prismjs/components/prism-bash.js";
 import "prismjs/components/prism-csharp.js";
+import "prismjs/components/prism-diff.js";
 import "prismjs/components/prism-docker.js";
+import "prismjs/components/prism-go.js";
 import "prismjs/components/prism-ini.js";
 import "prismjs/components/prism-json.js";
+import "prismjs/components/prism-markdown.js";
+import "prismjs/components/prism-powershell.js";
+import "prismjs/components/prism-python.js";
+import "prismjs/components/prism-rust.js";
+import "prismjs/components/prism-sql.js";
+import "prismjs/components/prism-typescript.js";
 import "prismjs/components/prism-yaml.js";
 
 import { markdownLanguage } from "./markdownLanguages";

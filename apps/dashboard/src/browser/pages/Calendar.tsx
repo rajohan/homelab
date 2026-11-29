@@ -41,7 +41,7 @@ export function Calendar() {
     const event = eventId ? linked.data : null;
     const [today] = useState(() => new Date());
     let day = linkedDay ? parseISO(linkedDay) : today;
-    if (event)
+    if (!linkedDay && event)
         day = event.allDay
             ? localDay(Date.parse(event.startsAt))
             : new Date(event.startsAt);

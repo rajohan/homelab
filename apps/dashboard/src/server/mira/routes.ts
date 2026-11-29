@@ -24,6 +24,7 @@ import {
     miraStateChangeSchema,
     miraTaskBoardFilterSchema,
     miraTaskInputSchema,
+    miraTaskReferencesSchema,
     miraTaskReviewInputSchema,
     miraTaskRunInputSchema,
     miraTaskUpdateSchema,
@@ -175,6 +176,7 @@ import { reviewTaskRun } from "@homelab/mira/data/taskRecovery";
 import {
     addTaskProgress,
     deleteTask,
+    existingTaskNumbers,
     listBoardTasks,
     readTask,
     saveTask,
@@ -712,6 +714,11 @@ export const miraRouter = trpc.router({
             ),
     }),
     tasks: trpc.router({
+        references: trpc.procedure
+            .input(miraTaskReferencesSchema)
+            .query(({ ctx, input }) =>
+                execute(ctx, (mira) => existingTaskNumbers(mira, input))
+            ),
         prepareDependency: trpc.procedure
             .input(prepareSourceUpdatesSchema)
             .mutation(({ ctx, input }) =>
