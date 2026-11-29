@@ -483,16 +483,53 @@ def save_status(directory, value):
     replace_file(path, encoded(value), read_file(path) if path.exists() else None)
 
 
+def read_journal(directory):
+    canonical(str(directory), directory=True, private=True)
+    intent = json.loads(read_file(directory / "intent.json"))
+    result = json.loads(read_file(directory / "status.json"))
+    if (intent["id"] != directory.name or operation_directory(intent["target"], intent["id"]) != directory or
+            result["id"] != intent["id"] or result["requestHash"] != digest(encoded(intent))):
+        raise Refusal("operation_changed")
+    return intent, result
+
+
+def settle_history(directory):
+    """Release temporary backup space only for a durable, verified success. Keep the journal for replay detection."""
+    try:
+        intent, result = read_journal(directory)
+        backup = directory / "database.dump"
+        if result["state"] == "failed":
+            return (result.get("recovered") is True and
+                    (result["migrationStarted"] is False or result.get("code") == "operator_recovered") and
+                    not os.path.lexists(backup))
+        release = intent["release"]
+        if (result["state"] != "succeeded" or result["phase"] != "complete" or
+                result["migrationStarted"] is not True or result["version"] != release["version"] or
+                result["revision"] != release["revision"]):
+            return False
+        images = {image["app"]: image["reference"] for image in release["images"]}
+        services = intent["target"]["services"]
+        if not services:
+            return False
+        for service in services:
+            observed = result["containers"][service["name"]]
+            if (observed["running"] is not True or observed["health"] != "healthy" or
+                    observed["image"] != images[service["app"]]):
+                return False
+        if os.path.lexists(backup):
+            canonical(str(backup), private=True).unlink()
+        return True
+    except (OSError, Refusal, KeyError, ValueError, TypeError):
+        # Missing or damaged evidence and failed unlinks stay eligible for review or retry.
+        return False
+
+
 def status(target, identity):
     directory = operation_directory(target, identity)
     if not directory.exists():
         return {"state": "absent", "id": identity}
-    canonical(str(directory), directory=True, private=True)
-    intent = json.loads(read_file(directory / "intent.json"))
-    if intent["target"] != target or intent["id"] != identity:
-        raise Refusal("operation_changed")
-    result = json.loads(read_file(directory / "status.json"))
-    if result["id"] != identity or result["requestHash"] != digest(encoded(intent)):
+    intent, result = read_journal(directory)
+    if intent["target"] != target:
         raise Refusal("operation_changed")
     if result["state"] == "running":
         unit = "homelab-release-" + identity.replace("-", "") + ".service"
@@ -517,11 +554,12 @@ def submit(request, source):
         if not time.time() < request["deadline"] <= time.time() + 90:
             raise Refusal("request_expired")
         verify_preflight(target, request["release"], request["expected"])
+        retained = sum(not settle_history(previous) for previous in directory.parent.iterdir())
         if time.time() >= request["deadline"]:
             raise Refusal("request_expired")
         if shutil.disk_usage(target["stateDirectory"]).free < 1024 * 1024 * 1024:
             raise Refusal("backup_space")
-        if len(list(Path(target["stateDirectory"]).iterdir())) >= 100:
+        if retained >= 100:
             raise Refusal("history_limit")
         directory.mkdir(mode=0o700)
         replace_file(directory / "intent.json", encoded(intent))
@@ -743,6 +781,8 @@ def run(directory):
                 except Exception:
                     recovered = False
             phase("failed", state="failed", code=code, recovered=recovered)
+        else:
+            settle_history(directory)
 
 
 def recover(directory, database_restored=False):
