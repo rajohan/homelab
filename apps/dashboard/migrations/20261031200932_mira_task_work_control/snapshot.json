@@ -1,6 +1,6 @@
 {
     "type": "diff",
-    "version": "9",
+    "version": "10",
     "dialect": "postgres",
     "id": "41269de3-d9e7-4f34-b359-855bafd9251d",
     "prevIds": ["f75446a6-5201-462b-98cb-bd8904ae4dd4"],
@@ -175,7 +175,6 @@
                 "where": "\"actor\" = 'human:' || \"owner\" and \"action\" = 'task.run_requested'",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -199,7 +198,6 @@
                 "where": "\"actor\" = 'human:' || \"owner\" and \"action\" in ('task.resume_requested','task.updated','task.progress_added')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -237,7 +235,6 @@
                 "where": "\"actor\" = 'human:' || \"owner\" and \"action\" in ('task.created','task.updated','task.progress_added')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         }

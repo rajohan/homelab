@@ -1,6 +1,6 @@
 {
     "type": "diff",
-    "version": "9",
+    "version": "10",
     "dialect": "postgres",
     "id": "b3d3feab-af2c-43b8-95d3-60d31324ebaf",
     "prevIds": ["9b09d7d8-83a1-41a9-905a-bc72fb04e978"],
@@ -735,7 +735,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -766,7 +765,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -790,7 +788,6 @@
                 "where": "\"state\" IN ('queued','checking','publishing')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },

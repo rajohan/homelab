@@ -1,6 +1,6 @@
 {
     "type": "diff",
-    "version": "9",
+    "version": "10",
     "dialect": "postgres",
     "id": "80d6b472-2050-430c-bec5-85d3b2914f8a",
     "prevIds": ["25fc2cca-4438-4d81-b54e-800b2546d6a8"],
@@ -434,7 +434,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -465,7 +464,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -489,7 +487,6 @@
                 "where": "\"state\" IN ('queued','claimed','completed')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },

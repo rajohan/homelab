@@ -1,6 +1,6 @@
 {
     "type": "diff",
-    "version": "9",
+    "version": "10",
     "dialect": "postgres",
     "id": "9162fb20-4e59-45b4-a7c3-c9aafa35eff9",
     "prevIds": ["1ef644dc-8620-408e-a1fe-7c65a0903dd0"],
@@ -453,7 +453,6 @@
                 "where": "\"operator_reminder_at\" is not null and \"operator_reminded_at\" is null",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -484,7 +483,6 @@
                 "where": "\"mira_reminder_at\" is not null and \"mira_reminder_run_id\" is null",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -508,7 +506,6 @@
                 "where": "\"mira_reminder_run_id\" is not null",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
