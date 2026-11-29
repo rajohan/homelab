@@ -20,6 +20,10 @@ file from GitHub and changes only the validated image reference. The GitHub
 Contents API creates one commit and uses the current blob SHA for concurrency
 control. The updater never stages files from the production workspace.
 
+The publisher uses the host's `python3-yaml` package to locate the image scalar
+at `services.<service>.image` regardless of indentation. Each public service
+file must contain one service with a literal image pin.
+
 Install on main from the reviewed Homelab checkout as root:
 
 ```sh

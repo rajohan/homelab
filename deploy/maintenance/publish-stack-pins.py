@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+import yaml
+
 from stack_publication import PIN_QUEUE, public_pin
 
 
@@ -36,21 +38,50 @@ def read_receipt(receipt):
     return repo, service, public_pin(repo, service, row["previous"]), public_pin(repo, service, row["image"])
 
 
+def field(node, name):
+    if not isinstance(node, yaml.MappingNode) or node.tag != "tag:yaml.org,2002:map":
+        raise ValueError("Expected a public Compose mapping")
+    values = [value for key, value in node.value if key.tag == "tag:yaml.org,2002:str" and key.value == name]
+    if len(values) != 1:
+        raise ValueError(f"Missing or ambiguous public Compose field: {name}")
+    return values[0]
+
+
+def updated_compose(contents, repo, service, previous, candidate):
+    """Replace the literal services.<service>.image pin, preserving the rest of the public file."""
+    try:
+        # Aliases can make one scalar supply multiple fields. The publisher must change just one.
+        if any(isinstance(token, (yaml.AliasToken, yaml.AnchorToken)) for token in yaml.scan(contents)):
+            raise ValueError("Shared public Compose nodes are not supported")
+        services = field(yaml.compose(contents, Loader=yaml.SafeLoader), "services")
+        definition = field(services, service)
+        if len(services.value) != 1:
+            raise ValueError("Expected a single service in the public Compose base")
+        image = field(definition, "image")
+    except (yaml.YAMLError, RecursionError) as error:
+        raise ValueError("Invalid public Compose YAML") from error
+    if not isinstance(image, yaml.ScalarNode) or image.tag != "tag:yaml.org,2002:str":
+        raise ValueError("Expected a literal public image")
+    start, end = image.start_mark.index, image.end_mark.index
+    quote = image.style or ""
+    if quote not in ("", "'", '"') or contents[start:end] != quote + image.value + quote:
+        raise ValueError("Unsupported public image scalar")
+    current = public_pin(repo, service, image.value)
+    if current == candidate:
+        return contents
+    if current != previous:
+        raise ValueError("Public pin was independently changed")
+    return contents[:start] + quote + candidate + quote + contents[end:]
+
+
 def publish(repo, service, previous, candidate):
     path = f"repos/rajohan/{repo}/contents/apps/{service}/compose.yaml"
     source = github(path + "?ref=main")
     if source.get("type") != "file" or source.get("encoding") != "base64" or source["size"] > 4096:
         raise ValueError("Unsupported public base")
     contents = base64.b64decode(source["content"]).decode("utf-8")
-    matches = list(re.finditer(r"(?m)^    image: ([^\s]+)$", contents))
-    if len(matches) != 1 or not contents.startswith(f"services:\n  {service}:\n"):
-        raise ValueError("Ambiguous public service")
-    match = matches[0]
-    current = public_pin(repo, service, match[1])
-    if current != candidate:
-        if current != previous:
-            raise ValueError("Public pin was independently changed")
-        updated = contents[:match.start(1)] + candidate + contents[match.end(1):]
+    updated = updated_compose(contents, repo, service, previous, candidate)
+    if updated != contents:
         # All bytes except this validated image come from the existing public file.
         # The blob SHA makes parallel host/human changes a conflict instead of overwriting them.
         github("-X", "PUT", path, payload={
