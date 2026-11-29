@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/rajohan/homelab/compare/v0.31.2...v0.32.0) (2026-11-29)
+
+
+### Features
+
+* **dashboard:** add shared Markdown editing and fix Proxmox kernel updates ([#308](https://github.com/rajohan/homelab/issues/308)) ([85199ad](https://github.com/rajohan/homelab/commit/85199add4e8138807cdab3a322fe22ceb80ee96e))
+
 ## [0.31.2](https://github.com/rajohan/homelab/compare/v0.31.1...v0.31.2) (2026-11-28)
 
 
