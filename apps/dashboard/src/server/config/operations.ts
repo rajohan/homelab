@@ -208,7 +208,7 @@ export function parseOperationsConfiguration(
             environment.HOMELAB_DASHBOARD_ALERT_EXCLUDED_NAMES ?? '["Watchdog"]'
         ) as unknown
     );
-    const updateSources = v.parse(
+    const updateSources: UpdateSource[] = v.parse(
         v.pipe(
             v.array(
                 v.strictObject({
@@ -264,6 +264,24 @@ export function parseOperationsConfiguration(
         environment.HOMELAB_DASHBOARD_UPDATE_TARGETS,
         environment.HOMELAB_DASHBOARD_UPDATE_TARGETS_FILE
     );
+    const supervisorSources = new Set(
+        updateTargets
+            .filter((target) => target.driver.kind === "home-assistant")
+            .map((target) => target.source)
+    );
+    for (const id of supervisorSources) {
+        if (
+            updateSources.some((source) => source.id === id) ||
+            updateTargets.some(
+                (target) =>
+                    target.source === id && target.driver.kind !== "home-assistant"
+            )
+        )
+            throw new Error(
+                "Home Assistant inventory must have a dedicated worker-owned source"
+            );
+        updateSources.push({ id, label: "Home Assistant", publisher: null });
+    }
     if (
         updateTargets.some(
             (target) => !updateSources.some((source) => source.id === target.source)

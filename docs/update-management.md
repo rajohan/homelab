@@ -137,7 +137,9 @@ continue using inline JSON. Missing files, symlinks, nonregular files, invalid U
 files exceeding 1 MiB and invalid target schemas fail closed without an inline fallback.
 
 Shipping the file does not activate targets implicitly, provision access, enable
-automatic policies or execute updates. Source publisher registration is still required.
+automatic policies or execute updates. Register a publisher for each pushed source.
+The worker registers its Home Assistant source from the selected targets and reads
+the installed components and apps from Supervisor on each inventory refresh.
 SSH keys, tokens and secret values remain separately delivered to the worker only.
 The environment-loader commands are fixed source code; their outputs are never part
 of this file or image. They run on the target only when an approved update executes.
