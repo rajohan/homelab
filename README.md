@@ -1,5 +1,11 @@
 # Homelab
 
+[![Pull request checks](https://github.com/rajohan/homelab/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/rajohan/homelab/actions/workflows/ci.yml?query=event%3Apull_request)
+[![CodeQL on main](https://github.com/rajohan/homelab/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rajohan/homelab/actions/workflows/codeql.yml?query=branch%3Amain)
+[![Latest release](https://img.shields.io/github/v/release/rajohan/homelab)](https://github.com/rajohan/homelab/releases/latest)
+[![Bun runtime](https://img.shields.io/badge/runtime-Bun-black?logo=bun)](.bun-version)
+[![License](https://img.shields.io/github/license/rajohan/homelab)](LICENSE)
+
 A home infrastructure dashboard, independent Auth service and Mira assistant.
 The web app and Windows client share the same React UI and server workflows.
 
