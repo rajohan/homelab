@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.1](https://github.com/rajohan/homelab/compare/v0.32.0...v0.32.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **dashboard:** recover Sentinel D-Bus, publish YAML pins and restore editor previews ([#310](https://github.com/rajohan/homelab/issues/310)) ([5797958](https://github.com/rajohan/homelab/commit/57979581d9d49a520ce1d3cae39fe8eeb09ad715))
+
 ## [0.32.0](https://github.com/rajohan/homelab/compare/v0.31.2...v0.32.0) (2026-11-29)
 
 
