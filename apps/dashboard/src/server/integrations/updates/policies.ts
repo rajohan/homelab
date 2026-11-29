@@ -1,4 +1,5 @@
 import {
+    type UpdateItem,
     type UpdatePolicy,
     type UpdatePolicyGroupInput,
     updatePolicyNeedsChange,
@@ -8,7 +9,56 @@ import type { SQL, TransactionSQL } from "bun";
 import { hostResourceKey } from "../../jobs/resources";
 import { auditOperation } from "../../operations/audit";
 import { OperationFailure } from "../../operations/errors";
+import { maintenanceAddress } from "../maintenance/hosts";
 import { type UpdateTarget, updateTargetRevision } from "./configuration";
+import { readUpdateReport } from "./inventory";
+import { matchesUpdateTarget } from "./selection";
+
+/** Resolve opt-in independently for each installed Home Assistant app.
+ * @param target - Deployment-authorized installer.
+ * @param item - Observation owned by this installer.
+ * @returns The bound policy target, with an immutable app-specific ID for discovered apps.
+ */
+export function policyTargetForItem(
+    target: UpdateTarget,
+    item: UpdateItem
+): UpdateTarget {
+    if (target.driver.kind !== "home-assistant" || target.driver.item !== "ha:addon:*")
+        return target;
+    const key = new Bun.CryptoHasher("sha256")
+        .update(JSON.stringify([target.id, item.id]))
+        .digest("hex");
+    return { ...target, id: `ha-addon:${key.slice(0, 48)}`, label: item.name };
+}
+
+function policyHost(target: UpdateTarget): string {
+    // The installer leases the PVE transport. Host policy switches belong to the guest.
+    return hostResourceKey(maintenanceAddress(target));
+}
+
+async function policyTargets(
+    client: SQL | TransactionSQL,
+    targets: readonly UpdateTarget[]
+): Promise<UpdateTarget[]> {
+    const result: UpdateTarget[] = [];
+    for (const target of targets) {
+        if (
+            target.driver.kind !== "home-assistant" ||
+            target.driver.item !== "ha:addon:*"
+        ) {
+            if (target.driver.kind !== "home-assistant" || target.driver.item !== "ha:os")
+                result.push(target);
+            continue;
+        }
+        const report = await readUpdateReport(client, target.source);
+        if (report?.checkedAt)
+            for (const item of report.items) {
+                if (matchesUpdateTarget(target, item))
+                    result.push(policyTargetForItem(target, item));
+            }
+    }
+    return result;
+}
 
 /**
  * Read policy only for currently configured update targets; new or changed recipes stay off.
@@ -17,6 +67,13 @@ import { type UpdateTarget, updateTargetRevision } from "./configuration";
  * @returns Safe policy summaries without paths, recipes or SSH identities.
  */
 export async function readUpdatePolicies(
+    client: SQL | TransactionSQL,
+    targets: readonly UpdateTarget[]
+): Promise<UpdatePolicy[]> {
+    return policyRows(client, await policyTargets(client, targets));
+}
+
+async function policyRows(
     client: SQL | TransactionSQL,
     targets: readonly UpdateTarget[]
 ): Promise<UpdatePolicy[]> {
@@ -36,7 +93,7 @@ export async function readUpdatePolicies(
         );
         return {
             target: target.id,
-            host: hostResourceKey(target.host),
+            host: policyHost(target),
             revision: updateTargetRevision(target),
             category:
                 target.driver.kind === "native" &&
@@ -59,19 +116,31 @@ export async function readUpdatePolicies(
 /**
  * Save an explicitly confirmed automatic patch/minor policy with concurrent-edit protection.
  * @param client - Dashboard database.
- * @param target - Current deployment-owned update target.
+ * @param targets - Current deployment-owned update targets.
  * @param actor - Verified human operator.
  * @param input - Desired enabled state and last observed version.
  * @returns Completion after the policy and audit entry commit together.
  */
 export async function writeUpdatePolicy(
     client: SQL,
-    target: UpdateTarget,
+    targets: readonly UpdateTarget[],
     actor: string,
-    input: { enabled: boolean; version: number; allowDigest?: boolean | undefined }
+    input: {
+        target: string;
+        enabled: boolean;
+        version: number;
+        allowDigest?: boolean | undefined;
+    }
 ): Promise<void> {
     await client.begin(async (transaction) => {
         await transaction`SELECT pg_advisory_xact_lock(hashtext('dashboard-update-policies'))`;
+        const configured = await policyTargets(transaction, targets);
+        const target = configured.find((entry) => entry.id === input.target);
+        if (!target)
+            throw new OperationFailure(
+                "NOT_FOUND",
+                "The automatic update target is no longer configured or installed."
+            );
         await savePolicy(transaction, target, actor, input);
     });
 }
@@ -129,12 +198,15 @@ export async function writeUpdatePolicyGroup(
     actor: string,
     input: UpdatePolicyGroupInput
 ) {
-    const scope = targets.filter(
-        (target) => input.host === null || hostResourceKey(target.host) === input.host
-    );
     return client.begin(async (transaction) => {
         await transaction`SELECT pg_advisory_xact_lock(hashtext('dashboard-update-policies'))`;
-        const policies = await readUpdatePolicies(transaction, scope);
+        const scope = await policyTargets(
+            transaction,
+            targets.filter(
+                (target) => input.host === null || policyHost(target) === input.host
+            )
+        );
+        const policies = await policyRows(transaction, scope);
         const expected = new Map(input.expected.map((item) => [item.target, item]));
         if (
             scope.length === 0 ||

@@ -28,6 +28,74 @@
         }
     },
     {
+        "id": "ha-core",
+        "label": "Home Assistant Core",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "vmid": 105,
+            "item": "ha:core"
+        }
+    },
+    {
+        "id": "ha-supervisor",
+        "label": "Home Assistant Supervisor",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "vmid": 105,
+            "item": "ha:supervisor"
+        }
+    },
+    {
+        "id": "ha-os",
+        "label": "Home Assistant OS",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "vmid": 105,
+            "item": "ha:os"
+        }
+    },
+    {
+        "id": "ha-addons",
+        "label": "Home Assistant apps",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "vmid": 105,
+            "item": "ha:addon:*"
+        }
+    },
+    {
         "id": "sentinel-apt",
         "label": "Sentinel OS packages",
         "source": "sentinel",

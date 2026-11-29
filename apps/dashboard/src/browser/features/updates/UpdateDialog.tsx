@@ -8,7 +8,20 @@ import { useJobOperation } from "../jobs/useJobOperation";
 import { prepareUpdate } from "./prepareUpdate";
 import { updateVersion } from "./updateVersion";
 
-function installationDescription(kind: UpdateItem["kind"]): string {
+function installationDescription(item: UpdateItem): string {
+    if (item.id === "ha:os")
+        return "The Home Assistant VM will restart to activate the new OS. The dashboard will verify its boot slot, Supervisor and Core.";
+    if (item.id.startsWith("ha:addon:"))
+        return "Supervisor installs its current candidate. The dashboard will recheck the version immediately before installation and verify the result.";
+    if (item.id.startsWith("ha:"))
+        return "Home Assistant services may be interrupted while Supervisor installs this version.";
+    return (
+        ordinaryInstallationDescription(item.kind) +
+        " Services may be interrupted. The host will not restart automatically."
+    );
+}
+
+function ordinaryInstallationDescription(kind: UpdateItem["kind"]): string {
     if (kind === "runtime")
         return "The shared runtime and its default entrypoints will change. Existing version-pinned projects retain their current runtime.";
     if (kind === "container")
@@ -54,10 +67,10 @@ export function UpdateDialog({
             title={`Update ${item.name}?`}
             description={
                 plan
-                    ? `Install ${updateVersion(plan.item, "available")}. ${installationDescription(plan.item.kind)} Services may be interrupted. The host will not restart automatically.${plan.control.change === "major" ? " This is a major upgrade." : ""}`
+                    ? `Install ${updateVersion(plan.item, "available")}. ${installationDescription(plan.item)}${plan.control.change === "major" ? " This is a major upgrade." : ""}`
                     : "Reading current versions before preparing the update."
             }
-            confirmLabel="Update"
+            confirmLabel={item.id === "ha:os" ? "Update and restart VM" : "Update"}
             confirmDisabled={disabled}
             variant={plan?.control.change === "major" ? "danger" : "primary"}
             onClose={onClose}

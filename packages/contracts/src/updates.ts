@@ -88,7 +88,8 @@ export const updateListSchema = v.strictObject({
 export interface UpdateSource {
     readonly id: string;
     readonly label: string;
-    readonly publisher: string;
+    /** Machine account for push reports, or null when the worker collects the source. */
+    readonly publisher: string | null;
 }
 export interface UpdateSourceStatus {
     readonly id: string;
@@ -161,7 +162,7 @@ export const updatePolicyGroupSchema = v.strictObject({
             })
         ),
         v.minLength(1),
-        v.maxLength(100)
+        v.maxLength(612)
     ),
 });
 export type UpdatePolicyGroupInput = v.InferOutput<typeof updatePolicyGroupSchema>;

@@ -12,7 +12,7 @@ import { updateBatchJobs } from "./batch";
 import type { UpdateTarget } from "./configuration";
 import { executeUpdate, type UpdateExecutor } from "./execution";
 import { freshAptObservation, readUpdateReport } from "./inventory";
-import { readUpdatePolicies } from "./policies";
+import { policyTargetForItem, readUpdatePolicies } from "./policies";
 import {
     updateReceiptResourceKeys,
     updateReceiptScope,
@@ -76,25 +76,45 @@ export function updateActionJobs(
                 (entry) =>
                     entry.id === prior?.target &&
                     entry.source === source &&
-                    entry.driver.kind === "apt"
+                    (entry.driver.kind === "apt" ||
+                        entry.driver.kind === "home-assistant")
             );
             if (target && prior?.version)
                 await admitAutomaticUpdates(
                     client,
                     context,
-                    [target],
+                    target.driver.kind === "home-assistant"
+                        ? targets.filter((entry) => entry.source === source)
+                        : [target],
                     [source],
                     installers,
-                    prior.version
+                    target.driver.kind === "home-assistant"
+                        ? "home-assistant"
+                        : prior.version
                 );
         },
     };
+    const haContinuation =
+        continuation && targets.some((target) => target.driver.kind === "home-assistant")
+            ? {
+                  ...continuation,
+                  definition: {
+                      ...continuation.definition,
+                      key: "updates.ha-continue",
+                      label: "Check remaining Home Assistant updates",
+                      description:
+                          "Refresh Supervisor and admit the next component under its own current policy.",
+                  },
+              }
+            : undefined;
     const installers: JobHandler[] = targets.map((target) => ({
         definition: {
             key: `updates.install.${target.id}`,
             label: `Update ${target.label}`,
             description:
-                "Install an explicitly approved version and verify the result without rebooting the host.",
+                target.driver.kind === "home-assistant" && target.driver.item === "ha:os"
+                    ? "Install the approved Home Assistant OS version, restart its VM and verify the active boot slot."
+                    : "Install an explicitly approved version and verify the result without rebooting the host.",
             resourceClass: "interactive",
             capability: "updates:apply",
             resourceKeys: updateReceiptResourceKeys(
@@ -123,7 +143,9 @@ export function updateActionJobs(
             if (!control.allowed || control.revision !== input.revision)
                 throw new Error("Update versions or configuration changed");
             if (input.automatic) {
-                const [policy] = await readUpdatePolicies(client, [target]);
+                const policyKey = policyTargetForItem(target, item).id;
+                const policies = await readUpdatePolicies(client, [target]);
+                const policy = policies.find((entry) => entry.target === policyKey);
                 if (
                     !policy?.enabled ||
                     policy.version !== input.policyVersion ||
@@ -134,19 +156,24 @@ export function updateActionJobs(
             await context.reportProgress(
                 `Preparing the approved update for ${item.name}.`
             );
-            const morePackages =
+            const nextCheck =
+                target.driver.kind === "home-assistant" ? haContinuation : continuation;
+            const hasMore =
                 input.automatic &&
-                target.driver.kind === "apt" &&
+                (target.driver.kind === "apt" ||
+                    target.driver.kind === "home-assistant") &&
                 report.items.some(
                     (other) =>
-                        other.kind === "os" &&
                         other.id !== item.id &&
-                        other.status === "available"
+                        other.status === "available" &&
+                        (target.driver.kind === "home-assistant"
+                            ? other.id !== "ha:os"
+                            : other.kind === "os")
                 );
             const followUp =
-                morePackages && continuation
+                hasMore && nextCheck
                     ? {
-                          definition: continuation.definition,
+                          definition: nextCheck.definition,
                           payload: { source: target.source, parent: context.runId },
                       }
                     : refresh && {
@@ -169,6 +196,7 @@ export function updateActionJobs(
     return [
         ...installers,
         ...(continuation ? [continuation] : []),
+        ...(haContinuation ? [haContinuation] : []),
         ...updateBatchJobs(targets, client, execute, applications, refresh?.definition),
         {
             definition: {

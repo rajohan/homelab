@@ -77,7 +77,7 @@ export const updatesRouter = trpc.router({
                             "TEXT"
                         )})
                         AND captured_at > now() - interval '26 hours' LIMIT 1`;
-                    if (!report)
+                    if (!report && sources.every((source) => source.publisher !== null))
                         throw new OperationFailure(
                             "PRECONDITION_FAILED",
                             "No source has published inventory in the last 26 hours. Refresh a host publisher before checking versions."
@@ -229,17 +229,9 @@ export const updatesRouter = trpc.router({
                 "updates:configure"
             );
             await verifyOperator(ctx, "updates:configure");
-            const target = operations.updateTargets?.find(
-                (item) => item.id === input.target
-            );
-            if (!target)
-                throw new OperationFailure(
-                    "NOT_FOUND",
-                    "This update target is not configured."
-                );
             await writeUpdatePolicy(
                 operations.client,
-                target,
+                operations.updateTargets ?? [],
                 `${principal.kind}:${principal.id}`,
                 input
             );
@@ -255,6 +247,15 @@ export const updatesRouter = trpc.router({
                 (item) => item.id === input.target
             );
             const handler = operations.registry.get(`updates.install.${input.target}`);
+            if (
+                target?.driver.kind === "home-assistant" &&
+                target.driver.item === "ha:os" &&
+                principal.kind !== "human"
+            )
+                throw new OperationFailure(
+                    "FORBIDDEN",
+                    "A verified operator must confirm the Home Assistant VM restart."
+                );
             if (!target || !handler)
                 throw new OperationFailure(
                     "PRECONDITION_FAILED",
@@ -346,7 +347,7 @@ export const updatesRouter = trpc.router({
                     "Update reports require a scoped automation account."
                 );
             const sources = (operations.updateSources ?? []).filter(
-                (source) => source.publisher === principal.id
+                (source) => source.publisher !== null && source.publisher === principal.id
             );
             const source = sources.length === 1 ? sources[0] : undefined;
             if (!source)

@@ -123,6 +123,9 @@ export async function readUpdateBatchPlan(
             )
                 reason =
                     "Update installation is not configured unambiguously for this software.";
+            else if (target.driver.kind === "home-assistant" && item.id === "ha:os")
+                reason =
+                    "Home Assistant OS restarts the VM and requires separate confirmation.";
             else if (control?.change === "major")
                 reason = "Major upgrades require separate confirmation.";
             else if (item.kind === "runtime")
@@ -283,7 +286,8 @@ export function updateBatchJobs(
                     if (
                         !control.allowed ||
                         control.revision !== entry.revision ||
-                        control.change === "major"
+                        control.change === "major" ||
+                        (target.driver.kind === "home-assistant" && item.id === "ha:os")
                     )
                         throw new Error(
                             "An approved update changed; remaining updates were not started"

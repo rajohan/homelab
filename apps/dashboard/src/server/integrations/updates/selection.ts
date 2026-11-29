@@ -26,6 +26,17 @@ export function matchesUpdateTarget(target: UpdateTarget, item: UpdateItem): boo
         case "docker": {
             return item.kind === "container" && item.name === target.driver.name;
         }
+        case "home-assistant": {
+            if (target.driver.item === "ha:addon:*")
+                return (
+                    item.kind === "application" &&
+                    /^ha:addon:[a-z0-9][a-z0-9_-]{0,99}$/.test(item.id)
+                );
+            return (
+                item.id === target.driver.item &&
+                item.kind === (item.id === "ha:os" ? "os" : "application")
+            );
+        }
         case "native": {
             return (
                 item.id === target.driver.item &&
@@ -63,7 +74,10 @@ export function updateControl(
     )
         reason =
             "The reported image channel does not match the configured update target.";
-    else if (item.kind !== "os" && (!report.checkedAt || !item.candidateVerified))
+    else if (
+        (item.kind !== "os" || target.driver.kind === "home-assistant") &&
+        (!report.checkedAt || !item.candidateVerified)
+    )
         reason = "The worker must verify the available version before installation.";
     else if (item.status !== "available" || !item.available)
         reason = "No verified update is available.";

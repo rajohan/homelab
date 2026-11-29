@@ -1,10 +1,13 @@
 import type { UpdateItem } from "@homelab/contracts/updates";
 import * as v from "valibot";
 
+import homeAssistantMaintenance from "../maintenance/home_assistant.py" with { type: "text" };
 import serviceReport from "../maintenance/service_report.py" with { type: "text" };
 import binaryProgram from "./binary.py" with { type: "text" };
 import type { UpdateTarget } from "./configuration";
 import dockerDependenciesProgram from "./docker_dependencies.py" with { type: "text" };
+import homeAssistantProgram from "./home_assistant.py" with { type: "text" };
+import homeAssistantUpdate from "./home_assistant_update.py" with { type: "text" };
 import nativeProgram from "./native.py" with { type: "text" };
 import remoteProgram from "./remote.py" with { type: "text" };
 import stackPublication from "./stack_publication.py" with { type: "text" };
@@ -26,6 +29,13 @@ const program =
     "\n" +
     remoteProgram;
 
+const haProgram = [
+    homeAssistantProgram,
+    homeAssistantMaintenance,
+    homeAssistantUpdate,
+    remoteProgram,
+].join("\n");
+
 const phases = {
     checking: "Checking the installed version and update target.",
     downloading: "Downloading and verifying the approved application release.",
@@ -41,6 +51,12 @@ const phases = {
         "Recreating dependent services against the new namespace, preserving their images and data.",
 } as const;
 const refusals = {
+    ha_candidate_changed:
+        "The Home Assistant guest, component or candidate changed. Refresh the source and review the available version.",
+    ha_update_rejected:
+        "Supervisor rejected the update. Refresh Home Assistant and inspect its job history before trying again.",
+    ha_update_unverified:
+        "The Home Assistant update was sent once. Its exact installed version and health could not be verified. Check the guest before retrying.",
     release_rate_limited:
         "GitHub has temporarily limited release requests. Retry after the limit resets or configure authenticated release access.",
     release_download_failed:
@@ -190,22 +206,28 @@ export const executeUpdate: UpdateExecutor = createUpdateExecutor();
 export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
     return async (target, item, automatic, signal, report) => {
         signal.throwIfAborted();
-        const process = Bun.spawn(updateSshArguments(target), {
-            stdin: new TextEncoder().encode(
-                JSON.stringify({
-                    driver: target.driver,
-                    item,
-                    automatic,
-                    ...(target.driver.kind === "native" && githubToken
-                        ? { githubToken }
-                        : {}),
-                })
+        const process = Bun.spawn(
+            updateSshArguments(
+                target,
+                target.driver.kind === "home-assistant" ? haProgram : program
             ),
-            stdout: "pipe",
-            stderr: "ignore",
-            signal,
-            env: { PATH: "/usr/bin:/bin", LANG: "C", HOME: "/nonexistent" },
-        });
+            {
+                stdin: new TextEncoder().encode(
+                    JSON.stringify({
+                        driver: target.driver,
+                        item,
+                        automatic,
+                        ...(target.driver.kind === "native" && githubToken
+                            ? { githubToken }
+                            : {}),
+                    })
+                ),
+                stdout: "pipe",
+                stderr: "ignore",
+                signal,
+                env: { PATH: "/usr/bin:/bin", LANG: "C", HOME: "/nonexistent" },
+            }
+        );
         let receipt: UpdateReceipt | undefined;
         let recreatedContainers: UpdateReceipt["recreatedContainers"];
         let bytes = 0;

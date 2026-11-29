@@ -4,6 +4,7 @@ import { enqueueJob } from "../../jobs/queue";
 import type { JobDefinition, JobExecution } from "../../jobs/types";
 import { publishNotification } from "../../notifications/publish";
 import { queueUpdateRestarts } from "../maintenance/batch";
+import { maintenanceAddress } from "../maintenance/hosts";
 import type { UpdateTarget } from "./configuration";
 import type { UpdateExecutor, UpdateReceipt } from "./execution";
 import { remapPendingUpdateBatches, type UpdateReceiptScope } from "./receipts";
@@ -108,7 +109,7 @@ async function recordResult(
                 await queueUpdateRestarts(transaction, {
                     runId: context.runId,
                     connection: target.id,
-                    host: target.host,
+                    host: maintenanceAddress(target),
                     ...receipt.restartChanges,
                 });
             }
@@ -171,7 +172,11 @@ export async function applyUpdate(
     signal.throwIfAborted();
     if (
         !(await context.commit(async (transaction) => {
-            if (target.driver.kind !== "apt" || !followUp) return;
+            if (
+                !followUp ||
+                (target.driver.kind !== "apt" && target.driver.kind !== "home-assistant")
+            )
+                return;
             const [run] = await transaction<{ resourceKeys: string[] }[]>`
             SELECT resource_keys AS "resourceKeys" FROM job_runs WHERE id=${context.runId}`;
             if (!run) throw new Error("Update job is unavailable");
