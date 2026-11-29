@@ -43,9 +43,10 @@ configured name and boot ID through Proxmox. The **Restarts** page lists Core,
 Supervisor and each installed app under **Home Assistant**. A separate status
 check reads HAOS's staged version and Supervisor's reboot repair. A disabled
 reboot check can leave the reboot requirement unknown. Component rows show
-restart requests published by Supervisor. Core also tracks integration restart
-requests in its own authenticated API. When only Supervisor is accessible, Core
-shows an unknown requirement unless Supervisor explicitly requests a restart.
+restart requests published by Supervisor. For Core, the local observer also
+reports integration restart requests. Its heartbeat must be at most 150 seconds
+old and match the live boot and Core container process. An unavailable or stale
+heartbeat leaves the Core requirement unknown unless Supervisor requests a restart.
 
 Service batches and post-update jobs act only on explicit service restart requests.
 A host reboot requires an operator action. The worker verifies a new boot ID or

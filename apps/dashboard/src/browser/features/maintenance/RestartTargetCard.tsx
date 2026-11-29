@@ -29,7 +29,7 @@ function incompleteNote(plan: RestartPlan) {
     if (!incompleteRestart(plan)) return null;
     const host = plan.kind === "host";
     if (plan.unit === "ha:core" && plan.observed && plan.required === null)
-        return "Supervisor has no restart request. The Core integration restart flag is unavailable.";
+        return "Supervisor has no restart request. The Core restart measurement is unavailable or out of date.";
     const evidence = host ? plan.fleetEvidence : plan.serviceEvidence;
     if (evidence === "not-installed")
         return `Install needrestart on ${plan.host.label} to report pending services.`;

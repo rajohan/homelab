@@ -63,6 +63,34 @@ def ha_core_ready(driver, deadline):
         return False
 
 
+def _ha_core_requirement(driver, boot, deadline):
+    """Validate a current heartbeat from the Core process that owns the restart latch."""
+    try:
+        output = ha_guest_exec(driver, [
+            "/usr/bin/docker", "exec", "homeassistant", "/bin/cat",
+            "/run/homelab-core-restart.json", "/proc/1/stat",
+        ], min(deadline, time.monotonic() + 5))
+        # Both reads are bound to the same live container. A previous process's file is not evidence.
+        if len(output) > 4096:
+            return None
+        text = output.lstrip()
+        sample, end = json.JSONDecoder().raw_decode(text)
+        proc = text[end:].strip()
+        if not isinstance(sample, dict) or not proc.startswith("1 (") or ")" not in proc:
+            return None
+        fields = proc.rsplit(")", 1)[1].split()
+        if len(fields) < 20 or not fields[19].isdecimal():
+            return None
+        required, stamp = sample.get("required"), sample.get("observedAt")
+        if (not isinstance(required, bool) or type(stamp) not in (float, int)
+                or not math.isfinite(stamp) or not 0 <= time.time() - stamp <= 150
+                or sample.get("instance") != boot + ":" + fields[19]):
+            return None
+        return required
+    except (ValueError, KeyError, OSError, RuntimeError, OverflowError, RecursionError, subprocess.SubprocessError):
+        return None
+
+
 def _ha_components(supervisor):
     apps = supervisor.get("addons")
     if not isinstance(apps, list) or len(apps) > 512:
@@ -117,8 +145,9 @@ def ha_restart_report(driver, deadline):
         invocation, healthy = matches[0] if len(matches) == 1 else (None, False)
         active = "active" if invocation else ("inactive" if state == "stopped" or len(matches) == 1 else None)
         ready = bool(invocation and healthy and (state == "started" if state is not None else True))
-        # Core also latches restart requests from integrations in an authenticated Core-only flag.
-        required = True if unit in requested else (None if unit == "ha:core" else False)
+        required = unit in requested
+        if not required and unit == "ha:core":
+            required = _ha_core_requirement(driver, boot, deadline) if invocation else None
         services.append({"unit": unit, "label": label, "invocationId": invocation, "active": active,
                          "restartable": active == "active", "required": required, "healthy": ready})
     if ha_guest_exec(driver, boot_command, deadline).strip() != boot:
