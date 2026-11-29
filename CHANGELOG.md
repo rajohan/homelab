@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.1](https://github.com/rajohan/homelab/compare/v0.33.0...v0.33.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **dashboard:** speed up history sorting and clarify downtime and chat stops ([#323](https://github.com/rajohan/homelab/issues/323)) ([b12f4cf](https://github.com/rajohan/homelab/commit/b12f4cfbcb1da7845d206309d8c387d19a589ae0))
+
 ## [0.33.0](https://github.com/rajohan/homelab/compare/v0.32.2...v0.33.0) (2026-11-29)
 
 
