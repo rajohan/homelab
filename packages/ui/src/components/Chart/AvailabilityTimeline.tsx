@@ -58,6 +58,25 @@ function timeLabel(ms: number, showDate: boolean) {
     return (showDate ? date + " " : "") + time.slice(0, 5);
 }
 
+function latestDowntimeLabel(
+    interval: { start: number; end: number; missed: number },
+    recentMinutes: string,
+    capturedAt: number
+) {
+    const last = Math.max(
+        recentMinutes.lastIndexOf("0"),
+        interval.missed > 0 ? recentMinutes.lastIndexOf("?") : -1
+    );
+    if (last >= 0) {
+        const at = capturedAt - (recentMinutes.length - 1 - last) * 60_000;
+        if (at >= interval.start && at <= interval.end) return timeLabel(at, true);
+    }
+    // Older buckets contain totals, so only their date range is known to the client.
+    const [start] = formatDateTimeParts(interval.start);
+    const [end] = formatDateTimeParts(interval.end);
+    return start === end ? start : start + " – " + end;
+}
+
 const percent = new Intl.NumberFormat(undefined, {
     style: "percent",
     maximumFractionDigits: 2,
@@ -186,14 +205,6 @@ export function AvailabilityTimeline({
     const inspecting = hovered !== null || selected !== null;
     const lastDown = buckets.findLastIndex((bucket) => bucket.down > 0);
     const downInterval = buckets[lastDown];
-    const detailMinutes =
-        !long && downInterval
-            ? data.slice(lastDown * window.size, (lastDown + 1) * window.size)
-            : "";
-    const latestFailedOffset = Math.max(
-        detailMinutes.lastIndexOf("0"),
-        downInterval?.missed ? detailMinutes.lastIndexOf("?") : -1
-    );
     function focusInterval(i: number) {
         const button = trackRef.current?.elements.item(i);
         if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
@@ -259,7 +270,7 @@ export function AvailabilityTimeline({
                     <fieldset
                         ref={trackRef}
                         aria-label="Inspect status intervals"
-                        className="mt-3 flex h-11 min-w-0"
+                        className="isolate mt-3 flex h-11 min-w-0"
                         onPointerLeave={() => setHovered(null)}
                         onPointerCancel={() => setHovered(null)}
                     >
@@ -281,7 +292,10 @@ export function AvailabilityTimeline({
                                         ? 0
                                         : -1
                                 }
-                                className="group flex h-full min-w-0 flex-1 cursor-pointer touch-pan-y items-center px-[0.5px] select-none focus-visible:outline-none sm:px-px"
+                                className={
+                                    "group flex h-full min-w-0 flex-1 cursor-pointer touch-pan-y items-center px-[0.5px] select-none focus-visible:outline-none sm:px-px" +
+                                    (inspecting && i === index ? " z-10" : "")
+                                }
                                 onFocus={(event) => {
                                     setFocusIndex(i);
                                     if (event.currentTarget.matches(":focus-visible"))
@@ -388,7 +402,7 @@ export function AvailabilityTimeline({
                                 {interval} · {details}
                             </span>
                         ) : (
-                            lastDown !== -1 && (
+                            downInterval && (
                                 <button
                                     type="button"
                                     className="rounded text-accent-300 hover:underline"
@@ -397,15 +411,12 @@ export function AvailabilityTimeline({
                                         setSelected(lastDown);
                                     }}
                                 >
-                                    Latest downtime
-                                    {downInterval &&
-                                        latestFailedOffset !== -1 &&
-                                        " · " +
-                                            timeLabel(
-                                                downInterval.start +
-                                                    latestFailedOffset * 60_000,
-                                                true
-                                            )}
+                                    Latest downtime ·{" "}
+                                    {latestDowntimeLabel(
+                                        downInterval,
+                                        recentMinutes,
+                                        end
+                                    )}
                                 </button>
                             )
                         )}
