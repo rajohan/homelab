@@ -1,6 +1,6 @@
 {
     "type": "diff",
-    "version": "9",
+    "version": "10",
     "dialect": "postgres",
     "id": "6e1ad3d1-f4e2-46f5-b98a-8d7d4dae2562",
     "prevIds": ["4eb02778-551b-4539-bc96-d8940c7ae59f"],
@@ -403,7 +403,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -427,7 +426,6 @@
                 "where": "\"state\" IN ('pending','active')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -451,7 +449,6 @@
                 "where": "\"state\" IN ('pending','active')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },

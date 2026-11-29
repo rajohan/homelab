@@ -12,8 +12,8 @@
         "format:check": "bun fmt --no-config --check",
         "lint": "bun scripts/lint.ts",
         "typecheck": "bun node_modules/typescript/bin/tsc -p tsconfig.browser.json --noEmit && bun node_modules/typescript/bin/tsc -p tsconfig.bun.json --noEmit",
-        "db:check:auth": "bun node_modules/drizzle-kit/bin.cjs check --config apps/auth/drizzle.config.ts",
-        "db:check:dashboard": "bun node_modules/drizzle-kit/bin.cjs check --config apps/dashboard/drizzle.config.ts",
+        "db:check:auth": "bun run --bun drizzle-kit check --config apps/auth/drizzle.config.ts",
+        "db:check:dashboard": "bun run --bun drizzle-kit check --config apps/dashboard/drizzle.config.ts",
         "auth:admin": "bun apps/auth/src/server/cli/admin.ts",
         "dev:services": "bun scripts/dev.ts",
         "skills:sync": "bun scripts/syncSkills.ts"

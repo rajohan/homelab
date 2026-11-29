@@ -18,7 +18,7 @@ Drizzle ORM and Kit are pinned together to `1.0.0-rc.5-5935859`. Schema and revi
 belong to auth. Schema generation does not connect to a database:
 
 ```sh
-bun node_modules/drizzle-kit/bin.cjs generate --config apps/auth/drizzle.config.ts
+bun run --bun drizzle-kit generate --config apps/auth/drizzle.config.ts
 bun run db:check:auth
 ```
 
