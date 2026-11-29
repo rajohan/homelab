@@ -19,15 +19,26 @@ type Range = (typeof ranges)[number]["value"];
 
 const states = {
     up: { label: "Up", mark: "h-7 bg-emerald-400" },
+    minor: { label: "Minor downtime", mark: "h-6 bg-amber-300" },
+    moderate: { label: "Moderate downtime", mark: "h-5 bg-orange-400" },
     down: {
-        label: "Downtime",
-        mark: "h-5 rounded-b-none bg-rose-400",
+        label: "Major downtime",
+        mark: "h-4 rounded-b-none bg-rose-400",
     },
     unknown: {
         label: "No data",
         mark: "h-1.5 bg-primary-400",
     },
 } as const;
+
+function intervalState(up: number, down: number) {
+    if (up + down === 0) return states.unknown;
+    if (down === 0) return states.up;
+    const fraction = down / (up + down);
+    if (fraction < 0.01) return states.minor;
+    if (fraction < 0.1) return states.moderate;
+    return states.down;
+}
 
 const readings = {
     up: { label: "Up", color: "bg-emerald-400" },
@@ -44,7 +55,7 @@ function currentReading(sample: string | undefined, expected: boolean) {
 
 function timeLabel(ms: number, showDate: boolean) {
     const [date, time] = formatDateTimeParts(ms);
-    return (showDate ? date.slice(0, 5) + " " : "") + time.slice(0, 5);
+    return (showDate ? date + " " : "") + time.slice(0, 5);
 }
 
 const percent = new Intl.NumberFormat(undefined, {
@@ -130,8 +141,7 @@ export function AvailabilityTimeline({
         const missed = history.monitorUnavailable ? 0 : Math.max(0, expected - observed);
         const noData = window.size - observed - missed;
         const down = failed + missed;
-        const measuredState = available ? states.up : states.unknown;
-        const state = down ? states.down : measuredState;
+        const state = intervalState(available, down);
         return { start, end, up: available, failed, missed, down, noData, state };
     });
     const totals =
@@ -151,19 +161,16 @@ export function AvailabilityTimeline({
     const index = Math.min(hovered ?? selected ?? buckets.length - 1, buckets.length - 1);
     const active = buckets[index];
     const showDate =
-        range === "week" ||
-        long ||
-        (active &&
-            new Date(active.start).toDateString() !==
-                new Date(active.end).toDateString());
+        range !== "hour" ||
+        new Date(first).toDateString() !== new Date(end).toDateString();
     const interval = active
-        ? timeLabel(active.start, Boolean(showDate)) +
-          (active.end === active.start
-              ? ""
-              : "–" + timeLabel(active.end, Boolean(showDate)))
+        ? timeLabel(active.start, showDate) +
+          (active.end === active.start ? "" : " – " + timeLabel(active.end, showDate))
         : "";
     const details = active
         ? [
+              active.up + active.down > 0 &&
+                  ratio(active.up, active.up + active.down) + " uptime",
               active.up && active.up + " min up",
               active.failed && active.failed + " min down (failed checks)",
               active.missed && active.missed + " min down (missed checks)",
@@ -202,7 +209,7 @@ export function AvailabilityTimeline({
         );
     }
     const axisLabel = (ms: number) =>
-        long ? formatDateTimeParts(ms)[0] : timeLabel(ms, range !== "hour");
+        long ? formatDateTimeParts(ms)[0] : timeLabel(ms, showDate);
     return (
         <section
             aria-label="Availability timeline"
@@ -261,7 +268,7 @@ export function AvailabilityTimeline({
                                 key={i}
                                 type="button"
                                 aria-label={
-                                    timeLabel(bucket.start, range !== "hour") +
+                                    timeLabel(bucket.start, showDate) +
                                     " · " +
                                     bucket.state.label
                                 }
@@ -351,9 +358,12 @@ export function AvailabilityTimeline({
                     </div>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-primary-700 pt-3 text-xs">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-primary-300">
-                            {Object.entries(states).map(([key, state]) => (
+                            {(window.size === 1
+                                ? [states.up, states.down, states.unknown]
+                                : Object.values(states)
+                            ).map((state) => (
                                 <span
-                                    key={key}
+                                    key={state.label}
                                     className="inline-flex items-center gap-1.5"
                                 >
                                     <span
@@ -364,7 +374,9 @@ export function AvailabilityTimeline({
                                             " max-h-2.5"
                                         }
                                     />
-                                    {state.label}
+                                    {window.size === 1 && state === states.down
+                                        ? "Down"
+                                        : state.label}
                                 </span>
                             ))}
                         </div>

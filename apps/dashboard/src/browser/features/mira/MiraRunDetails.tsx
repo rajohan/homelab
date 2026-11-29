@@ -139,13 +139,7 @@ export function MiraRunDetails({
                         key={run.id}
                         run={run}
                         eligible={
-                            !query.isError &&
-                            !query.hasNextPage &&
-                            !["queued", "running"].includes(run.state) &&
-                            (["failed", "interrupted", "needs_attention"].includes(
-                                run.state
-                            ) ||
-                                rows.some((row) => row.state === "unknown"))
+                            !query.isError && !query.hasNextPage && run.needsFollowup
                         }
                     />
                 )}

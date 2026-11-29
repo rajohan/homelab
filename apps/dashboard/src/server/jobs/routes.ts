@@ -14,9 +14,8 @@ import { notifyJobOutcome } from "../notifications/jobOutcome";
 import { auditOperation } from "../operations/audit";
 import { authorizedOperations } from "../operations/authorization";
 import { OperationFailure } from "../operations/errors";
-import { sortedPage } from "../operations/sortedPage";
 import { workerActivity } from "./activity";
-import { enqueueJob, jobSummaryQuery, listJobs, lockQueue } from "./queue";
+import { enqueueJob, listJobs, listSortedJobs, lockQueue } from "./queue";
 import { queueMessage } from "./queueMessage";
 
 export const jobsRouter = trpc.router({
@@ -35,23 +34,14 @@ export const jobsRouter = trpc.router({
         runOperation(async () => {
             const { operations } = authorizedOperations(ctx, "jobs:read");
             if (input.sort) {
-                const page = await sortedPage<JobSummary & { actorLabel: string }>(
+                const page = await listSortedJobs(
                     operations.client,
-                    operations.client`SELECT runs.*, CASE WHEN starts_with("requestedBy", 'human:') THEN 'User: ' || substring("requestedBy" FROM 7) ELSE "requestedBy" END AS "actorLabel" FROM (${jobSummaryQuery(operations.client, input)}) runs`,
-                    {
-                        job: "label",
-                        state: "state",
-                        size: "resourceClass",
-                        attempt: "attempt",
-                        time: "createdAt",
-                        actor: "actorLabel",
-                    },
+                    input,
                     input.sort,
-                    input.cursor,
-                    input.limit
+                    input.cursor
                 );
                 return {
-                    runs: page.items.map(({ actorLabel: _actorLabel, ...run }) => run),
+                    runs: page.items,
                     nextCursor: null,
                     nextSortCursor: page.nextSortCursor,
                 };

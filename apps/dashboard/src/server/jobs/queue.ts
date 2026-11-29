@@ -3,12 +3,14 @@ import type {
     ScheduleConfiguration,
     ScheduleSummary,
 } from "@homelab/contracts/operations";
+import type { TableCursor, TableSort } from "@homelab/contracts/tableSort";
 import type { SQL } from "bun";
 import * as v from "valibot";
 
 import type { Transaction } from "../database/connection";
 import { auditOperation } from "../operations/audit";
 import { OperationFailure } from "../operations/errors";
+import { sortedPage } from "../operations/sortedPage";
 import { queueMessage } from "./queueMessage";
 import { jobFingerprint } from "./registry";
 import { nextScheduleOccurrence } from "./scheduleTime";
@@ -175,9 +177,14 @@ export async function listJobs(
 ): Promise<JobSummary[]> {
     if (filters.completedWithinSeconds !== undefined && before !== undefined)
         throw new Error("Completion activity does not support creation-order cursors");
+    const order =
+        filters.completedWithinSeconds === undefined
+            ? client`id DESC`
+            : client`"finishedAt"::timestamptz DESC, id DESC`;
+    const boundary = before ? client`id < ${before}::uuid` : client`TRUE`;
     return client<
         JobSummary[]
-    >`SELECT * FROM (${jobSummaryQuery(client, filters)}) runs WHERE (${before ?? null}::uuid IS NULL OR id < ${before ?? null}::uuid) ORDER BY CASE WHEN ${filters.completedWithinSeconds ?? null}::int IS NOT NULL THEN "finishedAt"::timestamptz END DESC, id DESC LIMIT ${limit}`;
+    >`SELECT * FROM (${jobSummaryQuery(client, filters)}) runs WHERE ${boundary} ORDER BY ${order} LIMIT ${limit}`;
 }
 
 interface JobFilters {
@@ -187,6 +194,24 @@ interface JobFilters {
     completedWithinSeconds?: number | undefined;
 }
 
+function jobListSource(client: SQL, filters: JobFilters) {
+    const action = filters.action ? client`AND action = ${filters.action}` : client``;
+    const actor = filters.requestedBy
+        ? client`AND requested_by = ${filters.requestedBy}`
+        : client``;
+    const window =
+        filters.completedWithinSeconds === undefined
+            ? client``
+            : client`AND finished_at > now() - ${filters.completedWithinSeconds}::int * interval '1 second'`;
+    let state = client``;
+    if (filters.view === "active") state = client`AND state IN ('queued','running')`;
+    if (filters.view === "recent") state = client`AND state NOT IN ('queued','running')`;
+    return {
+        columns: client`id, action, label, resource_class AS "resourceClass", state, attempt, attempt_limit AS "attemptLimit", requested_by AS "requestedBy", created_at::text AS "createdAt", started_at::text AS "startedAt", finished_at::text AS "finishedAt", ${queueMessage(client)} AS message, cancel_requested AS "cancelRequested"`,
+        fromWhere: client`FROM job_runs WHERE TRUE ${action} ${actor} ${window} ${state}`,
+    };
+}
+
 /**
  * Build the common redacted run projection before choosing a pagination order.
  * @param client - Dashboard state connection.
@@ -194,9 +219,44 @@ interface JobFilters {
  * @returns A lazy, composable query retaining the same filters in every sorted view.
  */
 export function jobSummaryQuery(client: SQL, filters: JobFilters) {
-    return client<
-        JobSummary[]
-    >`SELECT id, action, label, resource_class AS "resourceClass", state, attempt, attempt_limit AS "attemptLimit", requested_by AS "requestedBy", created_at::text AS "createdAt", started_at::text AS "startedAt", finished_at::text AS "finishedAt", ${queueMessage(client)} AS message, cancel_requested AS "cancelRequested" FROM job_runs WHERE (${filters.action ?? null}::text IS NULL OR action = ${filters.action ?? null}) AND (${filters.requestedBy ?? null}::text IS NULL OR requested_by = ${filters.requestedBy ?? null}) AND (${filters.view ?? "all"} = 'all' OR (${filters.view ?? "all"} = 'active' AND state IN ('queued','running')) OR (${filters.view ?? "all"} = 'recent' AND state NOT IN ('queued','running'))) AND (${filters.completedWithinSeconds ?? null}::int IS NULL OR finished_at > now() - ${filters.completedWithinSeconds ?? null}::int * interval '1 second')`;
+    const { columns, fromWhere } = jobListSource(client, filters);
+    return client<JobSummary[]>`SELECT ${columns} ${fromWhere}`;
+}
+
+/**
+ * Read sorted job history with the same filters and redaction as the default order.
+ * @param client - Dashboard database connection.
+ * @param filters - Authorized job filters and validated page size.
+ * @param sort - Selected history column and direction.
+ * @param cursor - Sort boundary from the preceding page.
+ * @returns A page of job summaries and its continuation.
+ */
+export function listSortedJobs(
+    client: SQL,
+    filters: JobFilters & { limit: number },
+    sort: TableSort,
+    cursor?: TableCursor
+) {
+    return sortedPage<JobSummary>(
+        client,
+        {
+            ...jobListSource(client, filters),
+            id: client`id`,
+            fields: {
+                job: { key: client`lower(label)` },
+                state: { key: client`state` },
+                size: { key: client`resource_class` },
+                attempt: { key: client`attempt`, type: "integer" },
+                time: { key: client`created_at`, type: "timestamp" },
+                actor: {
+                    key: client`lower(CASE WHEN starts_with(requested_by, 'human:') THEN 'User: ' || substring(requested_by FROM 7) ELSE requested_by END)`,
+                },
+            },
+        },
+        sort,
+        cursor,
+        filters.limit
+    );
 }
 
 /**
