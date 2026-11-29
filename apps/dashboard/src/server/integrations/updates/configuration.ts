@@ -107,6 +107,7 @@ const driverSchema = v.union([
         kind: v.literal("home-assistant"),
         vmid: v.literal(105),
         guest: v.literal("homeassistant"),
+        tlsServerName: v.optional(v.pipe(v.string(), v.domain())),
         item: v.picklist(["ha:core", "ha:os", "ha:supervisor", "ha:addon:*"]),
     }),
     v.strictObject({ kind: v.literal("apt") }),
@@ -248,6 +249,7 @@ export function parseUpdateTargets(value: string | undefined): UpdateTarget[] {
                 target.identityFile,
                 driver.vmid,
                 driver.guest,
+                driver.tlsServerName,
             ]);
             if (
                 homeAssistantConnection !== undefined &&

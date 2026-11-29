@@ -5,7 +5,7 @@ import { enqueueJob } from "../../jobs/queue";
 import type { JobExecution, JobHandler } from "../../jobs/types";
 import { type UpdateTarget, updateTargetRevision } from "./configuration";
 import { freshAptObservation, readUpdateReport } from "./inventory";
-import { policyTargetForItem, readUpdatePolicies } from "./policies";
+import { readUpdatePolicies } from "./policies";
 import { matchesUpdateTarget, updateControl } from "./selection";
 
 /** Explain whether the current automatic policy permits this exact update.
@@ -41,7 +41,7 @@ export function automaticReason(
  * @param targets - Allowed targets for the entire scan or one APT continuation.
  * @param sourceIds - Sources whose fresh reports belong to this pass.
  * @param installers - Registered, integration-only installation handlers.
- * @param continuingPolicy - Original APT consent version, or a HA continuation that rechecks each component's own policy.
+ * @param continuingPolicy - Original automatic APT policy version for a host continuation.
  */
 export async function admitAutomaticUpdates(
     client: SQL,
@@ -49,7 +49,7 @@ export async function admitAutomaticUpdates(
     targets: readonly UpdateTarget[],
     sourceIds: Iterable<string>,
     installers: readonly JobHandler[],
-    continuingPolicy?: number | "home-assistant"
+    continuingPolicy?: number
 ): Promise<void> {
     const policies = await readUpdatePolicies(client, targets);
     let queued = 0;
@@ -68,7 +68,7 @@ export async function admitAutomaticUpdates(
         for (const item of report.items) {
             if (
                 item.status !== "available" ||
-                (typeof continuingPolicy === "number" && item.kind !== "os")
+                (continuingPolicy !== undefined && item.kind !== "os")
             )
                 continue;
             available++;
@@ -79,14 +79,10 @@ export async function admitAutomaticUpdates(
                 skip(item.name, "no configured installer");
                 continue;
             }
-            const policyTarget = policyTargetForItem(target, item);
-            const policy = policies.find(
-                (candidate) => candidate.target === policyTarget.id
-            );
+            const policy = policies.find((candidate) => candidate.target === target.id);
             const control = updateControl(target, report, item);
             const reason =
-                (typeof continuingPolicy === "number" &&
-                policy?.version !== continuingPolicy
+                (continuingPolicy !== undefined && policy?.version !== continuingPolicy
                     ? "policy changed"
                     : null) ??
                 automaticReason(policy, control) ??
@@ -130,11 +126,11 @@ export async function admitAutomaticUpdates(
                             version: number;
                             configuration: string;
                         }[]
-                    >`SELECT enabled,version,configuration FROM update_policies WHERE target=${policyTarget.id} FOR SHARE`;
+                    >`SELECT enabled,version,configuration FROM update_policies WHERE target=${target.id} FOR SHARE`;
                     if (
                         !currentPolicy?.enabled ||
                         currentPolicy.version !== policy.version ||
-                        currentPolicy.configuration !== updateTargetRevision(policyTarget)
+                        currentPolicy.configuration !== updateTargetRevision(target)
                     ) {
                         skip(item.name, "policy changed");
                         return;

@@ -10,6 +10,18 @@ import { updateTargetRevision } from "./configuration";
 import { staleUpdateReport } from "./inventory";
 
 /**
+ * Identify production Supervisor endpoints that always install the current channel release.
+ * @param target - Configured update adapter.
+ * @returns Whether the operator must explicitly choose Install latest.
+ */
+export function requiresLatestConsent(target: UpdateTarget): boolean {
+    return (
+        target.driver.kind === "home-assistant" &&
+        (target.driver.item === "ha:supervisor" || target.driver.item === "ha:addon:*")
+    );
+}
+
+/**
  * Match software to one explicit update adapter, not merely a reporting host.
  * @param target - Deployment-owned update target.
  * @param item - Source observation being considered.
@@ -116,6 +128,7 @@ export function updateControl(
         target: target.id,
         revision,
         change: updateChange(item),
+        ...(requiresLatestConsent(target) ? { latestOnly: true as const } : {}),
         allowed: reason === null,
         reason,
     };

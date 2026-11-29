@@ -518,7 +518,7 @@ def main():
     if driver["kind"] == "docker":
         installed = docker_update(driver, item, request["automatic"])
     elif driver["kind"] == "home-assistant":
-        installed, restart_receipt = ha_install_update(driver, item, request["automatic"])
+        installed, restart_receipt = ha_install_update(driver, item, request["automatic"], request.get("installLatest", False))
     elif driver["kind"] == "apt":
         installed, restart_receipt = apt_update(item, request["automatic"])
     elif driver["kind"] == "native":

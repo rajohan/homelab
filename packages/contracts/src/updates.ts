@@ -110,6 +110,7 @@ export interface UpdateSourceStatus {
 }
 
 export const updateRequestSchema = v.strictObject({
+    installLatest: v.optional(v.literal(true)),
     target: text(64),
     item: text(200),
     revision: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
@@ -162,7 +163,7 @@ export const updatePolicyGroupSchema = v.strictObject({
             })
         ),
         v.minLength(1),
-        v.maxLength(612)
+        v.maxLength(100)
     ),
 });
 export type UpdatePolicyGroupInput = v.InferOutput<typeof updatePolicyGroupSchema>;
@@ -171,6 +172,7 @@ export interface UpdateControl {
     readonly target: string;
     readonly revision: string;
     readonly change: UpdateChange;
+    readonly latestOnly?: true;
     readonly allowed: boolean;
     readonly reason: string | null;
 }

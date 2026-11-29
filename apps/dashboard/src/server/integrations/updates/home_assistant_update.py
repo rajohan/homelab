@@ -41,7 +41,7 @@ def _ha_runtime_healthy(driver, section, slug, deadline):
     return isinstance(stats.get("memory_usage"), (float, int)) and stats["memory_usage"] > 0
 
 
-def ha_install_update(driver, item, automatic):
+def ha_install_update(driver, item, automatic, install_latest=False):
     """Recheck the approved candidate and verify the result, including activation of an OS slot."""
     deadline = time.monotonic() + 23 * 60
     component, wanted = item["id"], item["available"]
@@ -56,7 +56,9 @@ def ha_install_update(driver, item, automatic):
         section, slug, owner = component[3:], [], component
     else:
         raise UpdateRefusal("ha_candidate_changed")
-    if owner != driver.get("item") or (section == "os" and automatic):
+    latest_only = section in ("apps", "supervisor")
+    if (owner != driver.get("item") or install_latest is not latest_only
+            or (automatic and (latest_only or section == "os"))):
         raise UpdateRefusal("ha_candidate_changed")
 
     def step_deadline():
@@ -86,7 +88,7 @@ def ha_install_update(driver, item, automatic):
         raise UpdateRefusal("ha_candidate_changed")
 
     progress("installing")
-    arguments = [section, "update", *slug] if addon else [section, "update", "--version", wanted]
+    arguments = [section, "update", *slug] if latest_only else [section, "update", "--version", wanted]
     pid = _ha_start_once(driver, arguments, step_deadline())
     progress("verifying")
     reboot_sent = False
@@ -94,11 +96,18 @@ def ha_install_update(driver, item, automatic):
         try:
             ha_validate_guest(driver, step_deadline())
             info = ha_cli(driver, info_args, step_deadline())
+            installed = info.get("version")
+            verified_version = installed == wanted
+            if latest_only and not verified_version:
+                verified_version = (isinstance(installed, str) and
+                                    bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_~-]{0,99}", installed)) and
+                                    installed != item["installed"] and installed == info.get("version_latest") and
+                                    info.get("update_available") is False)
             if section == "os" and info.get("version_pending") == wanted and not reboot_sent:
                 progress("restarting")
                 reboot_sent = True
                 pid = _ha_start_once(driver, ["host", "reboot"], step_deadline())
-            elif info.get("version") == wanted and not info.get("version_pending"):
+            elif verified_version and not info.get("version_pending"):
                 healthy = ha_cli(driver, ["supervisor", "info"], step_deadline()).get("healthy") is True
                 if section == "os":
                     booted = info.get("boot_slots", {}).get(info.get("boot"), {})
@@ -108,7 +117,7 @@ def ha_install_update(driver, item, automatic):
                 if healthy and ha_core_ready(driver, step_deadline()) and (not addon or state == "stopped" or _ha_runtime_healthy(driver, "apps", slug, step_deadline())):
                     after = restart_report()
                     changes = ha_restart_changes(before, after) if before and after else None
-                    return wanted, {
+                    return installed, {
                         "health": "preserved-stopped" if addon and state == "stopped" else "passed",
                         "rebootRequired": after.get("rebootRequired") if after else None,
                         **({"restartChanges": changes} if section != "os" else {}),

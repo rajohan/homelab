@@ -53,11 +53,20 @@ def ha_core_ready(driver, deadline):
         port, ssl = info.get("port"), info.get("ssl")
         if type(port) is not int or not 1 <= port <= 65535 or not isinstance(ssl, bool):
             return False
-        scheme = "https" if ssl else "http"
-        manifest = json.loads(ha_guest_exec(driver, [
-            "/usr/bin/curl", "--noproxy", "*", "--silent", "--fail", "--max-time", "4",
-            "--max-filesize", "32768", f"{scheme}://127.0.0.1:{port}/manifest.json",
-        ], deadline))
+        endpoint = f"http://127.0.0.1:{port}"
+        command = ["/usr/bin/curl", "--disable", "--noproxy", "*", "--silent", "--fail",
+                   "--max-time", "4", "--max-filesize", "32768"]
+        if ssl:
+            hostname = driver.get("tlsServerName", "127.0.0.1")
+            if not isinstance(hostname, str) or len(hostname) > 253 or not all(
+                re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                for label in hostname.split(".")
+            ):
+                return False
+            # Keep traffic inside the verified guest; SNI and certificate checks use Core's configured name.
+            command.extend(["--resolve", f"{hostname}:{port}:127.0.0.1"])
+            endpoint = f"https://{hostname}:{port}"
+        manifest = json.loads(ha_guest_exec(driver, [*command, endpoint + "/manifest.json"], deadline))
         return isinstance(manifest, dict) and isinstance(manifest.get("start_url"), str) and bool(manifest.get("icons"))
     except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError):
         return False

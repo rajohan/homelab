@@ -12,13 +12,13 @@ import { updateBatchJobs } from "./batch";
 import type { UpdateTarget } from "./configuration";
 import { executeUpdate, type UpdateExecutor } from "./execution";
 import { freshAptObservation, readUpdateReport } from "./inventory";
-import { policyTargetForItem, readUpdatePolicies } from "./policies";
+import { readUpdatePolicies } from "./policies";
 import {
     updateReceiptResourceKeys,
     updateReceiptScope,
     verifyUpdateReceiptLeases,
 } from "./receipts";
-import { updateControl } from "./selection";
+import { requiresLatestConsent, updateControl } from "./selection";
 
 const payloadSchema = v.strictObject({
     ...v.omit(updateRequestSchema, ["requestId"]).entries,
@@ -30,6 +30,14 @@ const continuationSchema = v.strictObject({
     source: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
     parent: v.pipe(v.string(), v.uuid()),
 });
+
+function installerDescription(target: UpdateTarget): string {
+    if (requiresLatestConsent(target))
+        return "Install the latest release after individual operator confirmation.";
+    if (target.driver.kind === "home-assistant" && target.driver.item === "ha:os")
+        return "Install the approved Home Assistant OS version, restart its VM and verify the active boot slot.";
+    return "Install an explicitly approved version and verify the result without rebooting the host.";
+}
 
 /**
  * Register separately authorized installers and a policy-gated automatic admission job.
@@ -76,45 +84,24 @@ export function updateActionJobs(
                 (entry) =>
                     entry.id === prior?.target &&
                     entry.source === source &&
-                    (entry.driver.kind === "apt" ||
-                        entry.driver.kind === "home-assistant")
+                    entry.driver.kind === "apt"
             );
             if (target && prior?.version)
                 await admitAutomaticUpdates(
                     client,
                     context,
-                    target.driver.kind === "home-assistant"
-                        ? targets.filter((entry) => entry.source === source)
-                        : [target],
+                    [target],
                     [source],
                     installers,
-                    target.driver.kind === "home-assistant"
-                        ? "home-assistant"
-                        : prior.version
+                    prior.version
                 );
         },
     };
-    const haContinuation =
-        continuation && targets.some((target) => target.driver.kind === "home-assistant")
-            ? {
-                  ...continuation,
-                  definition: {
-                      ...continuation.definition,
-                      key: "updates.ha-continue",
-                      label: "Check remaining Home Assistant updates",
-                      description:
-                          "Refresh Supervisor and admit the next component under its own current policy.",
-                  },
-              }
-            : undefined;
     const installers: JobHandler[] = targets.map((target) => ({
         definition: {
             key: `updates.install.${target.id}`,
             label: `Update ${target.label}`,
-            description:
-                target.driver.kind === "home-assistant" && target.driver.item === "ha:os"
-                    ? "Install the approved Home Assistant OS version, restart its VM and verify the active boot slot."
-                    : "Install an explicitly approved version and verify the result without rebooting the host.",
+            description: installerDescription(target),
             resourceClass: "interactive",
             capability: "updates:apply",
             resourceKeys: updateReceiptResourceKeys(
@@ -130,10 +117,17 @@ export function updateActionJobs(
         execute: async (value, context) => {
             const input = v.parse(payloadSchema, value);
             const [run] = await client<
-                { fresh: boolean }[]
-            >`SELECT created_at >= now() - interval '5 minutes' AS fresh FROM job_runs WHERE id=${context.runId}`;
+                { fresh: boolean; human: boolean }[]
+            >`SELECT created_at >= now() - interval '5 minutes' AS fresh, requested_by LIKE 'human:%' AS human FROM job_runs WHERE id=${context.runId}`;
             if (!run?.fresh || input.target !== target.id)
                 throw new Error("Update authorization expired");
+            if (
+                requiresLatestConsent(target) !== (input.installLatest === true) ||
+                (input.installLatest && (!run.human || input.automatic))
+            )
+                throw new Error(
+                    "Install latest requires individual operator confirmation"
+                );
             const receiptScope = updateReceiptScope(target, targets, applications);
             await verifyUpdateReceiptLeases(client, context.runId, [receiptScope]);
             const report = await readUpdateReport(client, target.source);
@@ -143,9 +137,7 @@ export function updateActionJobs(
             if (!control.allowed || control.revision !== input.revision)
                 throw new Error("Update versions or configuration changed");
             if (input.automatic) {
-                const policyKey = policyTargetForItem(target, item).id;
-                const policies = await readUpdatePolicies(client, [target]);
-                const policy = policies.find((entry) => entry.target === policyKey);
+                const [policy] = await readUpdatePolicies(client, [target]);
                 if (
                     !policy?.enabled ||
                     policy.version !== input.policyVersion ||
@@ -156,36 +148,31 @@ export function updateActionJobs(
             await context.reportProgress(
                 `Preparing the approved update for ${item.name}.`
             );
-            const nextCheck =
-                target.driver.kind === "home-assistant" ? haContinuation : continuation;
-            const hasMore =
+            const morePackages =
                 input.automatic &&
-                (target.driver.kind === "apt" ||
-                    target.driver.kind === "home-assistant") &&
+                target.driver.kind === "apt" &&
                 report.items.some(
                     (other) =>
+                        other.kind === "os" &&
                         other.id !== item.id &&
-                        other.status === "available" &&
-                        (target.driver.kind === "home-assistant"
-                            ? other.id !== "ha:os"
-                            : other.kind === "os")
+                        other.status === "available"
                 );
             const followUp =
-                hasMore && nextCheck
+                morePackages && continuation
                     ? {
-                          definition: nextCheck.definition,
+                          definition: continuation.definition,
                           payload: { source: target.source, parent: context.runId },
                       }
                     : refresh && {
                           definition: refresh.definition,
                           payload: { source: target.source },
                       };
+            const automaticMode = control.change === "digest" ? "digest" : "automatic";
+            const manualMode = input.installLatest ? "latest" : "manual";
             await applyUpdate(
                 target,
                 item,
-                input.automatic && control.change === "digest"
-                    ? "digest"
-                    : input.automatic,
+                input.automatic ? automaticMode : manualMode,
                 context,
                 execute,
                 receiptScope,
@@ -196,7 +183,6 @@ export function updateActionJobs(
     return [
         ...installers,
         ...(continuation ? [continuation] : []),
-        ...(haContinuation ? [haContinuation] : []),
         ...updateBatchJobs(targets, client, execute, applications, refresh?.definition),
         {
             definition: {
@@ -252,6 +238,16 @@ export async function requestUpdate(
     actor: string,
     input: v.InferOutput<typeof updateRequestSchema>
 ): Promise<{ id: string }> {
+    if (requiresLatestConsent(target) !== (input.installLatest === true))
+        throw new OperationFailure(
+            "BAD_REQUEST",
+            "This update requires the matching installation confirmation."
+        );
+    if (input.installLatest && !actor.startsWith("human:"))
+        throw new OperationFailure(
+            "FORBIDDEN",
+            "A verified operator must confirm Install latest."
+        );
     return client.begin(async (transaction) => {
         await lockQueue(transaction);
         const key = `${actor}:update:${input.requestId}`;

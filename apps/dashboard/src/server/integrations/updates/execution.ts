@@ -10,6 +10,7 @@ import homeAssistantProgram from "./home_assistant.py" with { type: "text" };
 import homeAssistantUpdate from "./home_assistant_update.py" with { type: "text" };
 import nativeProgram from "./native.py" with { type: "text" };
 import remoteProgram from "./remote.py" with { type: "text" };
+import { requiresLatestConsent } from "./selection";
 import stackPublication from "./stack_publication.py" with { type: "text" };
 import toolchainProgram from "./toolchain.py" with { type: "text" };
 
@@ -133,10 +134,32 @@ export interface UpdateReceipt {
         installed: string;
     }[];
 }
+export type UpdateInstallMode = "manual" | "automatic" | "digest" | "latest";
+
+/**
+ * Match a worker receipt to the installation mode explicitly authorized for the target.
+ * @param mode - Confirmed installation mode.
+ * @param item - Software observation shown for the request.
+ * @param installed - Version verified by the worker after the installation.
+ * @returns Whether this receipt can be recorded as a successful update.
+ */
+export function acceptsInstalledVersion(
+    mode: UpdateInstallMode,
+    item: UpdateItem,
+    installed: string
+): boolean {
+    if (mode === "latest")
+        return (
+            installed !== item.installed &&
+            /^[A-Za-z0-9][A-Za-z0-9.+_~-]{0,99}$/.test(installed)
+        );
+    return installed === item.available;
+}
+
 export type UpdateExecutor = (
     target: UpdateTarget,
     item: UpdateItem,
-    automatic: boolean | "digest",
+    mode: UpdateInstallMode,
     signal: AbortSignal,
     report: (message: string) => Promise<void>
 ) => Promise<UpdateReceipt>;
@@ -191,7 +214,7 @@ export function updateSshArguments(target: UpdateTarget, source = program): stri
  * Run one approved update through a transient fixed program; never retain raw command output.
  * @param target - Exact deployment target, separate from read-only collection access.
  * @param item - Revalidated version observation and immutable candidate.
- * @param automatic - Whether dependency admission must also reject majors/unknown versions.
+ * @param mode - Operator or policy authorization for the installation.
  * @param signal - Live worker claim, cancellation and deadline.
  * @param report - Fenced, code-owned progress sink.
  * @returns A verified version receipt; a failure may have partially changed the target.
@@ -204,7 +227,9 @@ export const executeUpdate: UpdateExecutor = createUpdateExecutor();
  * @returns The shared executor used by every installation entry point.
  */
 export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
-    return async (target, item, automatic, signal, report) => {
+    return async (target, item, mode, signal, report) => {
+        if (requiresLatestConsent(target) !== (mode === "latest"))
+            throw new Error("The installation mode does not match the update target");
         signal.throwIfAborted();
         const process = Bun.spawn(
             updateSshArguments(
@@ -216,7 +241,8 @@ export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
                     JSON.stringify({
                         driver: target.driver,
                         item,
-                        automatic,
+                        automatic: mode === "digest" ? "digest" : mode === "automatic",
+                        ...(mode === "latest" ? { installLatest: true } : {}),
                         ...(target.driver.kind === "native" && githubToken
                             ? { githubToken }
                             : {}),
@@ -289,7 +315,7 @@ export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
                 (await process.exited) !== 0 ||
                 pending.trim() ||
                 !receipt ||
-                receipt.installed !== item.available
+                !acceptsInstalledVersion(mode, item, receipt.installed)
             )
                 throw new Error("Update execution could not be verified");
             return receipt;

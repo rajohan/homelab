@@ -11,8 +11,6 @@ import { updateVersion } from "./updateVersion";
 function installationDescription(item: UpdateItem): string {
     if (item.id === "ha:os")
         return "The Home Assistant VM will restart to activate the new OS. The dashboard will verify its boot slot, Supervisor and Core.";
-    if (item.id.startsWith("ha:addon:"))
-        return "Supervisor installs its current candidate. The dashboard will recheck the version immediately before installation and verify the result.";
     if (item.id.startsWith("ha:"))
         return "Home Assistant services may be interrupted while Supervisor installs this version.";
     return (
@@ -55,22 +53,36 @@ export function UpdateDialog({
     });
     const operation = useJobOperation(
         (
-            input: { target: string; item: string; revision: string; requestId: string },
+            input: {
+                target: string;
+                item: string;
+                revision: string;
+                requestId: string;
+                installLatest?: true;
+            },
             signal
         ) => api.updates.request.mutate(input, { signal })
     );
     const plan = query.data;
+    let description = "Reading current versions before preparing the update.";
+    let confirmLabel = item.id === "ha:os" ? "Update and restart VM" : "Update";
+    if (plan?.control.latestOnly) {
+        description = `The latest release is currently ${updateVersion(plan.item, "available")}. If a newer release is available when installation starts, Home Assistant can install it, including a major upgrade.`;
+        confirmLabel = "Install latest";
+    } else if (plan) {
+        description = `Install ${updateVersion(plan.item, "available")}. ${installationDescription(plan.item)}${plan.control.change === "major" ? " This is a major upgrade." : ""}`;
+    }
     const disabled =
         query.isPending || query.isFetching || query.isError || !plan?.control.allowed;
     return (
         <ConfirmDialog
-            title={`Update ${item.name}?`}
-            description={
-                plan
-                    ? `Install ${updateVersion(plan.item, "available")}. ${installationDescription(plan.item)}${plan.control.change === "major" ? " This is a major upgrade." : ""}`
-                    : "Reading current versions before preparing the update."
+            title={
+                plan?.control.latestOnly
+                    ? `Install the latest ${item.name} release?`
+                    : `Update ${item.name}?`
             }
-            confirmLabel={item.id === "ha:os" ? "Update and restart VM" : "Update"}
+            description={description}
+            confirmLabel={confirmLabel}
             confirmDisabled={disabled}
             variant={plan?.control.change === "major" ? "danger" : "primary"}
             onClose={onClose}
@@ -81,6 +93,7 @@ export function UpdateDialog({
                     target,
                     item: plan.item.id,
                     revision: plan.control.revision,
+                    ...(plan.control.latestOnly ? { installLatest: true as const } : {}),
                     requestId,
                 });
                 onClose();

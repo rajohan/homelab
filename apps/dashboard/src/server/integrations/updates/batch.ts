@@ -37,7 +37,7 @@ const payloadSchema = v.strictObject({
     requestId: updateBatchRequestSchema.entries.requestId,
     selection: v.optional(updateBatchRequestSchema.entries.revision),
     items: v.pipe(
-        v.array(v.omit(updateRequestSchema, ["requestId"])),
+        v.array(v.omit(updateRequestSchema, ["requestId", "installLatest"])),
         v.minLength(1),
         v.maxLength(maximumBatchItems)
     ),
@@ -126,6 +126,8 @@ export async function readUpdateBatchPlan(
             else if (target.driver.kind === "home-assistant" && item.id === "ha:os")
                 reason =
                     "Home Assistant OS restarts the VM and requires separate confirmation.";
+            else if (control?.latestOnly)
+                reason = "Use Install latest to confirm this component individually.";
             else if (control?.change === "major")
                 reason = "Major upgrades require separate confirmation.";
             else if (item.kind === "runtime")
@@ -287,6 +289,7 @@ export function updateBatchJobs(
                         !control.allowed ||
                         control.revision !== entry.revision ||
                         control.change === "major" ||
+                        control.latestOnly ||
                         (target.driver.kind === "home-assistant" && item.id === "ha:os")
                     )
                         throw new Error(
@@ -301,7 +304,7 @@ export function updateBatchJobs(
                         await applyUpdate(
                             target,
                             item,
-                            false,
+                            "manual",
                             {
                                 ...context,
                                 reportProgress: (message) =>

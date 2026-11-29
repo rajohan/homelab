@@ -1,5 +1,4 @@
 import {
-    type UpdateItem,
     type UpdatePolicy,
     type UpdatePolicyGroupInput,
     updatePolicyNeedsChange,
@@ -11,53 +10,17 @@ import { auditOperation } from "../../operations/audit";
 import { OperationFailure } from "../../operations/errors";
 import { maintenanceAddress } from "../maintenance/hosts";
 import { type UpdateTarget, updateTargetRevision } from "./configuration";
-import { readUpdateReport } from "./inventory";
-import { matchesUpdateTarget } from "./selection";
-
-/** Resolve opt-in independently for each installed Home Assistant app.
- * @param target - Deployment-authorized installer.
- * @param item - Observation owned by this installer.
- * @returns The bound policy target, with an immutable app-specific ID for discovered apps.
- */
-export function policyTargetForItem(
-    target: UpdateTarget,
-    item: UpdateItem
-): UpdateTarget {
-    if (target.driver.kind !== "home-assistant" || target.driver.item !== "ha:addon:*")
-        return target;
-    const key = new Bun.CryptoHasher("sha256")
-        .update(JSON.stringify([target.id, item.id]))
-        .digest("hex");
-    return { ...target, id: `ha-addon:${key.slice(0, 48)}`, label: item.name };
-}
 
 function policyHost(target: UpdateTarget): string {
     // The installer leases the PVE transport. Host policy switches belong to the guest.
     return hostResourceKey(maintenanceAddress(target));
 }
 
-async function policyTargets(
-    client: SQL | TransactionSQL,
-    targets: readonly UpdateTarget[]
-): Promise<UpdateTarget[]> {
-    const result: UpdateTarget[] = [];
-    for (const target of targets) {
-        if (
-            target.driver.kind !== "home-assistant" ||
-            target.driver.item !== "ha:addon:*"
-        ) {
-            if (target.driver.kind !== "home-assistant" || target.driver.item !== "ha:os")
-                result.push(target);
-            continue;
-        }
-        const report = await readUpdateReport(client, target.source);
-        if (report?.checkedAt)
-            for (const item of report.items) {
-                if (matchesUpdateTarget(target, item))
-                    result.push(policyTargetForItem(target, item));
-            }
-    }
-    return result;
+function policyTargets(targets: readonly UpdateTarget[]): UpdateTarget[] {
+    return targets.filter(
+        (target) =>
+            target.driver.kind !== "home-assistant" || target.driver.item === "ha:core"
+    );
 }
 
 /**
@@ -70,7 +33,7 @@ export async function readUpdatePolicies(
     client: SQL | TransactionSQL,
     targets: readonly UpdateTarget[]
 ): Promise<UpdatePolicy[]> {
-    return policyRows(client, await policyTargets(client, targets));
+    return policyRows(client, policyTargets(targets));
 }
 
 async function policyRows(
@@ -134,7 +97,7 @@ export async function writeUpdatePolicy(
 ): Promise<void> {
     await client.begin(async (transaction) => {
         await transaction`SELECT pg_advisory_xact_lock(hashtext('dashboard-update-policies'))`;
-        const configured = await policyTargets(transaction, targets);
+        const configured = policyTargets(targets);
         const target = configured.find((entry) => entry.id === input.target);
         if (!target)
             throw new OperationFailure(
@@ -200,8 +163,7 @@ export async function writeUpdatePolicyGroup(
 ) {
     return client.begin(async (transaction) => {
         await transaction`SELECT pg_advisory_xact_lock(hashtext('dashboard-update-policies'))`;
-        const scope = await policyTargets(
-            transaction,
+        const scope = policyTargets(
             targets.filter(
                 (target) => input.host === null || policyHost(target) === input.host
             )

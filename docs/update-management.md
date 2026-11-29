@@ -18,13 +18,21 @@ through [the host-side publication queue](stack-publication.md).
 
 The worker asks Supervisor for installed and available versions of Core, Supervisor,
 Home Assistant OS and installed apps. **Check updates** also discovers newly
-installed apps. Each app gets its own automatic-update setting, initially off.
-Eligible Core, Supervisor and app updates follow their individual policies.
+installed apps. Core supports a version-specific installation and an optional
+automatic patch/minor policy. To update Supervisor or an app, a verified operator
+selects **Install latest** for that component. The production Supervisor API
+selects the release at execution time, which may include a newly published major.
+The dashboard reports the installed version and excludes these updates from group
+installations and automatic policies.
 
 Install an OS update from its individual software entry and confirm **Update and
 restart VM**. The worker verifies the active OS boot slot and checks Supervisor
 and Core after the VM returns. Group updates and automation do not authorize
 an OS restart. Restarts and Overview use the guest's reported restart requests.
+
+When Core serves HTTPS, set `tlsServerName` on its Home Assistant targets to the
+DNS name on its certificate. The health check connects to loopback inside the
+guest and verifies the certificate for that name using the guest's trust store.
 
 Core can request its own restart after an integration or configuration change.
 Install `deploy/home-assistant/core-restart.yaml` as a Home Assistant package and

@@ -40,6 +40,7 @@
         "driver": {
             "kind": "home-assistant",
             "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
             "vmid": 105,
             "item": "ha:core"
         }
@@ -57,6 +58,7 @@
         "driver": {
             "kind": "home-assistant",
             "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
             "vmid": 105,
             "item": "ha:supervisor"
         }
@@ -74,6 +76,7 @@
         "driver": {
             "kind": "home-assistant",
             "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
             "vmid": 105,
             "item": "ha:os"
         }
@@ -91,6 +94,7 @@
         "driver": {
             "kind": "home-assistant",
             "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
             "vmid": 105,
             "item": "ha:addon:*"
         }
