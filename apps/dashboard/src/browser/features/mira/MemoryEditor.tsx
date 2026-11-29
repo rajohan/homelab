@@ -5,8 +5,8 @@ import {
     ErrorNotice,
     FormField,
     Input,
+    MarkdownField,
     Modal,
-    Textarea,
 } from "@homelab/ui";
 import { useState } from "react";
 
@@ -61,9 +61,10 @@ export function MemoryEditor({
                     />
                 </FormField>
                 <FormField label="What Mira should remember">
-                    <Textarea
+                    <MarkdownField
+                        label="What Mira should remember"
                         value={content}
-                        onChange={(event) => setContent(event.target.value)}
+                        onChange={setContent}
                         maxLength={32_000}
                     />
                 </FormField>

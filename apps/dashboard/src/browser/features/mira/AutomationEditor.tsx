@@ -14,9 +14,9 @@ import {
     Fieldset,
     FormField,
     Input,
+    MarkdownField,
     Modal,
     Select,
-    Textarea,
     TimePicker,
 } from "@homelab/ui";
 import { CalendarClock } from "lucide-react";
@@ -116,12 +116,12 @@ export function AutomationEditor({
                     />
                 </FormField>
                 <FormField label="Instructions">
-                    <Textarea
+                    <MarkdownField
+                        label="Instructions"
                         required
                         maxLength={32_000}
                         value={prompt}
-                        onChange={(event) => setPrompt(event.target.value)}
-                        rows={6}
+                        onChange={setPrompt}
                     />
                 </FormField>
                 <Fieldset legend="Model">

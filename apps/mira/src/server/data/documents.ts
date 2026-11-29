@@ -5,6 +5,7 @@ import type {
     miraReportFilterSchema,
     miraReportInputSchema,
 } from "@homelab/contracts/mira";
+import { markdownPreview } from "@homelab/markdown/preview";
 import type * as v from "valibot";
 
 import {
@@ -31,18 +32,6 @@ export async function listReports(
     return { rows, nextCursor: rows.length === 30 ? rows.at(-1)!.id : null };
 }
 
-const separateBlock = (text: string) => text + " ";
-// Bun.markdown.render passes through decoded inline text. Only block boundaries need spacing.
-const previewBlocks = {
-    heading: separateBlock,
-    paragraph: separateBlock,
-    listItem: separateBlock,
-    code: separateBlock,
-    th: separateBlock,
-    td: separateBlock,
-    html: () => "",
-};
-
 /**
  * Read compact, plain-text report previews while preserving full Markdown for report detail.
  * @param context - Authenticated product context.
@@ -57,10 +46,7 @@ export async function listReportPreviews(
     return {
         nextCursor,
         rows: rows.map(({ markdown, ...report }) => {
-            const text = Bun.markdown
-                .render(markdown, previewBlocks)
-                .replaceAll(/\s+/gu, " ")
-                .trim();
+            const text = markdownPreview(markdown);
             return {
                 ...report,
                 preview: text.length > 360 ? text.slice(0, 359).trimEnd() + "…" : text,

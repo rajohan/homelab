@@ -1,0 +1,402 @@
+@import "prismjs/themes/prism-okaidia.css" layer(base);
+
+.markdown-input {
+    white-space: pre-wrap;
+    min-block-size: min(5.5rem, var(--editor-room, 100dvh));
+    max-block-size: min(8.5rem, var(--editor-room, 100dvh));
+    overscroll-behavior: contain;
+}
+.markdown-input > p {
+    margin-block: 0;
+}
+.markdown-content :is(h1, h2, h3, h4, h5, h6) {
+    font-weight: 650;
+}
+.markdown-content h1 {
+    font-size: 1.4em;
+}
+.markdown-content h2 {
+    font-size: 1.2em;
+}
+.markdown-content ul {
+    list-style: disc;
+    padding-inline-start: 1.4em;
+}
+.markdown-content ol {
+    list-style: decimal;
+    padding-inline-start: 1.4em;
+}
+.markdown-content blockquote {
+    margin: 0.45em 0;
+    border-inline-start: 3px solid var(--homelab-muted);
+    background: var(--color-surface-card);
+    padding: 0.35em 0.8em;
+    color: inherit;
+    font-style: normal;
+    font-weight: inherit;
+    quotes: none;
+}
+.markdown-content blockquote p {
+    margin-block: 0.15em;
+}
+.markdown-content blockquote blockquote {
+    border-color: var(--color-primary-400);
+}
+.markdown-content blockquote p::before,
+.markdown-content blockquote p::after {
+    content: none;
+}
+.markdown-content ul ul {
+    list-style-type: circle;
+}
+.markdown-content ul ul ul {
+    list-style-type: square;
+}
+.markdown-content :is(th, td) > p:only-child {
+    margin: 0;
+}
+.markdown-input li.markdown-list-wrapper {
+    list-style: none;
+}
+.markdown-content hr {
+    margin: 0.85em 0;
+    border: 0;
+    border-top: 1px solid var(--homelab-muted);
+}
+.markdown-content mark {
+    background: #f3ce76;
+    color: #20190e;
+    border-radius: 0.16em;
+    padding-inline: 0.08em;
+}
+.markdown-content sub {
+    vertical-align: sub;
+    font-size: 0.75em;
+    line-height: 0;
+    position: static;
+}
+.markdown-content sup {
+    vertical-align: super;
+    font-size: 0.75em;
+    line-height: 0;
+    position: static;
+}
+.markdown-content :not(pre) > code:not(.markdown-code-block),
+.markdown-content .markdown-inline-code:not(code .markdown-inline-code) {
+    border: 1px solid var(--homelab-line);
+    border-radius: 0.3rem;
+    background: var(--homelab-canvas);
+    color: var(--homelab-link);
+    padding: 0.04em 0.32em;
+    font: 0.9em/1.4 var(--font-mono, monospace);
+    box-decoration-break: clone;
+}
+.markdown-content table {
+    min-width: min(100%, 18rem);
+    border-collapse: collapse;
+    margin-block: 0.35em;
+}
+.markdown-content :is(th, td) {
+    border: 1px solid var(--homelab-line);
+    padding: 0.2em 0.55em;
+}
+.markdown-content th {
+    background: var(--color-surface-card);
+}
+.markdown-content .markdown-code-block {
+    display: block;
+    margin-block: 0.4rem;
+    overflow: hidden;
+    border: 1px solid var(--homelab-line);
+    border-radius: 0.5rem;
+    background: var(--color-surface-card);
+    font-family: var(--font-mono, monospace);
+}
+.markdown-code-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    min-height: 2.2rem;
+    padding: 0.15rem 0.45rem;
+    border-bottom: 1px solid var(--homelab-line);
+    background: var(--homelab-heading);
+    font-family: var(--font-sans, sans-serif);
+    white-space: normal;
+    user-select: none;
+}
+.markdown-code-lines {
+    display: block;
+    white-space: pre;
+    overflow-x: auto;
+    padding: 1rem;
+    min-height: 2.5rem;
+    font: 0.8125rem/1.7 var(--font-mono, monospace);
+    color: #f8f8f2;
+    tab-size: 4;
+}
+.markdown-content :is(.markdown-checklist, .contains-task-list) {
+    list-style: none;
+    padding-inline-start: 0;
+}
+.markdown-content :is(li[role="checkbox"], li.task-list-item) {
+    position: relative;
+    padding-inline-start: 1.6em;
+}
+.markdown-content :is(li[role="checkbox"], li.task-list-item)::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0.1em;
+    top: 0.3em;
+    width: 1em;
+    height: 1em;
+    border-radius: 0.2em;
+    border: 1px solid var(--color-primary-400);
+}
+.markdown-input li[role="checkbox"]::before {
+    cursor: pointer;
+}
+.markdown-content li.task-list-item input[type="checkbox"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+}
+.markdown-content
+    :is(
+        li[aria-checked="true"],
+        li.task-list-item:has(> input:checked, > p:first-child > input:checked)
+    )::before {
+    background: var(--color-accent-400);
+    border-color: var(--color-accent-400);
+}
+.markdown-content
+    :is(
+        li[aria-checked="true"],
+        li.task-list-item:has(> input:checked, > p:first-child > input:checked)
+    )::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0.45em;
+    top: 0.45em;
+    width: 0.3em;
+    height: 0.55em;
+    border: solid var(--color-primary-950);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+}
+
+.markdown-note-definition {
+    border-inline-start: 2px solid var(--homelab-line);
+    padding-inline-start: 0.75rem;
+    margin: 0.45em 0;
+}
+
+.markdown-field-frame .os-scrollbar-handle {
+    cursor: pointer;
+}
+
+.markdown-field-frame .markdown-input::-webkit-scrollbar-thumb {
+    cursor: pointer;
+}
+
+.markdown-input [data-markdown-citation] {
+    color: var(--homelab-link);
+    cursor: pointer;
+}
+
+.markdown-editor {
+    container-type: inline-size;
+}
+.markdown-toolbar {
+    --tool-size: 2.25rem;
+    grid-template-columns: 7rem;
+    grid-auto-columns: minmax(0, var(--tool-size));
+}
+.markdown-toolbar > *,
+.markdown-toolbar .markdown-narrow-menu > div,
+.markdown-toolbar .markdown-wide-menu > div {
+    min-width: 0;
+    width: 100%;
+}
+.markdown-toolbar .markdown-format-control,
+.markdown-toolbar .markdown-extra-control,
+.markdown-toolbar button[aria-haspopup="menu"] {
+    width: 100%;
+    height: var(--tool-size);
+    min-height: var(--tool-size);
+    padding: 0;
+}
+.markdown-toolbar button[aria-pressed="true"] {
+    background: var(--homelab-raised);
+    color: var(--homelab-link);
+}
+.markdown-toolbar .markdown-extra-control,
+.markdown-toolbar .markdown-expanded-control,
+.markdown-toolbar .markdown-wide-menu {
+    display: none;
+}
+.markdown-toolbar .markdown-narrow-menu {
+    display: inline-flex;
+}
+@container (width < 21rem) {
+    .markdown-toolbar {
+        grid-template-columns: 5.75rem;
+        padding-inline-start: 0.5rem;
+    }
+}
+@container (min-width: 29rem) {
+    .markdown-toolbar .markdown-extra-control,
+    .markdown-toolbar .markdown-wide-menu {
+        display: inline-flex;
+    }
+    .markdown-toolbar .markdown-narrow-menu {
+        display: none;
+    }
+}
+@container (min-width: 50rem) {
+    .markdown-toolbar .markdown-expanded-control {
+        display: inline-flex;
+    }
+    .markdown-toolbar .markdown-wide-menu {
+        display: none;
+    }
+}
+@media (pointer: coarse) {
+    .markdown-toolbar {
+        --tool-size: 2.75rem;
+    }
+}
+
+.markdown-content .markdown-image,
+.markdown-editable-image {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: middle;
+    margin: 0;
+}
+.markdown-content .markdown-image:not([width]) {
+    max-height: 18rem;
+}
+.markdown-editable-image {
+    position: relative;
+}
+.markdown-content [data-image-layout="block"] {
+    display: block;
+    max-width: 100%;
+    margin-block: 0.35em;
+}
+.markdown-editable-image[data-image-layout="block"] {
+    width: fit-content;
+}
+.markdown-editable-image:has(img) {
+    line-height: 0;
+}
+.markdown-image-settings {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-end: 0.25rem;
+    line-height: normal;
+}
+.markdown-image-settings button[aria-haspopup] {
+    background: var(--color-surface-card);
+    width: 2rem;
+    height: 2rem;
+    min-height: 2rem;
+    border: 1px solid var(--color-primary-600);
+}
+.markdown-image-handle {
+    position: absolute;
+    width: 1.5rem;
+    height: 1.5rem;
+    touch-action: none;
+    user-select: none;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+}
+.markdown-image-handle::after {
+    content: "";
+    width: 0.65rem;
+    height: 0.65rem;
+    background: var(--color-accent-300);
+    border: 2px solid var(--color-primary-950);
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px var(--color-accent-300);
+}
+.markdown-image-handle[data-corner^="n"] {
+    top: -0.3rem;
+}
+.markdown-image-handle[data-corner^="s"] {
+    bottom: -0.3rem;
+}
+.markdown-image-handle[data-corner$="w"] {
+    left: -0.3rem;
+}
+.markdown-image-handle[data-corner$="e"] {
+    right: -0.3rem;
+}
+.markdown-image-handle:is([data-corner="se"], [data-corner="nw"]) {
+    cursor: nwse-resize;
+}
+.markdown-image-handle:is([data-corner="sw"], [data-corner="ne"]) {
+    cursor: nesw-resize;
+}
+.markdown-editable-image:not(:has(img)) .markdown-image-handle {
+    display: none;
+}
+.markdown-editable-image:is(:hover, :focus-within, [data-resizing]):has(img) {
+    outline: 1px solid var(--color-accent-300);
+}
+.markdown-image-settings {
+    inset-inline-end: 1.15rem;
+}
+@media (hover: hover) {
+    .markdown-editable-image:not(:hover, :focus-within, [data-resizing])
+        :is(.markdown-image-settings, .markdown-image-handle) {
+        opacity: 0;
+    }
+}
+.markdown-input ::highlight(dashboard-reference) {
+    color: var(--homelab-link);
+    text-decoration: underline;
+}
+.markdown-reference-menu {
+    z-index: 85;
+    width: max-content;
+    max-width: min(20rem, calc(100vw - 1rem));
+    max-height: var(--suggestion-room);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.markdown-reference-menu .mentions-menu {
+    overflow-wrap: anywhere;
+    color: var(--color-primary-100);
+    background: var(--color-surface-card);
+    border: 1px solid var(--color-primary-600);
+    border-radius: 0.5rem;
+    padding: 0.25rem;
+    box-shadow: 0 6px 20px #0005;
+    font-size: 0.875rem;
+    line-height: 1.35;
+}
+.markdown-reference-menu .item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem;
+    border-radius: 0.3rem;
+    cursor: pointer;
+}
+.markdown-reference-menu .item svg {
+    flex-shrink: 0;
+    color: var(--color-accent-300);
+}
+.markdown-reference-menu .item:is([aria-selected="true"], :hover) {
+    background: var(--color-primary-700);
+}
+
+.markdown-underlined-strike {
+    text-decoration-line: underline line-through;
+}

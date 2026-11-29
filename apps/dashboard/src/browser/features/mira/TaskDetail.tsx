@@ -1,4 +1,4 @@
-import type { MiraTask } from "@homelab/contracts/mira";
+import { miraProgressMaxLength, type MiraTask } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     Badge,
@@ -12,8 +12,8 @@ import {
     FormField,
     InfiniteScrollTrigger,
     Markdown,
+    MarkdownField,
     Modal,
-    Textarea,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -80,6 +80,10 @@ export function TaskDetail({
         () => api.mira.tasks.addProgress.mutate({ taskId: task.id, text: progress }),
         () => setProgress("")
     );
+    const canAddProgress =
+        !add.isPending &&
+        Boolean(progress.trim()) &&
+        progress.length <= miraProgressMaxLength;
     const remove = useOperation((version: number) =>
         api.mira.tasks.delete.mutate({ id: task.id, version })
     );
@@ -262,23 +266,34 @@ export function TaskDetail({
                                 : query.fetchNextPage())
                         }
                     />
-                    <FormField label="Add progress">
-                        <Textarea
-                            value={progress}
-                            maxLength={4000}
-                            onChange={(event) => setProgress(event.target.value)}
-                        />
-                    </FormField>
-                    {add.error && <ErrorNotice error={add.error} />}
-                    <ActionGroup stretch={false}>
-                        <Button
-                            disabled={!progress.trim()}
-                            busy={add.isPending}
-                            onClick={() => add.mutate(undefined)}
-                        >
-                            Add progress
-                        </Button>
-                    </ActionGroup>
+                    <form
+                        className="space-y-3"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            if (canAddProgress) add.mutate(undefined);
+                        }}
+                    >
+                        <FormField label="Add progress">
+                            <MarkdownField
+                                label="Add progress"
+                                value={progress}
+                                maxLength={miraProgressMaxLength}
+                                required
+                                disabled={add.isPending}
+                                onChange={setProgress}
+                            />
+                        </FormField>
+                        {add.error && <ErrorNotice error={add.error} />}
+                        <ActionGroup stretch={false}>
+                            <Button
+                                type="submit"
+                                disabled={!canAddProgress}
+                                busy={add.isPending}
+                            >
+                                Add progress
+                            </Button>
+                        </ActionGroup>
+                    </form>
                 </DetailSection>
             </div>
         </Modal>

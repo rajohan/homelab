@@ -2,7 +2,14 @@ import type { CalendarRange } from "@homelab/contracts/miraCalendar";
 import { Button, ErrorNotice, LoadingState, Modal, PageHeader } from "@homelab/ui";
 import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { addDays, endOfMonth, startOfMonth, startOfWeek } from "date-fns";
+import {
+    addDays,
+    endOfMonth,
+    format,
+    parseISO,
+    startOfMonth,
+    startOfWeek,
+} from "date-fns";
 import { CalendarDays, Plus } from "lucide-react";
 import { useState } from "react";
 import * as v from "valibot";
@@ -18,7 +25,7 @@ import { CalendarMonth } from "../features/calendar/CalendarMonth";
  * @returns A responsive month view and daily agenda backed by owned appointments.
  */
 export function Calendar() {
-    const { event: eventId } = v.parse(
+    const { event: eventId, day: linkedDay } = v.parse(
         calendarLocation,
         useSearch({ from: "/calendar" })
     );
@@ -29,11 +36,12 @@ export function Calendar() {
             ? ({ signal }) => api.mira.calendar.get.query({ id: eventId }, { signal })
             : skipToken,
     });
-    const [selected, setDay] = useState(() => new Date());
+
     const [creating, setCreating] = useState(false);
     const event = eventId ? linked.data : null;
-    let day = selected;
-    if (event)
+    const [today] = useState(() => new Date());
+    let day = linkedDay ? parseISO(linkedDay) : today;
+    if (!linkedDay && event)
         day = event.allDay
             ? localDay(Date.parse(event.startsAt))
             : new Date(event.startsAt);
@@ -58,12 +66,15 @@ export function Calendar() {
     });
     const events = query.data?.pages.flatMap((page) => page.items) ?? [];
     const select = (date: Date) => {
-        setDay(date);
-        if (eventId) void navigate({ search: {}, resetScroll: false, replace: true });
+        void navigate({
+            search: { day: format(date, "yyyy-MM-dd") },
+            resetScroll: false,
+            replace: true,
+        });
     };
     const move = (date: Date) => {
         const first = startOfMonth(date);
-        setDay(
+        select(
             new Date(
                 first.getFullYear(),
                 first.getMonth(),
@@ -73,8 +84,7 @@ export function Calendar() {
     };
     const closeEvent = () => {
         setCreating(false);
-        setDay(day);
-        if (eventId) void navigate({ search: {}, resetScroll: false, replace: true });
+        if (eventId) select(day);
     };
     return (
         <div className="@container/calendar flex min-w-0 flex-col gap-3">
@@ -113,7 +123,10 @@ export function Calendar() {
                     day={day}
                     events={eventsOnDay(events, day)}
                     onSelect={(item) =>
-                        void navigate({ search: { event: item.id }, resetScroll: false })
+                        void navigate({
+                            search: { event: item.id, day: format(day, "yyyy-MM-dd") },
+                            resetScroll: false,
+                        })
                     }
                     ready={query.isSuccess && !query.hasNextPage}
                 />

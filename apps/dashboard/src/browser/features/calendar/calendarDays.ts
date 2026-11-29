@@ -1,4 +1,5 @@
 import type { CalendarEvent } from "@homelab/contracts/miraCalendar";
+import { isSameDay } from "date-fns";
 
 /** Convert a calendar date to its floating all-day storage instant.
  * @param date - Day in the viewer's local calendar.
@@ -37,4 +38,24 @@ export function eventsOnDay(events: readonly CalendarEvent[], day: Date) {
                 a.startsAt.localeCompare(b.startsAt) ||
                 a.title.localeCompare(b.title)
         );
+}
+
+const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const dateTime = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+});
+
+/** Format an appointment consistently in the calendar and linked date previews.
+ * @param event - Owned appointment, including all-day and overnight intervals.
+ * @returns The display interval in the viewer's time zone.
+ */
+export function calendarEventTime(event: CalendarEvent) {
+    if (event.allDay) return "All day";
+    const start = new Date(event.startsAt),
+        end = new Date(event.endsAt);
+    const clock = isSameDay(start, end) ? time : dateTime;
+    return clock.format(start) + " – " + clock.format(end);
 }

@@ -3,8 +3,8 @@ import {
     ConfirmDialog,
     ErrorNotice,
     FormField,
+    MarkdownField,
     Switch,
-    Textarea,
 } from "@homelab/ui";
 import { useRef, useState } from "react";
 
@@ -102,9 +102,10 @@ export function TaskRunDialog({
                 label="Additional instructions"
                 description="Optional scope or priority for this run."
             >
-                <Textarea
+                <MarkdownField
+                    label="Additional instructions"
                     value={instructions}
-                    onChange={(event) => setInstructions(event.target.value)}
+                    onChange={setInstructions}
                     maxLength={4000}
                     disabled={submitted}
                 />

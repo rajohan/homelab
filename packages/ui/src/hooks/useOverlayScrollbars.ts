@@ -1,6 +1,7 @@
 import { OverlayScrollbars } from "overlayscrollbars";
 import { type RefObject, useEffect } from "react";
 
+import { usesNativeTouchScroll } from "../lib/usesNativeTouchScroll";
 import { useMediaQuery } from "./useMediaQuery";
 
 /** Overlay a draggable thumb on the existing scrollport so full-width rows can paint underneath.
@@ -28,10 +29,7 @@ export function useOverlayScrollbars(
             {
                 overflow: { x: viewport ? "scroll" : "hidden", y: "scroll" },
                 // Let iOS WebKit paint the thumb in sync with momentum scrolling.
-                showNativeOverlaidScrollbars: CSS.supports(
-                    "-webkit-touch-callout",
-                    "none"
-                ),
+                showNativeOverlaidScrollbars: usesNativeTouchScroll(),
                 scrollbars: { theme: "os-theme-homelab", clickScroll: "instant" },
             }
         );

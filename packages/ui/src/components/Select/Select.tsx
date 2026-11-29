@@ -25,9 +25,13 @@ export function Select<T extends string>({
     disabled,
     icon: Icon,
     compact = false,
+    disclosure = false,
+    className,
 }: {
+    readonly className?: string;
     readonly icon?: LucideIcon;
     readonly compact?: boolean;
+    readonly disclosure?: boolean;
     readonly label?: string;
     readonly options: readonly SelectOption<T>[];
     readonly value: T;
@@ -54,7 +58,8 @@ export function Select<T extends string>({
                                   "min-w-0 max-w-full border border-primary-700 bg-primary-900 px-2.5 text-xs data-open:border-accent-400",
                           })
                         : inputStyles,
-                    "flex items-center justify-between gap-3 text-left"
+                    "group flex items-center justify-between gap-3 text-left",
+                    className
                 )}
             >
                 {Icon && (
@@ -67,11 +72,14 @@ export function Select<T extends string>({
                 <span className="min-w-0 flex-1 truncate">
                     {options.find((option) => option.value === value)?.label}
                 </span>
-                {Icon ? (
+                {Icon || disclosure ? (
                     <ChevronDown
                         size={14}
                         aria-hidden="true"
-                        className="shrink-0 text-primary-400"
+                        className={cn(
+                            "shrink-0 text-primary-400",
+                            disclosure && "group-aria-expanded:rotate-180"
+                        )}
                     />
                 ) : (
                     <ChevronsUpDown

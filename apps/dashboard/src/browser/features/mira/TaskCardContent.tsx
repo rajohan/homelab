@@ -1,4 +1,5 @@
 import type { MiraTask } from "@homelab/contracts/mira";
+import { markdownPreview } from "@homelab/markdown/preview";
 import { Badge, formatDateTime } from "@homelab/ui";
 import { Bot, CalendarDays, GripVertical, UserRound } from "lucide-react";
 
@@ -9,6 +10,7 @@ import { taskPriorityTone } from "./taskPresentation";
  * @returns A compact card body with priority, labels, assignment and due date.
  */
 export function TaskCardContent({ task }: { readonly task: MiraTask }) {
+    const preview = markdownPreview(task.description);
     const AssigneeIcon = task.assignee === "mira" ? Bot : UserRound;
     const completed = task.status === "done" && task.completedAt;
     const timestamp = completed || task.updatedAt;
@@ -27,9 +29,9 @@ export function TaskCardContent({ task }: { readonly task: MiraTask }) {
                     className="pointer-events-none shrink-0 text-primary-400"
                 />
             </div>
-            {task.description && (
+            {preview && (
                 <p className="line-clamp-2 text-xs leading-5 wrap-anywhere text-primary-400">
-                    {task.description}
+                    {preview}
                 </p>
             )}
             <div className="flex flex-wrap items-center gap-1.5">

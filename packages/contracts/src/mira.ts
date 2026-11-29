@@ -56,6 +56,12 @@ export const miraHistoryReadSchema = v.strictObject({
     ),
 });
 export const miraTaskStates = ["todo", "in_progress", "blocked", "done"] as const;
+export const taskReferenceBatchSize = 100;
+export const miraTaskReferencesSchema = v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(9_999_999_999))),
+    v.minLength(1),
+    v.maxLength(taskReferenceBatchSize)
+);
 export const miraTaskInputSchema = v.strictObject({
     title,
     autoStart: v.optional(v.boolean()),
@@ -125,9 +131,10 @@ export const miraConversationReadSchema = v.strictObject({
     id: idSchema,
     before: v.optional(idSchema),
 });
+export const miraProgressMaxLength = 4000;
 export const miraProgressInputSchema = v.strictObject({
     taskId: idSchema,
-    text: v.pipe(text(4000), v.minLength(1)),
+    text: v.pipe(text(miraProgressMaxLength), v.minLength(1)),
 });
 export const miraReportInputSchema = v.strictObject({
     title,

@@ -36,6 +36,20 @@ function matchingTasks(
         AND (${input.assignee ?? null}::text IS NULL OR assignee = ${input.assignee ?? null})`;
 }
 
+/** Find live task references in a bounded batch without loading task contents.
+ * @param context - Authenticated task owner and database connection.
+ * @param numbers - Validated public task numbers from a Markdown field.
+ * @returns Only the requested numbers belonging to this owner's live tasks.
+ */
+export async function existingTaskNumbers(context: MiraContext, numbers: number[]) {
+    const sql = context.client;
+    const rows = await sql<{ number: number }[]>`
+        SELECT task_number AS number FROM mira_tasks
+        WHERE owner = ${context.owner} AND deleted_at IS NULL
+            AND task_number = ANY(${sql.array(numbers, "BIGINT")})`;
+    return rows.map((row) => row.number);
+}
+
 /**
  * Read one exact owned task without scanning or depending on board pagination.
  * @param context - Authenticated operator or run-scoped actor.

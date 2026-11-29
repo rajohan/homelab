@@ -22,6 +22,7 @@
         "noImplicitOverride": true,
         "erasableSyntaxOnly": true,
         "paths": {
+            "@homelab/markdown/*": ["./packages/markdown/src/*.ts"],
             "@homelab/mira/*": ["./apps/mira/src/server/*.ts"],
             "@homelab/contracts": ["./packages/contracts/src/index.ts"],
             "@homelab/contracts/*": ["./packages/contracts/src/*.ts"],

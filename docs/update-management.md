@@ -279,8 +279,12 @@ the existing Compose environment behavior is unchanged.
 
 Installed and repository candidate versions are checked again on the target. APT
 resolves dependencies; removals, downgrades and changes to held packages are refused.
-Automatic plans additionally reject new/unknown/major dependency changes. Exact
-planned versions are passed to APT, existing conffiles are retained and no autoremove,
+Automatic plans require review for new dependencies, unknown version changes and
+major upgrades. An installed Proxmox kernel series can pull its next signed image
+from the same trusted Proxmox repository when the metapackage depends on that
+exact image and the previous signed image is installed. APT keeps the new image
+marked as a dependency. Exact planned versions are passed to APT, existing
+conffiles are retained and no autoremove,
 distribution upgrade or reboot is performed. A reboot-required flag produces a
 notification, not a host restart. Docker/native updates retain the host's observed
 restart flag but do not emit an OS-restart notification for an unrelated application

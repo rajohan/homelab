@@ -28,7 +28,25 @@ export function CopyTextButton({
         outcome?.text === text ? (outcome.copied ? "copied" : "unavailable") : "idle";
     async function copy(): Promise<void> {
         try {
-            await navigator.clipboard.writeText(text);
+            if (navigator.clipboard) await navigator.clipboard.writeText(text);
+            else {
+                // LAN previews can run on HTTP. Use the native copy event under the same user gesture.
+                let written = false;
+                const onCopy = (event: ClipboardEvent) => {
+                    if (!event.clipboardData) return;
+                    event.clipboardData.setData("text/plain", text);
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    written = true;
+                };
+                document.addEventListener("copy", onCopy, true);
+                try {
+                    document.execCommand("copy");
+                } finally {
+                    document.removeEventListener("copy", onCopy, true);
+                }
+                if (!written) throw new Error("Clipboard unavailable");
+            }
             setOutcome({ text, copied: true });
         } catch {
             setOutcome({ text, copied: false });

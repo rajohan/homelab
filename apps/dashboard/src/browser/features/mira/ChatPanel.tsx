@@ -308,82 +308,90 @@ export function ChatPanel({
                         <ErrorNotice error={error} />
                     </div>
                 )}
-                <ChatTranscript
-                    key={`transcript:${id}`}
-                    messages={messages}
-                    onReadAloud={
-                        conversation.archivedAt
-                            ? undefined
-                            : (message) => voice.read(message)
-                    }
-                    readingId={voiceState.readingId}
-                    continuation={{
-                        hasMore: history.data ? history.hasNextPage : !!latest.nextCursor,
-                        loading: history.isFetching,
-                        error: history.error ?? undefined,
-                        onLoadMore: () => {
-                            if (history.isError) void history.refetch();
-                            else {
-                                setExpanded(true);
-                                if (history.data) void history.fetchNextPage();
-                            }
-                        },
-                    }}
-                    activity={
-                        run ? (
-                            <LiveChatActivity key={run.id} run={run} display={display} />
-                        ) : null
-                    }
-                />
-                <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
-                    <div hidden={Boolean(openBrowser)}>
-                        <BrowserAccessPanel
-                            run={run}
-                            query={browserQuery}
-                            onView={setViewingBrowser}
-                        />
-                    </div>
-                    <ComputerAccessPanel
-                        run={run}
-                        waiting={
-                            run?.state === "running" &&
-                            !run.cancelRequested &&
-                            (latest.tools ?? []).some(
-                                (tool) =>
-                                    tool.tool === "mira_computer_wait" &&
-                                    tool.state === "running"
-                            )
+                <div className="flex min-h-0 flex-1 flex-col overflow-clip">
+                    <ChatTranscript
+                        key={`transcript:${id}`}
+                        messages={messages}
+                        onReadAloud={
+                            conversation.archivedAt
+                                ? undefined
+                                : (message) => voice.read(message)
                         }
-                        onManage={() => setDialog("computer")}
-                    />
-                    <ProposedChanges key={`proposals:${id}`} conversationId={id} />
-                </div>
-                {!conversation.archivedAt && (
-                    <ChatComposer
-                        voice={voice}
-                        transcript={
-                            voiceState.microphone && !voiceState.paused
-                                ? voiceState.transcript
-                                : ""
-                        }
-                        text={text}
-                        onText={setText}
-                        attachments={attachments}
-                        onAttachments={setAttachments}
-                        uploading={uploading}
-                        onUploading={setUploading}
-                        sending={send.isPending}
-                        active={Boolean(active)}
-                        steerable={run?.manual === true && !run.automationId}
-                        stopping={run?.cancelRequested ?? false}
-                        stopPending={cancel.isPending}
-                        onStop={() => {
-                            if (run) cancel.mutate(run.id);
+                        readingId={voiceState.readingId}
+                        continuation={{
+                            hasMore: history.data
+                                ? history.hasNextPage
+                                : !!latest.nextCursor,
+                            loading: history.isFetching,
+                            error: history.error ?? undefined,
+                            onLoadMore: () => {
+                                if (history.isError) void history.refetch();
+                                else {
+                                    setExpanded(true);
+                                    if (history.data) void history.fetchNextPage();
+                                }
+                            },
                         }}
-                        onSend={() => send.mutate(undefined)}
-                        onBrowse={() => setSelectingFile(true)}
+                        activity={
+                            run ? (
+                                <LiveChatActivity
+                                    key={run.id}
+                                    run={run}
+                                    display={display}
+                                />
+                            ) : null
+                        }
                     />
-                )}
+                    <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
+                        <div hidden={Boolean(openBrowser)}>
+                            <BrowserAccessPanel
+                                run={run}
+                                query={browserQuery}
+                                onView={setViewingBrowser}
+                            />
+                        </div>
+                        <ComputerAccessPanel
+                            run={run}
+                            waiting={
+                                run?.state === "running" &&
+                                !run.cancelRequested &&
+                                (latest.tools ?? []).some(
+                                    (tool) =>
+                                        tool.tool === "mira_computer_wait" &&
+                                        tool.state === "running"
+                                )
+                            }
+                            onManage={() => setDialog("computer")}
+                        />
+                        <ProposedChanges key={`proposals:${id}`} conversationId={id} />
+                    </div>
+                    {!conversation.archivedAt && (
+                        <ChatComposer
+                            voice={voice}
+                            transcript={
+                                voiceState.microphone && !voiceState.paused
+                                    ? voiceState.transcript
+                                    : ""
+                            }
+                            text={text}
+                            onText={setText}
+                            attachments={attachments}
+                            onAttachments={setAttachments}
+                            uploading={uploading}
+                            onUploading={setUploading}
+                            sending={send.isPending}
+                            active={Boolean(active)}
+                            steerable={run?.manual === true && !run.automationId}
+                            stopping={run?.cancelRequested ?? false}
+                            stopPending={cancel.isPending}
+                            onStop={() => {
+                                if (run) cancel.mutate(run.id);
+                            }}
+                            onSend={() => send.mutate(undefined)}
+                            onBrowse={() => setSelectingFile(true)}
+                        />
+                    )}
+                </div>
                 {selectingFile && (
                     <FileLibrary
                         onClose={() => setSelectingFile(false)}

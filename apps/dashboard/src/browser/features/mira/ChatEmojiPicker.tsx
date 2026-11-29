@@ -1,6 +1,6 @@
 import { LoadingState, Popover } from "@homelab/ui";
 import { Smile } from "lucide-react";
-import { lazy, type RefObject, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 
 const Picker = lazy(() => import("emoji-picker-react"));
 
@@ -8,15 +8,12 @@ const Picker = lazy(() => import("emoji-picker-react"));
  * @returns An anchored picker shared by web and Windows chat.
  */
 export function ChatEmojiPicker({
-    field,
-    onText,
+    onInsert,
     disabled,
 }: {
-    readonly field: RefObject<HTMLTextAreaElement | null>;
-    readonly onText: (value: string) => void;
+    readonly onInsert: (value: string) => void;
     readonly disabled: boolean;
 }) {
-    const [tooLong, setTooLong] = useState(false);
     return (
         <Popover
             label="Insert emoji"
@@ -37,34 +34,10 @@ export function ChatEmojiPicker({
                         previewConfig={{ showPreview: false }}
                         autoFocusSearch={globalThis.matchMedia("(pointer: fine)").matches}
                         onEmojiClick={({ emoji }) => {
-                            const input = field.current;
-                            if (!input || input.disabled) return;
-                            if (
-                                input.value.length -
-                                    (input.selectionEnd - input.selectionStart) +
-                                    emoji.length >
-                                input.maxLength
-                            ) {
-                                setTooLong(true);
-                                return;
-                            }
-                            setTooLong(false);
-                            input.setRangeText(
-                                emoji,
-                                input.selectionStart,
-                                input.selectionEnd,
-                                "end"
-                            );
-                            onText(input.value);
                             close();
-                            input.focus({ preventScroll: true });
+                            onInsert(emoji);
                         }}
                     />
-                    {tooLong && (
-                        <output className="px-3 py-2 text-sm text-primary-100">
-                            This emoji exceeds the message length limit.
-                        </output>
-                    )}
                 </Suspense>
             )}
         </Popover>
