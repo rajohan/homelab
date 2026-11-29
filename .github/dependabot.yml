@@ -14,6 +14,10 @@ updates:
       commit-message:
           prefix: chore(deps)
       groups:
+          drizzle:
+              patterns:
+                  - "drizzle-kit"
+                  - "drizzle-orm"
           application-major:
               patterns:
                   - "*"
