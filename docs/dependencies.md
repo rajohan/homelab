@@ -38,9 +38,9 @@ remove the override when typography accepts a fixed parser. The application buil
 
 Audit packages already on alpha, beta or RC channels separately from `latest`. Compare the maintained upstream channel, release notes and publication dates; a commit-suffixed prerelease can sort above a newer official RC in SemVer. Do not move stable dependencies onto experimental channels just to maximize version numbers.
 
-Drizzle ORM and Kit are kept together at the official `1.0.0-rc.5` release published on 2026-10-21, replacing the older `1.0.0-rc.5-5935859` development build. Its `latest` npm tag still points to the older 0.x stable line, so updating only `latest` misses this RC. Validate migration metadata and review migration behavior when changing these pins. The RC5 upgrade uses the official `drizzle-kit up` conversion for the six checked-in snapshots; existing SQL migrations are unchanged, and schema generation reports no new migrations.
+Drizzle ORM and Kit use the same pinned release candidate (`1.0.0-rc.6`). Dependabot groups both packages because the CLI and schema format must be upgraded together. Use the installed `bun run --bun drizzle-kit` executable for schema operations. When changing the pair, run both migration metadata checks and generate against both schemas. RC6 requires the official `drizzle-kit up` snapshot conversion; existing SQL migrations keep their original checksums.
 
-- [Official Drizzle RC5 release](https://github.com/drizzle-team/drizzle-orm/releases/tag/v1.0.0-rc.5)
+- [Official Drizzle RC6 release](https://github.com/drizzle-team/drizzle-orm/releases/tag/v1.0.0-rc.6)
 
 ## Native and system dependencies
 

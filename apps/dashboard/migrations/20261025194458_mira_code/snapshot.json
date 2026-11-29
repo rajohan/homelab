@@ -1,6 +1,6 @@
 {
     "type": "diff",
-    "version": "9",
+    "version": "10",
     "dialect": "postgres",
     "id": "9b09d7d8-83a1-41a9-905a-bc72fb04e978",
     "prevIds": ["6be296d1-40fd-4e08-8bba-adb649b33291"],
@@ -644,7 +644,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -675,7 +674,6 @@
                 "where": null,
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -699,7 +697,6 @@
                 "where": "\"state\"='publishing'",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
@@ -723,7 +720,6 @@
                 "where": "\"state\" NOT IN ('draft','cancelled')",
                 "with": "",
                 "method": "btree",
-                "concurrently": false,
                 "entityType": "indexes"
             }
         },
