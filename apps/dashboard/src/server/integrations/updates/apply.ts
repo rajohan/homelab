@@ -4,8 +4,14 @@ import { enqueueJob } from "../../jobs/queue";
 import type { JobDefinition, JobExecution } from "../../jobs/types";
 import { publishNotification } from "../../notifications/publish";
 import { queueUpdateRestarts } from "../maintenance/batch";
+import { maintenanceAddress } from "../maintenance/hosts";
 import type { UpdateTarget } from "./configuration";
-import type { UpdateExecutor, UpdateReceipt } from "./execution";
+import {
+    acceptsInstalledVersion,
+    type UpdateExecutor,
+    type UpdateInstallMode,
+    type UpdateReceipt,
+} from "./execution";
 import { remapPendingUpdateBatches, type UpdateReceiptScope } from "./receipts";
 import { recordRestartObservation, restartObservationTime } from "./restartObservation";
 
@@ -108,7 +114,7 @@ async function recordResult(
                 await queueUpdateRestarts(transaction, {
                     runId: context.runId,
                     connection: target.id,
-                    host: target.host,
+                    host: maintenanceAddress(target),
                     ...receipt.restartChanges,
                 });
             }
@@ -148,7 +154,7 @@ async function recordResult(
  * Apply one previously authorized candidate and persist only an exact, fenced receipt.
  * @param target - Deployment-owned recipe selected by single or batch admission.
  * @param item - Exact candidate revalidated immediately before this call.
- * @param automatic - Whether dependency policy must enforce patch/minor-only changes.
+ * @param mode - Confirmed individual or policy-based installation mode.
  * @param context - Current worker claim, cancellation signal and progress sink.
  * @param execute - Worker-only installation boundary or an isolated test replacement.
  * @param scope - Explicit host-bound sources whose verified dependent identities may be reconciled.
@@ -158,7 +164,7 @@ async function recordResult(
 export async function applyUpdate(
     target: UpdateTarget,
     item: UpdateItem,
-    automatic: boolean | "digest",
+    mode: UpdateInstallMode,
     context: JobExecution,
     execute: UpdateExecutor,
     scope?: UpdateReceiptScope,
@@ -171,7 +177,11 @@ export async function applyUpdate(
     signal.throwIfAborted();
     if (
         !(await context.commit(async (transaction) => {
-            if (target.driver.kind !== "apt" || !followUp) return;
+            if (
+                !followUp ||
+                (target.driver.kind !== "apt" && target.driver.kind !== "home-assistant")
+            )
+                return;
             const [run] = await transaction<{ resourceKeys: string[] }[]>`
             SELECT resource_keys AS "resourceKeys" FROM job_runs WHERE id=${context.runId}`;
             if (!run) throw new Error("Update job is unavailable");
@@ -196,15 +206,9 @@ export async function applyUpdate(
         }, true))
     )
         throw new Error("Update claim expired before execution");
-    const receipt = await execute(
-        target,
-        item,
-        automatic,
-        signal,
-        context.reportProgress
-    );
+    const receipt = await execute(target, item, mode, signal, context.reportProgress);
     signal.throwIfAborted();
-    if (receipt.installed !== item.available)
+    if (!acceptsInstalledVersion(mode, item, receipt.installed))
         throw new Error("Update receipt does not match the approved version");
     await recordResult(
         target,

@@ -7,6 +7,7 @@ import type { JobDefinition, JobHandler } from "../../jobs/types";
 import { publishNotification } from "../../notifications/publish";
 import { readAptObservation } from "./apt";
 import type { UpdateTarget } from "./configuration";
+import { checkHomeAssistantSource } from "./homeAssistantObservation";
 import { type ImageUpdate, resolveImageUpdate } from "./registry";
 import { compareRelease, latestRelease } from "./releases";
 
@@ -188,10 +189,10 @@ export async function queueUpdateCheck(
 
 /**
  * Register read-only release lookups for hourly and publication-triggered checks.
- * @param sources - Exact expected publishers.
+ * @param sources - Configured publisher and worker-collected sources.
  * @param client - Dashboard-only state.
  * @param request - Release/registry HTTP boundary, replaceable with loopback fixtures.
- * @param targets - Approved APT connections for live package observations.
+ * @param targets - Registered connections for live APT and Home Assistant observations.
  * @param inspectApt - Read-only host boundary, replaced by fixtures in tests.
  * @returns A bounded read-only update checker; installation remains separate.
  */
@@ -219,6 +220,8 @@ export function updatesJob(
                 3_540_000,
                 120_000 +
                     sources.length * 30_000 +
+                    sources.filter((source) => source.publisher === null).length *
+                        90_000 +
                     Math.ceil(
                         targets.filter((target) => target.driver.kind === "apt").length /
                             8
@@ -247,6 +250,35 @@ export function updatesJob(
                 .toSorted(
                     (left, right) => lastChecked(left.id) - lastChecked(right.id)
                 )) {
+                if (source.publisher === null) {
+                    const target = targets.find(
+                        (entry) =>
+                            entry.source === source.id &&
+                            entry.driver.kind === "home-assistant"
+                    );
+                    const current = await checkHomeAssistantSource(
+                        client,
+                        source,
+                        target,
+                        context
+                    );
+                    if (!current) {
+                        superseded = true;
+                        if (
+                            !(await context.commit(
+                                (transaction) =>
+                                    queueUpdateCheck(
+                                        transaction,
+                                        handler.definition,
+                                        `updates-superseded:${context.runId}:${source.id}`
+                                    ),
+                                true
+                            ))
+                        )
+                            throw new Error("Update checker ownership changed");
+                    }
+                    continue;
+                }
                 const [row] = await client<
                     { value: UpdateReport }[]
                 >`SELECT value FROM operation_snapshots WHERE key = ${`updates:${source.id}`} AND captured_at > now() - interval '26 hours'`;

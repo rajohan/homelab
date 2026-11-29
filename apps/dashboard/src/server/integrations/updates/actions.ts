@@ -18,7 +18,7 @@ import {
     updateReceiptScope,
     verifyUpdateReceiptLeases,
 } from "./receipts";
-import { updateControl } from "./selection";
+import { requiresLatestConsent, updateControl } from "./selection";
 
 const payloadSchema = v.strictObject({
     ...v.omit(updateRequestSchema, ["requestId"]).entries,
@@ -30,6 +30,14 @@ const continuationSchema = v.strictObject({
     source: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
     parent: v.pipe(v.string(), v.uuid()),
 });
+
+function installerDescription(target: UpdateTarget): string {
+    if (requiresLatestConsent(target))
+        return "Install the latest release after individual operator confirmation.";
+    if (target.driver.kind === "home-assistant" && target.driver.item === "ha:os")
+        return "Install the approved Home Assistant OS version, restart its VM and verify the active boot slot.";
+    return "Install an explicitly approved version and verify the result without rebooting the host.";
+}
 
 /**
  * Register separately authorized installers and a policy-gated automatic admission job.
@@ -93,8 +101,7 @@ export function updateActionJobs(
         definition: {
             key: `updates.install.${target.id}`,
             label: `Update ${target.label}`,
-            description:
-                "Install an explicitly approved version and verify the result without rebooting the host.",
+            description: installerDescription(target),
             resourceClass: "interactive",
             capability: "updates:apply",
             resourceKeys: updateReceiptResourceKeys(
@@ -110,10 +117,17 @@ export function updateActionJobs(
         execute: async (value, context) => {
             const input = v.parse(payloadSchema, value);
             const [run] = await client<
-                { fresh: boolean }[]
-            >`SELECT created_at >= now() - interval '5 minutes' AS fresh FROM job_runs WHERE id=${context.runId}`;
+                { fresh: boolean; human: boolean }[]
+            >`SELECT created_at >= now() - interval '5 minutes' AS fresh, requested_by LIKE 'human:%' AS human FROM job_runs WHERE id=${context.runId}`;
             if (!run?.fresh || input.target !== target.id)
                 throw new Error("Update authorization expired");
+            if (
+                requiresLatestConsent(target) !== (input.installLatest === true) ||
+                (input.installLatest && (!run.human || input.automatic))
+            )
+                throw new Error(
+                    "Install latest requires individual operator confirmation"
+                );
             const receiptScope = updateReceiptScope(target, targets, applications);
             await verifyUpdateReceiptLeases(client, context.runId, [receiptScope]);
             const report = await readUpdateReport(client, target.source);
@@ -153,12 +167,12 @@ export function updateActionJobs(
                           definition: refresh.definition,
                           payload: { source: target.source },
                       };
+            const automaticMode = control.change === "digest" ? "digest" : "automatic";
+            const manualMode = input.installLatest ? "latest" : "manual";
             await applyUpdate(
                 target,
                 item,
-                input.automatic && control.change === "digest"
-                    ? "digest"
-                    : input.automatic,
+                input.automatic ? automaticMode : manualMode,
                 context,
                 execute,
                 receiptScope,
@@ -224,6 +238,16 @@ export async function requestUpdate(
     actor: string,
     input: v.InferOutput<typeof updateRequestSchema>
 ): Promise<{ id: string }> {
+    if (requiresLatestConsent(target) !== (input.installLatest === true))
+        throw new OperationFailure(
+            "BAD_REQUEST",
+            "This update requires the matching installation confirmation."
+        );
+    if (input.installLatest && !actor.startsWith("human:"))
+        throw new OperationFailure(
+            "FORBIDDEN",
+            "A verified operator must confirm Install latest."
+        );
     return client.begin(async (transaction) => {
         await lockQueue(transaction);
         const key = `${actor}:update:${input.requestId}`;

@@ -11,6 +11,7 @@ const targetSchema = v.strictObject({
     restartReportedServices: v.optional(v.boolean()),
     systemBusProfile: v.optional(v.picklist(["ubuntu-main", "debian-sentinel"])),
     physicalNode: v.optional(v.literal(true)),
+    homeAssistant: v.optional(v.literal(true)),
     service: v.optional(
         v.pipe(v.string(), v.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,150}\.service$/))
     ),
@@ -63,8 +64,13 @@ export function parseMaintenanceTargets(
     if (new Set(targets.map((target) => target.id)).size !== targets.length)
         throw new Error("Maintenance IDs must be unique");
     for (const target of targets) {
+        const connection = connections.find((entry) => entry.id === target.connection);
         if (
-            !connections.some((connection) => connection.id === target.connection) ||
+            !connection ||
+            Boolean(target.homeAssistant) !==
+                (connection.driver.kind === "home-assistant") ||
+            (target.homeAssistant &&
+                (target.kind !== "host" || target.proxmox || target.physicalNode)) ||
             (target.kind === "service") !== Boolean(target.service) ||
             (target.restartReportedServices !== undefined && target.kind !== "host") ||
             (target.physicalNode &&

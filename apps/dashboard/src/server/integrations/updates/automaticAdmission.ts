@@ -146,9 +146,14 @@ export async function admitAutomaticUpdates(
                     }
                     const [active] = await transaction<
                         { id: string }[]
-                    >`SELECT id FROM job_runs WHERE action=${installer.definition.key} AND state IN ('queued','running') LIMIT 1`;
+                    >`SELECT id FROM job_runs WHERE state IN ('queued','running') AND (action=${installer.definition.key} OR
+                        (${target.driver.kind === "home-assistant"} AND (action LIKE 'updates.install.%' OR action LIKE 'updates.batch.%') AND ${"updates:" + target.source}=ANY(resource_keys))) LIMIT 1`;
                     if (active) {
-                        if (target.driver.kind === "apt") waiting++;
+                        if (
+                            target.driver.kind === "apt" ||
+                            target.driver.kind === "home-assistant"
+                        )
+                            waiting++;
                         else skip(item.name, "another installation is queued or running");
                         return;
                     }

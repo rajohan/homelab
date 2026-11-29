@@ -240,8 +240,10 @@ export class IdentityClient {
         this.#assertActiveAction(signal);
         const response = await this.#runCeremony(signal, () =>
             startAuthentication({
-                optionsJSON:
-                    value.options as unknown as PublicKeyCredentialRequestOptionsJSON,
+                optionsJSON: {
+                    ...(value.options as unknown as PublicKeyCredentialRequestOptionsJSON),
+                    hints: ["security-key"],
+                },
             })
         );
         await this.request(

@@ -11,8 +11,9 @@ function statusLabel(plan: RestartPlan): string {
     if (plan.required === true)
         return plan.kind === "host" ? "Reboot required" : "Restart required";
     if (plan.kind === "service" && plan.active === "inactive") return "Service stopped";
+    const clear = plan.unit?.startsWith("ha:") ? "No restart requested" : "Up to date";
     if (plan.required === false)
-        return plan.kind === "host" ? "No reboot required" : "Up to date";
+        return plan.kind === "host" ? "No reboot required" : clear;
     if (plan.lastReportedRequired === true)
         return plan.kind === "host"
             ? "Reboot required at last check"
@@ -20,13 +21,15 @@ function statusLabel(plan: RestartPlan): string {
     if (plan.lastReportedRequired === false)
         return plan.kind === "host"
             ? "No reboot required at last check"
-            : "Up to date at last check";
+            : `${clear} at last check`;
     return plan.kind === "host" ? "Reboot status unknown" : "Restart status unknown";
 }
 
 function incompleteNote(plan: RestartPlan) {
     if (!incompleteRestart(plan)) return null;
     const host = plan.kind === "host";
+    if (plan.unit === "ha:core" && plan.observed && plan.required === null)
+        return "Supervisor has no restart request. The Core restart measurement is unavailable or out of date.";
     const evidence = host ? plan.fleetEvidence : plan.serviceEvidence;
     if (evidence === "not-installed")
         return `Install needrestart on ${plan.host.label} to report pending services.`;

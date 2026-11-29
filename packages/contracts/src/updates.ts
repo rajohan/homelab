@@ -88,7 +88,8 @@ export const updateListSchema = v.strictObject({
 export interface UpdateSource {
     readonly id: string;
     readonly label: string;
-    readonly publisher: string;
+    /** Machine account for push reports, or null when the worker collects the source. */
+    readonly publisher: string | null;
 }
 export interface UpdateSourceStatus {
     readonly id: string;
@@ -109,6 +110,7 @@ export interface UpdateSourceStatus {
 }
 
 export const updateRequestSchema = v.strictObject({
+    installLatest: v.optional(v.literal(true)),
     target: text(64),
     item: text(200),
     revision: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
@@ -170,6 +172,7 @@ export interface UpdateControl {
     readonly target: string;
     readonly revision: string;
     readonly change: UpdateChange;
+    readonly latestOnly?: true;
     readonly allowed: boolean;
     readonly reason: string | null;
 }

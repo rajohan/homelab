@@ -243,7 +243,9 @@ export async function fleetMaintenancePlans(
                 ? observation?.rebootRequired
                 : observation?.serviceRestartRequired;
         const external =
-            publicPlan.external || (discovered && !restartable) || Boolean(busReason);
+            publicPlan.external ||
+            (discovered && !restartable && !target.homeAssistant) ||
+            Boolean(busReason);
         return {
             target,
             configuration,
@@ -264,7 +266,7 @@ export async function fleetMaintenancePlans(
                 reason:
                     busReason ??
                     (!restartable && discovered && observation && !publicPlan.external
-                        ? "Linux reports this service, but cannot confirm a restartable running instance."
+                        ? "The host could not confirm a restartable running service instance."
                         : publicPlan.reason),
                 serviceEvidence: observation?.serviceEvidence ?? null,
                 observed: Boolean(observation),
@@ -329,37 +331,38 @@ export async function fleetMaintenancePlans(
             )
                 continue;
             const recipe = discoveredMaintenanceTarget(target, entry.unit);
+            const required = entry.required === undefined ? true : entry.required;
             const observation: MaintenanceObservation = {
                 bootId: last.observation.bootId,
-                active: entry.restartable ? "active" : null,
+                active: entry.active ?? (entry.restartable ? "active" : null),
                 invocationId: entry.invocationId,
                 rebootRequired: last.observation.rebootRequired,
                 serviceEvidence: "measured",
-                serviceRestartRequired: true,
+                serviceRestartRequired: required,
                 health: false,
             };
-            rows.push(
-                await make(
-                    recipe,
-                    {
-                        ...hostReading,
-                        fresh: last.fresh,
-                        capturedAt: last.capturedAt,
-                        value: {
-                            configuration: maintenanceRevision(recipe, connections),
-                            observation,
-                        },
+            const row = await make(
+                recipe,
+                {
+                    ...hostReading,
+                    fresh: last.fresh,
+                    capturedAt: last.capturedAt,
+                    value: {
+                        configuration: maintenanceRevision(recipe, connections),
+                        observation,
                     },
-                    host,
-                    target.id,
-                    null,
-                    last.fresh ? true : null,
-                    entry.restartable,
-                    entry.unit,
-                    true,
-                    last.capturedAt
-                )
+                },
+                host,
+                target.id,
+                null,
+                last.fresh ? required : null,
+                entry.restartable,
+                entry.unit,
+                required,
+                last.capturedAt
             );
+            if (entry.label) row.plan.label = entry.label;
+            rows.push(row);
         }
     }
     return rows;

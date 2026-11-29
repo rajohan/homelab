@@ -5,7 +5,7 @@ ConditionPathExists=/var/run/docker.sock
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/docker buildx prune --builder default --all --force --max-used-space 20GB
+ExecStart=/usr/bin/docker buildx prune --builder default --all --force --max-used-space 4GB
 TimeoutStartSec=30min
 Nice=10
 IOSchedulingClass=idle

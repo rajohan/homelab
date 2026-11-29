@@ -37,6 +37,22 @@ release-reporting settings to dashboard and worker. Supply the nonsecret recipe
 through the normal deployment environment; do not mount the worker's credentials
 into the web app.
 
+The Homelab profile also enables maintenance on the Home Assistant OS guest when
+the `ha-os` update connection is configured. The worker checks the guest's VMID,
+configured name and boot ID through Proxmox. The **Restarts** page lists Core,
+Supervisor and each installed app under **Home Assistant**. A separate status
+check reads HAOS's staged version and Supervisor's reboot repair. A disabled
+reboot check can leave the reboot requirement unknown. Component rows show
+restart requests published by Supervisor. For Core, the local observer also
+reports integration restart requests. Its heartbeat must be at most 150 seconds
+old and match the live boot and Core container process. An unavailable or stale
+heartbeat leaves the Core requirement unknown unless Supervisor requests a restart.
+
+Service batches and post-update jobs act only on explicit service restart requests.
+A host reboot requires an operator action. The worker verifies a new boot ID or
+service instance, Supervisor status and, for guest and Core restarts, Core's HTTP
+readiness. Overview uses these same readings to show pending maintenance.
+
 ```json
 [
     {
@@ -243,8 +259,8 @@ procedure for Auth/dashboard/worker and their infrastructure dependencies.
 Main uses the checked-in `deploy/maintenance/homelab-build-cache-cleanup.service`
 and `.timer` to prune unused records in Docker's default builder at 04:30, with
 up to fifteen minutes of random delay. Persistent scheduling catches up after a
-missed run. `docker buildx prune --max-used-space 20GB --all --force` reduces the
-cache toward 20 GB when eligible records are available; actively used records can
+missed run. `docker buildx prune --max-used-space 4GB --all --force` reduces the
+cache toward 4 GB when eligible records are available; actively used records can
 keep usage above that target. This is not a filesystem quota.
 
 Install both units in `/etc/systemd/system/`, run `systemctl daemon-reload`, then
@@ -259,6 +275,16 @@ qualification only. Remove them after their receipts have been preserved and no
 process or container references them. Keep production checkouts and explicitly
 identified recovery backups. Do not replace this with a broad age-based purge of
 `/srv` or `/var/tmp`; those locations also hold runtime state and recovery evidence.
+
+## Docker image retention
+
+Main and Edge use `deploy/maintenance/retain-docker-images.py` for their digest-pinned Compose projects. The default invocation lists eligible registry digests. It takes the same project directory locks as deployment and image updates. A busy lock skips the run.
+
+An image is eligible only when its repository is pinned in Compose and has a running container. Both its build and last tag must be at least seven days old. The cleaner keeps tagged images, container bindings including stopped containers, the immediate predecessor of the oldest running build, Compose and environment pins, and Mira's runtime, browser and code image bindings. It also protects the last successful deployment's rollback pins and journals with an unresolved outcome. Changed or unfamiliar configuration can stop cleanup. Docker removes selected images by ID without force or parent pruning.
+
+Install the script as `/usr/local/lib/homelab-maintenance/retain-docker-images.py` and run `sudo python3 -I -B /usr/local/lib/homelab-maintenance/retain-docker-images.py main` or use `edge` on the Auth host. After reviewing its output, install the matching `homelab-docker-image-cleanup.service` and `.timer` in `/etc/systemd/system/`, run `systemctl daemon-reload`, then `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
+
+For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
 ## Retiring the legacy agent
 

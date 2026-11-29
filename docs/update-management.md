@@ -14,6 +14,34 @@ setting. Pending and unavailable upstream versions are shown individually.
 The two managed Homelab Compose stacks publish verified image pin changes
 through [the host-side publication queue](stack-publication.md).
 
+## Home Assistant
+
+The worker asks Supervisor for installed and available versions of Core, Supervisor,
+Home Assistant OS and installed apps. **Check updates** also discovers newly
+installed apps. Core supports a version-specific installation and an optional
+automatic patch/minor policy. To update Supervisor or an app, a verified operator
+selects **Install latest** for that component. The production Supervisor API
+selects the release at execution time, which may include a newly published major.
+The dashboard reports the installed version and excludes these updates from group
+installations and automatic policies.
+
+Install an OS update from its individual software entry and confirm **Update and
+restart VM**. The worker verifies the active OS boot slot and checks Supervisor
+and Core after the VM returns. Group updates and automation do not authorize
+an OS restart. Restarts and Overview use the guest's reported restart requests.
+
+When Core serves HTTPS, set `tlsServerName` on its Home Assistant targets to the
+DNS name on its certificate. The health check connects to loopback inside the
+guest and verifies the certificate for that name using the guest's trust store.
+
+Core can request its own restart after an integration or configuration change.
+Install `deploy/home-assistant/core-restart.yaml` as a Home Assistant package and
+`write_core_restart.py` in `/config/homelab/`. The package samples Core's built-in
+restart condition at startup, when a restart is requested and once per minute.
+It replaces one local receipt in the Core container's `/run` directory.
+The worker checks freshness and container identity. An unavailable measurement
+leaves Core's own restart requirement unknown.
+
 ## Authority and lifecycle
 
 - `updates:read` reads inventory and policies. `updates:publish` can publish only the
@@ -137,7 +165,9 @@ continue using inline JSON. Missing files, symlinks, nonregular files, invalid U
 files exceeding 1 MiB and invalid target schemas fail closed without an inline fallback.
 
 Shipping the file does not activate targets implicitly, provision access, enable
-automatic policies or execute updates. Source publisher registration is still required.
+automatic policies or execute updates. Register a publisher for each pushed source.
+The worker registers its Home Assistant source from the selected targets and reads
+the installed components and apps from Supervisor on each inventory refresh.
 SSH keys, tokens and secret values remain separately delivered to the worker only.
 The environment-loader commands are fixed source code; their outputs are never part
 of this file or image. They run on the target only when an approved update executes.

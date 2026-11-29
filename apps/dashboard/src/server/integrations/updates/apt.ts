@@ -2,7 +2,7 @@ import { type UpdateItem, updateItemSchema } from "@homelab/contracts/updates";
 import * as v from "valibot";
 
 import type { UpdateTarget } from "./configuration";
-import { updateSshArguments } from "./execution";
+import { observeUpdateTarget } from "./observe";
 
 const program = `import apt, apt_pkg, datetime, json
 from pathlib import Path
@@ -56,28 +56,5 @@ export async function readAptObservation(
     signal.throwIfAborted();
     if (target.driver.kind !== "apt")
         throw new Error("An APT observation requires an APT target");
-    const process = Bun.spawn(updateSshArguments(target, program), {
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "ignore",
-        signal,
-        env: { PATH: "/usr/bin:/bin", LANG: "C", HOME: "/nonexistent" },
-    });
-    try {
-        const decoder = new TextDecoder("utf-8", { fatal: true });
-        let output = "";
-        let size = 0;
-        for await (const bytes of process.stdout) {
-            size += bytes.length;
-            if (size > 2_000_000) throw new Error("APT observation exceeded its budget");
-            output += decoder.decode(bytes, { stream: true });
-        }
-        output += decoder.decode();
-        if ((await process.exited) !== 0)
-            throw new Error("Current APT status could not be read");
-        return v.parse(observationSchema, JSON.parse(output) as unknown);
-    } finally {
-        if (process.exitCode === null) process.kill();
-        await process.exited;
-    }
+    return v.parse(observationSchema, await observeUpdateTarget(target, program, signal));
 }

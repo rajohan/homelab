@@ -7,7 +7,7 @@ import { formatMetric, ResourceReadings } from "@homelab/ui";
 import { systemFilesystem } from "./systemFilesystem";
 
 /** Use the same physical resource scales on the host shelf and inside its inspector.
- * @returns Three aligned readings for the selected host, including the root mount only.
+ * @returns Three aligned readings for the selected host, including its measured system volume.
  */
 export function HostReadings({
     detailed = false,
@@ -20,9 +20,9 @@ export function HostReadings({
     readonly filesystems: readonly FilesystemMetric[];
     readonly stale: boolean;
 }) {
-    const root = systemFilesystem(host.host, filesystems);
+    const volume = systemFilesystem(host.host, filesystems);
     const memory = stale ? null : host.memoryUsed;
-    const disk = stale ? null : (root?.used ?? null);
+    const disk = stale ? null : (volume?.used ?? null);
     const cpu = stale ? null : host.cpuPercent;
     const loads = detailed
         ? [1, 5, 15].flatMap((minutes, index) => {
@@ -62,7 +62,11 @@ export function HostReadings({
             cores={host.cores}
             memory={memory}
             capacity={stale ? null : host.memoryTotal}
-            disk={{ used: disk, size: stale ? null : (root?.size ?? null) }}
+            disk={{
+                used: disk,
+                size: stale ? null : (volume?.size ?? null),
+                mount: volume?.mount ?? null,
+            }}
         />
     );
 }

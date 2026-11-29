@@ -61,7 +61,9 @@ the same source registry in web and worker:
 
 The value goes in `HOMELAB_DASHBOARD_UPDATE_SOURCES`. IDs and publisher accounts
 must be unique. The authenticated publisher determines the source; the submitted
-body cannot select another host. Human sessions cannot publish reports.
+body cannot select another host. Human sessions cannot publish reports. A Home Assistant
+source is registered from its configured Supervisor update targets. The worker reads
+that source directly. It needs no publisher account and accepts no pushed reports.
 
 Reports use POST `/api/automation/updates.publish`, with a 950,000-byte body limit
 matching the native publisher, including the transport envelope. Ordinary API

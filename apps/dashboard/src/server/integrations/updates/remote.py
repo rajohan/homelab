@@ -517,6 +517,8 @@ def main():
     restart_receipt = {}
     if driver["kind"] == "docker":
         installed = docker_update(driver, item, request["automatic"])
+    elif driver["kind"] == "home-assistant":
+        installed, restart_receipt = ha_install_update(driver, item, request["automatic"], request.get("installLatest", False))
     elif driver["kind"] == "apt":
         installed, restart_receipt = apt_update(item, request["automatic"])
     elif driver["kind"] == "native":
@@ -525,7 +527,7 @@ def main():
         restart_receipt = {"restartChanges": service_changes(before, service_snapshot())}
     else:
         raise RuntimeError("Unsupported updater")
-    receipt = {"complete": True, "installed": installed, "rebootRequired": reboot_required(), "health": UPDATE_HEALTH, **restart_receipt}
+    receipt = {"complete": True, "installed": installed, "rebootRequired": None if driver["kind"] == "home-assistant" else reboot_required(), "health": UPDATE_HEALTH, **restart_receipt}
     if driver.get("release") == "openclaw":
         receipt["warnings"] = ["OpenClaw-specific advisories are retained in its native update report; version and health verification do not clear those advisories."]
     if driver["kind"] == "docker":

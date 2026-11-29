@@ -5,6 +5,7 @@ import { updateItemSchema } from "@homelab/contracts/updates";
 import * as v from "valibot";
 
 import { hostResourceKey } from "../../jobs/resources";
+import { maintenanceAddress } from "../maintenance/hosts";
 
 const identifier = v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]{0,47}$/));
 export const updateTargetSourceSchema = identifier;
@@ -102,6 +103,13 @@ const nativeRecipe = v.variant("application", [
     }),
 ]);
 const driverSchema = v.union([
+    v.strictObject({
+        kind: v.literal("home-assistant"),
+        vmid: v.literal(105),
+        guest: v.literal("homeassistant"),
+        tlsServerName: v.optional(v.pipe(v.string(), v.domain())),
+        item: v.picklist(["ha:core", "ha:os", "ha:supervisor", "ha:addon:*"]),
+    }),
     v.strictObject({ kind: v.literal("apt") }),
     v.strictObject({
         kind: v.literal("docker"),
@@ -218,13 +226,40 @@ export function parseUpdateTargets(value: string | undefined): UpdateTarget[] {
     const identities = targets.map((target) => {
         let software = "apt";
         if (target.driver.kind === "docker") software = target.driver.name;
-        if (target.driver.kind === "native") software = target.driver.item;
+        if (target.driver.kind === "native" || target.driver.kind === "home-assistant")
+            software = target.driver.item;
         return JSON.stringify([target.source, target.driver.kind, software]);
     });
     if (new Set(identities).size !== identities.length)
         throw new Error("Software update target ownership must be unique");
+    let homeAssistantConnection: string | undefined;
     for (const target of targets) {
         const driver = target.driver;
+        if ((driver.kind === "home-assistant") !== (target.source === "ha"))
+            throw new Error(
+                "Only Home Assistant targets may use the worker-owned HA source"
+            );
+        if (driver.kind === "home-assistant") {
+            const identity = JSON.stringify([
+                target.host,
+                target.user,
+                target.port,
+                target.sudo,
+                target.knownHostsFile,
+                target.identityFile,
+                driver.vmid,
+                driver.guest,
+                driver.tlsServerName,
+            ]);
+            if (
+                homeAssistantConnection !== undefined &&
+                identity !== homeAssistantConnection
+            )
+                throw new Error(
+                    "Home Assistant targets must share the same Proxmox authority and guest"
+                );
+            homeAssistantConnection = identity;
+        }
         if (
             driver.kind === "docker" &&
             ![driver.file, driver.imageFile].every((file) =>
@@ -267,5 +302,11 @@ export function updateTargetRevision(target: UpdateTarget): string {
  * @returns Queue resources held by both individual and batched installations.
  */
 export function updateResourceKeys(target: UpdateTarget): string[] {
-    return [`updates:${target.source}`, hostResourceKey(target.host)];
+    return [
+        `updates:${target.source}`,
+        hostResourceKey(target.host),
+        ...(target.driver.kind === "home-assistant"
+            ? [hostResourceKey(maintenanceAddress(target))]
+            : []),
+    ];
 }

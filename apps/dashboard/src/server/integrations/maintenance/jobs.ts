@@ -275,7 +275,9 @@ export function maintenanceJobs(
                     });
                     throw new MaintenanceRefused(reason);
                 };
-                const requiredOnly = Boolean(input.requiredOnly || reported);
+                const requiredOnly = Boolean(
+                    input.requiredOnly || (reported && !recipe.homeAssistant)
+                );
                 if (!recipe.workerIndependent)
                     return refuse("This target requires an external restart.");
                 if (
@@ -357,7 +359,13 @@ export function maintenanceJobs(
                     recipe.service === "systemd-manager";
                 const recovered = (current: MaintenanceObservation) => {
                     if (recipe.kind === "host")
-                        return current.health && current.bootId !== before.bootId;
+                        return (
+                            current.health &&
+                            current.bootId !== before.bootId &&
+                            (!recipe.homeAssistant ||
+                                !before.rebootRequired ||
+                                current.rebootRequired === false)
+                        );
                     // Once Linux flags this service, only a measured clear report can release the batch.
                     needsClearReport ||= current.serviceRestartRequired === true;
                     return (
@@ -377,11 +385,14 @@ export function maintenanceJobs(
                 ) {
                     await context.reportProgress(
                         recipe.kind === "service" && needsClearReport
-                            ? "Checking service health and waiting for Linux to clear the restart requirement."
+                            ? "Checking service health and waiting for the host to clear the restart requirement."
                             : "Verifying recovery through a fresh host connection."
                     );
                     after = undefined;
-                    const serviceTimeout = recipe.systemBusProfile ? 200_000 : 80_000;
+                    const serviceTimeout =
+                        recipe.systemBusProfile || recipe.homeAssistant
+                            ? 200_000
+                            : 80_000;
                     const until =
                         Date.now() + (recipe.kind === "host" ? 520_000 : serviceTimeout);
                     while (!after && Date.now() < until) {

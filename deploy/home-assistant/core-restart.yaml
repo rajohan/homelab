@@ -1,0 +1,29 @@
+shell_command:
+    homelab_write_core_restart: >-
+        python3 -I -B /config/homelab/write_core_restart.py
+        {{ 'required' if required is sameas true else 'clear' if required is sameas false else 'unknown' }}
+
+automation:
+    - id: homelab_observe_core_restart
+      alias: Homelab · Observe Core restart requirement
+      mode: queued
+      max: 3
+      trace:
+          stored_traces: 0
+      triggers:
+          - trigger: homeassistant
+            event: start
+          - trigger: homeassistant.restart_required
+          - trigger: time_pattern
+            minutes: "*"
+      actions:
+          - if:
+                - condition: homeassistant.restart_required
+            then:
+                - action: shell_command.homelab_write_core_restart
+                  data:
+                      required: true
+            else:
+                - action: shell_command.homelab_write_core_restart
+                  data:
+                      required: false
