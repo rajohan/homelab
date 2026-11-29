@@ -26,6 +26,14 @@ restart VM**. The worker verifies the active OS boot slot and checks Supervisor
 and Core after the VM returns. Group updates and automation do not authorize
 an OS restart. Restarts and Overview use the guest's reported restart requests.
 
+Core can request its own restart after an integration or configuration change.
+Install `deploy/home-assistant/core-restart.yaml` as a Home Assistant package and
+`write_core_restart.py` in `/config/homelab/`. The package samples Core's built-in
+restart condition at startup, when a restart is requested and once per minute.
+It replaces one local receipt in the Core container's `/run` directory.
+The worker checks freshness and container identity. An unavailable measurement
+leaves Core's own restart requirement unknown.
+
 ## Authority and lifecycle
 
 - `updates:read` reads inventory and policies. `updates:publish` can publish only the
