@@ -112,15 +112,16 @@ export class BrowserUploadTransfer {
 /**
  * Split verified attachment bytes without increasing the normal worker message ceiling.
  * @param file - Immutable bytes copied by the trusted browser port.
+ * @param bytesPerPart - Packet size of the private transport selected by the host.
  * @returns An iterator of contiguous bounded chunks.
  * @yields {{offset: number, data: string}} Private base64 chunks, never Chat or audit content.
  */
-export function* browserUploadParts(file: BrowserUploadFile) {
-    for (let offset = 0; offset < file.size; offset += chunkBytes)
+export function* browserUploadParts(file: BrowserUploadFile, bytesPerPart = chunkBytes) {
+    for (let offset = 0; offset < file.size; offset += bytesPerPart)
         yield {
             offset,
-            data: Buffer.from(file.bytes.subarray(offset, offset + chunkBytes)).toString(
-                "base64"
-            ),
+            data: Buffer.from(
+                file.bytes.subarray(offset, offset + bytesPerPart)
+            ).toString("base64"),
         };
 }

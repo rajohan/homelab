@@ -1,67 +1,9 @@
+import { sampleBrowserFileGesture as sample } from "@homelab/contracts/miraBrowserFileScripts";
 import type { CDPSession } from "puppeteer-core";
 import * as v from "valibot";
 
 import type { BrowserGrant } from "./policy";
 import { publicDocument } from "./publicPage";
-
-// The page cannot call into this isolated world or forge a trusted activation. Only the
-// top document of the operator's current tab is armed, for one short renewable interval.
-const sample = `function(epoch, uploads, downloads, responseUrl, responseName, responseAt, chooser, chooserAt) {
-    let listener = globalThis.miraFileListener;
-    if (!listener) {
-        listener = globalThis.miraFileListener = {epoch:null, until:0, target:null};
-        window.addEventListener("click", event => {
-            if (!event.isTrusted || !listener.epoch || event.button !== 0 ||
-                performance.now() >= listener.until) return;
-            const path = event.composedPath();
-            listener.activation = Date.now();
-            listener.trigger = path.find(item => item instanceof HTMLElement && item.checkVisibility());
-            listener.target = null;
-            const label = path.find(x => x instanceof HTMLLabelElement);
-            const input = path.find(x => x instanceof HTMLInputElement) || label?.control;
-            let element, kind, href = null, name = null, ready = true;
-            if (listener.uploads && input instanceof HTMLInputElement && input.type === "file" &&
-                !input.disabled && input.isConnected && (input.checkVisibility() || label?.checkVisibility()) &&
-                (!input.form || new URL(input.form.action).origin === location.origin)) {
-                element = input; kind = "upload";
-            } else if (listener.downloads) {
-                const anchor = path.find(x => x instanceof HTMLAnchorElement && x.hasAttribute("href"));
-                if (!anchor || !anchor.checkVisibility()) return;
-                const url = new URL(anchor.href);
-                if (!["https:", "http:"].includes(url.protocol) || url.origin !== location.origin ||
-                    url.username || url.password) return;
-                element = anchor; kind = "download"; href = url.href;
-                ready = anchor.hasAttribute("download"); name = anchor.download || null;
-            } else return;
-            if (ready) event.preventDefault();
-            listener.target = {element, kind, href, name, ready, at:Date.now(),
-                label: (element.getAttribute("aria-label") || label?.innerText || element.innerText ||
-                    (kind === "upload" ? "Choose file" : "Download file")).trim().slice(0,256)};
-        }, true);
-    }
-    if (listener.epoch !== epoch || performance.now() >= listener.until) {
-        listener.target = null; listener.activation = null; listener.trigger = null;
-    }
-    listener.epoch = epoch; listener.uploads = uploads; listener.downloads = downloads;
-    listener.until = epoch ? performance.now() + 1800 : 0;
-    if (epoch && uploads && listener.activation && chooserAt >= listener.activation &&
-        chooserAt - listener.activation < 650 && Date.now() - chooserAt < 1800 &&
-        chooser instanceof HTMLInputElement && chooser.isConnected && chooser.type === "file" &&
-        !chooser.disabled && (!chooser.form || new URL(chooser.form.action).origin === location.origin)) {
-        const trigger = listener.trigger;
-        listener.activation = null; listener.target = null; listener.trigger = null;
-        return {element:chooser,kind:"upload",href:null,name:null,native:true,
-            label:(chooser.getAttribute("aria-label") || trigger?.getAttribute("aria-label") ||
-                trigger?.innerText || "Choose file").trim().slice(0,256)};
-    }
-    const target = listener.target;
-    if (!target || !target.element.isConnected || Date.now() - target.at > 6000) return null;
-    if (!target.ready && (!responseUrl || target.href !== responseUrl || responseAt < target.at)) return null;
-    if (target.kind === "download" && target.element.href !== target.href) return null;
-    listener.target = null;
-    return {element: target.element, native:false, kind:target.kind, href:target.href, name:target.name ||
-        (target.href === responseUrl ? responseName : null), label:target.label};
-}`;
 
 type Doc = Awaited<ReturnType<typeof publicDocument>>;
 const details = v.object({

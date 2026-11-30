@@ -16,11 +16,13 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { BrowserAccessPanel } from "./BrowserAccessPanel";
+import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatComposer } from "./ChatComposer";
 import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
+import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatTranscript } from "./ChatTranscript";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
@@ -89,6 +91,7 @@ export function ChatPanel({
     const latest = query.data;
     const browserQuery = useBrowserAccess(latest?.run ?? null);
     const [viewingBrowser, setViewingBrowser] = useState<string>();
+    const fitBrowser = useRef<(() => void) | null>(null);
     const browser = browserQuery.data?.[0];
     const openBrowser =
         browser?.id === viewingBrowser && browser?.state === "active"
@@ -198,8 +201,9 @@ export function ChatPanel({
     return (
         <>
             <section
+                id={"chat-pane-" + id}
                 aria-label="Chat"
-                className={`min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${openBrowser ? "chat-split:flex hidden" : "flex"}`}
+                className={`min-h-0 min-w-0 flex-col overflow-hidden ${openBrowser ? "chat-split:flex chat-split:flex-[0_0_var(--chat-share,40%)] hidden" : "flex flex-1"}`}
             >
                 <ChatHeader
                     title={conversation.title}
@@ -471,8 +475,21 @@ export function ChatPanel({
                     />
                 )}
             </section>
+            {!openBrowser && browserQuery.fresh && browser?.verification && (
+                <BrowserVerificationDialog
+                    key={browser.verification}
+                    id={browser.verification}
+                />
+            )}
+            {openBrowser && (
+                <ChatPaneDivider
+                    controls={"chat-pane-" + id}
+                    onCommit={() => fitBrowser.current?.()}
+                />
+            )}
             {openBrowser && (
                 <BrowserWorkspace
+                    fitOnResize={fitBrowser}
                     key={openBrowser.id}
                     access={openBrowser}
                     onClose={() => setViewingBrowser(undefined)}

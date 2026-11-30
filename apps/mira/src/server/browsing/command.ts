@@ -1,9 +1,19 @@
-import { miraBrowserTabCommandSchema } from "@homelab/contracts/miraBrowser";
+import {
+    miraBrowserAttachmentOrigin,
+    miraBrowserDownloadNameSchema,
+    miraBrowserTabCommandSchema,
+} from "@homelab/contracts/miraBrowser";
 import * as v from "valibot";
 
 import { runtimeContentItems, type RuntimeToolResult } from "../runtime/toolResult";
 import { browserUrl } from "./policy";
+import { browserUploadActionSchema } from "./upload";
 import { browserActionSchema, browserWorkerFrame } from "./wire";
+
+export const chatDownloadSelection = v.strictObject({
+    ...browserUploadActionSchema.entries,
+    name: miraBrowserDownloadNameSchema,
+});
 
 export const browserCommandSchema = v.variant("method", [
     v.strictObject({ method: v.literal("observe") }),
@@ -13,6 +23,13 @@ export const browserCommandSchema = v.variant("method", [
         url: v.pipe(v.string(), v.minLength(1), v.maxLength(2048)),
     }),
     v.strictObject({ method: v.literal("act"), input: browserActionSchema }),
+    v.strictObject({
+        method: v.literal("save_attachment"),
+        input: browserUploadActionSchema,
+        origin: miraBrowserAttachmentOrigin,
+        approval: v.pipe(v.string(), v.uuid()),
+        name: miraBrowserDownloadNameSchema,
+    }),
 ]);
 export type BrowserCommand = v.InferOutput<typeof browserCommandSchema>;
 
@@ -69,6 +86,23 @@ export function browserCommandResult(
                       };
         }
     }
+    if (method === "save_attachment")
+        return v.parse(
+            v.strictObject({
+                attachment: v.strictObject({
+                    id: v.pipe(v.string(), v.uuid()),
+                    name: miraBrowserDownloadNameSchema,
+                    mediaType: v.pipe(v.string(), v.maxLength(127)),
+                    bytes: v.pipe(
+                        v.number(),
+                        v.integer(),
+                        v.minValue(1),
+                        v.maxValue(25 * 1024 * 1024)
+                    ),
+                }),
+            }),
+            input
+        );
     if (method === "navigate") {
         const result = v.parse(v.strictObject({ url: v.string() }), input);
         return { url: browserUrl(result.url, origins) };

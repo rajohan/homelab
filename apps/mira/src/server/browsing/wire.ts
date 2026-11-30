@@ -14,7 +14,7 @@ import { runtimeContentItems } from "../runtime/toolResult";
 import { browserDownloadOffsetSchema } from "./downloadTransfer";
 import { browserGrant, browserUrl } from "./policy";
 import { browserProfilePartSchema } from "./profileTransfer";
-import { browserUploadActionSchema } from "./upload";
+import { browserDownloadActionSchema } from "./upload";
 import { browserUploadHeaderSchema, browserUploadPartSchema } from "./uploadTransfer";
 
 export const browserWorkerExecutable = "/usr/lib/chromium/chromium";
@@ -86,7 +86,7 @@ export const browserWorkerRequestSchema = v.strictObject({
         v.strictObject({ method: v.literal("uploadFinish"), params: v.strictObject({}) }),
         v.strictObject({
             method: v.literal("downloadBegin"),
-            params: browserUploadActionSchema,
+            params: browserDownloadActionSchema,
         }),
         v.strictObject({
             method: v.literal("downloadPart"),

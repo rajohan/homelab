@@ -176,6 +176,9 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
                               companion,
                               credential: existing.credential,
                               createHost,
+                              ...(supervised
+                                  ? { browserDirectory: path.dirname(process.execPath) }
+                                  : {}),
                           }),
                       }
                     : {}),

@@ -6,6 +6,8 @@ import path from "node:path";
 import * as v from "valibot";
 
 const maximumBytes = 512 * 1024 * 1024;
+const maximumExpandedBytes = 2 * 1024 * 1024 * 1024;
+const maximumArchiveBytes = 1024 * 1024 * 1024;
 const versionSchema = v.pipe(v.string(), v.regex(/^\d+\.\d+\.\d+$/));
 const digestSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
 const sizeSchema = v.pipe(
@@ -26,7 +28,16 @@ const releaseSchema = v.strictObject({
     revision: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)),
     bun: versionSchema,
     driver: versionSchema,
-    archive: v.strictObject({ name: v.string(), size: sizeSchema, sha256: digestSchema }),
+    archive: v.strictObject({
+        name: v.string(),
+        size: v.pipe(
+            v.number(),
+            v.integer(),
+            v.minValue(1),
+            v.maxValue(maximumArchiveBytes)
+        ),
+        sha256: digestSchema,
+    }),
     installer: v.optional(
         v.strictObject({ name: v.string(), size: sizeSchema, sha256: digestSchema })
     ),
@@ -58,7 +69,11 @@ function assertRelativeFile(name: string) {
             .split("/")
             .some(
                 (part) =>
-                    !/^[a-zA-Z0-9@._-]+$/.test(part) ||
+                    (!/^[a-zA-Z0-9@._-]+$/.test(part) &&
+                        !(
+                            name.startsWith("browser-runtime/") &&
+                            part === "Trust Protection Lists"
+                        )) ||
                     part === "." ||
                     part === ".." ||
                     part.endsWith(".") ||
@@ -104,7 +119,7 @@ export function readComputerRelease(input: unknown): ComputerRelease {
         }
     }
     if (
-        total > maximumBytes ||
+        total > maximumExpandedBytes ||
         ![
             "mira-computer-desktop.exe",
             "mira-computer.exe",
@@ -112,6 +127,8 @@ export function readComputerRelease(input: unknown): ComputerRelease {
             "mira-computer-worker-host.exe",
             "mira-computer-worker.exe",
             "mira-window-capture.exe",
+            "mira-browser.exe",
+            "browser-runtime/msedgewebview2.exe",
         ].every((name) =>
             release.files.some((file) => file.path === name && file.size > 0)
         )
@@ -127,14 +144,15 @@ export function readComputerRelease(input: unknown): ComputerRelease {
  */
 export async function hashComputerFile(file: string) {
     const before = await lstat(file);
-    if (!before.isFile() || before.isSymbolicLink() || before.size > maximumBytes)
+    const limit = file.endsWith(".zip") ? maximumArchiveBytes : maximumBytes;
+    if (!before.isFile() || before.isSymbolicLink() || before.size > limit)
         throw new Error("Invalid computer release file.");
     const hash = createHash("sha256");
     let size = 0;
     for await (const chunk of createReadStream(file)) {
         if (!Buffer.isBuffer(chunk)) throw new Error("Unexpected file stream chunk.");
         size += chunk.length;
-        if (size > maximumBytes) throw new Error("Computer release file is too large.");
+        if (size > limit) throw new Error("Computer release file is too large.");
         hash.update(chunk);
     }
     const after = await lstat(file);
@@ -174,7 +192,7 @@ export async function inventoryComputerPackage(
                     throw new Error("Too many computer package files.");
                 const content = await hashComputerFile(path.join(directory, name));
                 total += content.size;
-                if (total > maximumBytes)
+                if (total > maximumExpandedBytes)
                     throw new Error("Computer package is too large.");
                 files.push({ path: name, ...content });
             } else

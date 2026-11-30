@@ -11,7 +11,8 @@ import tempfile
 
 def file_digest(path):
     """Return a streamed SHA-256 digest for a bounded ordinary release artifact."""
-    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 512 * 1024 * 1024:
+    limit = (1024 if path.suffix == ".zip" else 512) * 1024 * 1024
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= limit:
         raise ValueError("Invalid computer release asset")
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()

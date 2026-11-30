@@ -1,9 +1,16 @@
 import {
+    desktopBrowserDeviceNavigationSchema,
+    desktopBrowserDispatchSchema,
+    desktopBrowserPollSchema,
+} from "@homelab/contracts/miraDesktopBrowserDevice";
+import { findDesktopBrowserSocket } from "@homelab/mira/browsing/desktopBrowserSocket";
+import {
     acceptMiraComputerAccess,
     pendingMiraComputerAccess,
     permitMiraComputerAccessLocally,
     stopMiraComputerAccessLocally,
 } from "@homelab/mira/data/computerAccess";
+import { requireComputerDevice } from "@homelab/mira/data/computerAuthority";
 import {
     claimMiraComputerCommand,
     finishMiraComputerCommand,
@@ -19,6 +26,7 @@ import { Effect } from "effect";
 import * as v from "valibot";
 
 import { computerUpdate } from "./computerUpdate";
+import type { DesktopBrowserNavigation } from "./desktopBrowserNavigation";
 
 /** Maximum serialized screenshot completion accepted by the private HTTP listener. */
 export const computerRequestMaximumBytes = 3 * 1024 * 1024;
@@ -40,22 +48,23 @@ async function body(request: Request, maximumBytes: number): Promise<unknown> {
             void reader.cancel().catch(() => {});
         }, 5000);
     });
-    let bytes = Buffer.alloc(0);
+    const parts: Uint8Array[] = [];
+    let length = 0;
     try {
         for (;;) {
             const next = await Promise.race([reader.read(), deadline]);
             if (next.done) break;
             const chunk: unknown = next.value;
-            if (
-                !(chunk instanceof Uint8Array) ||
-                bytes.length + chunk.length > maximumBytes
-            ) {
+            if (!(chunk instanceof Uint8Array) || length + chunk.length > maximumBytes) {
                 await reader.cancel();
                 throw new Error("Body limit.");
             }
-            bytes = Buffer.concat([bytes, chunk]);
+            length += chunk.length;
+            parts.push(chunk);
         }
-        return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        return JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts, length))
+        );
     } finally {
         clearTimeout(timer);
         reader.releaseLock();
@@ -66,10 +75,18 @@ async function body(request: Request, maximumBytes: number): Promise<unknown> {
  * Accept bounded private device traffic without admitting browser credentials or public command producers.
  * @param client - Explicit database, supplied only when dashboard identity and operations are configured.
  * @param repository - Optional deployment-owned release source for authenticated client updates.
+ * @param directory - Shared Mira storage containing the private browser host socket.
+ * @param navigation - Dashboard-instance verifier for private paired-window navigation.
  * @returns A bounded machine-only receiver; its credential can never access tRPC or automation APIs.
  */
-export function miraComputerReceiver(client?: SQL, repository?: string) {
+export function miraComputerReceiver(
+    client?: SQL,
+    repository?: string,
+    directory?: string,
+    navigation?: DesktopBrowserNavigation
+) {
     let active = 0;
+    let polling = 0;
     return async (request: Request): Promise<Response> => {
         if (!client) return response(503);
         const url = new URL(request.url);
@@ -77,6 +94,8 @@ export function miraComputerReceiver(client?: SQL, repository?: string) {
             ![
                 "/api/mira/computers/enroll",
                 "/api/mira/computers/connect",
+                "/api/mira/computers/browser/poll",
+                "/api/mira/computers/browser/navigation",
                 "/api/mira/computers/update",
                 "/api/mira/computers/heartbeat",
                 "/api/mira/computers/access/pending",
@@ -100,17 +119,19 @@ export function miraComputerReceiver(client?: SQL, repository?: string) {
         const auth = request.headers.get("authorization") ?? "";
         if (!/^Bearer mira_(?:pair|device)_[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(auth))
             return response(403);
-        if (active >= 8) return response(429);
-        active++;
+        const browserPoll = url.pathname.endsWith("/browser/poll");
+        const localNavigation = url.pathname.endsWith("/browser/navigation");
+        if (browserPoll ? polling >= 32 : active >= 8) return response(429);
+        if (browserPoll) polling++;
+        else active++;
         try {
             let input: unknown;
             try {
-                input = await body(
-                    request,
-                    url.pathname.endsWith("/commands/finish")
-                        ? computerRequestMaximumBytes
-                        : 2048
-                );
+                let maximumBytes = 2048;
+                if (url.pathname.endsWith("/commands/finish") || browserPoll)
+                    maximumBytes = computerRequestMaximumBytes;
+                else if (localNavigation) maximumBytes = 16 * 1024;
+                input = await body(request, maximumBytes);
             } catch {
                 return response(400);
             }
@@ -118,6 +139,83 @@ export function miraComputerReceiver(client?: SQL, repository?: string) {
             const result = await Effect.runPromise(
                 Effect.tryPromise({
                     try: async () => {
+                        if (localNavigation) {
+                            const navigationRequest = v.parse(
+                                desktopBrowserDeviceNavigationSchema,
+                                input
+                            );
+                            if (!navigation)
+                                throw new Error("Local navigation is unavailable.");
+                            return await navigation.submit(
+                                client,
+                                token,
+                                navigationRequest,
+                                AbortSignal.any([
+                                    request.signal,
+                                    AbortSignal.timeout(9000),
+                                ])
+                            );
+                        }
+                        if (url.pathname.endsWith("/browser/poll")) {
+                            const poll = v.parse(desktopBrowserPollSchema, input);
+                            const identify = () =>
+                                client.begin((query) =>
+                                    requireComputerDevice(query, token, poll.connectionId)
+                                );
+                            const device = await identify();
+                            const unix =
+                                directory &&
+                                (await findDesktopBrowserSocket(directory).catch(
+                                    () => null
+                                ));
+                            if (!unix) return { kind: poll.sessionId ? "close" : "idle" };
+                            const reply = await fetch("http://localhost/device", {
+                                unix,
+                                method: "POST",
+                                body: JSON.stringify({
+                                    owner: device.owner,
+                                    deviceId: device.id,
+                                    poll,
+                                }),
+                                signal: AbortSignal.any([
+                                    request.signal,
+                                    AbortSignal.timeout(6500),
+                                ]),
+                            });
+                            if (!reply.ok) throw new Error("Browser host unavailable.");
+                            const command = v.parse(
+                                desktopBrowserDispatchSchema,
+                                await reply.json()
+                            );
+                            if (command.kind === "work") await identify();
+                            if (
+                                command.kind === "idle" &&
+                                poll.checkProfiles &&
+                                poll.sessionId === null
+                            ) {
+                                const rows = await client<
+                                    { id: string }[]
+                                >`SELECT id FROM mira_browser_profiles WHERE owner=${device.owner} AND state<>'deleted' ORDER BY id LIMIT 5`;
+                                if (rows.length <= 4)
+                                    return {
+                                        ...command,
+                                        profiles: {
+                                            ownerId: device.owner,
+                                            profileIds: rows.map((row) => row.id),
+                                        },
+                                    };
+                            }
+                            if (navigation && poll.sessionId && command.kind !== "close")
+                                return {
+                                    ...command,
+                                    verification: navigation.devicePrompt(
+                                        device.owner,
+                                        poll.sessionId,
+                                        poll.connectionId
+                                    ),
+                                };
+                            return command;
+                        }
                         if (url.pathname.endsWith("/update")) {
                             v.parse(v.strictObject({}), input);
                             return await computerUpdate(client, repository, token);
@@ -154,7 +252,8 @@ export function miraComputerReceiver(client?: SQL, repository?: string) {
             if (result.failure instanceof MiraFailure) return response(403);
             return response(503);
         } finally {
-            active--;
+            if (browserPoll) polling--;
+            else active--;
         }
     };
 }

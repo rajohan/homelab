@@ -1,10 +1,12 @@
 import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import {
     ClipboardPaste,
+    CodeXml,
     Copy,
     Download,
     Maximize,
     Minimize,
+    MonitorSmartphone,
     Scan,
     Square,
     Upload,
@@ -12,7 +14,7 @@ import {
     ZoomOut,
 } from "lucide-react";
 
-import type { BrowserViewControls } from "./BrowserLiveView";
+import type { BrowserViewControls } from "./useBrowserViewControls";
 
 /** Place occasional browser actions behind the same menu used throughout the dashboard.
  * @returns A keyboard-accessible menu for the current display and control grant.
@@ -24,6 +26,10 @@ export function BrowserMenu({
     fullscreen,
     toggleFullscreen,
     files,
+    manageDownloads,
+    windows,
+    devtools,
+    responsive,
     stop,
 }: {
     readonly view: BrowserViewControls | null;
@@ -32,6 +38,10 @@ export function BrowserMenu({
     readonly fullscreen: boolean;
     readonly toggleFullscreen: (() => void) | null;
     readonly files: (kind: "upload" | "download") => void;
+    readonly manageDownloads: (() => void) | null;
+    readonly windows: boolean;
+    readonly devtools: (() => void) | null;
+    readonly responsive: (() => void) | null;
     readonly stop: () => void;
 }) {
     const actions: DropdownMenuAction[] = [
@@ -64,6 +74,22 @@ export function BrowserMenu({
             icon: fullscreen ? Minimize : Maximize,
             onSelect: toggleFullscreen,
         });
+    actions.push(
+        {
+            id: "responsive",
+            label: "Responsive view",
+            icon: MonitorSmartphone,
+            disabled: !responsive,
+            onSelect: () => responsive?.(),
+        },
+        {
+            id: "devtools",
+            label: windows ? "Developer tools on paired PC" : "Developer tools",
+            icon: CodeXml,
+            disabled: !devtools,
+            onSelect: () => devtools?.(),
+        }
+    );
     if (control)
         actions.push(
             {
@@ -79,7 +105,10 @@ export function BrowserMenu({
                 icon: ClipboardPaste,
                 disabled: !view?.paste,
                 onSelect: () => view?.paste?.(),
-            },
+            }
+        );
+    if (control)
+        actions.push(
             {
                 id: "upload",
                 label: "Upload file",
@@ -89,19 +118,34 @@ export function BrowserMenu({
             },
             {
                 id: "download",
-                label: "Download file",
+                label: "Save file to chat",
                 icon: Download,
                 disabled: busy,
                 onSelect: () => files("download"),
             }
         );
-    actions.push({
-        id: "stop",
-        label: "Stop browser",
-        icon: Square,
-        danger: true,
-        disabled: busy,
-        onSelect: stop,
-    });
-    return <DropdownMenu label="Browser menu" actions={actions} />;
+    actions.push(
+        {
+            id: "mira-downloads",
+            label: "Mira’s download access",
+            icon: Download,
+            disabled: !manageDownloads || busy,
+            onSelect: () => manageDownloads?.(),
+        },
+        {
+            id: "stop",
+            label: "Stop browser",
+            icon: Square,
+            danger: true,
+            disabled: busy,
+            onSelect: stop,
+        }
+    );
+    return (
+        <DropdownMenu
+            label="Browser menu"
+            actions={actions}
+            closeOnWindowBlur={windows}
+        />
+    );
 }

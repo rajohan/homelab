@@ -25,12 +25,20 @@ export async function readMiraBrowserLive(context: MiraContext, input: unknown) 
         await lockBrowserOwner(query, context.owner);
         const access = await readBrowserAccess(query, context.owner, identity.accessId);
         const [row] = await query<
-            { epoch: string; hostId: string; processId: string; containerId: string }[]
+            {
+                epoch: string;
+                hostId: string;
+                processId: string;
+                containerId: string | null;
+                desktopConnectionId: string | null;
+                placement: "windows" | "server";
+            }[]
         >`
-            SELECT c.epoch,p.host_id AS "hostId",p.id AS "processId",p.container_id AS "containerId"
+            SELECT c.epoch,p.host_id AS "hostId",p.id AS "processId",p.container_id AS "containerId",p.desktop_connection_id AS "desktopConnectionId",
+              CASE WHEN p.desktop_connection_id IS NULL THEN 'server' ELSE 'windows' END AS placement
             FROM mira_browser_consoles c JOIN mira_browser_processes p ON p.access_id=c.access_id
             WHERE c.access_id=${identity.accessId} AND p.state='active' AND p.phase='created'
-            AND p.lease_expires_at>clock_timestamp() AND p.container_id IS NOT NULL`;
+            AND p.lease_expires_at>clock_timestamp() AND (p.container_id IS NOT NULL OR p.desktop_connection_id IS NOT NULL)`;
         if (
             !access?.available ||
             access.state !== "active" ||
@@ -53,6 +61,6 @@ export async function readMiraBrowserLive(context: MiraContext, input: unknown) 
                 "PRECONDITION_FAILED",
                 "Browser input requires operator control."
             );
-        return { ...row, control };
+        return { ...row, control, controller: access.controller };
     });
 }

@@ -93,6 +93,7 @@ export async function publicOutline(
         actions: ("click" | "type" | "upload")[];
     }[] = [];
     const handles = new Map<string, number>();
+    const links = new Map<string, string>();
     const lines: string[] = [];
     let length = 0;
     for (const node of nodes) {
@@ -143,9 +144,11 @@ export async function publicOutline(
             const ref = `p1:${refs.length + 1}`;
             refs.push({ ref, role, label: label.slice(0, 256), actions });
             handles.set(ref, node.backendDOMNodeId);
+            if (role === "link" && typeof href === "string" && href.length <= 8192)
+                links.set(ref, href);
         }
     }
-    return { outline: lines.join("\n"), refs, handles };
+    return { outline: lines.join("\n"), refs, handles, links };
 }
 
 /** Dispatch one action to its observed element in an isolated JavaScript world.

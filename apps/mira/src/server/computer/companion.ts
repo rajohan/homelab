@@ -13,6 +13,13 @@ import {
     miraComputerScopeSchema,
 } from "@homelab/contracts/miraComputers";
 import { miraComputerUpdateReceiptSchema } from "@homelab/contracts/miraComputerUpdates";
+import {
+    desktopBrowserDeviceNavigationSchema,
+    desktopBrowserDispatchSchema,
+    desktopBrowserMaximumBytes,
+    desktopBrowserNavigationResultSchema,
+    type DesktopBrowserPoll,
+} from "@homelab/contracts/miraDesktopBrowserDevice";
 import * as v from "valibot";
 
 import { version } from "../../../../../package.json";
@@ -445,11 +452,44 @@ export class ComputerCompanion {
         return result.output.update;
     }
 
+    /** Exchange one browser poll over the existing private, outbound device connection.
+     * @param token - The stored device credential.
+     * @param poll - Readiness and the result of at most one local browser operation.
+     * @param signal - Connection-generation cancellation.
+     * @returns A single command bound to the current dedicated browser session.
+     */
+    async browserPoll(token: string, poll: DesktopBrowserPoll, signal: AbortSignal) {
+        return v.parse(
+            desktopBrowserDispatchSchema,
+            await this.send("browser/poll", token, poll, signal)
+        );
+    }
+
+    /** Submit one navigation from the local browser controls through the paired receiver.
+     * @param token - Private device credential kept by the companion.
+     * @param input - One command for the active browser and control generation.
+     * @param signal - Lifetime of the native worker request.
+     * @returns Whether the dashboard accepted the command or needs operator attention.
+     */
+    async browserNavigation(token: string, input: unknown, signal: AbortSignal) {
+        return v.parse(
+            desktopBrowserNavigationResultSchema,
+            await this.send(
+                "browser/navigation",
+                token,
+                v.parse(desktopBrowserDeviceNavigationSchema, input),
+                signal
+            )
+        );
+    }
+
     private async send(
         route:
             | "enroll"
             | "connect"
             | "update"
+            | "browser/poll"
+            | "browser/navigation"
             | "heartbeat"
             | "access/pending"
             | "access/accept"
@@ -462,10 +502,15 @@ export class ComputerCompanion {
         stopped: AbortSignal
     ): Promise<unknown> {
         const encoded = JSON.stringify(body);
-        const maximumRequestBytes = route === "commands/finish" ? 3 * 1024 * 1024 : 2048;
+        let maximumRequestBytes = 2048;
+        if (route === "commands/finish" || route === "browser/poll")
+            maximumRequestBytes = desktopBrowserMaximumBytes;
+        else if (route === "browser/navigation") maximumRequestBytes = 16 * 1024;
         if (Buffer.byteLength(encoded) > maximumRequestBytes)
             throw new ComputerConnectionError(false);
-        const maximumResponseBytes = route === "commands/claim" ? 32 * 1024 : 4096;
+        let maximumResponseBytes = 4096;
+        if (route === "browser/poll") maximumResponseBytes = desktopBrowserMaximumBytes;
+        else if (route === "commands/claim") maximumResponseBytes = 48 * 1024;
         const deadline = new AbortController();
         const timer = setTimeout(() => deadline.abort(), 10_000);
         const signal = AbortSignal.any([stopped, deadline.signal]);

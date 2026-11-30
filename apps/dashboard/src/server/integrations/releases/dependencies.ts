@@ -39,6 +39,7 @@ export function buildDependencies(): Dependency[] {
                         {
                             inno: "Inno Setup",
                             webview2: "WebView2 SDK",
+                            browserRuntime: "Mira browser runtime",
                             impeccable: "Impeccable",
                             intent: "Intent",
                         } as Record<string, string>
@@ -79,6 +80,8 @@ function sourceUrl(source: Dependency["source"]): string {
         return `https://github.com/${source.repository}/releases`;
     if (source.kind === "nuget")
         return `https://www.nuget.org/packages/${source.package}`;
+    if (source.kind === "webview2-runtime")
+        return "https://developer.microsoft.com/microsoft-edge/webview2/";
     return "https://www.npmjs.com/package/bun?activeTab=versions";
 }
 
@@ -145,6 +148,23 @@ async function latest(
             .filter((value) => v.is(sourceVersionSchema, value))
             .toSorted((left, right) => numericOrder(right, left))[0];
         if (!version) throw new Error("No matching stable package release.");
+        return version;
+    }
+    if (source.kind === "webview2-runtime") {
+        const catalog = v.parse(
+            v.array(
+                v.object({
+                    version: sourceVersionSchema,
+                    builds: v.array(v.object({ architecture: v.string() })),
+                })
+            ),
+            await read("https://developer.microsoft.com/microsoft-edge/api/webview2")
+        );
+        const version = catalog
+            .filter((item) => item.builds.some((build) => build.architecture === "x64"))
+            .map((item) => item.version)
+            .toSorted((a, b) => numericOrder(b, a))[0];
+        if (!version) throw new Error("No Windows x64 browser runtime release.");
         return version;
     }
     if (source.kind === "nuget") {

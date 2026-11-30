@@ -134,8 +134,7 @@ export function BrowserDownloadControls({
                 />
             </FormField>
             <p className="text-sm leading-relaxed text-primary-400">
-                Save the file in this chat to make it available to Mira. You can then
-                preview it or download a copy to your device.
+                Mira can read files you save in this chat.
             </p>
             {notice && (
                 <output className="block text-sm text-primary-300">{notice}</output>

@@ -2,6 +2,7 @@ import {
     browserAddressRejected,
     type MiraBrowserConsole,
     miraBrowserConsoleSchema,
+    miraBrowserDownloadPermissionSchema,
     miraBrowserHumanCommandSchema,
     miraBrowserHumanOperationSchema,
     miraBrowserTransferSchema,
@@ -20,6 +21,7 @@ import { auditMira, type MiraContext, MiraFailure } from "./context";
 
 type Frame = v.InferOutput<typeof browserPreviewSchema>;
 interface ConsoleRow {
+    placement: "windows" | "server";
     epoch: string;
     controller: "mira" | "human";
     state: "idle" | "queued" | "claimed";
@@ -44,7 +46,9 @@ async function human(query: TransactionSQL, context: MiraContext, id: string) {
         throw unavailable();
     const [console] = await query<
         ConsoleRow[]
-    >`SELECT epoch,controller,state,frame,frame_at AS "frameAt",frame_at>clock_timestamp()-(CASE WHEN controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END) AS fresh FROM mira_browser_consoles WHERE access_id=${id}`;
+    >`SELECT epoch,controller,state,frame,frame_at AS "frameAt",frame_at>clock_timestamp()-(CASE WHEN controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END) AS fresh,
+        CASE WHEN EXISTS(SELECT 1 FROM mira_browser_processes WHERE access_id=${id} AND desktop_connection_id IS NOT NULL) THEN 'windows' ELSE 'server' END AS placement
+        FROM mira_browser_consoles WHERE access_id=${id}`;
     if (!console) throw unavailable();
     return { access, console };
 }
@@ -90,6 +94,8 @@ export async function readMiraBrowserConsole(
         if (frame?.url) browserUrl(frame.url, access.policy!.origins);
         return {
             epoch: console.epoch,
+            downloadOrigin: access.downloadOrigin,
+            placement: console.placement,
             fileRequest:
                 console.controller === "human" &&
                 console.state === "idle" &&
@@ -116,6 +122,25 @@ export async function readMiraBrowserConsole(
         };
     });
 }
+/** Let the signed-in operator authorize one HTTPS origin to supply attachments to this active manual chat. */
+export async function setBrowserDownloadPermission(context: MiraContext, input: unknown) {
+    const { id, epoch, origin } = v.parse(miraBrowserDownloadPermissionSchema, input);
+    await context.client.begin(async (query) => {
+        const { access, console } = await human(query, context, id);
+        if (console.epoch !== epoch || access.mode !== "control") throw unavailable();
+        if (origin) browserUrl(origin, access.policy!.origins);
+        const [changed] = await query<
+            { id: string }[]
+        >`UPDATE mira_browser_access g SET download_origin=${origin},download_approval=${origin ? crypto.randomUUID() : null} FROM mira_runs r WHERE g.id=${id} AND r.id=g.run_id AND r.owner=g.owner AND r.lease_token=g.run_lease AND r.automation_id IS NULL AND r.manual RETURNING g.id`;
+        if (!changed) throw unavailable();
+        await auditMira(
+            query,
+            context,
+            origin ? "browser.chat_downloads_allowed" : "browser.chat_downloads_disabled",
+            id
+        );
+    });
+}
 /**
  * Transfer an idle browser atomically; an in-flight command must settle before changing controllers.
  * @param context - Freshly verified operator.
@@ -128,6 +153,7 @@ export async function transferMiraBrowserControl(
 ): Promise<void> {
     const request = v.parse(miraBrowserTransferSchema, input);
     await context.client.begin(async (query) => {
+        await query`SELECT pg_advisory_xact_lock(hashtextextended(${"mira:browser:input:" + request.id},0))`;
         const { console } = await human(query, context, request.id);
         if (console.epoch !== request.epoch || console.state !== "idle")
             throw unavailable();
@@ -161,6 +187,7 @@ export async function requireBrowserObservation(
     if (
         operation.method !== "act" &&
         operation.method !== "upload" &&
+        operation.method !== "save_attachment" &&
         operation.method !== "download"
     )
         return;
@@ -190,7 +217,7 @@ export async function requireBrowserObservation(
         !row.frame.refs.some(
             (item) =>
                 item.ref === targetRef &&
-                (operation.method === "download"
+                (operation.method === "download" || operation.method === "save_attachment"
                     ? item.role === "link" && item.actions.includes("click")
                     : item.actions.includes(targetAction))
         )
@@ -204,11 +231,13 @@ export async function requireBrowserObservation(
  * Queue an operator command without writing its content to Chat, tool receipts or audit logs.
  * @param context - Freshly verified owner.
  * @param input - Unique request, current controller generation and bounded operation.
+ * @param verifyDevice - Optional paired-window authority check inside the admission transaction.
  * @returns Completion after admission; requests are never automatically replayed.
  */
 export async function enqueueMiraBrowserHumanCommand(
     context: MiraContext,
-    input: unknown
+    input: unknown,
+    verifyDevice?: (query: TransactionSQL) => Promise<void>
 ): Promise<void> {
     const request = v.parse(miraBrowserHumanCommandSchema, input);
     const operation = v.parse(miraBrowserHumanOperationSchema, request.operation);
@@ -239,6 +268,7 @@ export async function enqueueMiraBrowserHumanCommand(
         if (operation.method === "upload")
             await requireBrowserUpload(query, context.owner, request.id, operation);
         await requireBrowserObservation(query, request.id, operation);
+        await verifyDevice?.(query);
         const updated = await query<
             { accessId: string }[]
         >`UPDATE mira_browser_consoles SET command_id=${request.commandId},state='queued',method=${operation.method},payload=${JSON.stringify(operation)}::text::jsonb,

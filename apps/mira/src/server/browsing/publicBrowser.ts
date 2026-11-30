@@ -22,7 +22,9 @@ import { browserFileGestures } from "./publicFileGestures";
 import { publicDocument, publicInput, publicOutline } from "./publicPage";
 import { createBrowserTabs } from "./publicTabs";
 import { publicDownload, publicUpload } from "./publicTransfers";
+import { browserInspectors } from "./serverViewport";
 import {
+    browserDownloadActionSchema,
     browserUploadActionSchema,
     type BrowserUploadFile,
     createBrowserUploads,
@@ -52,9 +54,10 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
         policyFile,
         JSON.stringify({
             URLBlocklist: ["*"],
-            URLAllowlist: ["http://*", "https://*"],
+            URLAllowlist: ["http://*", "https://*", "devtools://devtools/bundled/"],
             DownloadRestrictions: 3,
             DefaultPopupsSetting: 2,
+            AllowFileSelectionDialogs: false,
             PasswordManagerEnabled: false,
         })
     );
@@ -76,7 +79,8 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
             "--disable-background-networking",
             "--window-size=1280,800",
             "--start-maximized",
-            "--kiosk",
+            // Chromium's kiosk switch disables the built-in DevTools even for its owner.
+            "--start-fullscreen",
             // The session owner closes Chromium. A site can close its last window.
             "--no-startup-window",
         ],
@@ -108,6 +112,7 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
               width: number;
               height: number;
               nodes: Map<string, number>;
+              links?: Map<string, string>;
               refs: Awaited<ReturnType<typeof publicOutline>>["refs"];
           }
         | undefined;
@@ -119,10 +124,27 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
         const context = browser.defaultBrowserContext();
         const control = await browser.target().createCDPSession();
         await control.send("Browser.setDownloadBehavior", { behavior: "deny" });
-        await control.detach();
         const initialPages = await context.pages();
         const { current, add, synchronizeTabs, tabInventory, webUrl, command } =
-            createBrowserTabs(context, grant);
+            createBrowserTabs(context, grant, control);
+        const closeInspectors = async () => {
+            const open = await browserInspectors(control);
+            if (open.length === 0) return;
+            await Promise.all(
+                open.map(({ targetId }) =>
+                    control.send("Target.closeTarget", { targetId })
+                )
+            );
+            // Closing is asynchronous. No inspector pixels or input may cross handover.
+            const until = performance.now() + 2000;
+            for (;;) {
+                const remaining = await browserInspectors(control);
+                if (remaining.length === 0) return;
+                if (performance.now() >= until)
+                    throw new Error("Developer tools are still open.");
+                await Bun.sleep(20);
+            }
+        };
         const sampleFile = browserFileGestures(grant);
         let publishedFileRequest: string | null = null;
         const capture = async (
@@ -145,11 +167,12 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                       operator && Boolean(grant.uploads)
                   ).catch(() => null)
                 : null;
-            const { outline, refs, handles } = pageOutline ?? {
+            const { outline, refs, handles, links } = pageOutline ?? {
                 outline:
                     "Use the Chromium screenshot for native input. Website element refs are unavailable.",
                 refs: [],
                 handles: new Map<string, number>(),
+                links: new Map<string, string>(),
             };
             const { data, width, height, mediaType } =
                 await browserDesktopFrame(operation);
@@ -175,6 +198,7 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                     width,
                     height,
                     nodes: handles,
+                    links,
                     refs,
                 };
             return {
@@ -195,6 +219,7 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
             };
         };
         const observe = async (operation: AbortSignal, operator = false) => {
+            if (!operator) await closeInspectors();
             // A navigation during a read invalidates the frame. Reacquire before
             // exposing any pixels or actionable handles. Never repeat input.
             const first = await capture(operation, operator, true);
@@ -206,7 +231,11 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
             operation: AbortSignal
         ) => {
             operation.throwIfAborted();
-            const action = v.parse(browserUploadActionSchema, input);
+            const action =
+                kind === "download"
+                    ? v.parse(browserDownloadActionSchema, input)
+                    : v.parse(browserUploadActionSchema, input);
+            const chatOrigin = "chatOrigin" in action ? action.chatOrigin : null;
             const seen = observation;
             observation = undefined;
             await synchronizeTabs();
@@ -214,10 +243,15 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
             const doc = await publicDocument(cdp, sites);
             const node = seen?.nodes.get(action.ref);
             const ref = seen?.refs.find((item) => item.ref === action.ref);
+            const href = chatOrigin ? seen?.links?.get(action.ref) : seen?.gesture?.href;
             if (
                 grant.mode !== "control" ||
                 !grant[kind === "upload" ? "uploads" : "downloads"] ||
-                !seen?.operator ||
+                !seen ||
+                (chatOrigin
+                    ? seen.operator || new URL(doc.url).origin !== chatOrigin
+                    : !seen.operator) ||
+                (chatOrigin && !href) ||
                 current().id !== seen.tabId ||
                 !node ||
                 seen.id !== action.observationId ||
@@ -229,9 +263,17 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                     : ref?.role !== "link" || !ref.actions.includes("click"))
             )
                 throw new Error(
-                    "File transfer requires a fresh operator observation of this website."
+                    "File transfer requires a fresh observation of this website in the current control mode."
                 );
-            return { cdp, doc, node, until: seen.until, gesture: seen.gesture };
+            return {
+                cdp,
+                doc,
+                node,
+                until: seen.until,
+                gesture: seen.gesture,
+                href,
+                documentOnly: Boolean(chatOrigin),
+            };
         };
         await add(grant.initialUrl);
         for (const page of initialPages) await page.close();
@@ -356,6 +398,17 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                 const action = v.parse(browserActionSchema, input);
                 const seen = observation;
                 observation = undefined;
+                if (!seen?.operator) {
+                    await closeInspectors();
+                    if (
+                        action.action === "key" &&
+                        (action.key === "F12" ||
+                            (action.modifiers.includes("ctrl") &&
+                                action.modifiers.includes("shift") &&
+                                ["i", "j", "c"].includes(action.key)))
+                    )
+                        throw new Error("Take control to open developer tools.");
+                }
                 await synchronizeTabs();
                 const { page, cdp } = current();
                 const doc = webUrl(page.url()) ? await publicDocument(cdp, sites) : null;
@@ -415,7 +468,7 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                 return { effect: "unverified" as const };
             },
             download: async (input: unknown, operation: AbortSignal) => {
-                const { cdp, doc, node, gesture } = await transferTarget(
+                const { cdp, doc, node, href, documentOnly } = await transferTarget(
                     input,
                     "download",
                     operation
@@ -426,7 +479,8 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                     node,
                     new URL(doc.url).origin,
                     operation,
-                    gesture?.href
+                    href,
+                    documentOnly
                 );
             },
         };

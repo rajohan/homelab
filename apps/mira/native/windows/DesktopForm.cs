@@ -99,6 +99,7 @@ internal sealed class DesktopForm : MiraWindow
     {
         var request = DesktopBridge.Read(source, web.Source, json);
         string action = (string)request["action"];
+        if(DesktopBrowserSurface.IsAction(action)) return DesktopBridge.Reply((string)request["id"],connection,null,null,web.BrowserAttached);
         if (action == "startup" || action == "setStartup") {
             try {
                 if (action == "setStartup") DesktopStartup.SetEnabled((bool)request["enabled"]);

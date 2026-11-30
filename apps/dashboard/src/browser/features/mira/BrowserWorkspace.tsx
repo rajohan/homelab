@@ -4,18 +4,31 @@ import type {
     miraBrowserHumanCommandSchema,
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
+import { IdentityError } from "@homelab/ui/identity/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe, PanelRightClose } from "lucide-react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { TRPCClientError } from "@trpc/client";
+import { ExternalLink, Globe, Monitor, PanelRightClose, Server } from "lucide-react";
+import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import type * as v from "valibot";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { BrowserDeviceDownload } from "./BrowserDeviceDownload";
+import { BrowserDownloadAccess } from "./BrowserDownloadAccess";
+import { browserDownloadRecipient } from "./browserDownloadRecipient";
 import { BrowserFileDialog } from "./BrowserFileDialog";
-import { BrowserLiveView, type BrowserViewControls } from "./BrowserLiveView";
+import { BrowserLiveView } from "./BrowserLiveView";
 import { BrowserMenu } from "./BrowserMenu";
 import { BrowserNavigation } from "./BrowserNavigation";
+import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
+import {
+    BrowserViewportControls,
+    type ResizeWindowsViewport,
+} from "./BrowserViewportControls";
+import { DesktopBrowserLiveView } from "./DesktopBrowserLiveView";
+import { onNativeBrowserEvent } from "./desktopClient";
 import { useBrowserCommand } from "./useBrowserCommand";
+import type { BrowserViewControls } from "./useBrowserViewControls";
 
 /** Open the shared live browser, with exclusive takeover and explicit return to Mira.
  * @returns The browser's live tabs, navigation and display inside the authenticated chat.
@@ -23,15 +36,21 @@ import { useBrowserCommand } from "./useBrowserCommand";
 export function BrowserWorkspace({
     access,
     onClose,
+    fitOnResize,
 }: {
     readonly access: MiraBrowserAccessSummary;
     readonly onClose: () => void;
+    readonly fitOnResize: RefObject<(() => void) | null>;
 }) {
     const queries = useQueryClient();
     const pane = useRef<HTMLElement>(null);
     const address = useRef<HTMLInputElement>(null);
     const openingFrom = useRef<string | undefined>(undefined);
     const [viewControls, setViewControls] = useState<BrowserViewControls | null>(null);
+    const [direct, setDirect] = useState(false);
+    const [responsive, setResponsive] = useState(false);
+    const resizeWindows = useRef<ResizeWindowsViewport | null>(null);
+    const [lastNavigation, setLastNavigation] = useState(Number.NEGATIVE_INFINITY);
     const [fileChoice, setFileChoice] = useState<{
         kind: "upload" | "download";
         epoch: string;
@@ -41,6 +60,10 @@ export function BrowserWorkspace({
         request: MiraBrowserFileRequest;
     } | null>(null);
     const [closedRequest, setClosedRequest] = useState<string | null>(null);
+    const [downloadAccess, setDownloadAccess] = useState<{
+        epoch: string;
+        origin: string | null;
+    } | null>(null);
     const requestedFullscreen = useRef(false);
     const [fullscreen, setFullscreen] = useState(false);
     useEffect(() => {
@@ -87,10 +110,21 @@ export function BrowserWorkspace({
         queryKey: ["operations", "mira", "browser-console", access.id],
         queryFn: ({ signal }) =>
             api.mira.browser.console.query({ id: access.id }, { signal }),
-        refetchInterval: 1000,
+        refetchInterval: () => (performance.now() - lastNavigation < 1000 ? 150 : 1000),
+        refetchIntervalInBackground: true,
         retry: false,
         gcTime: 0,
     });
+    const controlVerification = useRef<AbortController | null>(null);
+    const observedEpoch = query.data?.epoch;
+    useEffect(() => {
+        const lifetime = new AbortController();
+        controlVerification.current = lifetime;
+        return () => {
+            lifetime.abort();
+            controlVerification.current = null;
+        };
+    }, [observedEpoch]);
     const transfer = useOperation(
         async (input: { epoch: string; controller: "mira" | "human" }, signal) => {
             try {
@@ -102,19 +136,41 @@ export function BrowserWorkspace({
                 // A lost response can still mean that the server transferred control.
                 await query.refetch();
             }
-        }
+        },
+        undefined,
+        () => controlVerification.current?.signal
     );
     const command = useBrowserCommand();
-    const stop = useOperation(async (id: string, signal) => {
-        try {
-            await api.mira.browser.stop.mutate({ id }, { signal });
-        } catch (error) {
-            await query.refetch();
-            throw error;
-        }
-    }, onClose);
+    const stop = useOperation(
+        async (id: string, signal) => {
+            try {
+                await api.mira.browser.stop.mutate({ id }, { signal });
+            } catch (error) {
+                await query.refetch();
+                throw error;
+            }
+        },
+        onClose,
+        () => controlVerification.current?.signal
+    );
     const state = query.data;
+    const actionError = [transfer.error, command.error, stop.error].find(
+        (error) =>
+            error && !(error instanceof IdentityError && error.code === "CANCELLED")
+    );
     const fresh = !query.error && !query.isPending && now - query.dataUpdatedAt < 5000;
+    const response: unknown =
+        query.error instanceof TRPCClientError ? query.error.meta?.response : null;
+    const status = response instanceof Response ? response.status : undefined;
+    // Console metadata and the display have independent authorization and lifetimes.
+    const displayAvailable =
+        !!state &&
+        (!query.error ||
+            (now - query.dataUpdatedAt < 15_000 &&
+                (status === 502 ||
+                    status === 503 ||
+                    status === 504 ||
+                    (!status && query.error.cause instanceof TypeError))));
     const busy =
         !fresh ||
         state?.busy ||
@@ -123,7 +179,7 @@ export function BrowserWorkspace({
         stop.isPending;
     const human = state?.controller === "human";
     const control =
-        fresh &&
+        displayAvailable &&
         human &&
         access.mode === "control" &&
         !transfer.isPending &&
@@ -140,10 +196,26 @@ export function BrowserWorkspace({
             commandId,
             operation,
         });
+        if (accepted && operation.method === "tabs") {
+            setLastNavigation(performance.now());
+            viewControls?.refreshPreview?.();
+        }
         return accepted ? commandId : undefined;
     };
     const tabs = state?.tabs;
-    const incoming = control ? state?.fileRequest : null;
+    const currentAddress = tabs?.items.find((tab) => tab.id === tabs.selectedId)?.url;
+    const currentSite =
+        currentAddress &&
+        URL.canParse(currentAddress) &&
+        new URL(currentAddress).protocol === "https:"
+            ? new URL(currentAddress).origin
+            : null;
+    const reported = control ? state?.fileRequest : null;
+    const incoming =
+        reported &&
+        (!reported.recipient || reported.recipient === browserDownloadRecipient())
+            ? reported
+            : null;
     if (
         incoming &&
         state &&
@@ -162,6 +234,9 @@ export function BrowserWorkspace({
     const fileKind =
         fileRequest?.kind ??
         (fileChoice?.epoch === state?.epoch ? fileChoice?.kind : undefined);
+    const downloadToChat =
+        fileRequest?.destination === "chat" ||
+        (fileChoice?.epoch === state?.epoch && fileChoice?.kind === "download");
     const openFiles = (kind: "upload" | "download") => {
         if (!control || !state || busy) return;
         if (fileRequest) setClosedRequest(fileRequest.id);
@@ -178,6 +253,24 @@ export function BrowserWorkspace({
             });
         }
     };
+    const windows = state?.placement === "windows";
+    useEffect(() => {
+        if (!windows || !control) return;
+        return onNativeBrowserEvent("focusAddress", () => {
+            address.current?.focus({ preventScroll: true });
+            address.current?.select();
+        });
+    }, [control, windows]);
+    const inspectTab = windows
+        ? viewControls?.devtools
+        : () => {
+              if (tabs)
+                  send({
+                      method: "tabs",
+                      input: { action: "devtools", tabId: tabs.selectedId },
+                  });
+          };
+    const devtools = control && !busy && tabs ? (inspectTab ?? null) : null;
     const navigateWithKeys = (event: KeyboardEvent<HTMLElement>) => {
         if (!tabs || event.defaultPrevented || event.nativeEvent.isComposing) return;
         const key = event.key.toLowerCase();
@@ -221,8 +314,21 @@ export function BrowserWorkspace({
             tabs.items.length > 1
         ) {
             tabAction({ action: "close", tabId });
-        } else if (modifier && !event.altKey && key === "r") {
+        } else if (
+            (modifier && !event.altKey && key === "r") ||
+            (!modifier && !event.altKey && !event.shiftKey && key === "f5")
+        ) {
             tabAction({ action: "reload", tabId });
+        } else if (
+            !modifier &&
+            !event.altKey &&
+            !event.shiftKey &&
+            key === "f12" &&
+            devtools
+        ) {
+            event.preventDefault();
+            event.stopPropagation();
+            devtools();
         } else if (!modifier && event.altKey && key === "arrowleft" && tabs.canGoBack) {
             tabAction({ action: "back", tabId });
         } else if (
@@ -237,8 +343,35 @@ export function BrowserWorkspace({
     const ownerLabel = human ? "You have control" : "Mira has control";
     const controllerLabel = fresh ? ownerLabel : "Checking connection";
     const takeover = access.mode === "view" ? "Pause Mira" : "Take control";
+    const HostIcon = windows ? Monitor : Server;
+    const hostLabel = state?.placement && (
+        <span
+            title={
+                windows ? "Running on your paired Windows PC" : "Running on the server"
+            }
+            className="inline-flex shrink-0 items-center gap-1 px-1 text-xs font-medium text-primary-300"
+        >
+            <HostIcon size={14} aria-hidden="true" />
+            <span className="sr-only">Browser host: </span>
+            {windows ? "Windows PC" : "Server"} ·{" "}
+            {windows && direct ? "Direct" : "Stream"}
+        </span>
+    );
     const windowControls = (
         <>
+            {windows && human && (
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
+                    title="This browser runs on your paired PC. Open all tabs in a separate window."
+                    disabled={!control || Boolean(busy) || !viewControls?.openOnPc}
+                    onClick={() => viewControls?.openOnPc?.()}
+                >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    Open on PC
+                </Button>
+            )}
             <Button
                 size="sm"
                 variant={human ? "secondary" : "primary"}
@@ -273,6 +406,18 @@ export function BrowserWorkspace({
             fullscreen={fullscreen}
             toggleFullscreen={document.fullscreenEnabled ? toggleFullscreen : null}
             files={openFiles}
+            manageDownloads={
+                state &&
+                access.mode === "control" &&
+                (currentSite || state.downloadOrigin)
+                    ? () => setDownloadAccess({ epoch: state.epoch, origin: currentSite })
+                    : null
+            }
+            windows={windows}
+            responsive={
+                tabs?.viewport && control ? () => setResponsive((value) => !value) : null
+            }
+            devtools={devtools}
             stop={() => stop.mutate(access.id)}
         />
     );
@@ -282,7 +427,7 @@ export function BrowserWorkspace({
             data-browser-pane
             aria-label="Browser workspace"
             onKeyDownCapture={navigateWithKeys}
-            className={`flex min-h-0 min-w-0 flex-col border-primary-700 bg-surface-panel ${fullscreen ? "fixed inset-0 z-40" : "chat-split:max-w-[65%] chat-split:flex-[1.5] chat-split:border-l flex-1"}`}
+            className={`flex min-h-0 min-w-0 flex-col bg-surface-panel ${fullscreen ? "fixed inset-0 z-40" : "flex-1"}`}
         >
             <h2 ref={heading} tabIndex={-1} className="sr-only">
                 Browser
@@ -290,7 +435,7 @@ export function BrowserWorkspace({
             <span className="sr-only">{controllerLabel}</span>
             {state && tabs ? (
                 <BrowserNavigation
-                    key={state.epoch}
+                    key={`navigation:${state.epoch}`}
                     tabs={tabs}
                     field={address}
                     onTabShown={(id) => {
@@ -309,6 +454,7 @@ export function BrowserWorkspace({
                         send({ method: "tabs", input });
                     }}
                     windowControls={windowControls}
+                    hostLabel={hostLabel}
                     menu={menu}
                 />
             ) : (
@@ -319,40 +465,111 @@ export function BrowserWorkspace({
                         className="shrink-0 text-accent-300"
                     />
                     <span className="mr-auto text-sm font-medium">Browser</span>
+                    {hostLabel}
                     {windowControls}
                     {menu}
                 </header>
             )}
-            {query.error && <ErrorNotice error={query.error} />}
-            {(transfer.error || command.error || stop.error) && (
-                <ErrorNotice error={transfer.error ?? command.error ?? stop.error} />
+            {tabs?.viewport && state && (
+                <BrowserViewportControls
+                    key={`viewport:${state.epoch}`}
+                    active={responsive}
+                    disabled={!control || Boolean(busy)}
+                    current={tabs.viewport}
+                    tabId={tabs.selectedId}
+                    accessId={access.id}
+                    windows={windows}
+                    direct={direct}
+                    pane={pane}
+                    resizeWindows={resizeWindows}
+                    fitOnResize={fitOnResize}
+                    resizeServer={(viewport) =>
+                        send({
+                            method: "tabs",
+                            input: {
+                                action: "viewport",
+                                tabId: tabs.selectedId,
+                                viewport,
+                            },
+                        })
+                    }
+                    close={() => setResponsive(false)}
+                />
             )}
-            {state && fresh ? (
-                <BrowserLiveView
-                    key={access.id}
+            {query.error && !displayAvailable && <ErrorNotice error={query.error} />}
+            {state && control && fileRequest?.kind === "download" && !downloadToChat && (
+                <BrowserDeviceDownload
+                    key={fileRequest.id}
                     accessId={access.id}
                     epoch={state.epoch}
-                    control={control}
-                    onControlsChange={setViewControls}
+                    request={fileRequest}
+                    automatic={fileRequest.recipient === browserDownloadRecipient()}
+                    onClose={() => setClosedRequest(fileRequest.id)}
                 />
+            )}
+            {actionError && <ErrorNotice error={actionError} />}
+            {state && displayAvailable ? (
+                windows ? (
+                    <DesktopBrowserLiveView
+                        key={access.id + state.epoch}
+                        accessId={access.id}
+                        epoch={state.epoch}
+                        control={control}
+                        onControlsChange={setViewControls}
+                        onPresentationChange={setDirect}
+                        resizeViewport={resizeWindows}
+                        tabs={busy ? null : (tabs ?? null)}
+                        navigate={(input) => send({ method: "tabs", input })}
+                    />
+                ) : (
+                    <BrowserLiveView
+                        key={access.id}
+                        accessId={access.id}
+                        epoch={state.epoch}
+                        control={control}
+                        viewport={tabs?.viewport}
+                        onControlsChange={setViewControls}
+                    />
+                )
             ) : (
                 !query.error && <LoadingState label="Connecting to browser…" />
             )}
-            {state && control && fileKind && (
-                <BrowserFileDialog
-                    key={fileRequest?.id ?? state.epoch + fileKind}
-                    accessId={access.id}
+            {state &&
+                control &&
+                fileKind &&
+                (fileKind !== "download" || downloadToChat) && (
+                    <BrowserFileDialog
+                        key={fileRequest?.id ?? state.epoch + fileKind}
+                        accessId={access.id}
+                        epoch={state.epoch}
+                        kind={fileKind}
+                        request={fileRequest ?? null}
+                        preview={preview ?? null}
+                        now={now}
+                        disabled={Boolean(busy)}
+                        onCommand={send}
+                        onClose={() => {
+                            if (fileRequest) setClosedRequest(fileRequest.id);
+                            setFileChoice(null);
+                        }}
+                    />
+                )}
+            {state?.verification && (
+                <BrowserVerificationDialog
+                    key={state.verification}
+                    id={state.verification}
+                    {...(viewControls?.allowForeground && {
+                        allowForeground: viewControls.allowForeground,
+                    })}
+                />
+            )}
+            {state && downloadAccess?.epoch === state.epoch && (
+                <BrowserDownloadAccess
+                    id={access.id}
                     epoch={state.epoch}
-                    kind={fileKind}
-                    request={fileRequest ?? null}
-                    preview={preview ?? null}
-                    now={now}
-                    disabled={Boolean(busy)}
-                    onCommand={send}
-                    onClose={() => {
-                        if (fileRequest) setClosedRequest(fileRequest.id);
-                        setFileChoice(null);
-                    }}
+                    origin={downloadAccess.origin}
+                    allowed={state.downloadOrigin ?? null}
+                    onClose={() => setDownloadAccess(null)}
                 />
             )}
         </aside>

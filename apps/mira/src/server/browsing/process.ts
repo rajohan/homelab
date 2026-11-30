@@ -17,11 +17,16 @@ import {
 } from "./downloadTransfer";
 import { browserUrl } from "./policy";
 import {
+    browserDownloadActionSchema,
     browserUploadActionSchema,
     type BrowserUploadFile,
     browserUploadFileSchema,
 } from "./upload";
 import { browserUploadParts } from "./uploadTransfer";
+type WorkerConnection = Pick<
+    Awaited<ReturnType<typeof openBrowserConnection>>,
+    "request" | "close" | "signal"
+> & { fileChunkBytes?: number };
 import {
     browserActionSchema,
     browserDriverVersion,
@@ -47,12 +52,7 @@ export async function openBrowserWorker(
     connect: (
         configuration: unknown,
         signal: AbortSignal
-    ) => Promise<
-        Pick<
-            Awaited<ReturnType<typeof openBrowserConnection>>,
-            "request" | "close" | "signal"
-        >
-    > = openBrowserConnection,
+    ) => WorkerConnection | Promise<WorkerConnection> = openBrowserConnection,
     now: () => number = () => performance.now()
 ) {
     owner.throwIfAborted();
@@ -64,6 +64,7 @@ export async function openBrowserWorker(
     let observed:
         | {
               id: string;
+              chatOrigin?: string;
               refs: Map<string, readonly string[]>;
               time: number;
               maxAge: number;
@@ -125,18 +126,16 @@ export async function openBrowserWorker(
         );
         observed = {
             id: frame.observationId,
+            ...(!operator && frame.url ? { chatOrigin: new URL(frame.url).origin } : {}),
             refs: new Map(frame.refs.map((item) => [item.ref, [...item.actions]])),
             time: now(),
             maxAge: operator ? 60_000 : 10_000,
             downloads: new Set(
-                operator
-                    ? frame.refs
-                          .filter(
-                              (item) =>
-                                  item.role === "link" && item.actions.includes("click")
-                          )
-                          .map((item) => item.ref)
-                    : []
+                frame.refs
+                    .filter(
+                        (item) => item.role === "link" && item.actions.includes("click")
+                    )
+                    .map((item) => item.ref)
             ),
         };
         return frame;
@@ -283,11 +282,12 @@ export async function openBrowserWorker(
             run(operation, async () => {
                 const previous = observed;
                 observed = undefined;
-                const action = v.parse(browserUploadActionSchema, input);
+                const action = v.parse(browserDownloadActionSchema, input);
                 if (
                     !grant.downloads ||
                     grant.mode !== "control" ||
                     !previous ||
+                    previous.chatOrigin !== action.chatOrigin ||
                     previous.id !== action.observationId ||
                     now() - previous.time < 0 ||
                     now() - previous.time >= previous.maxAge ||
@@ -295,7 +295,7 @@ export async function openBrowserWorker(
                     ++downloadCount > browserDownloadCount
                 )
                     throw new Error(
-                        "Download requires an unused operator link observation."
+                        "Download requires an unused link observation for the current control mode and source."
                     );
                 const header = v.parse(
                     browserDownloadHeaderSchema,
@@ -307,7 +307,10 @@ export async function openBrowserWorker(
                 downloadBytes += header.size;
                 if (downloadBytes > browserDownloadTotal)
                     throw new Error("Browser download lifetime quota exceeded.");
-                const receiver = new BrowserDownloadReceiver(header);
+                const receiver = new BrowserDownloadReceiver(
+                    header,
+                    connection.fileChunkBytes
+                );
                 for (let offset = 0; offset < header.size; offset += 24 * 1024) {
                     operation.throwIfAborted();
                     receiver.accept(
@@ -367,7 +370,7 @@ export async function openBrowserWorker(
                         operation
                     )
                 );
-                for (const part of browserUploadParts(copy))
+                for (const part of browserUploadParts(copy, connection.fileChunkBytes))
                     v.parse(
                         accepted,
                         await connection.request(

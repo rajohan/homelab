@@ -13,8 +13,9 @@ const authority = v.strictObject({ id: uuid, hostId: uuid, leaseToken: uuid });
 type Authority = v.InferOutput<typeof authority>;
 interface ProcessRow extends Authority {
     accessId: string;
-    imageId: string;
+    imageId: string | null;
     networkId: string | null;
+    desktopConnectionId: string | null;
     profileId: string | null;
     phase: "reserved" | "creating" | "created" | "rejected";
     state: "active" | "cleanup" | "removed";
@@ -39,6 +40,7 @@ function result(row: ProcessRow) {
         hostId: row.hostId,
         imageId: row.imageId,
         networkId: row.networkId,
+        desktopConnectionId: row.desktopConnectionId,
         profileId: row.profileId,
         claim: { id: row.id, hostId: row.hostId, leaseToken: row.leaseToken },
         leaseExpiresAt: row.leaseExpiresAt.toISOString(),
@@ -55,7 +57,7 @@ async function capacity(query: TransactionSQL) {
 }
 async function read(query: TransactionSQL, id: string) {
     const [row] = await query<ProcessRow[]>`
-        SELECT p.id,p.access_id AS "accessId",p.host_id AS "hostId",p.image_id AS "imageId",p.network_id AS "networkId",g.profile_id AS "profileId",
+        SELECT p.id,p.access_id AS "accessId",p.host_id AS "hostId",p.image_id AS "imageId",p.network_id AS "networkId",p.desktop_connection_id AS "desktopConnectionId",g.profile_id AS "profileId",
             p.lease_token AS "leaseToken",p.lease_expires_at AS "leaseExpiresAt",p.phase,p.state,p.container_id AS "containerId",
             p.lease_expires_at>clock_timestamp() AS current,g.owner,g.run_id AS "runId",g.run_lease AS "runLease",g.host_token AS "hostToken"
         FROM mira_browser_processes p JOIN mira_browser_access g ON g.id=p.access_id WHERE p.id=${id}`;
@@ -129,7 +131,8 @@ export async function reserveMiraBrowserProcess(
             accessId: uuid,
             hostToken: uuid,
             hostId: uuid,
-            imageId: v.pipe(v.string(), v.regex(/^sha256:[a-f0-9]{64}$/)),
+            desktopConnectionId: v.optional(uuid),
+            imageId: v.nullable(v.pipe(v.string(), v.regex(/^sha256:[a-f0-9]{64}$/))),
             networkIds: v.optional(
                 v.pipe(
                     v.array(containerId),
@@ -160,7 +163,7 @@ export async function reserveMiraBrowserProcess(
                 "PRECONDITION_FAILED",
                 "Browser capacity is reserved; finish existing cleanup before starting another process."
             );
-        if (grant.profileId) {
+        if (grant.profileId && !request.desktopConnectionId) {
             const [profile] = await query<{ id: string }[]>`
                 UPDATE mira_browser_profiles SET host_id=${request.hostId}
                 WHERE id=${grant.profileId} AND owner=${grant.owner} AND state='active'
@@ -190,8 +193,8 @@ export async function reserveMiraBrowserProcess(
         }
         const id = randomUUID(),
             token = randomUUID();
-        await query`INSERT INTO mira_browser_processes(id,access_id,host_id,image_id,network_id,lease_token,lease_expires_at)
-            VALUES(${id},${request.accessId},${request.hostId},${request.imageId},${networkId},${token},clock_timestamp()+interval '15 seconds')`;
+        await query`INSERT INTO mira_browser_processes(id,access_id,host_id,image_id,network_id,desktop_connection_id,lease_token,lease_expires_at)
+            VALUES(${id},${request.accessId},${request.hostId},${request.imageId},${networkId},${request.desktopConnectionId ?? null},${token},clock_timestamp()+interval '15 seconds')`;
         return result((await read(query, id))!);
     };
     return transaction ? reserve(transaction) : client.begin(reserve);
@@ -212,15 +215,22 @@ export async function advanceMiraBrowserProcess(
     const step = v.parse(
         v.variant("phase", [
             v.strictObject({ phase: v.literal("creating") }),
-            v.strictObject({ phase: v.literal("created"), containerId }),
+            v.strictObject({
+                phase: v.literal("created"),
+                containerId: v.nullable(containerId),
+            }),
         ]),
         input
     );
     return owned(client, claim, async (query, row) => {
         await active(client, query, row);
         if (
-            (step.phase === "creating" && row.phase !== "reserved") ||
-            (step.phase === "created" && row.phase !== "creating")
+            (step.phase === "creating" &&
+                (row.desktopConnectionId || row.phase !== "reserved")) ||
+            (step.phase === "created" &&
+                (row.desktopConnectionId
+                    ? row.phase !== "reserved" || step.containerId !== null
+                    : row.phase !== "creating" || step.containerId === null))
         )
             throw failure();
         const updated = await query<
@@ -362,6 +372,7 @@ export async function confirmMiraBrowserProcessCleanup(
     const proof = v.parse(
         v.variant("kind", [
             v.strictObject({ kind: v.literal("not-created") }),
+            v.strictObject({ kind: v.literal("device-fenced") }),
             v.strictObject({ kind: v.literal("rejected") }),
             v.strictObject({ kind: v.literal("removed"), containerId }),
             v.strictObject({ kind: v.literal("absent"), containerId }),
@@ -371,7 +382,10 @@ export async function confirmMiraBrowserProcessCleanup(
     await owned(client, claim, async (query, row) => {
         if (row.state === "removed") return;
         if (row.state !== "cleanup" || !row.current) throw failure();
-        if (proof.kind === "not-created") {
+        if (row.desktopConnectionId !== null || proof.kind === "device-fenced") {
+            if (!row.desktopConnectionId || proof.kind !== "device-fenced")
+                throw failure();
+        } else if (proof.kind === "not-created") {
             if (row.phase !== "reserved") throw failure();
         } else if (proof.kind === "rejected") {
             if (row.phase !== "rejected") throw failure();

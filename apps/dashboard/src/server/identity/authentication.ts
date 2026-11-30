@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { capabilities } from "@homelab/contracts/operations";
 import { EncryptJWT, jwtDecrypt } from "jose";
 import * as oidc from "openid-client";
@@ -240,6 +242,19 @@ export function createDashboardAuthentication(configuration: DashboardAuthConfig
                 signal: AbortSignal.timeout(15_000),
             }
         );
+        // An expired upstream session and a missing local session have the same public status.
+        if (path === "/api/session" && response.status === 401) {
+            await response.body?.cancel();
+            return Response.json(
+                { authenticated: false, mfaRequired: false, methods: [] },
+                {
+                    headers: {
+                        "Cache-Control": "no-store",
+                        "Set-Cookie": cookie(sessionName, "", 0),
+                    },
+                }
+            );
+        }
         const forwarded = new Response(response.body, {
             status: response.status,
             headers: {
@@ -303,7 +318,31 @@ export function createDashboardAuthentication(configuration: DashboardAuthConfig
             throw new OperationFailure("UNAUTHORIZED", "Sign in to continue.");
         return { kind: "human", id: value.userId, capabilities };
     }
-    return { begin, callback, proxy, authenticated, operationPrincipal };
+    // Retain only this dashboard's sealed session, and ask central Auth for fresh
+    // verification on every tab command from the paired computer.
+    async function browserNavigationProof(request: Request) {
+        const sealed = readCookie(request, sessionName);
+        const token = v.parse(
+            v.object({ exp: v.number() }),
+            await open(sealed, "session")
+        );
+        const session = new Request(configuration.origin, {
+            headers: { cookie: sessionName + "=" + sealed, "x-homelab-passive": "1" },
+        });
+        return {
+            sessionKey: createHash("sha256").update(sealed!).digest("hex"),
+            expiresAt: token.exp * 1000,
+            verify: (fresh = true) => operationPrincipal(session, fresh),
+        };
+    }
+    return {
+        begin,
+        callback,
+        proxy,
+        authenticated,
+        operationPrincipal,
+        browserNavigationProof,
+    };
 }
 
 function readCookie(request: Request, name: string): string | undefined {

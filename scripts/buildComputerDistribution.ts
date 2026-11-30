@@ -69,7 +69,7 @@ export async function buildComputerDistribution(root: string, revision: string) 
                 MIRA_PACKAGE_EXTRACTED: extracted,
             },
             windowsHide: true,
-            timeout: 120_000,
+            timeout: 600_000,
             maxBuffer: 64 * 1024,
         }
     );

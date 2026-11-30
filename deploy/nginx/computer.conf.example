@@ -27,7 +27,7 @@ server {
     send_timeout 10s;
     keepalive_timeout 15s;
 
-    location ~ ^/api/mira/computers/(enroll|connect|update|heartbeat|access/(pending|accept|stop|permit)|commands/(claim|finish))$ {
+    location ~ ^/api/mira/computers/(enroll|connect|update|heartbeat|browser/(poll|navigation)|access/(pending|accept|stop|permit)|commands/(claim|finish))$ {
         proxy_pass http://127.0.0.1:3113;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

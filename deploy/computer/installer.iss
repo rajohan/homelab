@@ -1,5 +1,6 @@
 ; Built only from the exact, qualified Windows payload. No downloads or elevation.
 #define Version "@VERSION@"
+#define Engine "@ENGINE@"
 [Setup]
 AppId={{52017324-6EBD-4BE6-A1EC-833EBDB364F7}
 AppName=Homelab
@@ -165,6 +166,7 @@ begin
     LoadInventory;
     CheckTree(ExpandConstant('{app}'), '', False);
     CheckTree(ExpandConstant('{app}\versions\{#Version}'), '', True);
+    CheckTree(ExpandConstant('{app}\browser-engines\{#Engine}'), 'browser-runtime\', True);
   except
     Result := GetExceptionMessage;
     ReleaseMaintenance;
@@ -183,6 +185,21 @@ begin
     if not UninstallSilent then MsgBox(GetExceptionMessage, mbError, MB_OK);
     ReleaseMaintenance;
   end;
+end;
+
+{ WebView2 v120+ on Windows 10 needs read/execute access for its renderer AppContainer. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var Windows: TWindowsVersion; EngineDir: String; Code: Integer;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  GetWindowsVersionEx(Windows);
+  if Windows.Build >= 22000 then Exit;
+  EngineDir := ExpandConstant('{app}\browser-engines\{#Engine}');
+  CheckLocalPath(EngineDir);
+  if not Exec(ExpandConstant('{sys}\icacls.exe'),
+    '"' + EngineDir + '" /grant *S-1-15-2-1:(OI)(CI)(RX) *S-1-15-2-2:(OI)(CI)(RX)',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('Could not grant the browser renderer access to its installed engine.');
 end;
 
 procedure DeinitializeSetup;

@@ -23,17 +23,19 @@ type Identity = v.InferOutput<typeof browserLiveIdentitySchema>;
 type Entry = {
     owner: string;
     processId: string;
-    containerId: string;
+    containerId: string | null;
     signal: AbortSignal;
     workspace: (signal: AbortSignal) => Promise<MiraBrowserTabs | null>;
     sampleFiles: (
         epoch: string | null,
         previousEpoch: string,
-        signal: AbortSignal
+        signal: AbortSignal,
+        recipient?: string
     ) => Promise<void>;
-    fileControl?: { epoch: string; sampled: number };
+    fileControl?: { epoch: string; sampled: number; socket: Socket | undefined };
     strip?: {
         epoch: string;
+        control: boolean;
         requestedAt: number;
         readAt: number;
         tabs: MiraBrowserTabs | null;
@@ -124,6 +126,8 @@ export async function serveBrowserLive(options: {
     };
     const accept = async (socket: Socket, identity: Identity) => {
         const { row, entry } = await authority(identity);
+        if (!entry.containerId)
+            throw new Error("This browser uses its device's display.");
         const viewers = identity.epoch === null ? views : controls;
         const previous = viewers.get(identity.accessId);
         if (previous) {
@@ -229,20 +233,25 @@ export async function serveBrowserLive(options: {
                     ...("inputOnly" in request && request.inputOnly
                         ? { inputOnly: true as const }
                         : {}),
+                    ...("recipient" in request && request.recipient
+                        ? { recipient: request.recipient }
+                        : {}),
                 };
                 if ("workspace" in request) {
                     void authority(identity)
-                        .then(({ entry }) => {
+                        .then(({ entry, row }) => {
                             if (socket.destroyed) return;
                             const now = performance.now();
                             if (entry.strip?.epoch !== request.epoch)
                                 entry.strip = {
                                     epoch: request.epoch,
+                                    control: row.control,
                                     requestedAt: now,
                                     readAt: -Infinity,
                                     tabs: null,
                                 };
                             entry.strip.requestedAt = now;
+                            entry.strip.control = row.control;
                             const { readAt, tabs, warning } = entry.strip;
                             let current = now - readAt < 3000 ? tabs : null;
                             if (current && warning && now < warning.until)
@@ -379,22 +388,46 @@ export async function serveBrowserLive(options: {
             const strip = entry?.strip;
             const now = performance.now();
             const human = controls.get(accessId);
+            // Windows receives frames over HTTPS. Its authenticated workspace poll
+            // represents the same viewing operator as the server browser's live socket.
+            const desktopEpoch =
+                entry?.containerId === null &&
+                strip?.control &&
+                now - strip.requestedAt < 3000
+                    ? strip.epoch
+                    : null;
             const epoch =
                 human?.control && human.connected && !human.socket.destroyed
                     ? human.identity.epoch
-                    : null;
-            if (entry && !epoch && entry.fileControl) {
+                    : desktopEpoch;
+            // A new input connection must not receive an unconsumed click from the previous viewer.
+            if (
+                entry?.fileControl &&
+                (!epoch ||
+                    entry.fileControl.epoch !== epoch ||
+                    entry.fileControl.socket !== human?.socket)
+            ) {
                 await entry.sampleFiles(null, entry.fileControl.epoch, entry.signal);
                 delete entry.fileControl;
-            } else if (
+            }
+            if (
                 entry &&
                 epoch &&
                 !takingCommand &&
                 (entry.fileControl?.epoch !== epoch ||
                     now - entry.fileControl.sampled > 300)
             ) {
-                await entry.sampleFiles(epoch, epoch, entry.signal);
-                entry.fileControl = { epoch, sampled: performance.now() };
+                await entry.sampleFiles(
+                    epoch,
+                    epoch,
+                    entry.signal,
+                    human?.identity.recipient
+                );
+                entry.fileControl = {
+                    epoch,
+                    sampled: performance.now(),
+                    socket: human?.socket,
+                };
                 human?.filesReady.resolve();
             }
             if (entry && strip) {

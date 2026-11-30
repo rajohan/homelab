@@ -9,7 +9,13 @@ import { IdentityClientContext } from "./IdentityClientContext";
  * Render private dashboard content only while the current session is verified.
  * @returns The component's rendered content for its current state.
  */
-export function IdentityBoundary({ children }: { children: ReactNode }) {
+export function IdentityBoundary({
+    children,
+    signedOut,
+}: {
+    children: ReactNode;
+    signedOut?: (login: string) => ReactNode;
+}) {
     const [client] = useState(() => new IdentityClient());
     const session = useIdentitySession(client);
     if (globalThis.location.pathname === "/auth/declined")
@@ -39,12 +45,11 @@ export function IdentityBoundary({ children }: { children: ReactNode }) {
     if (!session.data.authenticated) {
         const { pathname, search, hash } = globalThis.location;
         const query = new URLSearchParams({ returnTo: pathname + search + hash });
+        const login = "/login?" + query.toString();
+        if (signedOut) return signedOut(login);
         return (
             <main className="flex min-h-dvh items-center justify-center p-4">
-                <Redirect
-                    to={`/login?${query.toString()}`}
-                    label="Taking you to sign-in…"
-                />
+                <Redirect to={login} label="Taking you to sign-in…" />
             </main>
         );
     }

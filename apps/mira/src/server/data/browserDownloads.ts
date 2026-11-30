@@ -2,6 +2,7 @@ import { miraBrowserHumanOperationSchema } from "@homelab/contracts/miraBrowser"
 import type { SQL, TransactionSQL } from "bun";
 import * as v from "valibot";
 
+import type { BrowserDownloadDelivery } from "../browsing/browserDownloadDelivery";
 import type { BrowserDownloadFile } from "../browsing/downloadTransfer";
 import { type BrowserCommandClaim, browserHostContext } from "./browserCommands";
 import { requireBrowserDownload } from "./browserDownloadAccess";
@@ -27,7 +28,8 @@ type Operation = v.InferOutput<typeof miraBrowserHumanOperationSchema>;
  * @param directory - Private product file store, mounted only into the trusted host.
  * @param file - Bounded, digest-verified bytes from the private worker transport.
  * @param signal - Command/run cancellation, checked at reservation and readiness boundaries.
- * @returns The owned attachment, linked to this run's response before it becomes ready.
+ * @param delivery - Pending direct responses for operators saving a file to their own device.
+ * @returns The chat attachment, or completion once the device-only transfer is ready.
  */
 export async function saveBrowserDownload(
     client: SQL,
@@ -35,9 +37,20 @@ export async function saveBrowserDownload(
     command: { id: string; epoch: string; operation: Operation },
     directory: string | undefined,
     file: BrowserDownloadFile,
-    signal: AbortSignal
+    signal: AbortSignal,
+    delivery?: BrowserDownloadDelivery
 ) {
     requireSignal(signal);
+    const settle = async (query: TransactionSQL, accessId: string) => {
+        requireSignal(signal);
+        const rows = await query<{ id: string }[]>`
+            UPDATE mira_browser_consoles SET state='idle',method=NULL,expires_at=NULL,payload=NULL
+            WHERE access_id=${accessId} AND controller='human' AND epoch=${command.epoch}
+            AND command_id=${command.id} AND state='claimed' AND method='download' AND expires_at>clock_timestamp()
+            RETURNING access_id AS id`;
+        if (rows.length !== 1)
+            throw new MiraFailure("CONFLICT", "The browser download expired.");
+    };
     const operation = v.parse(miraBrowserHumanOperationSchema, command.operation);
     if (
         operation.method !== "download" ||
@@ -65,6 +78,26 @@ export async function saveBrowserDownload(
         return binding;
     };
     const initial = await client.begin(bind);
+    if (operation.destination === "device") {
+        await client.begin(async (query) => {
+            const current = await bind(query);
+            await auditMira(
+                query,
+                current.context,
+                "file.browser_download_to_device",
+                command.id
+            );
+            await settle(query, current.accessId);
+        });
+        delivery?.deliver(
+            command.id,
+            claim.id,
+            initial.accessId,
+            command.epoch,
+            file.bytes
+        );
+        return;
+    }
     const context: MiraContext = {
         client,
         owner: initial.context.owner,
@@ -90,17 +123,7 @@ export async function saveBrowserDownload(
                 context.run!.id,
                 command.id
             );
-            requireSignal(signal);
-            const settled = await query<{ id: string }[]>`
-            UPDATE mira_browser_consoles SET state='idle',method=NULL,expires_at=NULL,payload=NULL
-            WHERE access_id=${current.accessId} AND controller='human' AND epoch=${command.epoch}
-            AND command_id=${command.id} AND state='claimed' AND method='download' AND expires_at>clock_timestamp()
-            RETURNING access_id AS id`;
-            if (settled.length !== 1)
-                throw new MiraFailure(
-                    "CONFLICT",
-                    "The browser download expired before it could be saved."
-                );
+            await settle(query, current.accessId);
         }
     );
 }

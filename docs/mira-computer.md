@@ -44,6 +44,17 @@ reopening Homelab adopts its updates. If it is missing, the app links to Microso
 installer instead of silently installing software. The repository release/update
 pipeline ships the Windows shell and verified SDK files together.
 
+The embedded browser for Mira chats uses a separate, fixed WebView2 runtime.
+The installer includes the Microsoft-signed x64 engine pinned under
+`config.windows.browserRuntime` and stores it once per engine version under
+`browser-engines`. Mira opens each session in a dedicated profile. When a
+human takes control, **Open on PC** shows the same browser, including all open tabs
+and the address bar, in a separate Windows window. Open it before starting a security-key sign-in. When Windows reports
+a pending request from this browser, the chat points you to Windows Security.
+Use Alt+Tab on the paired PC to select a prompt behind another window.
+**Developer tools** opens the inspector for that tab. Returning control to Mira closes
+the inspector and returns the tab to the chat panel.
+
 References: [Microsoft WebView2 distribution](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution),
 [Microsoft WebView2 security guidance](https://learn.microsoft.com/microsoft-edge/webview2/concepts/security).
 

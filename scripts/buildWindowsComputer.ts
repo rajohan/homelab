@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { buildComputer } from "./buildComputer";
+import { buildWindowsBrowser } from "./buildWindowsBrowser";
 import {
     buildWindowsDialogHosts,
     windowsDialogExecutables,
@@ -19,6 +20,7 @@ export async function buildWindowsComputer(outputRoot: string) {
     const worker = await buildWindowsWorker(directory);
     const companion = await buildComputer("windows-x64", outputRoot);
     await buildWindowsDialogHosts(directory);
+    await buildWindowsBrowser(directory);
     return {
         directory,
         companion,

@@ -2,7 +2,10 @@ import { constants } from "node:fs";
 import { mkdir, open, realpath } from "node:fs/promises";
 import path from "node:path";
 
-import { miraBrowserUploadFileSchema } from "@homelab/contracts/miraBrowser";
+import {
+    miraBrowserAttachmentOrigin,
+    miraBrowserUploadFileSchema,
+} from "@homelab/contracts/miraBrowser";
 import * as v from "valibot";
 
 export const browserUploadLimit = 25 * 1024 * 1024;
@@ -11,6 +14,10 @@ export const browserUploadCount = 16;
 export const browserUploadActionSchema = v.strictObject({
     observationId: v.pipe(v.string(), v.uuid()),
     ref: v.pipe(v.string(), v.regex(/^p[0-9]{1,16}:[0-9]{1,6}$/)),
+});
+export const browserDownloadActionSchema = v.strictObject({
+    ...browserUploadActionSchema.entries,
+    chatOrigin: v.optional(miraBrowserAttachmentOrigin),
 });
 export const browserUploadFileSchema = v.strictObject({
     name: v.pipe(

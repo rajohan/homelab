@@ -76,6 +76,7 @@ export const sourceUpdateSchema = v.variant("kind", [
         kind: v.literal("nuget"),
         package: v.pipe(v.string(), v.regex(/^[a-z0-9.-]+$/)),
     }),
+    v.object({ kind: v.literal("webview2-runtime") }),
 ]);
 const sourceDependencySchema = v.object({
     version: sourceVersionSchema,
