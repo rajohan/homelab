@@ -3,8 +3,34 @@ import type {
     MiraChatCommandOutput,
 } from "@homelab/contracts/miraChatCommand";
 
-import type { MiraContext } from "./context";
+import type { ProviderActivity } from "../runtime/providerActivity";
+import type { MiraContext, MiraQuery } from "./context";
 import { MiraFailure } from "./context";
+import type { MiraClaim } from "./queue";
+
+/** Persist a terminal provider observation once, only for its live, owned manual turn.
+ * @param sql - Executor connection or current transaction.
+ * @param run - Service-owned manual run and lease.
+ * @param turnId - Acknowledged provider turn.
+ * @param item - Display projection of a completed item, never an action to dispatch.
+ */
+export async function recordProviderActivity(
+    sql: MiraQuery,
+    run: Pick<MiraClaim, "id" | "owner" | "leaseToken">,
+    turnId: string,
+    item: ProviderActivity
+) {
+    const hash = new Bun.CryptoHasher("sha256")
+        .update(JSON.stringify([turnId, item.id]))
+        .digest("hex");
+    await sql`INSERT INTO mira_tool_receipts (id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at)
+        SELECT ${Bun.randomUUIDv7()},r.id,${"provider:" + hash},${item.tool},true,${hash},${item.state},${JSON.stringify(item.record)}::text::jsonb,clock_timestamp()
+        FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        WHERE r.id=${run.id} AND r.owner=${run.owner} AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL
+        AND r.state='running' AND NOT r.cancel_requested AND r.provider_turn=${turnId} AND r.lease_token=${run.leaseToken}
+        AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
+        FOR SHARE OF c,r ON CONFLICT (run_id,call_id) DO NOTHING`;
+}
 
 /** Read a bounded page of visible activity from one owned run.
  * @param context - Authenticated operator context.

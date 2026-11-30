@@ -9,7 +9,17 @@ import type { MiraQuery } from "./context";
  */
 export async function readDashboardObservations(query: MiraQuery) {
     type Snapshot<T> = { capturedAt: string; stale: boolean; records: T[] };
-    const [hosts, backups, installed] = await Promise.all([
+    type HostRestartCheck = {
+        target: string;
+        capturedAt: string;
+        stale: boolean;
+        rebootRequired: boolean | null;
+        fleet: {
+            evidence: string;
+            services: { unit: string; required?: boolean | null }[];
+        } | null;
+    };
+    const [hosts, backups, installed, restartChecks] = await Promise.all([
         query<Snapshot<InfrastructureHost>[]>`
             SELECT captured_at::text AS "capturedAt", captured_at < now()-interval '3 minutes' AS stale,
                 value->'hosts' AS records FROM operation_snapshots
@@ -44,10 +54,41 @@ export async function readDashboardObservations(query: MiraQuery) {
                 THEN inventory->'items' ELSE '[]'::jsonb END) item
             WHERE item->>'kind'='container' AND starts_with(lower(item->>'image'), 'ghcr.io/'||lower(release.value->>'repository')||'/')
             ORDER BY source, container LIMIT 101`,
+        query<HostRestartCheck[]>`
+            SELECT substring(key FROM length('maintenance:')+1) AS target, captured_at::text AS "capturedAt",
+                captured_at <= now()-interval '2 minutes' AS stale,
+                value#>'{observation,rebootRequired}' AS "rebootRequired", value#>'{observation,fleet}' AS fleet
+            FROM operation_snapshots WHERE starts_with(key,'maintenance:')
+                AND (value->'observation' ? 'fleet' OR value ? 'lastMeasured')
+            ORDER BY key LIMIT 101`,
     ]);
     const host = hosts[0],
         backup = backups[0];
     return {
+        hostRestartChecks: {
+            items: restartChecks
+                .slice(0, 100)
+                .map(({ target, capturedAt, stale, rebootRequired, fleet }) => {
+                    const measured = !stale && fleet?.evidence === "measured";
+                    const pending = measured
+                        ? fleet.services.filter((service) => service.required !== false)
+                        : null;
+                    return {
+                        target,
+                        capturedAt,
+                        stale,
+                        serviceEvidence: fleet?.evidence ?? null,
+                        rebootRequired: stale ? null : rebootRequired,
+                        services:
+                            pending?.slice(0, 32).map(({ unit, required = true }) => ({
+                                unit,
+                                required,
+                            })) ?? null,
+                        servicesTruncated: (pending?.length ?? 0) > 32,
+                    };
+                }),
+            truncated: restartChecks.length > 100,
+        },
         hosts: host
             ? {
                   capturedAt: host.capturedAt,

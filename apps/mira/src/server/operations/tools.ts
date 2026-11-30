@@ -147,10 +147,11 @@ export function createMiraOperationsTools(
     };
     const finalize: NonNullable<MiraToolDefinition["finalize"]> = async (
         scoped,
-        signal
+        signal,
+        activity
     ) => {
         signal.throwIfAborted();
-        await client`UPDATE mira_tool_receipts SET state='succeeded',proposal=NULL,finished_at=clock_timestamp() WHERE id=${scoped.receiptId} AND run_id=${run.id} AND state='running'`;
+        await client`UPDATE mira_tool_receipts SET state='succeeded',proposal=NULL,finished_at=clock_timestamp(),command_record=COALESCE(command_record,${activity}::text::jsonb) WHERE id=${scoped.receiptId} AND run_id=${run.id} AND state='running'`;
     };
     const reads: MiraToolDefinition[] = [
         {

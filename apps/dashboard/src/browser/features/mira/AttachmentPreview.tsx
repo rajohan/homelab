@@ -21,11 +21,9 @@ import { ChatDiffPreview } from "./ChatDiffPreview";
 export function AttachmentPreview({
     file,
     onClose,
-    changePreview = false,
 }: {
     readonly file: Pick<MiraAttachment, "id" | "name" | "mediaType" | "bytes">;
     readonly onClose: () => void;
-    readonly changePreview?: boolean;
 }) {
     const image = describeFile(file).kind === "image";
     const url = `/api/mira/files/${file.id}`;
@@ -71,21 +69,19 @@ export function AttachmentPreview({
                         />
                     )
                 )}
-                {(!changePreview || text.data?.truncated || text.isError) && (
-                    <ActionGroup>
-                        <a
-                            href={url}
-                            download={file.name}
-                            className={buttonStyles({
-                                variant: "secondary",
-                                fullWidth: true,
-                            })}
-                        >
-                            <Download size={16} aria-hidden="true" />
-                            Download
-                        </a>
-                    </ActionGroup>
-                )}
+                <ActionGroup>
+                    <a
+                        href={url}
+                        download={file.name}
+                        className={buttonStyles({
+                            variant: "secondary",
+                            fullWidth: true,
+                        })}
+                    >
+                        <Download size={16} aria-hidden="true" />
+                        Download
+                    </a>
+                </ActionGroup>
             </div>
         </Modal>
     );

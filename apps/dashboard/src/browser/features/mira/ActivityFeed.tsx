@@ -6,6 +6,8 @@ import {
 import { ArrowDown } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
+import { chatActivityMaxHeight } from "./chatActivityStyles";
+
 /** Follow live activity while preserving the reader's position when older rows arrive.
  * @returns A bounded activity viewport with shared infinite loading and a return action.
  */
@@ -47,7 +49,7 @@ export function ActivityFeed({
         <div className="relative border-t border-primary-700 bg-surface-card text-xs leading-5 text-primary-300">
             <div
                 ref={viewport}
-                className="max-h-[min(9rem,24dvh)] overflow-y-auto overscroll-contain [overflow-anchor:none]"
+                className={`${chatActivityMaxHeight} overflow-y-auto overscroll-contain [overflow-anchor:none]`}
                 onScroll={(event) => {
                     const node = event.currentTarget;
                     following.current =

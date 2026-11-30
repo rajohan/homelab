@@ -5,7 +5,7 @@ import type {
 
 import type { MiraQuery } from "./context";
 
-type CommandRecord = MiraChatCommand & MiraChatCommandOutput;
+export type CommandRecord = MiraChatCommand & MiraChatCommandOutput;
 interface CommandResult extends Partial<MiraChatCommandOutput> {
     exitCode: number | null;
     truncated?: boolean;
@@ -39,6 +39,38 @@ function displayText(value: string) {
             char === "\n" || char === "\t" ? char : ""
         )
         .toWellFormed();
+}
+
+/** Prepare a compact, passive tool transcript without storing arbitrary arguments or response bodies.
+ * @param kind - Presentation category for the observed operation.
+ * @param title - Operator-visible search or resource being inspected.
+ * @param target - Static display label for its source.
+ * @param output - Explicitly selected public result fields.
+ * @param truncated - Whether the producer omitted results.
+ * @returns A size-limited record usable by the existing owner-scoped Activity reader.
+ */
+export function chatToolRecord(
+    kind: "search" | "tool",
+    title: string,
+    target: string,
+    output: string,
+    truncated = false
+): CommandRecord {
+    const text = displayText(title);
+    const log = displayText(output);
+    const withheld = containsCredential(text) || containsCredential(log);
+    return {
+        kind,
+        text: withheld ? "Sensitive operation" : text.slice(0, 512).toWellFormed(),
+        target,
+        exitCode: null,
+        hasOutput: !withheld && !!log,
+        withheld,
+        truncated: truncated || text.length > 512 || log.length > 4096,
+        log: withheld ? "" : log.slice(0, 4096).toWellFormed(),
+        stdout: "",
+        stderr: "",
+    };
 }
 
 /** Prepare passive display data before persistence. No unfiltered command or stream enters the receipt.

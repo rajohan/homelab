@@ -28,6 +28,7 @@ import {
     type TurnResult,
     turnSchema,
 } from "./protocol";
+import { completedProviderActivity, type ProviderActivity } from "./providerActivity";
 import { classifyProviderFailure, ProviderRequestError } from "./providerFailure";
 import { RuntimeResponseError } from "./responseError";
 import {
@@ -537,6 +538,10 @@ export class CodexRuntime {
             onReviewerStarted?: (threadId: string) => Promise<void>;
             attachments?: RuntimeInput[];
             onActivity?: (activity: MiraActivity) => void;
+            onProviderActivity?: (
+                turnId: string,
+                item: ProviderActivity
+            ) => Promise<void>;
             onImage?: (image: GeneratedImage) => Promise<void>;
             settings?: {
                 model: string;
@@ -569,6 +574,8 @@ export class CodexRuntime {
         this.active = active;
         let output = "";
         let imageSaves = Promise.resolve();
+        let activitySaves = Promise.resolve();
+        let observedItems = 0;
         const generatedImages = new Set<string>();
         let lastMessageId: string | null = null;
         const messages = new Map<string, { text: string; completed: boolean }>();
@@ -697,7 +704,7 @@ export class CodexRuntime {
                     v.object({
                         threadId: v.string(),
                         turnId: v.string(),
-                        item: v.object({ type: v.string() }),
+                        item: v.looseObject({ type: v.string() }),
                     }),
                     event.params
                 );
@@ -707,6 +714,29 @@ export class CodexRuntime {
                     (active.id && parsed.output.turnId !== active.id)
                 )
                     return;
+                if (
+                    options.onProviderActivity &&
+                    observedItems < runtimeToolCallLimit &&
+                    (parsed.output.item.type === "webSearch" ||
+                        parsed.output.item.type === "commandExecution")
+                ) {
+                    const { turnId } = parsed.output;
+                    const item = completedProviderActivity(parsed.output.item);
+                    if (item) {
+                        observedItems++;
+                        const save = options.onProviderActivity;
+                        activitySaves = activitySaves
+                            .then(async () =>
+                                (await active.acknowledged.promise) === turnId
+                                    ? save(turnId, item)
+                                    : undefined
+                            )
+                            .catch(() =>
+                                process.emitWarning("Unable to save provider activity.")
+                            );
+                    }
+                    return;
+                }
                 if (parsed.output.item.type === "contextCompaction") {
                     options.onActivity?.({ phase: "working", tool: null });
                     return;
@@ -890,6 +920,7 @@ export class CodexRuntime {
             unsubscribe();
             controller.abort();
             active.acknowledged.reject(new Error("Mira turn did not start."));
+            await activitySaves;
             await Promise.allSettled(
                 [...active.reviewers].map(async ([id, reviewer]) => {
                     reviewer.controller.abort();

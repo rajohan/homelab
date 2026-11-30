@@ -22,6 +22,10 @@ export interface MiraToolDefinition extends Omit<RuntimeTool, "execute"> {
         signal: AbortSignal,
         context: MiraToolContext
     ) => Promise<unknown>;
-    finalize?: (context: MiraToolContext, signal: AbortSignal) => Promise<void>;
+    finalize?: (
+        context: MiraToolContext,
+        signal: AbortSignal,
+        activity: string | null
+    ) => Promise<void>;
     onFailure?: (context: MiraToolContext) => Promise<void>;
 }

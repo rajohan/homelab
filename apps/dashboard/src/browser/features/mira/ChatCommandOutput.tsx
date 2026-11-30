@@ -1,6 +1,7 @@
+import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import { ErrorNotice, LoadingState, Modal, SyntaxSource } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Terminal } from "lucide-react";
+import { Search, Terminal, Wrench } from "lucide-react";
 
 import { api } from "../../api/client";
 import type { ActivityRow } from "./ChatActivityRow";
@@ -11,14 +12,15 @@ import type { ActivityRow } from "./ChatActivityRow";
 export function ChatCommandOutput({
     runId,
     row,
-    command,
+    stateLabel,
     onClose,
 }: {
     readonly runId: string;
     readonly row: ActivityRow;
-    readonly command: NonNullable<ActivityRow["command"]>;
+    readonly stateLabel: string;
     readonly onClose: () => void;
 }) {
+    const command = row.command;
     const output = useQuery({
         queryKey: [
             "operations",
@@ -27,38 +29,70 @@ export function ChatCommandOutput({
             runId,
             row.id,
             row.state,
-            command.hasOutput,
+            command?.hasOutput,
         ],
         queryFn: ({ signal }) =>
             api.mira.activityCommand.query({ id: runId, receiptId: row.id }, { signal }),
-        enabled: command.hasOutput,
+        enabled: command?.hasOutput === true,
     });
+    const category = command ? (command.kind ?? "command") : "tool";
     const channels = [
         ["Standard output", output.data?.stdout],
         ["Standard error", output.data?.stderr],
-        ["Output", output.data?.log],
+        [
+            { tool: "Details", search: "Result", command: "Output" }[category],
+            output.data?.log,
+        ],
     ] as const;
+    const emptyOutput = command
+        ? {
+              search: "No source list was returned.",
+              tool: "No further output was recorded.",
+              command: "No output was recorded.",
+          }[category]
+        : "No further details were recorded for this call.";
     return (
         <Modal
-            title="Command output"
-            icon={Terminal}
+            title={
+                { search: "Web search", tool: "Tool details", command: "Command output" }[
+                    category
+                ]
+            }
+            icon={{ search: Search, tool: Wrench, command: Terminal }[category]}
             onClose={onClose}
             size="wide"
             description={[
-                command.target,
-                command.exitCode === null ? undefined : `Exit ${command.exitCode}`,
+                command?.target || undefined,
+                row.state !== "succeeded" || !command ? stateLabel : undefined,
+                typeof command?.exitCode === "number"
+                    ? `Exit ${command.exitCode}`
+                    : undefined,
             ]
                 .filter(Boolean)
                 .join(" · ")}
         >
             <div className="min-w-0 space-y-4">
-                <div
-                    aria-label="Command"
-                    className="overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
-                >
-                    <SyntaxSource language="shell" source={command.text} />
-                </div>
-                {command.hasOutput && output.isPending && (
+                {category !== "command" || !command ? (
+                    <p className="wrap-anywhere whitespace-pre-wrap text-primary-100">
+                        {command?.text ?? toolLabel(row.tool)}
+                    </p>
+                ) : (
+                    <div
+                        aria-label="Command"
+                        className="overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                    >
+                        <SyntaxSource language="shell" source={command.text} />
+                    </div>
+                )}
+                {!command && row.filePath && (
+                    <p className="font-mono wrap-anywhere">{row.filePath}</p>
+                )}
+                {row.state !== "succeeded" && row.state !== "running" && row.message && (
+                    <p className="wrap-anywhere whitespace-pre-wrap text-primary-300">
+                        {row.message}
+                    </p>
+                )}
+                {command?.hasOutput && output.isPending && (
                     <LoadingState label="Loading output…" />
                 )}
                 {output.error && <ErrorNotice error={output.error} />}
@@ -75,21 +109,19 @@ export function ChatCommandOutput({
                             </section>
                         )
                 )}
-                {command.withheld && (
+                {command?.withheld && (
                     <p className="text-sm text-primary-300">
                         Sensitive content was withheld.
                     </p>
                 )}
-                {command.truncated && (
+                {command?.truncated && (
                     <p className="text-sm text-primary-300">
-                        Only part of the command or its output was retained.
+                        Only part of this activity was retained.
                     </p>
                 )}
-                {!command.hasOutput && !command.withheld && (
+                {!command?.hasOutput && !command?.withheld && !row.filePath && (
                     <p className="text-sm text-primary-300">
-                        {row.state === "running"
-                            ? "Waiting for output…"
-                            : "No output was recorded."}
+                        {row.state === "running" ? "Waiting for output…" : emptyOutput}
                     </p>
                 )}
             </div>

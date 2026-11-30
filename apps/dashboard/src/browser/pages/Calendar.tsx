@@ -1,5 +1,12 @@
 import type { CalendarRange } from "@homelab/contracts/miraCalendar";
-import { Button, ErrorNotice, LoadingState, Modal, PageHeader } from "@homelab/ui";
+import {
+    Button,
+    ErrorNotice,
+    InfiniteScrollTrigger,
+    LoadingState,
+    Modal,
+    PageHeader,
+} from "@homelab/ui";
 import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -100,17 +107,7 @@ export function Calendar() {
                     </Button>
                 }
             />
-            {query.isError && <ErrorNotice error={query.error} />}
             {query.isPending && <LoadingState label="Loading calendar…" />}
-            {query.hasNextPage && (
-                <Button
-                    variant="secondary"
-                    busy={query.isFetchingNextPage}
-                    onClick={() => void query.fetchNextPage()}
-                >
-                    Load more events for this month
-                </Button>
-            )}
             <div className="grid min-w-0 items-start gap-3 @min-[44rem]/calendar:grid-cols-[minmax(0,1.9fr)_minmax(14rem,1fr)]">
                 <CalendarMonth
                     month={month}
@@ -131,6 +128,19 @@ export function Calendar() {
                     ready={query.isSuccess && !query.hasNextPage}
                 />
             </div>
+            <InfiniteScrollTrigger
+                itemCount={events.length}
+                hasMore={query.hasNextPage}
+                loading={query.isFetchingNextPage}
+                refreshing={query.isFetching && !query.isFetchingNextPage}
+                error={query.error ?? undefined}
+                onLoadMore={() =>
+                    void (query.isError && !query.isFetchNextPageError
+                        ? query.refetch()
+                        : query.fetchNextPage())
+                }
+                loadingLabel="Loading more events…"
+            />
             {eventId && !event && !creating && (
                 <Modal title="Calendar event" icon={CalendarDays} onClose={closeEvent}>
                     {linked.isPending && <LoadingState label="Opening event…" />}
