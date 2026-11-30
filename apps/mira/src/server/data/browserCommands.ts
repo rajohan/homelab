@@ -30,8 +30,10 @@ interface CommandRow {
     processToken: string | null;
     current: boolean;
 }
-const toolName = (method: BrowserCommand["method"]) =>
-    method === "act" ? "mira_browser_input" : `mira_browser_${method}`;
+function toolName(method: BrowserCommand["method"]) {
+    if (method === "save_attachment") return "mira_browser_download";
+    return method === "act" ? "mira_browser_input" : `mira_browser_${method}`;
+}
 const failure = () =>
     new MiraFailure(
         "PRECONDITION_FAILED",
@@ -76,7 +78,8 @@ async function accessForCommand(
         access.policy &&
         access.runId === context.run?.id &&
         access.runLease === context.run.leaseToken &&
-        (row.method !== "act" || access.mode === "control")
+        ((row.method !== "act" && row.method !== "save_attachment") ||
+            access.mode === "control")
         ? access
         : undefined;
 }
@@ -172,6 +175,15 @@ export async function enqueueMiraBrowserCommand(
               })
             : undefined;
         if (!access?.policy) return null;
+        if (
+            operation.method === "save_attachment" &&
+            (access.downloadOrigin !== operation.origin ||
+                access.downloadApproval !== operation.approval)
+        )
+            throw new MiraFailure(
+                "FORBIDDEN",
+                "The operator must allow chat attachments from this website in the browser menu."
+            );
         let destination: string | null = null;
         if (operation.method === "navigate") destination = operation.url;
         if (operation.method === "tabs" && operation.input.action === "open")
@@ -290,6 +302,14 @@ export async function claimMiraBrowserCommand(client: SQL, input: BrowserCommand
             throw failure();
         const operation = v.parse(browserCommandSchema, row.payload);
         if (operation.method !== row.method) throw failure();
+        if (
+            operation.method === "save_attachment" &&
+            (access.downloadOrigin !== operation.origin ||
+                access.downloadApproval !== operation.approval)
+        ) {
+            await query`UPDATE mira_browser_commands SET state='refused',payload=NULL,finished_at=clock_timestamp() WHERE id=${row.id} AND state='queued'`;
+            return null;
+        }
         const [claimed] = await query<
             { validForMs: number }[]
         >`UPDATE mira_browser_commands SET state='claimed',payload=NULL,process_id=${claim.id},process_token=${claim.leaseToken},claimed_at=clock_timestamp(),expires_at=least(expires_at,clock_timestamp()+interval '25 seconds')
@@ -318,10 +338,11 @@ export async function finishMiraBrowserCommand(
     client: SQL,
     claim: BrowserCommandClaim,
     id: string,
-    result: unknown
+    result: unknown,
+    attachment?: { query: TransactionSQL; origin: string; approval: string }
 ): Promise<boolean> {
     v.parse(uuid, id);
-    return client.begin(async (query) => {
+    const complete = async (query: TransactionSQL) => {
         const { context, accessId } = await browserHostContext(client, query, claim);
         await receipt(query, context, id);
         const [row] = await query<
@@ -330,6 +351,13 @@ export async function finishMiraBrowserCommand(
             WHERE id=${id} AND access_id=${accessId} AND process_id=${claim.id} AND process_token=${claim.leaseToken} AND state='claimed' FOR UPDATE`;
         if (!row) return false;
         const access = await accessForCommand(query, context, row);
+        if (
+            row.method === "save_attachment" &&
+            (!attachment ||
+                access?.downloadOrigin !== attachment.origin ||
+                access.downloadApproval !== attachment.approval)
+        )
+            throw failure();
         if (
             !row.current ||
             !access?.policy ||
@@ -356,7 +384,8 @@ export async function finishMiraBrowserCommand(
                 : query`UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE access_id=${accessId}`);
         }
         return updated.length === 1;
-    });
+    };
+    return attachment ? complete(attachment.query) : client.begin(complete);
 }
 
 /**
@@ -427,7 +456,8 @@ export async function abandonMiraBrowserCommand(
         await lockBrowserOwner(query, context.owner);
         const [row] = await query<
             { accessId: string }[]
-        >`SELECT access_id AS "accessId" FROM mira_browser_commands WHERE id=${id} AND owner=${context.owner} AND run_id=${context.run!.id} AND run_lease=${context.run!.leaseToken}`;
+        >`SELECT access_id AS "accessId" FROM mira_browser_commands WHERE id=${id} AND owner=${context.owner} AND run_id=${context.run!.id} AND run_lease=${context.run!.leaseToken}
+          AND NOT (method='save_attachment' AND state='refused')`;
         if (row) await retireBrowserCommands(query, context.owner, row.accessId);
     });
 }

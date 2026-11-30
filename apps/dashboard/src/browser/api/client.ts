@@ -13,9 +13,10 @@ const transport = {
 export const api = createTRPCClient<AppRouter>({
     links: [
         splitLink({
-            // A paginated sort or transcript refresh should not hold other responses in its batch.
+            // Paginated queries, transcript refreshes and browser verification run independently.
             condition: ({ path, input }) =>
                 path.startsWith("mira.conversations.") ||
+                path === "mira.browser.verification" ||
                 path === "mira.runs.list" ||
                 (typeof input === "object" &&
                     input !== null &&

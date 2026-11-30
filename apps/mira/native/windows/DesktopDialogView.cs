@@ -45,24 +45,7 @@ internal sealed class DesktopDialogView : WebView2
             await EnsureCoreWebView2Async(env);
             if (IsDisposed || failed) return;
             var core = CoreWebView2;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-            core.WebResourceRequested += delegate(object sender, CoreWebView2WebResourceRequestedEventArgs e) {
-                string url = e.Request.Uri;
-                string file = url == Page ? "index.html" : url == Origin + "/main.js" ? "main.js" : url == Origin + "/dialog.css" ? "dialog.css" : null;
-                Stream data = file == null || e.Request.Method != "GET" ? null : typeof(DesktopDialogView).Assembly.GetManifestResourceStream(file);
-                string type = file == "index.html" ? "text/html" : file == "main.js" ? "text/javascript" : "text/css";
-                e.Response = env.CreateWebResourceResponse(data, data == null ? 403 : 200, data == null ? "Forbidden" : "OK",
-                    "Content-Type: " + type + "; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-            };
-            core.NavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e) { e.Cancel = e.Uri != Page; };
-            core.FrameNavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e) { e.Cancel = true; };
-            core.NewWindowRequested += delegate(object sender, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; };
-            core.PermissionRequested += delegate(object sender, CoreWebView2PermissionRequestedEventArgs e) { e.State = CoreWebView2PermissionState.Deny; };
+            PackagedDesktopPage.Configure(core,Origin,"dialog.css");
             core.ProcessFailed += delegate { Fail(); };
             core.WebMessageReceived += delegate(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
                 if (e.Source != Page || core.Source != Page || IsDisposed || failed) return;

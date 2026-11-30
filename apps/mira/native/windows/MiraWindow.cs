@@ -26,6 +26,7 @@ internal class MiraWindow : Form
     private FormWindowState previousWindowState;
     private bool updatingWindowBounds;
     private bool systemFrame;
+    private bool frameVisible = true;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { internal int Left, Top, Right, Bottom; }
@@ -81,6 +82,13 @@ internal class MiraWindow : Form
 
     private int ScalePixels(int pixels) { return Math.Max(1, (int)Math.Round(pixels * DeviceDpi / 96.0)); }
 
+    protected void ShowWindowFrame(bool visible)
+    {
+        frameVisible = visible;
+        caption.Visible = visible;
+        LayoutCaption();
+    }
+
     protected void SetCaptionAction(Button action)
     {
         captionAction = action;
@@ -92,7 +100,7 @@ internal class MiraWindow : Form
     private void LayoutCaption()
     {
         if (caption == null) return;
-        int edge = WindowState == FormWindowState.Maximized ? 0 : ScalePixels(6);
+        int edge = !frameVisible || WindowState == FormWindowState.Maximized ? 0 : ScalePixels(6);
         Padding = new Padding(edge, edge == 0 || systemFrame ? 0 : 1, edge, edge);
         caption.Height = ScalePixels(34);
         int width = ScalePixels(44), right = caption.ClientSize.Width;

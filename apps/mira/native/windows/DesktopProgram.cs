@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
@@ -19,7 +21,11 @@ internal static class DesktopProgram
         bool startup = args.Length == 1 && args[0] == "--startup";
         bool disconnected = args.Length == 1 && args[0] == "--updated-disconnected";
         bool leaseOnly = args.Length == 1 && args[0] == "--installation-lease";
-        if ((!check && !leaseOnly && !startup && !disconnected && args.Length != 0) || !Environment.Is64BitProcess || Environment.OSVersion.Version.Major < 10) return 1;
+        Guid challenge=Guid.Empty;
+        long host=0;
+        bool verify=args.Length==3 && args[0]=="--browser-verification" && Guid.TryParseExact(args[1],"D",out challenge) &&
+            long.TryParse(args[2],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out host) && host>0 && Console.IsInputRedirected;
+        if ((!check && !leaseOnly && !startup && !disconnected && !verify && args.Length != 0) || !Environment.Is64BitProcess || Environment.OSVersion.Version.Major < 10) return 1;
         try
         {
             if (check) { DesktopSettings.PackageDirectory(Application.ExecutablePath); return 0; }
@@ -34,6 +40,12 @@ internal static class DesktopProgram
                     string directory = DesktopSettings.PackageDirectory(Application.ExecutablePath);
                     if (!Environment.UserInteractive || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
                         throw new InvalidOperationException("Start Homelab in your normal Windows session without administrator privileges.");
+                    if(verify) {
+                        Application.EnableVisualStyles();
+                        Application.SetCompatibleTextRenderingDefault(false);
+                        using(var form=new VerificationWindow(challenge,new IntPtr(host))) Application.Run(form);
+                        return 0;
+                    }
                     bool created;
                     using (var instance = new Mutex(true, @"Global\Homelab.Mira.Computer.Desktop." + identity.User.Value, out created))
                     {
@@ -71,8 +83,82 @@ internal static class DesktopProgram
         }
         catch
         {
-            if (!check && !leaseOnly && !startup) MiraNotice.ShowNotice(null, "Homelab could not start. Wait for any installation to finish, then use the complete local package in your normal Windows session without administrator privileges.", "Homelab");
+            if (!check && !leaseOnly && !startup && !verify) MiraNotice.ShowNotice(null, "Homelab could not start. Wait for any installation to finish, then use the complete local package in your normal Windows session without administrator privileges.", "Homelab");
             return 1;
+        }
+    }
+
+    // Ordinary dashboard profile and identity flow, isolated from the agent's browser process and tabs.
+    private sealed class VerificationWindow : Form
+    {
+        private readonly DesktopWebView web;
+        private readonly IntPtr host;
+        private readonly Guid challenge;
+        private readonly int owner;
+        private readonly System.Windows.Forms.Timer layout=new System.Windows.Forms.Timer {Interval=150};
+        [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
+        internal VerificationWindow(Guid id,IntPtr parent)
+        {
+            owner=BrowserSurfacePipe.VerificationParent();
+            host=parent; challenge=id;
+            var size=BrowserSurfacePipe.CheckPanel(host,host,id,owner);
+            TopLevel=false; ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.None;
+            Bounds=new Rectangle(Point.Empty,size);
+            web=new DesktopWebView(InstallationLease.DirectoryPath,null,delegate { },id);
+            web.VerificationFinished+=Close;
+            web.VerificationBounds+=ClipDialog;
+            Controls.Add(web);
+            layout.Tick+=delegate {Fit();};
+            Load+=async delegate {
+                if(!Fit())return;
+                layout.Start();
+                ReadLifetime();
+                await web.Open();
+            };
+        }
+        // A child HWND cannot activate a new top-level window or cover another application.
+        protected override CreateParams CreateParams
+        {
+            get {
+                var value=base.CreateParams;
+                value.Parent=host;
+                value.Style=(value.Style & ~unchecked((int)0x80000000)) | 0x40000000;
+                return value;
+            }
+        }
+        private bool Fit()
+        {
+            try {
+                if(GetParent(Handle)!=host)throw new InvalidDataException();
+                var size=BrowserSurfacePipe.CheckPanel(host,Handle,challenge,owner);
+                if(ClientSize!=size)Bounds=new Rectangle(Point.Empty,size);
+                return true;
+            } catch {Close();return false;}
+        }
+        private async void ReadLifetime()
+        {
+            try {
+                using(var stdin=new StreamReader(Console.OpenStandardInput())) {
+                    while(await System.Threading.Tasks.Task.Run(()=>stdin.ReadLine())=="cancel") {
+                        if(IsDisposed)return;
+                        web.CancelVerification();
+                    }
+                }
+            } catch(IOException) {}
+            if(!IsDisposed)Close();
+        }
+        private void ClipDialog(Rectangle bounds)
+        {
+            var visible=Rectangle.Intersect(ClientRectangle,bounds);
+            if(visible.Width<1 || visible.Height<1)return;
+            var previous=Region;
+            Region=new Region(visible);
+            if(previous!=null)previous.Dispose();
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing)layout.Dispose();
+            base.Dispose(disposing);
         }
     }
 }

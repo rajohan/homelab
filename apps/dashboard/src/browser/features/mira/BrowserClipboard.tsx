@@ -10,6 +10,8 @@ type Command = v.InferOutput<typeof browserClipboardCommandSchema>;
 
 export interface BrowserClipboardControls {
     readonly copy: () => void;
+    readonly copySelection: () => void;
+    readonly copyLink: (url: string) => void;
     readonly paste: () => void;
 }
 
@@ -20,11 +22,13 @@ export function BrowserClipboard({
     target,
     accessId,
     epoch,
+    displayedPage,
     onControlsChange,
 }: {
     readonly target: RefObject<HTMLDivElement | null>;
     readonly accessId: string;
     readonly epoch: string;
+    readonly displayedPage?: { tabId: string; documentId: string };
     readonly onControlsChange: (controls: BrowserClipboardControls | null) => void;
 }) {
     const sendText = useRef<((text: string) => void) | null>(null);
@@ -45,7 +49,12 @@ export function BrowserClipboard({
         const transfer = async (command: Command) => {
             lifetime.signal.throwIfAborted();
             const payload = v.parse(browserClipboardCommandSchema, command);
-            const url = new URL("/api/mira/browser/clipboard", location.href);
+            const url = new URL(
+                displayedPage
+                    ? "/api/mira/browser/viewer"
+                    : "/api/mira/browser/clipboard",
+                location.href
+            );
             url.searchParams.set("id", accessId);
             url.searchParams.set("epoch", epoch);
             const response = await fetch(url, {
@@ -53,7 +62,16 @@ export function BrowserClipboard({
                 credentials: "same-origin",
                 cache: "no-store",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
+                body: JSON.stringify(
+                    displayedPage
+                        ? {
+                              kind: "clipboard",
+                              tabId: displayedPage.tabId,
+                              documentId: displayedPage.documentId,
+                              command: payload,
+                          }
+                        : payload
+                ),
                 signal: lifetime.signal,
             });
             const result = v.parse(browserClipboardResultSchema, await response.json());
@@ -87,8 +105,7 @@ export function BrowserClipboard({
             setMessage("Pasted into browser.");
             element.querySelector("canvas")?.focus({ preventScroll: true });
         };
-        const copy = async (kind: "copy" | "read") => {
-            const result = transfer({ kind });
+        const write = async (result: Promise<string>) => {
             try {
                 if (
                     typeof navigator.clipboard?.write === "function" &&
@@ -120,6 +137,7 @@ export function BrowserClipboard({
                 setMessage("Copy the selected text to your clipboard.");
             }
         };
+        const copy = (kind: "copy" | "read") => write(transfer({ kind }));
         const offerPaste = () => {
             if (!lifetime.signal.aborted) {
                 setText("");
@@ -176,6 +194,8 @@ export function BrowserClipboard({
         sendText.current = (value) => void perform(() => send(value));
         onControlsChange({
             copy: () => void perform(() => copy("read")),
+            copySelection: () => void perform(() => copy("copy")),
+            copyLink: (link) => void perform(() => write(Promise.resolve(link))),
             paste: () => void perform(paste),
         });
         return () => {
@@ -186,7 +206,7 @@ export function BrowserClipboard({
             element.removeEventListener("keydown", key, true);
             element.removeEventListener("paste", pasted, true);
         };
-    }, [target, accessId, epoch, onControlsChange]);
+    }, [target, accessId, epoch, displayedPage, onControlsChange]);
     if (!fallback) return <output className="sr-only">{message}</output>;
     const close = () => {
         setFallback(null);
@@ -196,6 +216,7 @@ export function BrowserClipboard({
     };
     return (
         <section
+            data-browser-overlay=""
             aria-label="Browser clipboard"
             className="pointer-events-auto absolute inset-x-2 bottom-2 mx-auto max-h-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-primary-700 bg-surface-panel p-3 shadow-xl shadow-black/40"
         >

@@ -13,7 +13,16 @@ const uuid = v.pipe(v.string(), v.uuid());
 export interface BrowserDisplaySocket {
     directory: string;
     hostId: string;
-    identity: { owner: string; accessId: string; epoch: string | null; inputOnly?: true };
+    processId: string;
+    desktopConnectionId: string | null;
+    placement: "windows" | "server";
+    identity: {
+        owner: string;
+        accessId: string;
+        epoch: string | null;
+        inputOnly?: true;
+        recipient?: string;
+    };
     verify: () => Promise<void>;
     socket?: Socket;
     timer?: ReturnType<typeof setTimeout>;
@@ -51,6 +60,9 @@ export async function prepareBrowserDisplay(
         accessId: v.parse(uuid, url.searchParams.get("id")),
         epoch: v.parse(v.nullable(uuid), url.searchParams.get("epoch")),
         ...(url.searchParams.get("input") === "1" ? { inputOnly: true as const } : {}),
+        ...(url.searchParams.get("input") === "1" && url.searchParams.has("recipient")
+            ? { recipient: v.parse(uuid, url.searchParams.get("recipient")) }
+            : {}),
     };
     const mira = {
         client: operations.client,
@@ -66,6 +78,7 @@ export async function prepareBrowserDisplay(
         if (
             access.hostId !== initial.hostId ||
             access.processId !== initial.processId ||
+            access.desktopConnectionId !== initial.desktopConnectionId ||
             access.control !== initial.control
         )
             throw new Error("Browser control changed.");
@@ -74,6 +87,9 @@ export async function prepareBrowserDisplay(
     return {
         directory: operations.miraFilesDirectory,
         hostId: initial.hostId,
+        processId: initial.processId,
+        desktopConnectionId: initial.desktopConnectionId,
+        placement: initial.placement,
         identity,
         verify,
         closed: false,
@@ -97,7 +113,10 @@ export const browserDisplayHandlers: WebSocketHandler<BrowserDisplaySocket> = {
         socket.on("close", () => close(ws));
         socket.on("connect", () => socket.write(JSON.stringify(ws.data.identity) + "\n"));
         socket.on("data", (bytes: Buffer) => {
-            if (!ws.data.closed && ws.send(bytes) === 0) close(ws);
+            if (ws.data.closed) return;
+            const written = ws.send(bytes);
+            if (written < 0) socket.pause();
+            else if (written === 0) close(ws);
         });
         const verify = () => {
             if (ws.data.closed) return;
@@ -110,6 +129,12 @@ export const browserDisplayHandlers: WebSocketHandler<BrowserDisplaySocket> = {
             );
         };
         verify();
+    },
+    /** Continue the same RFB byte stream once the connected browser can receive again.
+     * @param ws - The viewer whose queued WebSocket output has drained.
+     */
+    drain(ws) {
+        if (!ws.data.closed) ws.data.socket?.resume();
     },
     /** Forward bounded binary viewer input without retrying delivery.
      * @param ws - Authorized viewer connection.

@@ -14,8 +14,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { attachBrowserFile } from "./attachBrowserFile";
 import type { BrowserFileCommand, BrowserFileTarget } from "./BrowserFileDialog";
-import { chatAttachmentAccept, uploadChatAttachment } from "./uploadChatAttachment";
+import { chatAttachmentAccept } from "./uploadChatAttachment";
 
 /** Choose a chat attachment or local file and confirm the specific site's access to it.
  * @returns One confirmation that pins the file digest, page observation and target.
@@ -73,11 +74,7 @@ export function BrowserUploadControls({
         !files.error && now - files.dataUpdatedAt < 10_000 ? available : undefined;
     const stage = useOperation(async (selected: { id: string; file: File }, signal) => {
         const combined = AbortSignal.any([signal, session.current!.signal]);
-        const attached = await uploadChatAttachment(selected.file, selected.id, combined);
-        return api.mira.browser.attach.mutate(
-            { id: accessId, epoch, fileId: attached.id },
-            { signal: combined }
-        );
+        return attachBrowserFile(selected.file, selected.id, accessId, epoch, combined);
     });
     function choose(list: File[]) {
         if (busy.current || list.length === 0) return;

@@ -27,6 +27,8 @@ type Policy = Pick<
     "origins" | "initialUrl" | "mode"
 > & { connected?: true; networkVersion?: 2 };
 interface AccessRow {
+    downloadOrigin: string | null;
+    downloadApproval: string | null;
     id: string;
     runId: string;
     runLease: string;
@@ -82,7 +84,7 @@ export async function readBrowserAccess(
     id: string
 ): Promise<AccessRow | undefined> {
     const [row] = await query<AccessRow[]>`
-        SELECT g.id,g.run_id AS "runId",g.run_lease AS "runLease",g.mode,g.state,g.host_token AS "hostToken",(g.policy - 'delegated') AS policy,g.expires_at AS "expiresAt",coalesce(console.controller,'mira') AS controller,
+        SELECT g.id,g.run_id AS "runId",g.run_lease AS "runLease",g.mode,g.state,g.host_token AS "hostToken",(g.policy - 'delegated') AS policy,g.download_origin AS "downloadOrigin",g.download_approval AS "downloadApproval",g.expires_at AS "expiresAt",coalesce(console.controller,'mira') AS controller,
             (g.state IN ('pending','active') AND (g.expires_at IS NULL OR g.expires_at>clock_timestamp()) AND r.manual
                 AND (NOT (g.policy ? 'connected') OR (g.policy->>'networkVersion'='2' AND r.automation_id IS NULL AND ${browserNetworkForOwner(owner)}))
                 AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease
@@ -397,7 +399,7 @@ export async function requireMiraBrowserAccess(
                 "FORBIDDEN",
                 "Browser access is no longer available for this action."
             );
-        return { validForMs: row.validForMs };
+        return { validForMs: row.validForMs, controller: row.controller };
     });
 }
 

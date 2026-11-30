@@ -47,6 +47,16 @@ export async function buildComputerInstaller(options: {
         release.files
             .map((file) => {
                 const relative = file.path.replaceAll("/", "\\");
+                if (relative.startsWith("browser-runtime\\")) {
+                    const folder = path.win32.dirname(
+                        relative.slice("browser-runtime\\".length)
+                    );
+                    const target =
+                        "{app}\\browser-engines\\" +
+                        config.windows.browserRuntime.version +
+                        (folder === "." ? "" : "\\" + folder);
+                    return `Source: "${path.join(options.directory, file.path)}"; DestDir: "${target}"; Flags: onlyifdoesntexist`;
+                }
                 const destination = path.win32.dirname(relative);
                 return `Source: "${path.join(options.directory, file.path)}"; DestDir: "{app}\\versions\\${release.version}${destination === "." ? "" : `\\${destination}`}"; Flags: onlyifdoesntexist`;
             })
@@ -71,6 +81,7 @@ export async function buildComputerInstaller(options: {
     );
     for (const [key, value] of Object.entries({
         VERSION: release.version,
+        ENGINE: config.windows.browserRuntime.version,
         ICON: fileURLToPath(
             new URL("../packages/ui/src/assets/rajohan.ico", import.meta.url)
         ),
@@ -83,7 +94,7 @@ export async function buildComputerInstaller(options: {
     await writeFile(source, script, { flag: "wx" });
     execFileSync(options.compiler, ["--no-ide-signtools", "/Q", source], {
         windowsHide: true,
-        timeout: 120_000,
+        timeout: 600_000,
         maxBuffer: 64 * 1024,
     });
     // Confirm the compiler consumed unchanged qualified bytes.

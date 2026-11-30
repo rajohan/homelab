@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
+import { browserDownloadRecipient } from "./browserDownloadRecipient";
 
 /** Attach native keyboard, touch and pointer input to the current operator control period.
  * @returns An input surface aligned to the framebuffer and the current clipboard controls.
@@ -32,6 +33,7 @@ export function BrowserInputLayer({
         url.searchParams.set("id", accessId);
         url.searchParams.set("epoch", epoch);
         url.searchParams.set("input", "1");
+        url.searchParams.set("recipient", browserDownloadRecipient());
         const input = new RFB(element, url.href);
         input.scaleViewport = true;
         const canvas = element.querySelector("canvas");

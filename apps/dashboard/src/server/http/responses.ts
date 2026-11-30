@@ -3,6 +3,7 @@ import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { appRouter } from "../api/router";
 import type { DashboardAuthConfiguration } from "../config/auth";
 import type { OperationsConfiguration } from "../config/operations";
+import type { DesktopBrowserNavigation } from "../mira/desktopBrowserNavigation";
 import type { OperationsContext } from "../operations/context";
 
 export interface DashboardServerOptions {
@@ -12,6 +13,7 @@ export interface DashboardServerOptions {
     /** Explicit loopback-only Impeccable helper for the disposable development server. */
     readonly impeccableLive?: boolean;
     readonly computerBinding?: { hostname: string; port: number } | null;
+    readonly desktopBrowserNavigation?: DesktopBrowserNavigation;
     readonly authentication?: DashboardAuthConfiguration | null;
     readonly operations?: OperationsConfiguration | null;
 }

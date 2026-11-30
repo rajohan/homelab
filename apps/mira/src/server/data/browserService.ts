@@ -3,8 +3,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { SQL } from "bun";
 import * as v from "valibot";
 
+import { serveDesktopBrowserHost } from "../browsing/desktopBrowserHost";
 import { serveBrowserLive } from "../browsing/liveHost";
 import { lockBrowserOwner } from "./browserAccess";
+import { saveBrowserChatDownload } from "./browserChatDownload";
 import {
     claimMiraBrowserCommand,
     cleanupMiraBrowserCommands,
@@ -68,6 +70,16 @@ export async function runMiraBrowserHost(
               signal: lifetime,
           })
         : undefined;
+    const desktop = options.filesDirectory
+        ? await serveDesktopBrowserHost(
+              client,
+              options.filesDirectory,
+              config.hostId
+          ).catch(async (error: unknown) => {
+              await display?.close();
+              throw error;
+          })
+        : undefined;
     const execute = async (
         candidate: Awaited<ReturnType<typeof pendingMiraBrowsers>>[number]
     ) => {
@@ -80,7 +92,13 @@ export async function runMiraBrowserHost(
         let session: Awaited<ReturnType<typeof open>> | undefined;
         let cleanupFailed: boolean;
         try {
-            session = await open(context, candidate.id, config, lifetime);
+            session = await open(
+                context,
+                candidate.id,
+                config,
+                lifetime,
+                desktop ? { desktop: desktop.relay } : {}
+            );
             const current = session;
             if (current.display)
                 display?.register(candidate.id, {
@@ -89,8 +107,10 @@ export async function runMiraBrowserHost(
                     signal: current.signal,
                     clipboard: current.clipboard,
                     workspace: current.workspace,
-                    sampleFiles: async (epoch, previousEpoch, signal) => {
+                    sampleFiles: async (epoch, previousEpoch, signal, recipient) => {
                         const event = await current.fileGesture(epoch, signal);
+                        if (event && "fileRequest" in event && recipient)
+                            event.fileRequest.recipient = recipient;
                         if (event)
                             await publishBrowserFileGesture(
                                 client,
@@ -148,7 +168,23 @@ export async function runMiraBrowserHost(
                     );
                 else if (command.operation.method === "navigate")
                     result = await current.navigate(command.operation.url, operation);
-                else if (command.operation.method === "download") {
+                else if (command.operation.method === "save_attachment") {
+                    const selected = command.operation;
+                    const file = await current.download(
+                        { ...selected.input, chatOrigin: selected.origin },
+                        operation
+                    );
+                    await saveBrowserChatDownload(
+                        client,
+                        current.claim,
+                        command.id,
+                        selected,
+                        options.filesDirectory,
+                        file,
+                        operation
+                    );
+                    continue;
+                } else if (command.operation.method === "download") {
                     if (!humanCommand)
                         throw new Error("Only a human can request browser downloads.");
                     const file = await current.download(
@@ -162,7 +198,8 @@ export async function runMiraBrowserHost(
                         humanCommand,
                         options.filesDirectory,
                         file,
-                        operation
+                        operation,
+                        desktop?.downloads
                     );
                     continue;
                 } else if (command.operation.method === "upload") {
@@ -274,6 +311,7 @@ export async function runMiraBrowserHost(
         controller.abort();
         await Promise.allSettled(tasks.values());
         health.active = 0;
+        await desktop?.close();
         await display?.close();
     }
 }

@@ -1,6 +1,6 @@
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import { Check, ChevronDown, ChevronsUpDown, type LucideIcon } from "lucide-react";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useEffect, useReducer, useRef } from "react";
 
 import { cn } from "../../lib/classNames";
 import { FormFieldInvalidContext } from "../../lib/formFieldContext";
@@ -26,12 +26,14 @@ export function Select<T extends string>({
     icon: Icon,
     compact = false,
     disclosure = false,
+    closeOnWindowBlur = false,
     className,
 }: {
     readonly className?: string;
     readonly icon?: LucideIcon;
     readonly compact?: boolean;
     readonly disclosure?: boolean;
+    readonly closeOnWindowBlur?: boolean;
     readonly label?: string;
     readonly options: readonly SelectOption<T>[];
     readonly value: T;
@@ -39,14 +41,27 @@ export function Select<T extends string>({
     readonly disabled?: boolean;
 }) {
     const invalid = useContext(FormFieldInvalidContext);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const [generation, dismiss] = useReducer((value: number) => value + 1, 0);
+    useEffect(() => {
+        if (!closeOnWindowBlur) return;
+        const leave = () => {
+            // A sibling native document receives no DOM pointer event in this window.
+            if (trigger.current?.getAttribute("aria-expanded") === "true") dismiss();
+        };
+        window.addEventListener("blur", leave);
+        return () => window.removeEventListener("blur", leave);
+    }, [closeOnWindowBlur]);
     return (
         <Listbox
+            key={generation}
             value={value}
             onChange={onChange}
             invalid={invalid}
             {...(disabled === undefined ? {} : { disabled })}
         >
             <ListboxButton
+                ref={trigger}
                 aria-label={label}
                 title={compact ? label : undefined}
                 className={cn(

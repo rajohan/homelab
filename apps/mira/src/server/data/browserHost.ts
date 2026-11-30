@@ -1,3 +1,4 @@
+import { desktopBrowserFileChunkBytes } from "@homelab/contracts/miraDesktopBrowserDevice";
 import type { SQL } from "bun";
 import * as v from "valibot";
 
@@ -6,6 +7,10 @@ import {
     type BrowserContainerJournal,
     prepareBrowserContainer,
 } from "../browsing/container";
+import type {
+    DesktopBrowserLink,
+    DesktopBrowserRelay,
+} from "../browsing/desktopBrowserRelay";
 import { browserSlotSchema } from "../browsing/egress";
 import { browserEngine } from "../browsing/engine";
 import { openBrowserWorker } from "../browsing/process";
@@ -46,6 +51,7 @@ export const browserHostConfigurationSchema = v.strictObject({
 type Configuration = v.InferOutput<typeof browserHostConfigurationSchema>;
 type Claim = Awaited<ReturnType<typeof reserveMiraBrowserProcess>>["claim"];
 interface Dependencies {
+    desktop?: DesktopBrowserRelay;
     open?: typeof openBrowserWorker;
     prepare?: typeof prepareBrowserContainer;
     reconcile?: typeof reconcileBrowserContainer;
@@ -60,6 +66,11 @@ async function cleanup(
         throw new Error("Browser recovery belongs to a different host.");
     const record = await beginMiraBrowserProcessCleanup(client, claim);
     if (record.state === "removed") return;
+    if (record.desktopConnectionId) {
+        await confirmMiraBrowserProcessCleanup(client, claim, { kind: "device-fenced" });
+        return;
+    }
+    if (!record.imageId) throw new Error("Missing server browser image identity.");
     const proof = await reconcile(
         { socketPath: config.socketPath, imageId: record.imageId },
         { id: record.id, phase: record.phase, containerId: record.containerId },
@@ -134,40 +145,65 @@ export async function openMiraBrowserSession(
     owner.throwIfAborted();
     // Grant consumption and process reservation commit together. A host crash
     // cannot strand an active grant without a recoverable process record.
-    const { access, record } = await host.client.begin(async (query) => {
-        await query`SELECT pg_advisory_xact_lock(hashtextextended('mira:browser:capacity',0))`;
-        const access = await claimMiraBrowserAccess({ ...host, transaction: query }, id);
-        const connected = access.policy.connected === true;
-        const slots = config.networks?.filter(
-            (slot) => (slot.network === "connected") === connected
-        );
-        if (
-            (connected && (!browserNetworkForOwner(host.owner) || !slots?.length)) ||
-            (slots && slots.length === 0)
-        )
-            throw new Error(
-                "A matching browser network is unavailable for this account."
+    let desktop: DesktopBrowserLink | null = null;
+    const { access, record } = await host.client
+        .begin(async (query) => {
+            await query`SELECT pg_advisory_xact_lock(hashtextextended('mira:browser:capacity',0))`;
+            const access = await claimMiraBrowserAccess(
+                { ...host, transaction: query },
+                id
             );
-        const record = await reserveMiraBrowserProcess(
-            host.client,
-            {
-                accessId: access.id,
-                hostToken: access.hostToken,
-                hostId: config.hostId,
-                imageId: config.imageId,
-                ...(slots
-                    ? { networkIds: slots.map((network) => network.networkId) }
-                    : {}),
-            },
-            query
-        );
-        return { access, record };
-    });
+            const connected = access.policy.connected === true;
+            desktop =
+                connected && browserNetworkForOwner(host.owner)
+                    ? (dependencies.desktop?.reserve(host.owner, access.id) ?? null)
+                    : null;
+            const slots = config.networks?.filter(
+                (slot) => (slot.network === "connected") === connected
+            );
+            if (
+                !desktop &&
+                ((connected && (!browserNetworkForOwner(host.owner) || !slots?.length)) ||
+                    (slots && slots.length === 0))
+            )
+                throw new Error(
+                    "A matching browser network is unavailable for this account."
+                );
+            const record = await reserveMiraBrowserProcess(
+                host.client,
+                {
+                    accessId: access.id,
+                    hostToken: access.hostToken,
+                    hostId: config.hostId,
+                    imageId: desktop ? null : config.imageId,
+                    ...(desktop
+                        ? { desktopConnectionId: desktop.device.connectionId }
+                        : {}),
+                    ...(slots && !desktop
+                        ? { networkIds: slots.map((network) => network.networkId) }
+                        : {}),
+                },
+                query
+            );
+            return { access, record };
+        })
+        .catch((error: unknown) => {
+            desktop?.retire();
+            throw error;
+        });
+    const browserLink = dependencies.desktop?.session(host.owner, access.id);
     const egress = config.networks?.find(
         (network) => network.networkId === record.networkId
     );
     const fixed = { ...engineConfig, ...(egress ? { egress } : {}) };
     const identity = { id: access.id, hostToken: access.hostToken };
+    const checkControl = async () => {
+        const permit = await requireMiraBrowserAccess(host, {
+            ...identity,
+            mode: "view",
+        });
+        return permit.controller === "human";
+    };
     const { claim } = record;
     const journal: BrowserContainerJournal = {
         owner: record.id,
@@ -206,8 +242,64 @@ export async function openMiraBrowserSession(
         },
     };
     let displayContainerId: string | undefined;
+    const grant = {
+        origins: access.policy.origins,
+        initialUrl: access.policy.initialUrl,
+        mode: access.policy.mode,
+        ...(access.policy.mode === "control" && access.policy.origins.length === 1
+            ? { uploads: true as const, downloads: true as const }
+            : {}),
+    };
     const session = await openBrowserSession(
         async (signal) => {
+            if (record.desktopConnectionId) {
+                if (!browserLink)
+                    throw new Error("The selected Windows browser disconnected.");
+                const worker = await openBrowserWorker(null, grant, signal, () => ({
+                    fileChunkBytes: desktopBrowserFileChunkBytes,
+                    signal: browserLink.signal,
+                    close: () => {
+                        browserLink.retire();
+                        return Promise.resolve();
+                    },
+                    request: (input, operation, timeout) => {
+                        const request = v.parse(
+                            v.strictObject({
+                                method: v.string(),
+                                params: v.unknown(),
+                            }),
+                            input
+                        );
+                        return browserLink.request(
+                            request.method === "initialize"
+                                ? {
+                                      ...request,
+                                      params: {
+                                          ...v.parse(
+                                              v.record(v.string(), v.unknown()),
+                                              request.params
+                                          ),
+                                          ownerId: host.owner,
+                                          ...(record.profileId
+                                              ? {
+                                                    savedProfileId: record.profileId,
+                                                }
+                                              : {}),
+                                      },
+                                  }
+                                : request,
+                            operation,
+                            checkControl,
+                            timeout
+                        );
+                    },
+                }));
+                await advanceMiraBrowserProcess(host.client, claim, {
+                    phase: "created",
+                    containerId: null,
+                });
+                return worker;
+            }
             const profile = await prepareMiraBrowserProfile(host.client, claim);
             signal.throwIfAborted();
             return (dependencies.open ?? openBrowserWorker)(
@@ -215,15 +307,7 @@ export async function openMiraBrowserSession(
                     ...fixed,
                     ...(profile ? { profile: { id: profile.id } } : {}),
                 },
-                {
-                    origins: access.policy.origins,
-                    initialUrl: access.policy.initialUrl,
-                    mode: access.policy.mode,
-                    ...(access.policy.mode === "control" &&
-                    access.policy.origins.length === 1
-                        ? { uploads: true, downloads: true }
-                        : {}),
-                },
+                grant,
                 signal,
                 (input, lifetime) =>
                     openBrowserConnection(input, lifetime, {
@@ -241,17 +325,32 @@ export async function openMiraBrowserSession(
         {
             check: async (mode) => {
                 await renewMiraBrowserProcess(host.client, claim);
-                return requireMiraBrowserAccess(host, { ...identity, mode });
+                const permit = await requireMiraBrowserAccess(host, {
+                    ...identity,
+                    mode,
+                });
+                browserLink?.synchronizeControl(
+                    permit.controller === "human",
+                    checkControl
+                );
+                return permit;
             },
-            release: () => cleanup(host.client, config, claim, dependencies.reconcile),
+            release: () => {
+                browserLink?.retire();
+                return cleanup(host.client, config, claim, dependencies.reconcile);
+            },
         },
         owner
-    );
+    ).catch((error: unknown) => {
+        browserLink?.retire();
+        throw error;
+    });
     return {
         ...session,
         claim: { ...record.claim },
-        display: displayContainerId
-            ? { processId: record.id, containerId: displayContainerId }
-            : undefined,
+        display:
+            displayContainerId || record.desktopConnectionId
+                ? { processId: record.id, containerId: displayContainerId ?? null }
+                : undefined,
     };
 }

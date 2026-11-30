@@ -1,3 +1,4 @@
+import { desktopBrowserFileChunkBytes } from "@homelab/contracts/miraDesktopBrowserDevice";
 import * as v from "valibot";
 
 export const browserDownloadLimit = 25 * 1024 * 1024;
@@ -26,7 +27,7 @@ const partSchema = v.strictObject({
     data: v.pipe(
         v.string(),
         v.minLength(4),
-        v.maxLength(32 * 1024),
+        v.maxLength(Math.ceil(desktopBrowserFileChunkBytes / 3) * 4),
         v.regex(/^[A-Za-z0-9+/]*={0,2}$/)
     ),
 });
@@ -95,6 +96,7 @@ export class BrowserDownloadTransfer {
 
 /** Collect bounded chunks from an untrusted worker, checking offsets, canonical encoding and final digest. */
 export class BrowserDownloadReceiver {
+    private readonly bytesPerPart: number;
     private readonly bytes: Uint8Array;
     private offset = 0;
     private finished = false;
@@ -102,8 +104,10 @@ export class BrowserDownloadReceiver {
 
     /** Validate the announced size before allocating any receive buffer.
      * @param input - Worker metadata header with no paths or suggested executable names.
+     * @param bytesPerPart - Maximum packet size of the current private transport.
      */
-    constructor(input: unknown) {
+    constructor(input: unknown, bytesPerPart = chunkBytes) {
+        this.bytesPerPart = bytesPerPart;
         this.header = v.parse(browserDownloadHeaderSchema, input);
         this.bytes = new Uint8Array(this.header.size);
     }
@@ -118,7 +122,7 @@ export class BrowserDownloadReceiver {
             this.finished ||
             part.offset !== this.offset ||
             decoded.length === 0 ||
-            decoded.length > chunkBytes ||
+            decoded.length > this.bytesPerPart ||
             this.offset + decoded.length > this.bytes.length ||
             decoded.toString("base64") !== part.data
         )

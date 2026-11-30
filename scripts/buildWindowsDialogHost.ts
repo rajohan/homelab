@@ -42,6 +42,8 @@ const sources = {
         "MiraNotice.cs",
         "DesktopConnection.cs",
         "DesktopBridge.cs",
+        "BrowserSurfacePipe.cs",
+        "DesktopBrowserSurface.cs",
         "DesktopWebView.cs",
         "DesktopForm.cs",
         "DesktopProgram.cs",
@@ -134,9 +136,11 @@ export async function buildWindowsDialogHosts(
                     ...["main.js", "dialog.css"].map(
                         (name) => `/resource:${path.join(assets, name)},${name}`
                     ),
-                    ...["DesktopDialogView.cs", ...sources[target]].map((name) =>
-                        path.join(source, name)
-                    ),
+                    ...[
+                        "PackagedDesktopPage.cs",
+                        "DesktopDialogView.cs",
+                        ...sources[target],
+                    ].map((name) => path.join(source, name)),
                 ],
                 { windowsHide: true, timeout: 120_000, maxBuffer: 64 * 1024 }
             );

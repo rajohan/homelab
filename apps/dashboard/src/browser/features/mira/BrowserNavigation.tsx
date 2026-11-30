@@ -18,12 +18,14 @@ export function BrowserNavigation({
     busy,
     onCommand,
     windowControls,
+    hostLabel,
     menu,
     field,
     onTabShown,
 }: {
-    readonly onTabShown: (id: string) => void;
+    readonly onTabShown?: (id: string) => void;
     readonly windowControls: ReactNode;
+    readonly hostLabel?: ReactNode;
     readonly menu: ReactNode;
     readonly field: RefObject<HTMLInputElement | null>;
     readonly tabs: MiraBrowserTabs;
@@ -46,7 +48,7 @@ export function BrowserNavigation({
             strip.current.scrollLeft += item.left - viewport.left;
         else if (item.right > viewport.right)
             strip.current.scrollLeft += item.right - viewport.right;
-        onTabShown(tabs.selectedId);
+        onTabShown?.(tabs.selectedId);
     };
     if (!active) return null;
     return (
@@ -179,6 +181,7 @@ export function BrowserNavigation({
                         onCommand({ action: "navigate", tabId: active.id, url })
                     }
                 />
+                {hostLabel}
                 {menu}
             </div>
             {tabs.warning && (

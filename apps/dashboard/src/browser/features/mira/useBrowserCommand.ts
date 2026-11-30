@@ -2,6 +2,7 @@ import {
     browserAddressRejected,
     type miraBrowserHumanCommandSchema,
 } from "@homelab/contracts/miraBrowser";
+import { IdentityError } from "@homelab/ui/identity/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +43,8 @@ export function useBrowserCommand() {
                     }),
                 (value) =>
                     value instanceof TRPCClientError &&
-                    value.message === "STEP_UP_REQUIRED"
+                    value.message === "STEP_UP_REQUIRED",
+                controller.signal
             )
             .then(
                 () => {
@@ -52,6 +54,8 @@ export function useBrowserCommand() {
                     return null;
                 },
                 (error: unknown) => {
+                    if (error instanceof IdentityError && error.code === "CANCELLED")
+                        return;
                     setError(
                         new Error(
                             error instanceof TRPCClientError &&

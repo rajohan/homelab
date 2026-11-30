@@ -1,3 +1,7 @@
+import {
+    checkBrowserFileInput,
+    fetchBrowserFileLink,
+} from "@homelab/contracts/miraBrowserFileScripts";
 import type { CDPSession } from "puppeteer-core";
 
 import { type BrowserDownloadFile, browserDownloadLimit } from "./downloadTransfer";
@@ -38,12 +42,7 @@ export async function publicUpload(
             objectId,
             returnByValue: true,
             arguments: [{ value: origin }, { value: clicked ?? null }],
-            functionDeclaration: `function(origin, clicked) {
-                return location.origin === origin && this instanceof HTMLInputElement &&
-                    this.type === "file" && this.isConnected && (this.checkVisibility() ||
-                        clicked === "chooser" || (clicked === "label" && [...this.labels].some(label => label.checkVisibility()))) &&
-                    !this.disabled && (!this.form || new URL(this.form.action).origin === origin);
-            }`,
+            functionDeclaration: checkBrowserFileInput,
         });
         if (result.exceptionDetails || result.result.value !== true)
             throw new Error("The upload field or confirmed website changed.");
@@ -60,6 +59,7 @@ export async function publicUpload(
  * @param origin - Website bound to the operator's observation.
  * @param signal - Current operation cancellation; the enclosing session closes Chromium on abort.
  * @param originalHref - URL of the exact link activated by the operator.
+ * @param documentOnly - Limit a run-scoped chat download to a visible document link on its approved origin.
  * @returns At most 25 MiB of immutable bytes and a verified digest, never a website-selected path.
  */
 export async function publicDownload(
@@ -68,7 +68,8 @@ export async function publicDownload(
     node: number,
     origin: string,
     signal: AbortSignal,
-    originalHref?: string | null
+    originalHref?: string | null,
+    documentOnly = false
 ): Promise<BrowserDownloadFile> {
     signal.throwIfAborted();
     const objectId = await resolve(cdp, frameId, node);
@@ -81,36 +82,9 @@ export async function publicDownload(
                 { value: origin },
                 { value: browserDownloadLimit },
                 { value: originalHref ?? null },
+                { value: documentOnly },
             ],
-            functionDeclaration: `async function(origin, limit, originalHref) {
-                if (location.origin !== origin || !(this instanceof HTMLAnchorElement) ||
-                    !this.isConnected || !this.checkVisibility()) return null;
-                const url = new URL(this.href);
-                if (originalHref !== null && originalHref !== url.href) return null;
-                if (url.origin !== origin || !["http:", "https:"].includes(url.protocol) ||
-                    url.username || url.password) return null;
-                const response = await fetch(url.href, {
-                    credentials: "include", redirect: "error", signal: AbortSignal.timeout(10000)
-                });
-                if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) {
-                    await response.body?.cancel();
-                    return null;
-                }
-                const reader = response.body.getReader();
-                const chunks = [];
-                let size = 0;
-                try {
-                    for (;;) {
-                        const {value, done} = await reader.read();
-                        if (done) break;
-                        size += value.length;
-                        if (size > limit) { await reader.cancel(); return null; }
-                        for (let start = 0; start < value.length; start += 16384)
-                            chunks.push(String.fromCharCode(...value.subarray(start, start + 16384)));
-                    }
-                    return size ? btoa(chunks.join("")) : null;
-                } finally { reader.releaseLock(); }
-            }`,
+            functionDeclaration: fetchBrowserFileLink,
         });
         signal.throwIfAborted();
         const data: unknown = result.result.value;

@@ -1,0 +1,187 @@
+import type { DesktopBrowserViewerRequest } from "@homelab/contracts/miraDesktopBrowserView";
+
+/** Send a same-origin operator request for one browser grant and control generation.
+ * @param url - Session-scoped dashboard endpoint.
+ * @param request - One validated viewer operation.
+ * @param signal - Current session or gesture lifetime.
+ * @returns The authenticated, non-cacheable response from the paired PC.
+ */
+export function viewerRequest(
+    url: string,
+    request: DesktopBrowserViewerRequest,
+    signal: AbortSignal
+) {
+    return fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", "X-Homelab-Passive": "1" },
+        body: JSON.stringify(request),
+        signal,
+    });
+}
+
+export interface DesktopPageFrame {
+    documentId: string;
+    tabId: string;
+    width: number;
+    height: number;
+}
+
+/** Paint only changed pages and keep a single preview request in flight.
+ * @param canvas - Canvas owned by the current viewer and control generation.
+ * @param request - Fetch a checked frame, or a receipt if the canvas is current.
+ * @param report - Set the displayed page identity and local security prompt state.
+ * @param signal - Abort when the viewer leaves this browser session.
+ * @returns On-demand refresh and an input path that paints the result of the same host operation.
+ */
+export function watchDesktopBrowserPreview(
+    canvas: HTMLCanvasElement,
+    request: (previousFrame: string | null) => Promise<Response>,
+    report: (
+        frame: DesktopPageFrame | null,
+        prompt: boolean,
+        disconnected: boolean
+    ) => void,
+    signal: AbortSignal
+) {
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) throw new Error("Canvas is unavailable.");
+    let frame: DesktopPageFrame | null = null;
+    let token: string | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let fetching = false;
+    let generation = 0;
+    let activeUntil = 0;
+    let interactingUntil = 0;
+    let lastRequest = Number.NEGATIVE_INFINITY;
+    const interval = (now: number) => {
+        if (now < interactingUntil) return 33;
+        if (now < activeUntil) return 80;
+        return token ? 500 : 220;
+    };
+    const clear = (disconnected: boolean) => {
+        token = null;
+        frame = null;
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        report(null, false, disconnected);
+    };
+    const paint = async (response: Response, current: number) => {
+        if (current !== generation || signal.aborted) return;
+        if (!response.ok) throw new Error("Browser display disconnected.");
+        const documentId = response.headers.get("X-Browser-Document");
+        const tabId = response.headers.get("X-Browser-Tab");
+        const nextToken = response.headers.get("X-Browser-Frame");
+        if (!documentId || !tabId) throw new Error("Missing browser frame identity.");
+        if (response.status === 202) {
+            if (frame && (frame.documentId !== documentId || frame.tabId !== tabId))
+                clear(false);
+        } else if (response.status === 204) {
+            if (
+                !token ||
+                token !== nextToken ||
+                frame?.tabId !== tabId ||
+                frame.documentId !== documentId
+            )
+                throw new Error("The canvas needs a fresh frame.");
+        } else {
+            const image = await createImageBitmap(await response.blob());
+            try {
+                if (current !== generation || signal.aborted) return;
+                const { width, height } = image;
+                if (canvas.width !== width) canvas.width = width;
+                if (canvas.height !== height) canvas.height = height;
+                context.drawImage(image, 0, 0);
+                if (
+                    frame?.documentId !== documentId ||
+                    frame.tabId !== tabId ||
+                    frame.width !== width ||
+                    frame.height !== height
+                )
+                    frame = { documentId, tabId, width, height };
+                token = nextToken;
+                if (token) activeUntil = performance.now() + 650;
+            } finally {
+                image.close();
+            }
+        }
+        report(
+            frame,
+            response.headers.get("X-Browser-Windows-Security") === "pending",
+            false
+        );
+    };
+    let inputPending = false;
+    const schedule = (wait: number) => {
+        clearTimeout(timer);
+        if (!document.hidden && !signal.aborted && !fetching && !inputPending)
+            timer = setTimeout(() => void capture(), Math.max(0, wait));
+    };
+    const capture = async () => {
+        if (document.hidden || fetching || inputPending || signal.aborted) return;
+        fetching = true;
+        const current = generation;
+        lastRequest = performance.now();
+        let retry = false;
+        try {
+            await paint(await request(token), current);
+        } catch {
+            if (!signal.aborted && current === generation) {
+                clear(true);
+                retry = true;
+            }
+        } finally {
+            fetching = false;
+            const now = performance.now();
+            schedule(retry ? 2000 : lastRequest + interval(now) - now);
+        }
+    };
+    const wake = () => {
+        const now = performance.now();
+        interactingUntil = now + 250;
+        schedule(lastRequest + interval(now) - now);
+    };
+    const input = async (submit: (previousFrame: string | null) => Promise<Response>) => {
+        signal.throwIfAborted();
+        clearTimeout(timer);
+        // An idle capture may already be on its way back. Only the newer input result can paint.
+        const current = ++generation;
+        inputPending = true;
+        lastRequest = performance.now();
+        try {
+            const response = await submit(token);
+            if (!response.ok) throw new Error("Browser input did not complete.");
+            if (response.headers.has("X-Browser-Document")) {
+                await paint(response, current);
+            }
+        } finally {
+            inputPending = false;
+            wake();
+        }
+    };
+    document.addEventListener(
+        "visibilitychange",
+        () => {
+            generation++;
+            clearTimeout(timer);
+            if (document.hidden) clear(false);
+            else wake();
+        },
+        { signal }
+    );
+    signal.addEventListener(
+        "abort",
+        () => {
+            clearTimeout(timer);
+            context.clearRect(0, 0, canvas.width, canvas.height);
+        },
+        { once: true }
+    );
+    void capture();
+    const resync = () => {
+        generation++;
+        token = null;
+        schedule(0);
+    };
+    return { wake, input, resync };
+}

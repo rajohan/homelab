@@ -204,11 +204,13 @@ export class IdentityClient {
      * Retry a domain operation once after an explicit step-up rejection, bound to this identity.
      * @param operation - A cancellable operation that has not mutated before requesting proof.
      * @param requiresProof - Whether its typed failure is specifically a fresh-proof rejection.
+     * @param verificationLifetime - Withdraw only this pending proof if another view already completed the action.
      * @returns The operation result after optional shared verification.
      */
     async verifiedOperation<T>(
         operation: (signal: AbortSignal) => Promise<T>,
-        requiresProof: (error: unknown) => boolean
+        requiresProof: (error: unknown) => boolean,
+        verificationLifetime?: AbortSignal
     ): Promise<T> {
         const identity = this.#identity;
         const signal = this.#actions.signal;
@@ -216,8 +218,11 @@ export class IdentityClient {
             return await operation(signal);
         } catch (error) {
             if (!identity || !requiresProof(error)) throw error;
-            const accepted = await this.verification.request(signal);
-            if (!accepted || signal.aborted || identity !== this.#identity)
+            const pending = verificationLifetime
+                ? AbortSignal.any([signal, verificationLifetime])
+                : signal;
+            const accepted = await this.verification.request(pending);
+            if (!accepted || pending.aborted || identity !== this.#identity)
                 throw new IdentityError(
                     "CANCELLED",
                     0,

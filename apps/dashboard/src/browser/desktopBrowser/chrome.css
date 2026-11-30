@@ -1,0 +1,8 @@
+@import "../../../../../packages/ui/src/styles/index.css";
+@source "../features/mira/BrowserNavigation.tsx";
+@source "../features/mira/BrowserAddressField.tsx";
+
+:root {
+    background: var(--color-surface-heading);
+    overflow: hidden;
+}

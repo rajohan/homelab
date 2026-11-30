@@ -23,6 +23,7 @@ import {
 import { createDashboardAuthentication } from "./identity/authentication";
 import { agentMailReceiverHeartbeat, agentMailWebhookReceiver } from "./mira/agentmail";
 import { browserClipboardRequest } from "./mira/browserClipboard";
+import { browserDeviceDownload } from "./mira/browserDeviceDownload";
 import {
     browserDisplayHandlers,
     type BrowserDisplaySocket,
@@ -32,6 +33,8 @@ import {
     computerRequestMaximumBytes,
     miraComputerReceiver,
 } from "./mira/computerReceiver";
+import { DesktopBrowserNavigation } from "./mira/desktopBrowserNavigation";
+import { desktopBrowserViewerRequest } from "./mira/desktopBrowserViewer";
 import { miraFileRequest } from "./mira/files";
 import { OperationFailure } from "./operations/errors";
 import { createOperationsRuntime } from "./operations/runtime";
@@ -44,6 +47,8 @@ import { createOperationsRuntime } from "./operations/runtime";
 export function startDashboardServer(options: DashboardServerOptions = {}) {
     const bindOptions = dashboardBindOptions();
     const development = options.development ?? dashboardDevelopment();
+    const desktopBrowserNavigation =
+        options.desktopBrowserNavigation ?? new DesktopBrowserNavigation();
     const hostname = options.hostname ?? bindOptions.hostname;
     if (
         options.impeccableLive &&
@@ -83,15 +88,18 @@ export function startDashboardServer(options: DashboardServerOptions = {}) {
             const incomingPath = new URL(incoming.url).pathname;
             if (
                 incomingPath === "/api/mira/browser/display" ||
-                incomingPath === "/api/mira/browser/clipboard"
+                incomingPath === "/api/mira/browser/clipboard" ||
+                incomingPath === "/api/mira/browser/download" ||
+                incomingPath === "/api/mira/browser/viewer"
             ) {
-                const clipboard = incomingPath.endsWith("/clipboard");
+                const display = incomingPath.endsWith("/display");
+                const viewer = incomingPath.endsWith("/viewer");
                 if (
                     !authentication ||
                     !configuration ||
-                    incoming.method !== (clipboard ? "POST" : "GET") ||
+                    incoming.method !== (display ? "GET" : "POST") ||
                     incoming.headers.get("origin") !== configuration.origin ||
-                    (!clipboard &&
+                    (display &&
                         incoming.headers.get("upgrade")?.toLowerCase() !== "websocket") ||
                     incoming.headers.has("authorization")
                 )
@@ -100,21 +108,34 @@ export function startDashboardServer(options: DashboardServerOptions = {}) {
                         "Browser display requires a same-origin session.",
                         403
                     );
-                const principal = await authentication.operationPrincipal(incoming);
                 const passiveHeaders = new Headers(incoming.headers);
                 passiveHeaders.set("x-homelab-passive", "1");
                 const passive = new Request(incoming.url, { headers: passiveHeaders });
-                if (clipboard)
-                    return await browserClipboardRequest(incoming, {
-                        operations,
-                        principal,
-                        verifyHuman: () => authentication.operationPrincipal(passive),
-                    });
-                const data = await prepareBrowserDisplay(incoming, {
+                const context = {
                     operations,
-                    principal,
+                    principal: await authentication.operationPrincipal(
+                        viewer ? passive : incoming
+                    ),
                     verifyHuman: () => authentication.operationPrincipal(passive),
-                });
+                };
+                if (incomingPath.endsWith("/download"))
+                    return await browserDeviceDownload(
+                        incoming,
+                        context,
+                        desktopBrowserNavigation,
+                        () => authentication.browserNavigationProof(incoming)
+                    );
+                if (viewer)
+                    return await desktopBrowserViewerRequest(
+                        incoming,
+                        context,
+                        desktopBrowserNavigation,
+                        () => authentication.browserNavigationProof(incoming)
+                    );
+                if (!display) return await browserClipboardRequest(incoming, context);
+                const data = await prepareBrowserDisplay(incoming, context);
+                if (data.placement !== "server")
+                    return json("UNAVAILABLE", "Browser display changed.", 409);
                 return host.upgrade(incoming, { data })
                     ? undefined
                     : json("UNAVAILABLE", "Browser display could not connect.", 503);
@@ -213,6 +234,10 @@ export function startDashboardServer(options: DashboardServerOptions = {}) {
                     operations,
                     principal,
                     verifyHuman: () => authentication.operationPrincipal(request, true),
+                    browserNavigation: {
+                        windows: desktopBrowserNavigation,
+                        proof: () => authentication.browserNavigationProof(request),
+                    },
                 });
             }
             return await authentication.proxy(request);
@@ -286,6 +311,7 @@ export function startDashboardServer(options: DashboardServerOptions = {}) {
     });
     const stop = server.stop.bind(server);
     server.stop = async (closeActiveConnections?: boolean) => {
+        desktopBrowserNavigation.close();
         await Promise.all([
             stop(closeActiveConnections),
             computerServer?.stop(closeActiveConnections),
@@ -305,7 +331,9 @@ export function startDashboardServer(options: DashboardServerOptions = {}) {
                 maxRequestBodySize: computerRequestMaximumBytes,
                 fetch: miraComputerReceiver(
                     operations.client,
-                    operations.releaseRepository
+                    operations.releaseRepository,
+                    operations.miraFilesDirectory,
+                    desktopBrowserNavigation
                 ),
             });
         }

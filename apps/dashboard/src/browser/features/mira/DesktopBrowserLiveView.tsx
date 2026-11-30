@@ -1,0 +1,408 @@
+import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
+import type { DesktopBrowserWindowAction } from "@homelab/contracts/miraDesktopBrowserView";
+import {
+    desktopBrowserCursorSchema,
+    desktopBrowserViewportResultSchema,
+    desktopBrowserWindowResultSchema,
+} from "@homelab/contracts/miraDesktopBrowserView";
+import { Button, ErrorNotice, IconButton } from "@homelab/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { Keyboard, KeyRound } from "lucide-react";
+import {
+    Fragment,
+    type RefObject,
+    useEffect,
+    useImperativeHandle,
+    useRef,
+    useState,
+} from "react";
+import { is, parse } from "valibot";
+
+import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
+import { browserDownloadRecipient } from "./browserDownloadRecipient";
+import { BrowserPageContextMenu, type PageNavigation } from "./BrowserPageContextMenu";
+import type { ResizeWindowsViewport } from "./BrowserViewportControls";
+import { attachDesktopBrowserInput } from "./desktopBrowserInput";
+import { desktopBrowserInputQueue } from "./desktopBrowserInputQueue";
+import {
+    type DesktopPageFrame,
+    viewerRequest,
+    watchDesktopBrowserPreview,
+} from "./desktopBrowserPreview";
+import {
+    type BrowserViewControls,
+    useBrowserViewControls,
+} from "./useBrowserViewControls";
+import { useNativeBrowserSurface } from "./useNativeBrowserSurface";
+
+const zoomKeys = new Map<string, "in" | "out" | "fit">([
+    ["+", "in"],
+    ["=", "in"],
+    ["-", "out"],
+    ["0", "fit"],
+]);
+
+/** Show only the selected local browser page to the current chat operator.
+ * @returns A zoomable Windows viewport with input restricted to the displayed document.
+ */
+export function DesktopBrowserLiveView({
+    accessId,
+    epoch,
+    control,
+    onControlsChange,
+    onPresentationChange,
+    resizeViewport,
+    tabs,
+    navigate,
+}: {
+    readonly accessId: string;
+    readonly epoch: string;
+    readonly control: boolean;
+    readonly onControlsChange: (controls: BrowserViewControls | null) => void;
+    readonly onPresentationChange: (native: boolean) => void;
+    readonly resizeViewport: RefObject<ResizeWindowsViewport | null>;
+    readonly tabs: MiraBrowserTabs | null;
+    readonly navigate: PageNavigation;
+}) {
+    const queries = useQueryClient();
+    const viewport = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
+    const keyboard = useRef<HTMLTextAreaElement>(null);
+    const [streamFrame, setStreamFrame] = useState<DesktopPageFrame | null>(null);
+    const [disconnected, setDisconnected] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [inputReady, setInputReady] = useState(false);
+    const [clipboard, setClipboard] = useState<BrowserClipboardControls | null>(null);
+    const url =
+        "/api/mira/browser/viewer?" +
+        new URLSearchParams({ id: accessId, epoch }).toString();
+    const openWindow = useRef<
+        ((action: DesktopBrowserWindowAction) => Promise<void>) | null
+    >(null);
+    const wakePreview = useRef<(() => void) | null>(null);
+    const allowForeground = useRef<(() => Promise<void>) | null>(null);
+    const display = useRef<ReturnType<typeof watchDesktopBrowserPreview> | null>(null);
+    const { scale, changeZoom } = useBrowserViewControls(
+        !!streamFrame,
+        control ? clipboard : null,
+        onControlsChange,
+        control ? openWindow : null,
+        wakePreview,
+        allowForeground
+    );
+    const { surface, renew, detached, takeSurface } = useNativeBrowserSurface(
+        viewport,
+        control,
+        streamFrame,
+        scale,
+        url,
+        allowForeground
+    );
+    const native = !!surface;
+    useEffect(() => {
+        onPresentationChange(native);
+        return () => onPresentationChange(false);
+    }, [native, onPresentationChange]);
+    const frame = surface ?? streamFrame;
+    useImperativeHandle(
+        resizeViewport,
+        () => async (tabId, viewport) => {
+            if (!control || !frame || frame.tabId !== tabId)
+                throw new Error("The selected browser tab changed.");
+            const response = await viewerRequest(
+                url,
+                {
+                    kind: "viewport",
+                    tabId,
+                    documentId: frame.documentId,
+                    ...(native && { presentation: "native" as const }),
+                    viewport,
+                },
+                AbortSignal.timeout(10_000)
+            );
+            if (!response.ok) throw new Error("The paired PC could not resize this tab.");
+            parse(desktopBrowserViewportResultSchema, await response.json());
+            wakePreview.current?.();
+        },
+        [control, frame, native, url]
+    );
+    const [windowError, setWindowError] = useState<{
+        documentId: string;
+        error: Error;
+    } | null>(null);
+    const [securityPrompt, setSecurityPrompt] = useState(false);
+    const [backgroundDocument, setBackgroundDocument] = useState<string | null>(null);
+    useEffect(() => {
+        if (!backgroundDocument) return;
+        const timer = setTimeout(() => setBackgroundDocument(null), 15_000);
+        return () => clearTimeout(timer);
+    }, [backgroundDocument]);
+    useEffect(() => {
+        if (!control || !frame) return;
+        const lifetime = new AbortController();
+        let pending = false;
+        openWindow.current = async (kind) => {
+            if (pending) return;
+            pending = true;
+            setWindowError(null);
+            setBackgroundDocument(null);
+            try {
+                const request = {
+                    kind,
+                    tabId: frame.tabId,
+                    documentId: frame.documentId,
+                };
+                if (kind === "foreground") await allowForeground.current?.();
+                const response = await viewerRequest(url, request, lifetime.signal);
+                if (kind === "foreground" && response.status === 202) {
+                    void queries.invalidateQueries({
+                        queryKey: ["operations", "mira", "browser-console"],
+                    });
+                    return;
+                }
+                if (!response.ok) throw new Error("The browser could not be opened.");
+                if (kind === "foreground") {
+                    const result = parse(
+                        desktopBrowserWindowResultSchema,
+                        await response.json()
+                    );
+                    if (!lifetime.signal.aborted && result.focused === false)
+                        setBackgroundDocument(frame.documentId);
+                    renew.current?.();
+                }
+            } catch {
+                if (!lifetime.signal.aborted) {
+                    const target =
+                        kind === "foreground" ? "the browser window" : "developer tools";
+                    setWindowError({
+                        documentId: frame.documentId,
+                        error: new Error(
+                            `Couldn’t open ${target} on the paired PC. Check the connection and try again.`
+                        ),
+                    });
+                }
+            } finally {
+                pending = false;
+            }
+        };
+        return () => {
+            lifetime.abort();
+            openWindow.current = null;
+        };
+    }, [control, frame, queries, url, renew, allowForeground]);
+    useEffect(() => {
+        if (native) {
+            wakePreview.current = () => renew.current?.();
+
+            return () => {
+                wakePreview.current = null;
+            };
+        }
+        if (!canvas.current) return;
+        const lifetime = new AbortController();
+        display.current = watchDesktopBrowserPreview(
+            canvas.current,
+            (previousFrame) =>
+                viewerRequest(url, { kind: "preview", previousFrame }, lifetime.signal),
+            (identity, prompt, disconnected) => {
+                setStreamFrame(identity);
+                setInputReady(!!identity);
+                setSecurityPrompt(prompt);
+                setDisconnected(disconnected);
+            },
+            lifetime.signal
+        );
+        wakePreview.current = display.current.wake;
+        return () => {
+            lifetime.abort();
+            display.current = null;
+            wakePreview.current = null;
+        };
+    }, [url, attempt, native, renew]);
+
+    useEffect(() => {
+        const field = keyboard.current,
+            element = canvas.current;
+        if (native || !control || !inputReady || !frame || !field || !element) return;
+        const lifetime = new AbortController();
+        const current = display.current;
+        if (!current) return;
+        const send = desktopBrowserInputQueue(
+            async (input) => {
+                const request = (preview?: { previousFrame: string | null }) =>
+                    viewerRequest(
+                        url,
+                        {
+                            kind: "input",
+                            recipient: browserDownloadRecipient(),
+                            documentId: frame.documentId,
+                            tabId: frame.tabId,
+                            input,
+                            preview,
+                        },
+                        AbortSignal.timeout(9000)
+                    );
+                if (
+                    input.action === "pointer_cancel" ||
+                    input.action === "move" ||
+                    input.action === "pointer_move" ||
+                    (input.action === "pointer_down" && input.clickCount === 1)
+                ) {
+                    // Let a following drag or click reach the page before capturing its result.
+                    const response = await request();
+                    if (!response.ok) throw new Error("Browser input did not complete.");
+                    if (input.action === "move") {
+                        const cursor = response.headers.get("X-Browser-Cursor");
+                        setCursor(
+                            input,
+                            is(desktopBrowserCursorSchema, cursor) ? cursor : "default"
+                        );
+                    }
+                    if (input.action !== "pointer_cancel") current.wake();
+                } else {
+                    await current.input((previousFrame) => request({ previousFrame }));
+                }
+            },
+            () => {
+                setInputReady(false);
+                current.resync();
+            },
+            lifetime.signal
+        );
+        const setCursor = attachDesktopBrowserInput(
+            element,
+            field,
+            send,
+            lifetime.signal
+        );
+        return () => {
+            lifetime.abort();
+            field.value = "";
+        };
+    }, [control, frame, url, native, inputReady]);
+    const ratio = frame ? frame.width / frame.height : 1.6;
+    return (
+        <section
+            aria-label="Windows browser"
+            className="relative flex min-h-44 flex-1 flex-col"
+        >
+            {control && frame && windowError?.documentId === frame.documentId && (
+                <ErrorNotice error={windowError.error} />
+            )}
+            {control && detached && (
+                <div className="flex items-center justify-between gap-2 border-b border-primary-700 bg-surface-panel px-3 py-1 text-xs text-primary-200">
+                    <span>Open in the separate browser window</span>
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => takeSurface.current?.()}
+                    >
+                        Use browser here
+                    </Button>
+                </div>
+            )}
+            {control &&
+                frame &&
+                ((!native && securityPrompt) ||
+                    backgroundDocument === frame.documentId) && (
+                    <output className="flex items-center gap-2 border-b border-primary-700 bg-surface-panel px-3 py-2 text-xs text-primary-200">
+                        <KeyRound size={15} aria-hidden="true" className="shrink-0" />
+                        {!native && securityPrompt
+                            ? "Windows Security is waiting on your paired PC. Use Alt+Tab to switch to it."
+                            : "The browser is open on your paired PC. Select Homelab browser on the Windows taskbar."}
+                    </output>
+                )}
+            <div
+                data-mira-native-browser-surface=""
+                data-browser-viewport=""
+                className={`@container-size min-h-24 flex-1 overscroll-contain bg-primary-950 ${native ? "overflow-hidden" : "overflow-auto"}`}
+                ref={viewport}
+                onKeyDownCapture={(event) => {
+                    if ((!event.ctrlKey && !event.metaKey) || event.altKey) return;
+                    const zoom = zoomKeys.get(event.key);
+                    if (!zoom) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    changeZoom(zoom);
+                }}
+            >
+                <canvas
+                    ref={canvas}
+                    tabIndex={0}
+                    aria-label={
+                        control
+                            ? "Control the Windows browser page"
+                            : "Windows browser page"
+                    }
+                    className={`mx-auto max-w-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 ${native ? "hidden" : "block"} ${control ? "touch-none" : ""}`}
+                    style={{ width: `min(${scale * 100}cqw, ${scale * 100 * ratio}cqh)` }}
+                />
+                {control && frame && !native && (
+                    <textarea
+                        ref={keyboard}
+                        aria-label="Type in the browser page"
+                        tabIndex={-1}
+                        className="sr-only text-base"
+                        autoCapitalize="none"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        spellCheck={false}
+                    />
+                )}
+            </div>
+            {control && frame && (
+                <Fragment key={frame.documentId}>
+                    {!native && inputReady && (
+                        <BrowserPageContextMenu
+                            frame={frame}
+                            canvas={canvas}
+                            url={url}
+                            tabs={tabs}
+                            navigate={navigate}
+                            clipboard={clipboard}
+                            inspect={() => void openWindow.current?.("devtools")}
+                        />
+                    )}
+                    {!native && (
+                        <IconButton
+                            size="sm"
+                            icon={Keyboard}
+                            label="Show keyboard"
+                            className="absolute right-2 bottom-2 hidden bg-surface-panel shadow pointer-coarse:inline-flex"
+                            onClick={() =>
+                                keyboard.current?.focus({ preventScroll: true })
+                            }
+                        />
+                    )}
+                    <BrowserClipboard
+                        displayedPage={frame}
+                        accessId={accessId}
+                        epoch={epoch}
+                        target={viewport}
+                        onControlsChange={setClipboard}
+                    />
+                </Fragment>
+            )}
+            {!frame && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-primary-950 p-4 text-center text-sm text-primary-200">
+                    <output>
+                        {disconnected
+                            ? "Windows browser display disconnected."
+                            : "Connecting to your Windows browser…"}
+                    </output>
+                    {disconnected && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setDisconnected(false);
+                                setAttempt((value) => value + 1);
+                            }}
+                        >
+                            Reconnect display
+                        </Button>
+                    )}
+                </div>
+            )}
+        </section>
+    );
+}

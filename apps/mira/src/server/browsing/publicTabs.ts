@@ -8,22 +8,28 @@ import * as v from "valibot";
 
 import { type BrowserGrant, browserUrl } from "./policy";
 import { publicDocument } from "./publicPage";
-
-async function attach(page: Page) {
-    const cdp = await page.createCDPSession();
-    // A native picker would expose the container filesystem to the live desktop.
-    await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true });
-    return { page, cdp };
-}
+import { createServerViewport } from "./serverViewport";
 
 /** Track actual Chromium pages and dispatch scoped actions against stable tab identities.
  * @param context - The isolated browser context owned by this grant.
  * @param grant - Host-approved sites and input permissions.
  * @returns Page selection, passive inventory and checked navigation for both controllers.
  */
-export function createBrowserTabs(context: BrowserContext, grant: BrowserGrant) {
+export function createBrowserTabs(
+    context: BrowserContext,
+    grant: BrowserGrant,
+    browserControl: CDPSession
+) {
     const sites = grant.origins;
     const tabs = new Map<string, { page: Page; cdp: CDPSession }>();
+    const viewport = createServerViewport(browserControl);
+    const attach = async (page: Page) => {
+        const cdp = await page.createCDPSession();
+        // A native picker would expose the container filesystem to the live desktop.
+        await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true });
+        await viewport.inherit(cdp);
+        return { page, cdp };
+    };
     let selected = "";
     const synchronizeTabs = async (ensurePage = true) => {
         for (const [id, tab] of tabs)
@@ -32,6 +38,7 @@ export function createBrowserTabs(context: BrowserContext, grant: BrowserGrant) 
                 await tab.cdp.detach().catch(() => {});
             }
         for (const page of await context.pages()) {
+            if (page.url().startsWith("devtools:")) continue;
             if ([...tabs.values()].some((tab) => tab.page === page)) continue;
             tabs.set(crypto.randomUUID(), await attach(page));
         }
@@ -123,6 +130,7 @@ export function createBrowserTabs(context: BrowserContext, grant: BrowserGrant) 
         const history = await active.cdp.send("Page.getNavigationHistory");
         return {
             selectedId: selected,
+            viewport: viewport.current,
             items,
             canGoBack: permittedEntry(history.entries[history.currentIndex - 1]?.url),
             canGoForward: permittedEntry(history.entries[history.currentIndex + 1]?.url),
@@ -166,6 +174,29 @@ export function createBrowserTabs(context: BrowserContext, grant: BrowserGrant) 
                 if (result.errorText) return browserWorkspaceWarning.load;
             } else if (cmd.action === "reload") {
                 if (webUrl(page.url())) await cdp.send("Page.reload");
+            } else if (cmd.action === "viewport") {
+                return viewport.set(tabs.values(), cmd.viewport);
+            } else if (cmd.action === "devtools") {
+                const { targetInfo } = await cdp.send("Target.getTargetInfo");
+                try {
+                    const pageTarget = { targetId: targetInfo.targetId };
+                    const inspector = await browserControl.send(
+                        "Target.getDevToolsTarget",
+                        pageTarget
+                    );
+                    if (!inspector.targetId && viewport.current.mode !== "auto")
+                        await viewport.set(tabs.values(), { mode: "auto" });
+                    await (inspector.targetId
+                        ? browserControl.send("Target.closeTarget", {
+                              targetId: inspector.targetId,
+                          })
+                        : browserControl.send("Target.openDevTools", {
+                              ...pageTarget,
+                              panelId: "elements",
+                          }));
+                } catch {
+                    return browserWorkspaceWarning.devtools;
+                }
             } else {
                 const history = await cdp.send("Page.getNavigationHistory");
                 const entry =

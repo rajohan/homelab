@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { browserViewportSchema } from "./miraBrowserViewport";
+
 export const publicBrowserScope = "public-web";
 export const internetBrowserScope = "internet-web";
 export const connectedBrowserScope = "connected-web";
@@ -27,6 +29,8 @@ export const browserWorkspaceWarning = {
     last: "Keep one browser tab open.",
     history: "There is no permitted history entry in that direction.",
     load: "Chromium could not open that address. Check the website and its connection.",
+    devtools: "This browser could not open developer tools for the selected tab.",
+    inspector: "Close developer tools before resizing the browser.",
 } as const;
 export const miraBrowserTabCommandSchema = v.variant("action", [
     v.strictObject({ action: v.literal("list") }),
@@ -42,9 +46,16 @@ export const miraBrowserWorkspaceCommandSchema = v.variant("action", [
     v.strictObject({ action: v.literal("back"), tabId: id }),
     v.strictObject({ action: v.literal("forward"), tabId: id }),
     v.strictObject({ action: v.literal("reload"), tabId: id }),
+    v.strictObject({ action: v.literal("devtools"), tabId: id }),
+    v.strictObject({
+        action: v.literal("viewport"),
+        tabId: id,
+        viewport: browserViewportSchema,
+    }),
 ]);
 export const miraBrowserTabsSchema = v.strictObject({
     selectedId: id,
+    viewport: v.optional(browserViewportSchema),
     canGoBack: v.optional(v.boolean()),
     canGoForward: v.optional(v.boolean()),
     warning: v.optional(v.picklist(Object.values(browserWorkspaceWarning))),
@@ -149,59 +160,73 @@ export const miraBrowserKeys = [
     "F12",
 ] as const;
 export const miraBrowserModifiers = ["ctrl", "alt", "shift", "super"] as const;
-const coordinate = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(8191));
+export const browserPageCoordinate = v.pipe(
+    v.number(),
+    v.integer(),
+    v.minValue(0),
+    v.maxValue(8191)
+);
 const delta = v.pipe(v.number(), v.integer(), v.minValue(-2400), v.maxValue(2400));
+/** Bind page input to either a model observation or an operator's displayed document.
+ * @param binding - Additional validated fields identifying the authority for each action.
+ * @returns Input variants used by both browser transports.
+ */
+export function browserPageInputVariants<T extends v.ObjectEntries>(binding: T) {
+    const coordinate = browserPageCoordinate;
+    return [
+        v.strictObject({
+            action: v.literal("click_at"),
+            ...binding,
+            x: coordinate,
+            y: coordinate,
+            button: v.optional(v.picklist(["left", "middle", "right"]), "left"),
+            count: v.optional(v.picklist([1, 2]), 1),
+        }),
+        v.strictObject({
+            action: v.literal("move"),
+            ...binding,
+            x: coordinate,
+            y: coordinate,
+        }),
+        v.strictObject({
+            action: v.literal("drag"),
+            ...binding,
+            x: coordinate,
+            y: coordinate,
+            toX: coordinate,
+            toY: coordinate,
+        }),
+        v.strictObject({
+            action: v.literal("scroll"),
+            ...binding,
+            x: coordinate,
+            y: coordinate,
+            deltaX: delta,
+            deltaY: delta,
+        }),
+        v.strictObject({
+            action: v.literal("key"),
+            ...binding,
+            key: v.picklist(miraBrowserKeys),
+            modifiers: v.optional(
+                v.pipe(v.array(v.picklist(miraBrowserModifiers)), v.maxLength(4)),
+                []
+            ),
+        }),
+        v.strictObject({
+            action: v.literal("type_text"),
+            ...binding,
+            text: v.pipe(
+                v.string(),
+                v.minLength(1),
+                v.maxLength(4000),
+                v.check((text) => text.isWellFormed() && !text.includes("\0"))
+            ),
+        }),
+    ] as const;
+}
 export const miraBrowserActionSchema = v.variant("action", [
-    v.strictObject({
-        action: v.literal("click_at"),
-        observationId: id,
-        x: coordinate,
-        y: coordinate,
-        button: v.optional(v.picklist(["left", "middle", "right"]), "left"),
-        count: v.optional(v.picklist([1, 2]), 1),
-    }),
-    v.strictObject({
-        action: v.literal("move"),
-        observationId: id,
-        x: coordinate,
-        y: coordinate,
-    }),
-    v.strictObject({
-        action: v.literal("drag"),
-        observationId: id,
-        x: coordinate,
-        y: coordinate,
-        toX: coordinate,
-        toY: coordinate,
-    }),
-    v.strictObject({
-        action: v.literal("scroll"),
-        observationId: id,
-        x: coordinate,
-        y: coordinate,
-        deltaX: delta,
-        deltaY: delta,
-    }),
-    v.strictObject({
-        action: v.literal("key"),
-        observationId: id,
-        key: v.picklist(miraBrowserKeys),
-        modifiers: v.optional(
-            v.pipe(v.array(v.picklist(miraBrowserModifiers)), v.maxLength(4)),
-            []
-        ),
-    }),
-    v.strictObject({
-        action: v.literal("type_text"),
-        observationId: id,
-        text: v.pipe(
-            v.string(),
-            v.minLength(1),
-            v.maxLength(4000),
-            v.check((text) => text.isWellFormed() && !text.includes("\0"))
-        ),
-    }),
-
+    ...browserPageInputVariants({ observationId: id }),
     v.strictObject({ action: v.literal("click"), observationId: id, ref }),
     v.strictObject({
         action: v.literal("type"),
@@ -216,6 +241,20 @@ export const miraBrowserActionSchema = v.variant("action", [
     }),
 ]);
 export const miraBrowserConsoleSchema = v.strictObject({ id });
+export const miraBrowserAttachmentOrigin = v.pipe(
+    v.string(),
+    v.maxLength(2048),
+    v.url(),
+    v.check((value) => {
+        const url = URL.parse(value);
+        return url?.protocol === "https:" && url.origin === value;
+    })
+);
+export const miraBrowserDownloadPermissionSchema = v.strictObject({
+    id,
+    epoch: id,
+    origin: v.nullable(miraBrowserAttachmentOrigin),
+});
 export const miraBrowserAttachSchema = v.strictObject({ id, epoch: id, fileId: id });
 export const miraBrowserTransferSchema = v.strictObject({
     id,
@@ -244,7 +283,15 @@ export const miraBrowserFileRequestSchema = v.strictObject({
     origin: address,
     label: v.pipe(v.string(), v.maxLength(256)),
     suggestedName: v.nullable(miraBrowserDownloadNameSchema),
+    recipient: v.optional(id),
+    destination: v.optional(v.literal("chat")),
     expiresAt: v.pipe(v.string(), v.isoTimestamp()),
+});
+export const browserDeviceDownloadSchema = v.strictObject({
+    observationId: id,
+    ref,
+    origin: address,
+    name: miraBrowserDownloadNameSchema,
 });
 export type MiraBrowserFileRequest = v.InferOutput<typeof miraBrowserFileRequestSchema>;
 export const miraBrowserHumanOperationSchema = v.variant("method", [
@@ -255,6 +302,7 @@ export const miraBrowserHumanOperationSchema = v.variant("method", [
     }),
     v.strictObject({
         method: v.literal("download"),
+        destination: v.optional(v.literal("device")),
         input: v.strictObject({ observationId: id, ref }),
         origin: address,
         name: miraBrowserDownloadNameSchema,
@@ -285,6 +333,9 @@ export interface MiraBrowserPreview {
     observedAt: string;
 }
 export interface MiraBrowserConsole {
+    downloadOrigin?: string | null;
+    verification?: string | null;
+    placement?: "windows" | "server";
     fileRequest?: MiraBrowserFileRequest | null;
     tabs: MiraBrowserTabs | null;
     epoch: string;

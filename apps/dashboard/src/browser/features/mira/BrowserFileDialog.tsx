@@ -77,7 +77,7 @@ export function BrowserFileDialog({
     }
     return (
         <Modal
-            title={upload ? "Upload a file" : "Save a download"}
+            title={upload ? "Upload a file" : "Save file to chat"}
             {...(displayedOrigin ? { description: displayedOrigin } : {})}
             icon={upload ? Upload : Download}
             onClose={onClose}

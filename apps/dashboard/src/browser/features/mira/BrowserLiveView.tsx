@@ -1,27 +1,19 @@
+import {
+    type BrowserViewport,
+    serverBrowserProjection,
+    serverBrowserScreen,
+} from "@homelab/contracts/miraBrowserViewport";
 import { Button } from "@homelab/ui";
 import RFB from "@novnc/novnc";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useImperativeHandle, useReducer, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { BrowserClipboardControls } from "./BrowserClipboard";
 import { BrowserInputLayer } from "./BrowserInputLayer";
-
-const viewScales = [1, 1.25, 1.5, 2, 3] as const;
-function nextZoom(level: number, action: "in" | "out" | "fit") {
-    if (action === "fit") return 0;
-    return Math.max(
-        0,
-        Math.min(level + (action === "in" ? 1 : -1), viewScales.length - 1)
-    );
-}
-
-export interface BrowserViewControls {
-    readonly zoomIn: (() => void) | null;
-    readonly zoomOut: (() => void) | null;
-    readonly fit: (() => void) | null;
-    readonly copy: (() => void) | null;
-    readonly paste: (() => void) | null;
-}
+import {
+    type BrowserViewControls,
+    useBrowserViewControls,
+} from "./useBrowserViewControls";
 
 /** Display the current Chromium window and route direct input only during operator control.
  * @returns A live, keyboard-focusable browser viewport with explicit connection recovery.
@@ -30,37 +22,28 @@ export function BrowserLiveView({
     accessId,
     epoch,
     control,
+    viewport,
     onControlsChange,
 }: {
     readonly accessId: string;
     readonly epoch: string;
     readonly control: boolean;
+    readonly viewport: BrowserViewport | undefined;
     readonly onControlsChange: (controls: BrowserViewControls | null) => void;
 }) {
     const container = useRef<HTMLDivElement>(null);
     const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
     const [attempt, setAttempt] = useState(0);
-    const [zoom, changeZoom] = useReducer(nextZoom, 0);
-    const scale = viewScales[zoom] ?? 1;
     const [clipboard, setClipboard] = useState<BrowserClipboardControls | null>(null);
     const [state, setState] = useState<"connecting" | "connected" | "disconnected">(
         "connecting"
     );
-    useImperativeHandle<BrowserViewControls | null, BrowserViewControls | null>(
-        onControlsChange,
-        () =>
-            state === "connected"
-                ? {
-                      zoomIn:
-                          zoom < viewScales.length - 1 ? () => changeZoom("in") : null,
-                      zoomOut: zoom > 0 ? () => changeZoom("out") : null,
-                      fit: zoom > 0 ? () => changeZoom("fit") : null,
-                      copy: control ? (clipboard?.copy ?? null) : null,
-                      paste: control ? (clipboard?.paste ?? null) : null,
-                  }
-                : null,
-        [clipboard, control, state, zoom]
+    const { scale, changeZoom } = useBrowserViewControls(
+        state === "connected",
+        control ? clipboard : null,
+        onControlsChange
     );
+    const frame = serverBrowserProjection(viewport ?? { mode: "auto" });
     useEffect(() => {
         const target = container.current;
         if (!target) return;
@@ -120,6 +103,7 @@ export function BrowserLiveView({
             <section
                 className="@container-size flex min-h-24 flex-1 flex-col overflow-auto overscroll-contain bg-primary-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
                 aria-label="Browser viewport"
+                data-browser-viewport=""
                 tabIndex={control ? -1 : 0}
                 onPointerDownCapture={(event) => {
                     if (!control) event.currentTarget.focus({ preventScroll: true });
@@ -156,46 +140,54 @@ export function BrowserLiveView({
                 }}
             >
                 <div
-                    className="mx-auto grid shrink-0"
-                    style={{ width: `min(${scale * 100}cqw, ${scale * 160}cqh)` }}
+                    className="relative mx-auto shrink-0 overflow-hidden bg-primary-950"
+                    style={{
+                        width: `min(${scale * 100}cqw, ${(scale * 100 * frame.width) / frame.height}cqh)`,
+                        aspectRatio: `${frame.width} / ${frame.height}`,
+                    }}
                 >
-                    <div className="relative col-start-1 row-start-1 overflow-hidden bg-primary-950">
+                    <div
+                        className="absolute top-0 left-0 grid aspect-8/5"
+                        style={{
+                            width: `${(100 * serverBrowserScreen.width) / frame.width}%`,
+                        }}
+                    >
                         <div
                             ref={container}
                             aria-label="Remote Chromium window"
                             inert={control}
-                            className="aspect-8/5 w-full"
+                            className="pointer-events-none col-start-1 row-start-1 aspect-8/5 w-full overflow-hidden"
                         />
-                        {state !== "connected" && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-inherit p-6 text-center">
-                                <output className="text-sm text-primary-200">
-                                    {state === "connecting"
-                                        ? "Connecting to Chromium…"
-                                        : "Browser display disconnected."}
-                                </output>
-                                {state === "disconnected" && (
-                                    <Button
-                                        variant="secondary"
-                                        onClick={() => {
-                                            setState("connecting");
-                                            setAttempt((value) => value + 1);
-                                        }}
-                                    >
-                                        <RefreshCw size={14} aria-hidden="true" />{" "}
-                                        Reconnect display
-                                    </Button>
-                                )}
-                            </div>
+                        {control && state === "connected" && (
+                            <BrowserInputLayer
+                                key={epoch}
+                                onControlsChange={setClipboard}
+                                overlay={overlay}
+                                accessId={accessId}
+                                epoch={epoch}
+                            />
                         )}
                     </div>
-                    {control && state === "connected" && (
-                        <BrowserInputLayer
-                            key={epoch}
-                            onControlsChange={setClipboard}
-                            overlay={overlay}
-                            accessId={accessId}
-                            epoch={epoch}
-                        />
+                    {state !== "connected" && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-inherit p-6 text-center">
+                            <output className="text-sm text-primary-200">
+                                {state === "connecting"
+                                    ? "Connecting to Chromium…"
+                                    : "Browser display disconnected."}
+                            </output>
+                            {state === "disconnected" && (
+                                <Button
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setState("connecting");
+                                        setAttempt((value) => value + 1);
+                                    }}
+                                >
+                                    <RefreshCw size={14} aria-hidden="true" /> Reconnect
+                                    display
+                                </Button>
+                            )}
+                        </div>
                     )}
                 </div>
             </section>

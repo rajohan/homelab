@@ -5,6 +5,7 @@ const toolNames: Readonly<Record<string, string>> = {
     mira_dashboard_publish_inventory: "Publish host inventory",
     mira_browser_open: "Open browser",
     mira_browser_observe: "Inspect page",
+    mira_browser_download: "Save browser file to chat",
     mira_browser_tabs: "Manage browser tabs",
     mira_computer_wait: "Request computer access",
     mira_code_executions: "Code activity",

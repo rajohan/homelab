@@ -1172,6 +1172,8 @@ export const miraBrowserAccess = pgTable(
             .notNull()
             .references(() => miraRuns.id),
         runLease: uuid("run_lease").notNull(),
+        downloadOrigin: text("download_origin"),
+        downloadApproval: uuid("download_approval"),
         controls: jsonb().notNull(),
         mode: text().notNull(),
         policy: jsonb(),
@@ -1212,8 +1214,9 @@ export const miraBrowserProcesses = pgTable(
             .notNull()
             .references(() => miraBrowserAccess.id),
         hostId: uuid("host_id").notNull(),
-        imageId: text("image_id").notNull(),
+        imageId: text("image_id"),
         networkId: text("network_id"),
+        desktopConnectionId: uuid("desktop_connection_id"),
         leaseToken: uuid("lease_token").notNull(),
         leaseExpiresAt: time("lease_expires_at").notNull(),
         phase: text().notNull().default("reserved"),
@@ -1234,14 +1237,17 @@ export const miraBrowserProcesses = pgTable(
         ),
         uniqueIndex("mira_browser_process_container").on(t.hostId, t.containerId),
         index("mira_browser_process_recovery").on(t.hostId, t.state, t.leaseExpiresAt),
-        check("mira_browser_process_image", sql`${t.imageId} ~ '^sha256:[a-f0-9]{64}$'`),
+        check(
+            "mira_browser_process_image",
+            sql`(${t.desktopConnectionId} IS NOT NULL AND ${t.imageId} IS NULL) OR (${t.desktopConnectionId} IS NULL AND ${t.imageId} IS NOT NULL AND ${t.imageId} ~ '^sha256:[a-f0-9]{64}$')`
+        ),
         check(
             "mira_browser_process_phase",
-            sql`(${t.phase} IN ('reserved','creating','rejected') AND ${t.containerId} IS NULL AND (${t.phase}<>'rejected' OR ${t.state}<>'active')) OR (${t.phase}='created' AND ${t.containerId} IS NOT NULL AND ${t.containerId} ~ '^[a-f0-9]{64}$')`
+            sql`(${t.desktopConnectionId} IS NOT NULL AND ${t.containerId} IS NULL AND ${t.networkId} IS NULL AND ${t.phase} IN ('reserved','created')) OR (${t.desktopConnectionId} IS NULL AND ((${t.phase} IN ('reserved','creating','rejected') AND ${t.containerId} IS NULL AND (${t.phase}<>'rejected' OR ${t.state}<>'active')) OR (${t.phase}='created' AND ${t.containerId} IS NOT NULL AND ${t.containerId} ~ '^[a-f0-9]{64}$')))`
         ),
         check(
             "mira_browser_process_state",
-            sql`(${t.state} IN ('active','cleanup') AND ${t.removedAt} IS NULL AND ${t.cleanupEvidence} IS NULL) OR (${t.state}='removed' AND ${t.removedAt} IS NOT NULL AND ${t.cleanupEvidence} IS NOT NULL AND ((${t.phase}='reserved' AND ${t.cleanupEvidence}='not-created') OR (${t.phase}='rejected' AND ${t.cleanupEvidence}='rejected') OR (${t.phase}='created' AND ${t.cleanupEvidence} IN ('removed','absent'))))`
+            sql`(${t.state} IN ('active','cleanup') AND ${t.removedAt} IS NULL AND ${t.cleanupEvidence} IS NULL) OR (${t.state}='removed' AND ${t.removedAt} IS NOT NULL AND ${t.cleanupEvidence} IS NOT NULL AND ((${t.desktopConnectionId} IS NOT NULL AND ${t.cleanupEvidence}='device-fenced') OR (${t.desktopConnectionId} IS NULL AND ((${t.phase}='reserved' AND ${t.cleanupEvidence}='not-created') OR (${t.phase}='rejected' AND ${t.cleanupEvidence}='rejected') OR (${t.phase}='created' AND ${t.cleanupEvidence} IN ('removed','absent'))))))`
         ),
     ]
 );
@@ -1279,7 +1285,7 @@ export const miraBrowserCommands = pgTable(
             .where(sql`${t.state} IN ('queued','claimed','completed')`),
         check(
             "mira_browser_commands_method",
-            sql`${t.method} IN ('observe','navigate','act','tabs')`
+            sql`${t.method} IN ('observe','navigate','act','tabs','save_attachment')`
         ),
         check(
             "mira_browser_commands_state",

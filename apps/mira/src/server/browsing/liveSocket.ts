@@ -9,6 +9,7 @@ export const browserLiveIdentitySchema = v.strictObject({
     accessId: uuid,
     epoch: v.nullable(uuid),
     inputOnly: v.optional(v.literal(true)),
+    recipient: v.optional(uuid),
 });
 
 export const browserLiveRequestSchema = v.union([

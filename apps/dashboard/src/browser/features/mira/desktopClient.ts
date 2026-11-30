@@ -8,6 +8,8 @@ const stateSchema = v.strictObject({
     canStop: v.boolean(),
     canUpdate: v.boolean(),
     startOnLogin: v.optional(v.boolean()),
+    nativeBrowser: v.optional(v.boolean()),
+    browserAttached: v.optional(v.boolean()),
 });
 const replySchema = v.strictObject({
     type: v.literal("mira-desktop"),
@@ -20,7 +22,24 @@ export type DesktopState = v.InferOutput<typeof stateSchema>;
 type DesktopRequest =
     | { readonly action: "state" | "startup" | "connect" | "stop" | "forget" | "update" }
     | { readonly action: "setStartup"; readonly enabled: boolean }
+    | ({
+          readonly action: "embedBrowser" | "positionBrowser";
+          readonly ticket: string;
+      } & NativeBrowserBounds)
+    | {
+          readonly action: "hideBrowser" | "allowBrowserForeground";
+          readonly ticket: string;
+      }
     | { readonly action: "pair"; readonly ticket: string };
+export interface NativeBrowserBounds {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly zoom: number;
+    /** Overlapping menu edges in viewport CSS pixels, grouped as left, top, right, bottom. */
+    readonly menuEdges?: readonly number[];
+}
 interface WebViewBridge {
     postMessage: (message: unknown) => void;
     addEventListener: (event: "message", listener: (event: MessageEvent) => void) => void;
@@ -34,12 +53,46 @@ function bridge(): WebViewBridge | undefined {
         .chrome?.webview;
 }
 
+/** Dismiss only the native child bound to this exact challenge.
+ * @param id - The opaque browser confirmation ID rendered by Homelab.
+ */
+export function closeVerificationWindow(id: string): void {
+    bridge()?.postMessage("browser-verification-closed:" + id);
+}
+
 /**
  * Detect the optional Windows shell.
  * @returns Whether the local message bridge exists; web features remain independent.
  */
 export function hasDesktopBridge(): boolean {
     return typeof bridge()?.postMessage === "function";
+}
+
+/** Receive an event from the dashboard's native browser bridge.
+ * @param action - Native workspace event to subscribe to.
+ * @param handle - Respond in the current browser workspace.
+ * @returns A subscription cleanup for this dashboard pane.
+ */
+export function onNativeBrowserEvent(
+    action: "focusAddress" | "presentationChanged",
+    handle: () => void
+) {
+    const host = bridge();
+    const receive = (event: MessageEvent<unknown>) => {
+        if (
+            v.is(
+                v.strictObject({
+                    type: v.literal("mira-native-browser"),
+                    protocol: v.literal(1),
+                    action: v.literal(action),
+                }),
+                event.data
+            )
+        )
+            handle();
+    };
+    host?.addEventListener("message", receive);
+    return () => host?.removeEventListener("message", receive);
 }
 
 /** Resolve the sending PC before admitting a chat message or voice transcript.

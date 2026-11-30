@@ -1,9 +1,16 @@
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { EllipsisVertical, type LucideIcon } from "lucide-react";
-import { Fragment, type ReactElement, type ReactNode } from "react";
+import {
+    Fragment,
+    type ReactElement,
+    type ReactNode,
+    useLayoutEffect,
+    useRef,
+} from "react";
 
 import { cn } from "../../lib/classNames";
 import { buttonStyles } from "../Button/buttonStyles";
+import { DismissMenuOnWindowBlur } from "./DismissMenuOnWindowBlur";
 
 export type DropdownMenuAction = {
     readonly id: string;
@@ -28,68 +35,114 @@ export function DropdownMenu({
     actions,
     disabled = false,
     triggerText,
+    point,
+    closeOnWindowBlur = false,
 }: {
     readonly label: string;
     readonly actions: readonly DropdownMenuAction[];
     readonly triggerText?: string | undefined;
     readonly disabled?: boolean;
+    readonly point?: { x: number; y: number; restoreFocus: () => void };
+    readonly closeOnWindowBlur?: boolean;
 }) {
+    const trigger = useRef<HTMLButtonElement>(null);
+    useLayoutEffect(() => {
+        if (point && trigger.current?.getAttribute("aria-expanded") !== "true")
+            trigger.current?.click();
+    }, [point]);
     return (
         <Menu as="div" className="relative inline-flex">
-            <MenuButton
-                type="button"
-                disabled={disabled}
-                aria-label={label}
-                title={label}
-                className={buttonStyles({
-                    variant: "ghost",
-                    size: "sm",
-                    className: triggerText
-                        ? "border border-primary-700"
-                        : "size-11 shrink-0 p-0",
-                })}
-            >
-                <EllipsisVertical aria-hidden="true" size={triggerText ? 16 : 20} />
-                {triggerText}
-            </MenuButton>
-            <MenuItems
-                modal={false}
-                anchor={{ to: "bottom end", gap: 4, padding: 8 }}
-                className="z-60 max-h-80 w-max max-w-[min(22rem,calc(100vw-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-primary-900 p-1 shadow-xl shadow-black/35 outline-none"
-            >
-                {actions.map((action) => {
-                    const Icon = action.icon;
-                    const content = (
-                        <>
-                            {Icon && (
-                                <Icon size={16} className="shrink-0" aria-hidden="true" />
-                            )}
-                            {action.label}
-                        </>
-                    );
-                    return (
-                        <MenuItem
-                            as={action.renderLink ? Fragment : "button"}
-                            {...(action.renderLink
-                                ? {}
-                                : { type: "button" as const, onClick: action.onSelect })}
-                            key={action.id}
-                            disabled={action.disabled ?? false}
-                            className={buttonStyles({
-                                variant: "ghost",
-                                size: "sm",
-                                className: cn(
-                                    "flex w-full justify-start rounded-md text-left font-medium whitespace-normal data-focus:bg-primary-700 data-focus:text-primary-50",
-                                    action.danger &&
-                                        "text-red-300 data-focus:bg-red-950/50 data-focus:text-red-100"
-                                ),
-                            })}
-                        >
-                            {action.renderLink ? action.renderLink(content) : content}
-                        </MenuItem>
-                    );
-                })}
-            </MenuItems>
+            {({ close }) => (
+                <>
+                    <MenuButton
+                        ref={trigger}
+                        type="button"
+                        disabled={disabled}
+                        aria-label={label}
+                        title={label}
+                        tabIndex={point ? -1 : undefined}
+                        onFocus={() => {
+                            if (
+                                point &&
+                                trigger.current?.getAttribute("aria-expanded") === "false"
+                            )
+                                point.restoreFocus();
+                        }}
+                        style={point ? { left: point.x, top: point.y } : undefined}
+                        className={
+                            point
+                                ? "pointer-events-none fixed size-px opacity-0"
+                                : buttonStyles({
+                                      variant: "ghost",
+                                      size: "sm",
+                                      className: triggerText
+                                          ? "border border-primary-700"
+                                          : "size-11 shrink-0 p-0",
+                                  })
+                        }
+                    >
+                        {!point && (
+                            <EllipsisVertical
+                                aria-hidden="true"
+                                size={triggerText ? 16 : 20}
+                            />
+                        )}
+                        {triggerText}
+                    </MenuButton>
+                    <MenuItems
+                        modal={false}
+                        anchor={{
+                            to: point ? "bottom start" : "bottom end",
+                            gap: 4,
+                            padding: 8,
+                        }}
+                        className="z-60 max-h-80 w-max max-w-[min(22rem,calc(100vw-1rem))] min-w-28 overflow-y-auto overscroll-contain rounded-lg border border-primary-600 bg-primary-900 p-1 shadow-xl shadow-black/35 outline-none"
+                    >
+                        {closeOnWindowBlur && <DismissMenuOnWindowBlur close={close} />}
+                        {actions.map((action) => {
+                            const Icon = action.icon;
+                            const content = (
+                                <>
+                                    {Icon && (
+                                        <Icon
+                                            size={16}
+                                            className="shrink-0"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                    {action.label}
+                                </>
+                            );
+                            return (
+                                <MenuItem
+                                    as={action.renderLink ? Fragment : "button"}
+                                    {...(action.renderLink
+                                        ? {}
+                                        : {
+                                              type: "button" as const,
+                                              onClick: action.onSelect,
+                                          })}
+                                    key={action.id}
+                                    disabled={action.disabled ?? false}
+                                    className={buttonStyles({
+                                        variant: "ghost",
+                                        size: "sm",
+                                        className: cn(
+                                            "flex w-full justify-start rounded-md text-left font-medium whitespace-normal data-focus:bg-primary-700 data-focus:text-primary-50",
+                                            action.danger &&
+                                                "text-red-300 data-focus:bg-red-950/50 data-focus:text-red-100"
+                                        ),
+                                    })}
+                                >
+                                    {action.renderLink
+                                        ? action.renderLink(content)
+                                        : content}
+                                </MenuItem>
+                            );
+                        })}
+                    </MenuItems>
+                </>
+            )}
         </Menu>
     );
 }
