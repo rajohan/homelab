@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/rajohan/homelab/compare/v0.34.0...v0.35.0) (2026-11-30)
+
+
+### Features
+
+* **mira:** keep browser tabs available between chat messages ([#327](https://github.com/rajohan/homelab/issues/327)) ([9666c6d](https://github.com/rajohan/homelab/commit/9666c6d75623b83854c2a57793ee5869cc5a042f))
+
 ## [0.34.0](https://github.com/rajohan/homelab/compare/v0.33.1...v0.34.0) (2026-11-30)
 
 
