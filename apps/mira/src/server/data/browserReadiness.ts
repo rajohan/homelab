@@ -20,15 +20,22 @@ export async function readMiraBrowserReadiness(context: MiraContext) {
     if (!run) return { state: "unavailable" as const };
     if (!run.enabled) return { state: "disabled" as const };
     const [last] = await context.client<
-        { id: string; placement: "windows" | "server" | null }[]
-    >`SELECT g.id,CASE WHEN p.id IS NULL THEN NULL WHEN p.desktop_connection_id IS NULL THEN 'server' ELSE 'windows' END AS placement
-        FROM mira_browser_access g LEFT JOIN mira_browser_processes p ON p.access_id=g.id
+        { id: string }[]
+    >`SELECT g.id FROM mira_browser_access g
         WHERE g.owner=${context.owner} AND g.run_id=${context.run.id} AND g.run_lease=${context.run.leaseToken} ORDER BY g.created_at DESC,g.id DESC LIMIT 1`;
     if (!last) return { state: "waiting" as const };
     const access = await readBrowserAccess(context.client, context.owner, last.id);
-    if (!access?.available || !access.policy) return { state: "stopped" as const };
+    if (
+        !access?.available ||
+        !access.policy ||
+        access.runId !== context.run.id ||
+        access.runLease !== context.run.leaseToken
+    )
+        return { state: "stopped" as const };
+    if (access.state !== "active" || !access.placement)
+        return { state: "waiting" as const };
     if (access.controller === "human")
-        return { state: "human" as const, placement: last.placement };
+        return { state: "human" as const, placement: access.placement };
     const attachments = await context.client<
         { id: string; name: string; mediaType: string; bytes: number }[]
     >`
@@ -40,7 +47,7 @@ export async function readMiraBrowserReadiness(context: MiraContext) {
     return {
         ...(attachments.length > 0 ? { attachments } : {}),
         state: "ready" as const,
-        placement: last.placement,
+        placement: access.placement,
         mode: access.mode,
         downloadOrigin: access.downloadOrigin,
         origins: access.policy.origins,

@@ -2,7 +2,7 @@ import { Button as HeadlessButton } from "@headlessui/react";
 import { LoaderCircle } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { LoadingDots } from "../Loading/LoadingDots";
+import { cn } from "../../lib/classNames";
 import { type ButtonSize, buttonStyles, type ButtonVariant } from "./buttonStyles";
 
 /**
@@ -36,16 +36,29 @@ export function Button({
             type={type}
             aria-busy={busy || props["aria-busy"] || undefined}
             aria-label={props["aria-label"] ?? (busy ? busyLabel : undefined)}
-            className={buttonStyles({ className, variant, size, fullWidth })}
+            className={buttonStyles({
+                className: cn(busy && "relative", className),
+                variant,
+                size,
+                fullWidth,
+            })}
         >
-            {busy && (
-                <LoaderCircle
-                    aria-hidden="true"
-                    size={16}
-                    className="shrink-0 animate-spin motion-reduce:animate-none"
-                />
+            {busy ? (
+                <>
+                    <span className="invisible contents" aria-hidden="true">
+                        {children}
+                    </span>
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <LoaderCircle
+                            aria-hidden="true"
+                            size={16}
+                            className="animate-spin motion-reduce:animate-none"
+                        />
+                    </span>
+                </>
+            ) : (
+                children
             )}
-            {busy ? <LoadingDots label={busyLabel} /> : children}
         </HeadlessButton>
     );
 }

@@ -372,23 +372,25 @@ export function BrowserWorkspace({
                     Open on PC
                 </Button>
             )}
-            <Button
-                size="sm"
-                variant={human ? "secondary" : "primary"}
-                className="min-h-8 px-2.5 py-1 text-xs pointer-coarse:min-h-10"
-                title={controllerLabel}
-                disabled={Boolean(busy)}
-                busy={transfer.isPending}
-                onClick={() =>
-                    state &&
-                    transfer.mutate({
-                        epoch: state.epoch,
-                        controller: human ? "mira" : "human",
-                    })
-                }
-            >
-                {human ? "Return to Mira" : takeover}
-            </Button>
+            {access.state !== "held" && (
+                <Button
+                    size="sm"
+                    variant={human ? "secondary" : "primary"}
+                    className="min-h-8 px-2.5 py-1 text-xs pointer-coarse:min-h-10"
+                    title={controllerLabel}
+                    disabled={Boolean(busy)}
+                    busy={transfer.isPending}
+                    onClick={() =>
+                        state &&
+                        transfer.mutate({
+                            epoch: state.epoch,
+                            controller: human ? "mira" : "human",
+                        })
+                    }
+                >
+                    {human ? "Return to Mira" : takeover}
+                </Button>
+            )}
             <IconButton
                 size="sm"
                 icon={PanelRightClose}
@@ -408,6 +410,7 @@ export function BrowserWorkspace({
             files={openFiles}
             manageDownloads={
                 state &&
+                access.state !== "held" &&
                 access.mode === "control" &&
                 (currentSite || state.downloadOrigin)
                     ? () => setDownloadAccess({ epoch: state.epoch, origin: currentSite })

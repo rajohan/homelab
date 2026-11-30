@@ -1,0 +1,63 @@
+{
+    "type": "diff",
+    "version": "10",
+    "dialect": "postgres",
+    "id": "85f9bad3-5541-438b-87f8-3136c375ab8a",
+    "prevIds": ["4c1e7918-6a15-49b5-8266-88a0075dbd8b"],
+    "footprints": [
+        {
+            "statementType": "add_column",
+            "statementTarget": ["column", "public", "mira_browser_access", "retained"],
+            "writes": [
+                "s|col|public.mira_browser_access.retained",
+                "n|col|public.mira_browser_access.retained",
+                "e|col|public.mira_browser_access.retained"
+            ],
+            "reads": ["n|tbl|public.mira_browser_access", "n|sch|public"]
+        },
+        {
+            "statementType": "add_column",
+            "statementTarget": ["column", "public", "mira_runs", "browser_resume"],
+            "writes": [
+                "s|col|public.mira_runs.browser_resume",
+                "n|col|public.mira_runs.browser_resume",
+                "e|col|public.mira_runs.browser_resume"
+            ],
+            "reads": ["n|tbl|public.mira_runs", "n|sch|public"]
+        }
+    ],
+    "deltas": [
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_browser_access",
+                "name": "retained",
+                "type": "boolean",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": "false",
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_runs",
+                "name": "browser_resume",
+                "type": "jsonb",
+                "typeSchema": null,
+                "notNull": false,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        }
+    ]
+}
