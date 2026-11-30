@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/rajohan/homelab/compare/v0.33.1...v0.34.0) (2026-11-30)
+
+
+### Features
+
+* **mira:** host the chat browser on a paired Windows PC ([#325](https://github.com/rajohan/homelab/issues/325)) ([adab69a](https://github.com/rajohan/homelab/commit/adab69adeadebce6fb50d084862772dcf972f2df))
+
 ## [0.33.1](https://github.com/rajohan/homelab/compare/v0.33.0...v0.33.1) (2026-11-29)
 
 
