@@ -1,4 +1,7 @@
-import type { MiraChatFileEntry } from "@homelab/contracts/miraChatChanges";
+import type {
+    MiraChatFileCursor,
+    MiraChatFileEntry,
+} from "@homelab/contracts/miraChatChanges";
 import { Button, CompactFilePath, ErrorNotice, fileTypeIcon } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Download, FileDiff, Files, FileWarning } from "lucide-react";
@@ -23,7 +26,7 @@ export function ChatChanges({
     const [selected, setSelected] = useState<MiraChatFileEntry>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "chat-files", conversationId],
-        initialPageParam: null as string | null,
+        initialPageParam: null as MiraChatFileCursor | null,
         queryFn: ({ pageParam, signal }) =>
             api.mira.chatFiles.query(
                 { id: conversationId, ...(pageParam && { before: pageParam }) },

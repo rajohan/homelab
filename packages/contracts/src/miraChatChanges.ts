@@ -1,4 +1,13 @@
+import * as v from "valibot";
+
 import type { MiraAttachment } from "./mira";
+import { idSchema } from "./operations";
+
+export const miraChatFileCursorSchema = v.strictObject({
+    id: idSchema,
+    createdAt: v.pipe(v.string(), v.isoTimestamp()),
+});
+export type MiraChatFileCursor = v.InferOutput<typeof miraChatFileCursorSchema>;
 
 /** Confirmed edit of one assigned worktree file. Counts are absent when the comparison exceeded its budget. */
 export interface MiraChatFileChange {

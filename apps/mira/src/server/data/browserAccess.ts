@@ -110,9 +110,10 @@ export async function readBrowserAccess(
                     r.automation_id IS NULL AND r.task_id IS NULL AND c.archived_at IS NULL))
                 AND g.controls=jsonb_build_array(coalesce(u.version,1),b.version,a.version,s.version,
                     CASE WHEN a.schedule->>'event'='agentmail' THEN i.version END)) IS TRUE AS available,
-            greatest(0,least(5000,floor(extract(epoch FROM (least(g.expires_at,
+            -- An operator grant can have no run or expiry. Its host still renews every five seconds.
+            greatest(0,least(5000,coalesce(floor(extract(epoch FROM (least(g.expires_at,
                 CASE WHEN r.state='running' THEN r.lease_expires_at END,
-                CASE WHEN r.state='running' THEN r.started_at+nullif(r.budget_seconds,0)*interval '1 second' END)-clock_timestamp()))*1000)))::int AS "validForMs"
+                CASE WHEN r.state='running' THEN r.started_at+nullif(r.budget_seconds,0)*interval '1 second' END)-clock_timestamp()))*1000),5000)))::int AS "validForMs"
         FROM mira_browser_access g JOIN mira_conversations c ON c.id=g.conversation_id AND c.owner=g.owner
         LEFT JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner AND r.conversation_id=c.id
         LEFT JOIN mira_browser_consoles console ON console.access_id=g.id

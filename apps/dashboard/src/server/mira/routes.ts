@@ -34,6 +34,7 @@ import {
     calendarRangeSchema,
     calendarUpdateSchema,
 } from "@homelab/contracts/miraCalendar";
+import { miraChatFileCursorSchema } from "@homelab/contracts/miraChatChanges";
 import {
     miraCodeApproveSchema,
     miraCodeFilterSchema,
@@ -607,7 +608,9 @@ export const miraRouter = trpc.router({
     ),
     models: trpc.procedure.query(({ ctx }) => execute(ctx, listMiraModels)),
     chatFiles: trpc.procedure
-        .input(v.strictObject({ id: idSchema, before: v.optional(idSchema) }))
+        .input(
+            v.strictObject({ id: idSchema, before: v.optional(miraChatFileCursorSchema) })
+        )
         .query(({ ctx, input }) =>
             execute(ctx, (mira) => readChatFiles(mira, input.id, input.before))
         ),

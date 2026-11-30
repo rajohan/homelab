@@ -136,25 +136,24 @@ export function ChatPanel({
         )
     );
     const visible = useSyncExternalStore(onVisibilityChange, pageVisible, () => true);
+    const browser = browserQuery.data?.[0];
+    const archived = Boolean(latest?.conversation.archivedAt);
     const restoreOpenPane = useEffectEvent(() => {
-        if (
-            viewingBrowser &&
-            !document.hidden &&
-            !launch.isPending &&
-            !latest?.conversation.archivedAt
-        )
+        if (viewingBrowser && !document.hidden && !launch.isPending && !archived)
             launch.mutate(viewingBrowser);
     });
+    useEffect(() => onVisibilityChange(restoreOpenPane), []);
+    // The host may still be stopping when the operator returns. Its removal
+    // from the grant list is the signal that the saved tabs can be reopened.
+    const grantRemoved = browserQuery.isSuccess && !browser;
     useEffect(() => {
-        document.addEventListener("visibilitychange", restoreOpenPane);
-        return () => document.removeEventListener("visibilitychange", restoreOpenPane);
-    }, []);
+        if (grantRemoved) restoreOpenPane();
+    }, [grantRemoved]);
     function hideTabs() {
         setViewingBrowser(undefined);
         onBrowserClose();
     }
     const fitBrowser = useRef<(() => void) | null>(null);
-    const browser = browserQuery.data?.[0];
     const openBrowser =
         visible &&
         browser &&
@@ -162,7 +161,6 @@ export function ChatPanel({
         (browser.state === "active" || browser.state === "held")
             ? browser
             : undefined;
-    const archived = Boolean(latest?.conversation.archivedAt);
     useEffect(() => {
         if (latest?.messages && !archived) voice.messages(latest.messages);
     }, [voice, latest?.messages, archived]);

@@ -29,7 +29,7 @@ export async function sendMiraMessage(
  * @param query - Existing transaction; request locking precedes conversation locking.
  * @param context - Verified human account, never a model-selected actor.
  * @param input - Human text and stable request identity.
- * @param initialSettings - Initial preferences for a new conversation, never applied to an existing one.
+ * @param initialSettings - Preferences submitted with the first message, including for a browser-created draft.
  * @returns The active or newly queued run receiving the reply.
  */
 export async function sendMiraMessageInTransaction(
@@ -61,12 +61,14 @@ export async function sendMiraMessageInTransaction(
         if (created) await auditMira(query, context, "conversation.created", created.id);
         else {
             // The browser can persist an empty draft before its first message.
-            const [draft] = await query<
-                { id: string }[]
-            >`SELECT c.id FROM mira_conversations c WHERE c.id=${input.conversationId}
-                AND c.owner=${context.owner} AND c.deleted_at IS NULL AND c.archived_at IS NULL
-                AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE conversation_id=c.id)
-                AND EXISTS(SELECT 1 FROM mira_browser_access WHERE conversation_id=c.id AND owner=c.owner) FOR UPDATE`;
+            // Serialize with other admissions before checking for an existing run.
+            await query`SELECT id FROM mira_conversations WHERE id=${input.conversationId} AND owner=${context.owner} FOR UPDATE`;
+            const [draft] = await query<{ id: string }[]>`
+                UPDATE mira_conversations c SET settings=${JSON.stringify(initialSettings)}::text::jsonb
+                WHERE c.id=${input.conversationId} AND c.owner=${context.owner} AND c.deleted_at IS NULL AND c.archived_at IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE conversation_id=c.id)
+                    AND EXISTS(SELECT 1 FROM mira_browser_access WHERE conversation_id=c.id AND owner=c.owner)
+                RETURNING c.id`;
             if (!draft)
                 throw new MiraFailure(
                     "CONFLICT",
