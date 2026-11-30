@@ -1,6 +1,8 @@
 import * as v from "valibot";
 
-const stateSchema = v.strictObject({
+// Desktop and dashboard update independently. Validate the fields we use and
+// let older dashboard documents ignore capabilities added by a newer shell.
+const stateSchema = v.object({
     message: v.pipe(v.string(), v.maxLength(512)),
     computerId: v.nullable(v.pipe(v.string(), v.uuid())),
     busy: v.boolean(),
@@ -11,7 +13,7 @@ const stateSchema = v.strictObject({
     nativeBrowser: v.optional(v.boolean()),
     browserAttached: v.optional(v.boolean()),
 });
-const replySchema = v.strictObject({
+const replySchema = v.object({
     type: v.literal("mira-desktop"),
     protocol: v.literal(1),
     id: v.pipe(v.string(), v.uuid()),
@@ -140,10 +142,21 @@ export function requestDesktop(
             reject(new Error("The local request was cancelled."));
         };
         const receive = (event: MessageEvent<unknown>) => {
-            const result = v.safeParse(replySchema, event.data);
-            if (!result.success || result.output.id !== id) return;
+            const message = event.data;
+            if (
+                typeof message !== "object" ||
+                message === null ||
+                !("type" in message) ||
+                message.type !== "mira-desktop" ||
+                !("id" in message) ||
+                message.id !== id
+            )
+                return;
+            const result = v.safeParse(replySchema, message);
             cleanup();
-            if (result.output.error) reject(new Error(result.output.error));
+            if (!result.success)
+                reject(new Error("The Windows app returned an incompatible response."));
+            else if (result.output.error) reject(new Error(result.output.error));
             else resolve(result.output.state);
         };
         host.addEventListener("message", receive);

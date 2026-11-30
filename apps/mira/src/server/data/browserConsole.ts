@@ -21,7 +21,6 @@ import { auditMira, type MiraContext, MiraFailure } from "./context";
 
 type Frame = v.InferOutput<typeof browserPreviewSchema>;
 interface ConsoleRow {
-    placement: "windows" | "server";
     epoch: string;
     controller: "mira" | "human";
     state: "idle" | "queued" | "claimed";
@@ -46,8 +45,7 @@ async function human(query: TransactionSQL, context: MiraContext, id: string) {
         throw unavailable();
     const [console] = await query<
         ConsoleRow[]
-    >`SELECT epoch,controller,state,frame,frame_at AS "frameAt",frame_at>clock_timestamp()-(CASE WHEN controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END) AS fresh,
-        CASE WHEN EXISTS(SELECT 1 FROM mira_browser_processes WHERE access_id=${id} AND desktop_connection_id IS NOT NULL) THEN 'windows' ELSE 'server' END AS placement
+    >`SELECT epoch,controller,state,frame,frame_at AS "frameAt",frame_at>clock_timestamp()-(CASE WHEN controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END) AS fresh
         FROM mira_browser_consoles WHERE access_id=${id}`;
     if (!console) throw unavailable();
     return { access, console };
@@ -95,7 +93,7 @@ export async function readMiraBrowserConsole(
         return {
             epoch: console.epoch,
             downloadOrigin: access.downloadOrigin,
-            placement: console.placement,
+            ...(access.placement && { placement: access.placement }),
             fileRequest:
                 console.controller === "human" &&
                 console.state === "idle" &&
@@ -127,7 +125,8 @@ export async function setBrowserDownloadPermission(context: MiraContext, input: 
     const { id, epoch, origin } = v.parse(miraBrowserDownloadPermissionSchema, input);
     await context.client.begin(async (query) => {
         const { access, console } = await human(query, context, id);
-        if (console.epoch !== epoch || access.mode !== "control") throw unavailable();
+        if (console.epoch !== epoch || access.mode !== "control" || access.retained)
+            throw unavailable();
         if (origin) browserUrl(origin, access.policy!.origins);
         const [changed] = await query<
             { id: string }[]
@@ -154,7 +153,12 @@ export async function transferMiraBrowserControl(
     const request = v.parse(miraBrowserTransferSchema, input);
     await context.client.begin(async (query) => {
         await query`SELECT pg_advisory_xact_lock(hashtextextended(${"mira:browser:input:" + request.id},0))`;
-        const { console } = await human(query, context, request.id);
+        const { access, console } = await human(query, context, request.id);
+        if (access.retained && request.controller === "mira")
+            throw new MiraFailure(
+                "PRECONDITION_FAILED",
+                "Share these tabs with your next message to continue."
+            );
         if (console.epoch !== request.epoch || console.state !== "idle")
             throw unavailable();
         if (await modelBusy(query, request.id))

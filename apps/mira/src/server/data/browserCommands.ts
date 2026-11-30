@@ -205,7 +205,7 @@ export async function enqueueMiraBrowserCommand(
             (SELECT count(*)::int FROM mira_browser_commands WHERE state IN ('queued','claimed','completed')) AS total,
             EXISTS(SELECT 1 FROM mira_browser_commands WHERE access_id=${access.id} AND state IN ('queued','claimed','completed')) AS busy,
             EXISTS(SELECT 1 FROM mira_browser_commands WHERE id=${receiptId}) AS attempted,
-            (SELECT count(*)::int FROM mira_browser_commands WHERE access_id=${access.id}) AS recent`;
+            (SELECT count(*)::int FROM mira_browser_commands WHERE access_id=${access.id} AND run_id=${context.run!.id}) AS recent`;
         if (
             !limits ||
             limits.total >= 32 ||
@@ -232,7 +232,9 @@ export async function pendingMiraBrowsers(client: SQL) {
     return client<
         { id: string; owner: string; runId: string; runLease: string }[]
     >`SELECT g.id,g.owner,g.run_id AS "runId",g.run_lease AS "runLease"
-        FROM mira_browser_access g WHERE g.state='pending' AND EXISTS(SELECT 1 FROM mira_browser_commands c WHERE c.access_id=g.id AND c.state='queued' AND c.expires_at>clock_timestamp())
+        FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
+        WHERE g.state='pending' AND r.state='running' AND NOT r.cancel_requested
+            AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp()
         ORDER BY g.created_at,g.id LIMIT 2`;
 }
 /**
@@ -266,7 +268,9 @@ export async function browserHostContext(
         actor: "browser:host",
         run: { id: row.runId, leaseToken: row.runLease },
     };
-    await liveRun(query, context);
+    await query`SELECT id FROM mira_runs WHERE id=${row.runId} FOR SHARE`;
+    const access = await readBrowserAccess(query, context.owner, row.accessId);
+    if (!access?.available) throw failure();
     return { context, accessId: row.accessId, claim };
 }
 
@@ -456,8 +460,10 @@ export async function abandonMiraBrowserCommand(
         await lockBrowserOwner(query, context.owner);
         const [row] = await query<
             { accessId: string }[]
-        >`SELECT access_id AS "accessId" FROM mira_browser_commands WHERE id=${id} AND owner=${context.owner} AND run_id=${context.run!.id} AND run_lease=${context.run!.leaseToken}
-          AND NOT (method='save_attachment' AND state='refused')`;
+        >`SELECT c.access_id AS "accessId" FROM mira_browser_commands c JOIN mira_browser_access g ON g.id=c.access_id
+            AND g.run_id=c.run_id AND g.run_lease=c.run_lease AND NOT g.retained
+            WHERE c.id=${id} AND c.owner=${context.owner} AND c.run_id=${context.run!.id} AND c.run_lease=${context.run!.leaseToken}
+            AND NOT (c.method='save_attachment' AND c.state='refused')`;
         if (row) await retireBrowserCommands(query, context.owner, row.accessId);
     });
 }

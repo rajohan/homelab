@@ -198,7 +198,10 @@ import * as v from "valibot";
 import { runOperation, trpc } from "../api/trpc";
 import { requireCapability } from "../automation/authentication";
 import { buildDependencySnapshot } from "../integrations/releases/dependencies";
-import { authorizedOperations } from "../operations/authorization";
+import {
+    authorizeAutomationAdministration,
+    authorizedOperations,
+} from "../operations/authorization";
 import type { OperationsContext } from "../operations/context";
 import { OperationFailure } from "../operations/errors";
 import { miraBrowserRouter } from "./browserRoutes";
@@ -663,7 +666,10 @@ export const miraRouter = trpc.router({
                 })
             )
             .mutation(({ ctx, input: { initialSettings, ...message } }) =>
-                execute(ctx, (mira) => sendMiraMessage(mira, message, initialSettings))
+                execute(ctx, async (mira) => {
+                    if (message.browser) await authorizeAutomationAdministration(ctx);
+                    return sendMiraMessage(mira, message, initialSettings);
+                })
             ),
     }),
     runs: trpc.router({

@@ -6,12 +6,12 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 
 /**
- * Observe only the selected run's owned requests; polling never requests or restores access.
- * @param run - Current run, absent before the operator sends a message.
+ * Observe the conversation's open browser across turns without changing control.
+ * @param conversationId - The chat open in this panel.
+ * @param run - Latest run, used to poll more frequently while Mira is working.
  * @returns The newest request and freshness/error metadata for conservative presentation.
  */
-export function useBrowserAccess(run: MiraRun | null) {
-    const runId = run?.id;
+export function useBrowserAccess(conversationId: string, run: MiraRun | null) {
     const running = run?.state === "running" && !run.cancelRequested;
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
@@ -19,10 +19,9 @@ export function useBrowserAccess(run: MiraRun | null) {
         return () => clearInterval(timer);
     }, []);
     const query = useQuery({
-        queryKey: ["operations", "mira", "browser-access", runId],
-        queryFn: async ({ signal }) =>
-            runId ? api.mira.browser.list.query({ runId }, { signal }) : [],
-        ...(runId ? {} : { enabled: false }),
+        queryKey: ["operations", "mira", "browser-access", conversationId],
+        queryFn: ({ signal }) =>
+            api.mira.browser.list.query({ conversationId }, { signal }),
         refetchInterval: (current) => {
             if (running) return 1000;
             const latest = current.state.data?.[0];
@@ -42,22 +41,20 @@ export function useBrowserAccess(run: MiraRun | null) {
 
 /**
  * Describe observed access without treating a cached badge as an execution permit.
- * @param access - Latest request, if one exists for this exact run.
- * @param run - Current conversation run state.
+ * @param access - Current browser, if one exists in the conversation.
  * @param fresh - Whether the latest status read is recent and successful.
  * @returns A short user-visible status; actual commands recheck server and local authority.
  */
 export function browserAccessLabel(
     access: MiraBrowserAccessSummary | undefined,
-    run: MiraRun | null,
     fresh: boolean
 ): string {
     if (access?.state === "closed") return "Stopped";
     if (access?.state === "stopping") return "Stopping";
     if (!fresh) return "Status unavailable";
     if (!access) return "Not running";
-    if (access.state === "unavailable" || run?.state !== "running" || run.cancelRequested)
-        return "Unavailable";
+    if (access.state === "unavailable") return "Unavailable";
+    if (access.state === "held") return "Your control";
     if (access.state === "pending") return "Starting";
     return access.mode === "view" ? "View only" : "Active";
 }

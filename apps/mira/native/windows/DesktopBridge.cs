@@ -40,17 +40,25 @@ internal static class DesktopBridge
         } else if (value.Count != 4 || (action != "startup" && action != "state" && action != "connect" && action != "stop" && action != "forget" && action != "update")) throw new InvalidDataException();
         return value;
     }
-    internal static string Reply(string id, DesktopConnection connection, string error = null, bool? startOnLogin = null, bool? browserAttached = null)
+    internal static IEnumerable<string> Replies(string id, DesktopConnection connection, string error = null, bool? startOnLogin = null, bool? browserAttached = null, bool includeCapabilities = false)
     {
         var state = new Dictionary<string, object> {
             {"message", connection.Message}, {"computerId", connection.ComputerId},
             {"busy", connection.Busy}, {"canStart", connection.CanStart}, {"canStop", connection.CanStop}, {"canUpdate", connection.CanOpenUpdate}
         };
-        state.Add("nativeBrowser",true);
+
         if(browserAttached.HasValue) state.Add("browserAttached",browserAttached.Value);
         if (startOnLogin.HasValue) state.Add("startOnLogin", startOnLogin.Value);
-        return new JavaScriptSerializer().Serialize(new {
-            type = "mira-desktop", protocol = 1, id = id, error = error, state = state
-        });
+        var serializer = new JavaScriptSerializer();
+        var reply = new { type = "mira-desktop", protocol = 1, id, error, state };
+        if (includeCapabilities) {
+            // 0.34 reads this capability from state. 0.33 sends the same request but
+            // ignores the entire reply if it contains an unknown field. Both clients
+            // consume only their first matching acknowledgement of this read-only request.
+            state.Add("nativeBrowser", true);
+            yield return serializer.Serialize(reply);
+            state.Remove("nativeBrowser");
+        }
+        yield return serializer.Serialize(reply);
     }
 }

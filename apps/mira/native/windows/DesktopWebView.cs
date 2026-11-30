@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -12,7 +13,7 @@ using Microsoft.Web.WebView2.WinForms;
 internal sealed class DesktopWebView : UserControl
 {
     private readonly string profile;
-    private readonly Func<string, string, string> message;
+    private readonly Func<Dictionary<string,object>, IEnumerable<string>> message;
     private readonly Action<string> external;
     private readonly Guid? challenge;
     internal event Action VerificationFinished;
@@ -25,7 +26,7 @@ internal sealed class DesktopWebView : UserControl
     private readonly DesktopBrowserSurface browser;
     internal bool BrowserAttached { get { return browser.Attached; } }
 
-    internal DesktopWebView(string directory, Func<string, string, string> receive, Action<string> openExternal = null, Guid? verification=null)
+    internal DesktopWebView(string directory, Func<Dictionary<string,object>, IEnumerable<string>> receive, Action<string> openExternal = null, Guid? verification=null)
     {
         profile = Path.Combine(directory, "WebView2"); message = receive; external = openExternal ?? LaunchExternal;
         challenge=verification;
@@ -135,8 +136,10 @@ internal sealed class DesktopWebView : UserControl
                             catch(Exception) { browser.CloseClaim(Guid.ParseExact((string)request["ticket"],"D")); }
                             if(IsDisposed || view==null || view.CoreWebView2!=core || !DesktopBridge.SameOrigin(core.Source,DesktopBridge.Dashboard)) return;
                         }
-                        string reply = message(source, json);
-                        if (reply != null && DesktopBridge.SameOrigin(core.Source, DesktopBridge.Dashboard)) core.PostWebMessageAsJson(reply);
+                        foreach (string reply in message(request)) {
+                            if (!DesktopBridge.SameOrigin(core.Source, DesktopBridge.Dashboard)) return;
+                            core.PostWebMessageAsJson(reply);
+                        }
                     } catch { /* Navigated/disposed views cannot receive a stale reply. */ }
                 }, null);
             } catch { /* Invalid messages never reach operations or diagnostics. */ }

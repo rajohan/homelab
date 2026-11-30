@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -95,29 +96,28 @@ internal sealed class DesktopForm : MiraWindow
             updateTip.SetToolTip(updateButton, updateButton.AccessibleName);
         }
     }
-    private string Receive(string source, string json)
+    private IEnumerable<string> Receive(Dictionary<string,object> request)
     {
-        var request = DesktopBridge.Read(source, web.Source, json);
         string action = (string)request["action"];
-        if(DesktopBrowserSurface.IsAction(action)) return DesktopBridge.Reply((string)request["id"],connection,null,null,web.BrowserAttached);
+        if(DesktopBrowserSurface.IsAction(action)) return DesktopBridge.Replies((string)request["id"],connection,null,null,web.BrowserAttached);
         if (action == "startup" || action == "setStartup") {
             try {
                 if (action == "setStartup") DesktopStartup.SetEnabled((bool)request["enabled"]);
-                return DesktopBridge.Reply((string)request["id"], connection, null, DesktopStartup.Enabled);
+                return DesktopBridge.Replies((string)request["id"], connection, null, DesktopStartup.Enabled);
             } catch (Exception) {
-                return DesktopBridge.Reply((string)request["id"], connection, "Could not change the Windows startup shortcut. Check this account's Startup folder.");
+                return DesktopBridge.Replies((string)request["id"], connection, "Could not change the Windows startup shortcut. Check this account's Startup folder.");
             }
         }
         if (action != "state" && (((action == "connect" || action == "pair" || action == "forget") && !connection.CanStart) || (action == "update" && !connection.CanOpenUpdate)))
-            return DesktopBridge.Reply((string)request["id"], connection, "Finish or stop the current computer operation first.");
+            return DesktopBridge.Replies((string)request["id"], connection, "Finish or stop the current computer operation first.");
         if (action == "pair" && connection.ComputerId != null)
-            return DesktopBridge.Reply((string)request["id"], connection, "Remove the existing local pairing before pairing this PC again.");
+            return DesktopBridge.Replies((string)request["id"], connection, "Remove the existing local pairing before pairing this PC again.");
         if (action == "connect") Observe(connection.Start("run"));
         else if (action == "pair") Observe(connection.Start("pair", (string)request["ticket"]));
         else if (action == "stop") connection.Stop();
         else if (action == "forget") Observe(connection.Start("forget"));
         else if (action == "update") Observe(connection.UpdateApp(updateDialog));
-        return DesktopBridge.Reply((string)request["id"], connection);
+        return DesktopBridge.Replies((string)request["id"], connection, includeCapabilities: action == "state");
     }
     private static async void Observe(Task task) { try { await task; } catch { } }
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)

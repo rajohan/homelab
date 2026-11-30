@@ -12,6 +12,7 @@ import {
     nextMiraOccurrence,
     resumeMiraControls,
 } from "./automations";
+import { lockBrowserOwner, retainChatBrowser } from "./browserAccess";
 import { pendingCalendarReminders, scheduleCalendarReminders } from "./calendarReminders";
 import {
     miraGeneralManualRunLimit,
@@ -52,6 +53,7 @@ export interface MiraClaim {
     deadlineAt?: number | null;
     taskAssessment?: boolean;
     taskResumed?: boolean;
+    sharedBrowser?: { id: string; epoch: string };
     calendarEventId?: string | null;
 }
 
@@ -118,14 +120,17 @@ export async function claimMiraRun(
             lane !== "general" || active.manual < miraGeneralManualRunLimit;
         // Bound skipped entries so deliberately disabled jobs cannot monopolize a claim.
         for (let skipped = 0; skipped < 20; skipped++) {
-            const [run] = await query<
-                Omit<MiraClaim, "leaseToken">[]
-            >`SELECT id, owner, conversation_id AS "conversationId", user_message_id AS "userMessageId", assistant_message_id AS "assistantMessageId", automation_id AS "automationId", automation_kind AS "automationKind", task_id AS "taskId", budget_seconds AS "budgetSeconds", manual, coalesce(settings->>'executionTarget','daytona') AS "executionTarget", task_resumed AS "taskResumed",
+            const [queued] = await query<
+                (Omit<MiraClaim, "leaseToken"> & {
+                    browserResume: { id: string; epoch: string } | null;
+                })[]
+            >`SELECT id, owner, browser_resume AS "browserResume", conversation_id AS "conversationId", user_message_id AS "userMessageId", assistant_message_id AS "assistantMessageId", automation_id AS "automationId", automation_kind AS "automationKind", task_id AS "taskId", budget_seconds AS "budgetSeconds", manual, coalesce(settings->>'executionTarget','daytona') AS "executionTarget", task_resumed AS "taskResumed",
                 (SELECT id FROM mira_calendar_events e WHERE e.mira_reminder_run_id=mira_runs.id AND e.owner=mira_runs.owner) AS "calendarEventId"
                 FROM mira_runs WHERE state = 'queued' AND NOT cancel_requested AND (${includeManual} OR NOT manual OR task_resumed) AND (${lane === "general"} OR (manual AND NOT task_resumed))
                 AND ((manual AND NOT task_resumed) OR NOT EXISTS (SELECT 1 FROM mira_switches WHERE owner=mira_runs.owner AND key='autonomy' AND NOT enabled))
                 AND (${catalog === undefined} OR COALESCE(settings->>'model',${catalog?.defaultModel ?? null}) IN (SELECT jsonb_array_elements_text(${JSON.stringify(catalog?.models ?? [])}::text::jsonb))) ORDER BY priority DESC, id LIMIT 1 FOR UPDATE SKIP LOCKED`;
-            if (!run) return null;
+            if (!queued) return null;
+            const { browserResume, ...run } = queued;
             // A pause/delete may hold controls while waiting for this row. Never wait in reverse order.
             const [controls] = await query<
                 { acquired: boolean }[]
@@ -214,7 +219,12 @@ export async function claimMiraRun(
                 "run.started",
                 run.id
             );
-            return { ...run, leaseToken, deadlineAt };
+            return {
+                ...run,
+                ...(browserResume ? { sharedBrowser: browserResume } : {}),
+                leaseToken,
+                deadlineAt,
+            };
         }
         return null;
     });
@@ -273,6 +283,8 @@ export async function finishMiraRun(
 ): Promise<boolean> {
     return client.begin(async (query) => {
         // Match message admission's conversation -> task -> run lock order.
+        const directChat = run.manual && !run.taskId && !run.automationId;
+        if (directChat) await lockBrowserOwner(query, run.owner);
         await query`SELECT id FROM mira_conversations WHERE id=${run.conversationId} AND owner=${run.owner} FOR UPDATE`;
         if (run.manual && run.taskId) {
             // Match task edits' conversation -> task -> run order. The shared task
@@ -304,6 +316,11 @@ export async function finishMiraRun(
               }
             : observed;
 
+        if (directChat && terminal.state === "completed" && !owned.cancelRequested)
+            await retainChatBrowser(query, run.owner, {
+                id: run.id,
+                leaseToken: run.leaseToken,
+            });
         const rows = await query<
             { id: string }[]
         >`UPDATE mira_runs SET state = ${terminal.state}, message = ${terminal.message}, provider_turn = COALESCE(${terminal.providerTurn ?? null}, provider_turn), finished_at = clock_timestamp(), lease_expires_at = NULL WHERE id = ${run.id} AND state = 'running' AND lease_token = ${run.leaseToken} AND lease_expires_at > now() RETURNING id`;

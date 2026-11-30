@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import {
     connectedBrowserScope,
+    miraBrowserAccessListSchema,
     miraBrowserAccessStopSchema,
     type MiraBrowserAccessSummary,
     publicBrowserScope,
 } from "@homelab/contracts/miraBrowser";
-import type { TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import * as v from "valibot";
 
 import { browserWorkerGrant } from "../browsing/wire";
@@ -38,7 +39,10 @@ interface AccessRow {
     policy: Policy | null;
     expiresAt: Date | null;
     available: boolean;
+    retained: boolean;
+    placement: "windows" | "server" | null;
     controller: "mira" | "human";
+    epoch: string | null;
     validForMs: number;
 }
 function human(context: MiraContext) {
@@ -58,14 +62,18 @@ export async function lockBrowserOwner(query: TransactionSQL, owner: string) {
     await query`SELECT pg_advisory_xact_lock(hashtextextended(${`mira:controls:${owner}`},0))`;
 }
 function summary(row: AccessRow): MiraBrowserAccessSummary {
+    let state: MiraBrowserAccessSummary["state"] = row.state;
+    if ((state === "pending" || state === "active") && !row.available)
+        state = "unavailable";
+    else if (state === "active" && row.retained) state = "held";
     return {
         id: row.id,
         runId: row.runId,
         mode: row.mode,
-        state:
-            (row.state === "pending" || row.state === "active") && !row.available
-                ? "unavailable"
-                : row.state,
+        state,
+        ...(state === "held" && row.controller === "human" && row.epoch
+            ? { heldEpoch: row.epoch }
+            : {}),
         expiresAt: row.expiresAt?.toISOString() ?? null,
         origins: row.policy?.origins ?? [],
         initialUrl: row.policy?.initialUrl ?? null,
@@ -85,10 +93,15 @@ export async function readBrowserAccess(
 ): Promise<AccessRow | undefined> {
     const [row] = await query<AccessRow[]>`
         SELECT g.id,g.run_id AS "runId",g.run_lease AS "runLease",g.mode,g.state,g.host_token AS "hostToken",(g.policy - 'delegated') AS policy,g.download_origin AS "downloadOrigin",g.download_approval AS "downloadApproval",g.expires_at AS "expiresAt",coalesce(console.controller,'mira') AS controller,
+            console.epoch,g.retained,
+            CASE WHEN p.id IS NULL THEN NULL WHEN p.desktop_connection_id IS NULL THEN 'server' ELSE 'windows' END AS placement,
             (g.state IN ('pending','active') AND (g.expires_at IS NULL OR g.expires_at>clock_timestamp()) AND r.manual
                 AND (NOT (g.policy ? 'connected') OR (g.policy->>'networkVersion'='2' AND r.automation_id IS NULL AND ${browserNetworkForOwner(owner)}))
-                AND r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease
-                AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())
+                AND NOT r.cancel_requested
+                AND ((r.state='running' AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp()))
+                    OR (g.retained AND g.state='active' AND r.state='completed' AND console.controller='human'
+                        AND r.automation_id IS NULL AND r.task_id IS NULL AND c.archived_at IS NULL
+                        AND p.id IS NOT NULL))
                 AND c.deleted_at IS NULL AND coalesce(u.enabled,true) AND b.enabled
                 AND (r.automation_id IS NULL OR (a.deleted_at IS NULL AND s.enabled AND
                     (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR i.enabled)))
@@ -96,11 +109,13 @@ export async function readBrowserAccess(
                     r.automation_id IS NULL AND r.task_id IS NULL AND c.archived_at IS NULL))
                 AND g.controls=jsonb_build_array(coalesce(u.version,1),b.version,a.version,s.version,
                     CASE WHEN a.schedule->>'event'='agentmail' THEN i.version END)) IS TRUE AS available,
-            greatest(0,least(5000,floor(extract(epoch FROM (least(g.expires_at,r.lease_expires_at,
-                r.started_at+nullif(r.budget_seconds,0)*interval '1 second')-clock_timestamp()))*1000)))::int AS "validForMs"
+            greatest(0,least(5000,floor(extract(epoch FROM (least(g.expires_at,
+                CASE WHEN r.state='running' THEN r.lease_expires_at END,
+                CASE WHEN r.state='running' THEN r.started_at+nullif(r.budget_seconds,0)*interval '1 second' END)-clock_timestamp()))*1000)))::int AS "validForMs"
         FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=g.owner
         LEFT JOIN mira_browser_consoles console ON console.access_id=g.id
+        LEFT JOIN mira_browser_processes p ON p.access_id=g.id AND p.state='active' AND p.phase='created' AND p.lease_expires_at>clock_timestamp()
         LEFT JOIN mira_switches u ON u.owner=g.owner AND u.key='autonomy'
         LEFT JOIN mira_switches b ON b.owner=g.owner AND b.key='computer:browser'
         LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner
@@ -108,6 +123,103 @@ export async function readBrowserAccess(
         LEFT JOIN mira_switches i ON i.owner=g.owner AND i.key='integration:agentmail'
         WHERE g.id=${id} AND g.owner=${owner}`;
     return row;
+}
+
+/** Hand a running chat's live tabs to the operator, under the owner's controls lock.
+ * @returns Whether the operator holds the live process after the transition.
+ */
+export async function retainChatBrowser(
+    query: TransactionSQL,
+    owner: string,
+    run: { id: string; leaseToken: string }
+) {
+    const [candidate] = await query<{ id: string }[]>`
+        SELECT g.id FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
+        JOIN mira_browser_processes p ON p.access_id=g.id
+        WHERE g.owner=${owner} AND g.run_id=${run.id} AND g.run_lease=${run.leaseToken} AND g.state='active'
+            AND r.manual AND r.automation_id IS NULL AND r.task_id IS NULL AND g.policy ? 'delegated'
+            AND p.state='active' AND p.phase='created' AND p.lease_expires_at>clock_timestamp()
+            AND NOT EXISTS(SELECT 1 FROM mira_browser_commands b JOIN mira_tool_receipts t ON t.id=b.id
+                WHERE b.access_id=g.id AND (b.state IN ('queued','claimed','completed') OR (b.state='consumed' AND t.state='running')))`;
+    if (!candidate) return false;
+    const access = await readBrowserAccess(query, owner, candidate.id);
+    if (!access?.available) return false;
+    if (access.retained) return true;
+    await query`UPDATE mira_browser_access SET retained=true,download_origin=NULL,download_approval=NULL WHERE id=${candidate.id}`;
+    // A human already operating the browser keeps their current gesture and viewport.
+    await query`UPDATE mira_browser_consoles SET controller='human',epoch=${randomUUID()},attempts='[]'::jsonb,frame=NULL,frame_at=NULL WHERE access_id=${candidate.id} AND controller='mira'`;
+    await auditMira(
+        query,
+        { owner, actor: `mira:${run.id}` },
+        "browser.held_for_chat",
+        candidate.id
+    );
+    return true;
+}
+
+/** Check an operator-selected generation against its chat, former run and live host process.
+ * @returns Whether this selection is still available to a new manual reply.
+ */
+export async function selectedChatBrowserAvailable(
+    query: TransactionSQL,
+    owner: string,
+    conversationId: string,
+    browser: { id: string; epoch: string }
+) {
+    const access = await readBrowserAccess(query, owner, browser.id);
+    if (
+        !access?.available ||
+        !access.retained ||
+        access.controller !== "human" ||
+        access.epoch !== browser.epoch
+    )
+        return false;
+    const [ready] = await query<{ id: string }[]>`
+        SELECT p.id FROM mira_browser_processes p JOIN mira_browser_consoles c ON c.access_id=p.access_id
+        JOIN mira_runs r ON r.id=${access.runId} AND r.owner=${owner}
+        WHERE p.access_id=${browser.id} AND p.state='active' AND p.phase='created' AND p.lease_expires_at>clock_timestamp()
+            AND r.conversation_id=${conversationId} AND r.state='completed' AND c.state='idle'`;
+    return Boolean(ready);
+}
+
+/** Bind the exact operator-selected tabs to one new manual run, retaining the original native process.
+ * @returns Whether the new run acquired control of the selected process.
+ */
+export async function resumeChatBrowser(
+    client: SQL,
+    run: { id: string; owner: string; conversationId: string; leaseToken: string },
+    browser: { id: string; epoch: string }
+) {
+    return client.begin(async (query) => {
+        // The human live channel takes the per-browser input lock before the account controls lock.
+        await query`SELECT pg_advisory_xact_lock(hashtextextended(${"mira:browser:input:" + browser.id},0))`;
+        await lockBrowserOwner(query, run.owner);
+        const [current] = await query<{ id: string }[]>`SELECT id FROM mira_runs
+        WHERE id=${run.id} AND owner=${run.owner} AND conversation_id=${run.conversationId}
+            AND manual AND task_id IS NULL AND automation_id IS NULL AND state='running' AND NOT cancel_requested
+            AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()
+            AND browser_resume=${JSON.stringify(browser)}::text::jsonb FOR UPDATE`;
+        if (!current) return false;
+        if (
+            !(await selectedChatBrowserAvailable(
+                query,
+                run.owner,
+                run.conversationId,
+                browser
+            ))
+        )
+            return false;
+        await query`UPDATE mira_browser_access SET run_id=${run.id},run_lease=${run.leaseToken},retained=false,download_origin=NULL,download_approval=NULL WHERE id=${browser.id}`;
+        await query`UPDATE mira_runs SET browser_resume=NULL WHERE id=${run.id}`;
+        await query`UPDATE mira_browser_consoles SET controller='mira',epoch=${randomUUID()},attempts='[]'::jsonb,frame=NULL,frame_at=NULL WHERE access_id=${browser.id}`;
+        await auditMira(
+            query,
+            { owner: run.owner, actor: `human:${run.owner}` },
+            "browser.shared_with_message",
+            browser.id
+        );
+        return true;
+    });
 }
 
 /** Start the configured browser for requested manual work without a separate website grant.
@@ -269,18 +381,28 @@ async function reserveBrowserAccess(
 /**
  * List recent owned browser grants without executor lease or host-token disclosure.
  * @param context - Signed-in human context.
- * @param runId - Optional exact run filter.
- * @returns At most fifty effective grant summaries.
+ * @param filter - An exact run, the open browser in a conversation, or recent account history.
+ * @returns The current conversation browser or at most fifty historical grant summaries.
  */
 export async function listMiraBrowserAccess(
     context: MiraContext,
-    runId?: string
+    filter?: v.InferOutput<typeof miraBrowserAccessListSchema>
 ): Promise<MiraBrowserAccessSummary[]> {
     human(context);
-    if (runId) v.parse(v.pipe(v.string(), v.uuid()), runId);
-    const rows = await context.client<
-        { id: string }[]
-    >`SELECT id FROM mira_browser_access WHERE owner=${context.owner} AND (${runId ?? null}::uuid IS NULL OR run_id=${runId ?? null}::uuid) ORDER BY created_at DESC,id DESC LIMIT 50`;
+    const scope = v.parse(miraBrowserAccessListSchema, filter);
+    const db = context.client;
+    const rows =
+        scope && "conversationId" in scope
+            ? await db<{ id: string }[]>`
+            SELECT g.id FROM mira_browser_access g
+            JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
+            JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=g.owner
+            WHERE g.owner=${context.owner} AND g.state<>'closed' AND c.id=${scope.conversationId}
+                AND c.deleted_at IS NULL AND c.archived_at IS NULL`
+            : await db<{ id: string }[]>`
+            SELECT id FROM mira_browser_access WHERE owner=${context.owner}
+                AND (${scope?.runId ?? null}::uuid IS NULL OR run_id=${scope?.runId ?? null}::uuid)
+            ORDER BY created_at DESC,id DESC LIMIT 50`;
     const result: MiraBrowserAccessSummary[] = [];
     for (const item of rows) {
         const row = await readBrowserAccess(context.client, context.owner, item.id);
@@ -364,7 +486,7 @@ export async function claimMiraBrowserAccess(context: MiraContext, id: string) {
 }
 
 /**
- * Recheck the immutable host claim, run lease, control generations and action scope.
+ * Recheck the immutable host claim and the grant's current controller and scope.
  * @param context - Trusted supervisor's current executor context.
  * @param input - Private host token and required view/control scope.
  * @returns At most five seconds of authority; the host must check after work and never replay input.
@@ -381,16 +503,17 @@ export async function requireMiraBrowserAccess(
         }),
         input
     );
-    if (!context.run)
-        throw new MiraFailure("FORBIDDEN", "Browser execution requires an active run.");
+    if (context.actor !== "browser:host")
+        throw new MiraFailure(
+            "FORBIDDEN",
+            "Only the browser host can renew this permit."
+        );
     return miraTransaction(context, async (query) => {
         await lockBrowserOwner(query, context.owner);
         const row = await readBrowserAccess(query, context.owner, input.id);
         if (
             !row?.available ||
             row.state !== "active" ||
-            row.runId !== context.run!.id ||
-            row.runLease !== context.run!.leaseToken ||
             row.hostToken !== input.hostToken ||
             (input.mode === "control" && row.mode !== "control") ||
             row.validForMs <= 0
@@ -450,12 +573,21 @@ export async function closeMiraBrowserAccess(
     });
 }
 
-/** Close this manual run's browser and let the trusted host finish profile saving and cleanup.
+/** Release the model's control, leaving settled live tabs with the signed-in operator.
  * @param context - Current fenced manual tool actor.
  * @returns Whether an owned session was found; cleanup completion is reported separately.
  */
 export async function closeRunBrowser(context: MiraContext) {
-    if (!context.run) throw new MiraFailure("FORBIDDEN", "A running chat is required.");
+    const run = context.run;
+    if (!run || context.actor !== `mira:${run.id}`)
+        throw new MiraFailure("FORBIDDEN", "A running chat is required.");
+    const retained = await context.client.begin(async (query) => {
+        await lockBrowserOwner(query, context.owner);
+        if (!(await miraManualRunAllowed(query, context)))
+            throw new MiraFailure("FORBIDDEN", "The browser run is no longer active.");
+        return retainChatBrowser(query, context.owner, run);
+    });
+    if (retained) return { state: "held" };
     const [access] = await context.client<
         { id: string }[]
     >`SELECT id FROM mira_browser_access WHERE owner=${context.owner} AND run_id=${context.run.id} AND run_lease=${context.run.leaseToken} ORDER BY created_at DESC LIMIT 1`;

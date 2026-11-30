@@ -7,6 +7,7 @@ import type { SQL } from "bun";
 import * as v from "valibot";
 
 import { runtimeEnvironment } from "../config/environment";
+import { resumeChatBrowser } from "../data/browserAccess";
 import { resolveMiraChatSettings } from "../data/chatSettings";
 import { acknowledgeChatSteering, claimChatSteering } from "../data/chatSteering";
 import { readMiraComputerReadiness } from "../data/computerWait";
@@ -447,6 +448,19 @@ export async function executeMiraTurn(
             "For requested computer assistance, an actual screen observation enables continued help after replies while access remains active. Retained computer consent alone is not an instruction to observe or act. Use mira_live_assistance_finish when the task ends or the operator asks you to stop working; this finishes the work but keeps the approved computer connection open. All existing permissions still apply.";
         let nextPrompt =
             initialPrompt + (computerAssistance ? `\n\n${assistanceInstruction}` : "");
+        if (run.sharedBrowser) {
+            if (!(await resumeChatBrowser(client, run, run.sharedBrowser))) {
+                await finishMiraRun(client, run, {
+                    state: "failed",
+                    text: "",
+                    message:
+                        "The shared tabs changed or are no longer available. Select the current browser and send a new message.",
+                });
+                return;
+            }
+            nextPrompt +=
+                "\n\nThe operator shared the open browser tabs with this message. Check mira_browser_wait and observe the current page before using the tabs for the requested work.";
+        }
         let continuation = false;
         let result: Awaited<ReturnType<CodexRuntime["turn"]>>;
         for (;;) {

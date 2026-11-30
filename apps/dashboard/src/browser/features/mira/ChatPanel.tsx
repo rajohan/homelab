@@ -7,6 +7,7 @@ import {
     FieldsForm,
     LoadingState,
     Modal,
+    Switch,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -89,12 +90,18 @@ export function ChatPanel({
                 : 5000,
     });
     const latest = query.data;
-    const browserQuery = useBrowserAccess(latest?.run ?? null);
+    const browserQuery = useBrowserAccess(id, latest?.run ?? null);
     const [viewingBrowser, setViewingBrowser] = useState<string>();
+    const [browserForMessage, setBrowserForMessage] = useState<{
+        id: string;
+        epoch: string;
+    } | null>(null);
     const fitBrowser = useRef<(() => void) | null>(null);
     const browser = browserQuery.data?.[0];
     const openBrowser =
-        browser?.id === viewingBrowser && browser?.state === "active"
+        browser &&
+        browser.id === viewingBrowser &&
+        (browser.state === "active" || browser.state === "held")
             ? browser
             : undefined;
     const archived = Boolean(latest?.conversation.archivedAt);
@@ -122,6 +129,7 @@ export function ChatPanel({
         const contentKey = JSON.stringify({
             text,
             attachmentIds: attachments.map((file) => file.id),
+            browser: browserForMessage,
         });
         if (request.current?.text !== contentKey)
             request.current = { text: contentKey, id: crypto.randomUUID() };
@@ -133,10 +141,12 @@ export function ChatPanel({
                 requestId: request.current.id,
                 text,
                 attachmentIds: attachments.map((file) => file.id),
+                ...(browserForMessage && { browser: browserForMessage }),
             },
             { signal }
         );
         clear();
+        setBrowserForMessage(null);
         request.current = null;
     });
     const cancel = useOperation((runId: string) =>
@@ -349,11 +359,37 @@ export function ChatPanel({
                     <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
                         <div hidden={Boolean(openBrowser)}>
                             <BrowserAccessPanel
-                                run={run}
                                 query={browserQuery}
                                 onView={setViewingBrowser}
                             />
                         </div>
+                        {!archived &&
+                            (browserForMessage ||
+                                (!active &&
+                                    browser?.state === "held" &&
+                                    browser.heldEpoch)) && (
+                                <div className="chat-column py-1">
+                                    <Switch
+                                        label="Use these tabs in my next message"
+                                        checked={Boolean(browserForMessage)}
+                                        disabled={
+                                            send.isPending ||
+                                            (!browserForMessage && !browserQuery.fresh)
+                                        }
+                                        className="items-center px-2"
+                                        onChange={(checked) => {
+                                            setBrowserForMessage(
+                                                checked && browser?.heldEpoch
+                                                    ? {
+                                                          id: browser.id,
+                                                          epoch: browser.heldEpoch,
+                                                      }
+                                                    : null
+                                            );
+                                        }}
+                                    />
+                                </div>
+                            )}
                         <ComputerAccessPanel
                             run={run}
                             waiting={

@@ -1,4 +1,3 @@
-import type { MiraRun } from "@homelab/contracts/mira";
 import { Badge, Button, ErrorNotice, IconButton } from "@homelab/ui";
 import { Globe, PanelRightOpen, Square } from "lucide-react";
 
@@ -11,11 +10,9 @@ import { browserAccessLabel, type useBrowserAccess } from "./useBrowserAccess";
  * @returns A compact session row only while a browser exists or cleanup is pending.
  */
 export function BrowserAccessPanel({
-    run,
     query,
     onView,
 }: {
-    readonly run: MiraRun | null;
     readonly query: ReturnType<typeof useBrowserAccess>;
     readonly onView: (id: string) => void;
 }) {
@@ -29,14 +26,14 @@ export function BrowserAccessPanel({
                 <ErrorNotice error={query.error} />
             </div>
         ) : null;
-    const label = browserAccessLabel(access, run, query.fresh);
+    const label = browserAccessLabel(access, query.fresh);
     return (
         <section className="chat-column pb-1" aria-label="Browser session">
             <div className="flex min-w-0 items-center gap-2 rounded-xl border border-primary-700 bg-surface-card px-1.5 py-0.5">
                 <Button
                     variant="ghost"
                     className="min-w-0 flex-1 justify-start"
-                    disabled={access.state !== "active"}
+                    disabled={access.state !== "active" && access.state !== "held"}
                     aria-label="View browser"
                     onClick={() => onView(access.id)}
                 >

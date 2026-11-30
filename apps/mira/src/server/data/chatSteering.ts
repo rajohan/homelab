@@ -2,6 +2,7 @@ import type { MiraChatSettings, miraMessageInputSchema } from "@homelab/contract
 import type { SQL, TransactionSQL } from "bun";
 import type * as v from "valibot";
 
+import { lockBrowserOwner, selectedChatBrowserAvailable } from "./browserAccess";
 import { validateMiraModelSelection } from "./chatSettings";
 import { auditMira, type MiraContext, MiraFailure } from "./context";
 import { enqueueTurn, miraMessageHash } from "./conversations";
@@ -51,6 +52,26 @@ export async function sendMiraMessageInTransaction(
                 "This request identifier already belongs to another message."
             );
         return { id: existing.id };
+    }
+    if (input.browser) {
+        if (context.actor !== `human:${context.owner}` || initialSettings || context.run)
+            throw new MiraFailure(
+                "FORBIDDEN",
+                "Only the operator can share tabs with an existing chat."
+            );
+        await lockBrowserOwner(query, context.owner);
+        if (
+            !(await selectedChatBrowserAvailable(
+                query,
+                context.owner,
+                input.conversationId,
+                input.browser
+            ))
+        )
+            throw new MiraFailure(
+                "CONFLICT",
+                "These tabs changed or are busy. Refresh the browser before sharing them."
+            );
     }
     if (initialSettings) {
         await validateMiraModelSelection(query, initialSettings);
@@ -112,6 +133,11 @@ export async function sendMiraMessageInTransaction(
         throw new MiraFailure(
             "CONFLICT",
             "Wait for the stopped or automatic run to finish before sending."
+        );
+    if (input.browser)
+        throw new MiraFailure(
+            "CONFLICT",
+            "Wait for the current reply before sharing these tabs."
         );
     const [count] = await query<
         { total: number }[]

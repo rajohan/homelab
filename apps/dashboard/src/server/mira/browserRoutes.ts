@@ -229,11 +229,11 @@ export const miraBrowserRouter = trpc.router({
         ),
     list: trpc.procedure.input(miraBrowserAccessListSchema).query(({ ctx, input }) =>
         execute(ctx, false, async (mira) => {
-            const grants = await listMiraBrowserAccess(mira, input?.runId);
+            const grants = await listMiraBrowserAccess(mira, input);
             return grants.map((grant) => ({
                 ...grant,
                 verification:
-                    input?.runId === grant.runId && grant.state === "active"
+                    input && (grant.state === "active" || grant.state === "held")
                         ? (ctx.browserNavigation?.windows.promptForGrant(
                               mira.owner,
                               grant.id

@@ -83,12 +83,15 @@ export interface MiraBrowserProfile {
     createdAt: string;
 }
 export const miraBrowserAccessStopSchema = v.strictObject({ id });
-export const miraBrowserAccessListSchema = v.optional(v.strictObject({ runId: id }));
+export const miraBrowserAccessListSchema = v.optional(
+    v.union([v.strictObject({ runId: id }), v.strictObject({ conversationId: id })])
+);
 export interface MiraBrowserAccessSummary {
     id: string;
     runId: string;
     mode: "view" | "control";
-    state: "pending" | "active" | "stopping" | "closed" | "unavailable";
+    state: "pending" | "active" | "held" | "stopping" | "closed" | "unavailable";
+    heldEpoch?: string;
     expiresAt: string | null;
     origins: string[];
     initialUrl: string | null;
