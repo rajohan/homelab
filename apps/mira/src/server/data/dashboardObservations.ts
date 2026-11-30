@@ -70,14 +70,23 @@ export async function readDashboardObservations(query: MiraQuery) {
                 .slice(0, 100)
                 .map(({ target, capturedAt, stale, rebootRequired, fleet }) => {
                     const measured = !stale && fleet?.evidence === "measured";
+                    // Linux fleet probes omit the flag for units they found pending.
+                    // An explicit null means the probe could not determine the requirement.
                     const pending = measured
-                        ? fleet.services.filter((service) => service.required !== false)
+                        ? fleet.services.filter(
+                              ({ required = true }) => required === true
+                          )
                         : null;
+                    const incomplete =
+                        measured &&
+                        fleet.services.some(({ required }) => required === null);
                     return {
                         target,
                         capturedAt,
                         stale,
-                        serviceEvidence: fleet?.evidence ?? null,
+                        serviceEvidence: incomplete
+                            ? "incomplete"
+                            : (fleet?.evidence ?? null),
                         rebootRequired: stale ? null : rebootRequired,
                         services:
                             pending?.slice(0, 32).map(({ unit, required = true }) => ({
