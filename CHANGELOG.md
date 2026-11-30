@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/rajohan/homelab/compare/v0.35.0...v0.36.0) (2026-11-30)
+
+
+### Features
+
+* **mira:** restore browser tabs and show chat activity and file changes ([#329](https://github.com/rajohan/homelab/issues/329)) ([9e87b8e](https://github.com/rajohan/homelab/commit/9e87b8e7aff5738faf8a921ff99783f74ca9aeed))
+
 ## [0.35.0](https://github.com/rajohan/homelab/compare/v0.34.0...v0.35.0) (2026-11-30)
 
 
