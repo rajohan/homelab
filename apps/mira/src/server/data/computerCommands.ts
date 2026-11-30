@@ -416,12 +416,14 @@ export async function abandonMiraComputerCommand(
  * @param context - Exact original executor run and lease.
  * @param id - Consumed command and reserved tool receipt identity.
  * @param signal - Current run cancellation, checked before committing success.
+ * @param activity - Sanitized manual chat details, committed under the same computer grant.
  * @returns Completion only while this result's grant is still authorized.
  */
 export async function finalizeMiraComputerCommand(
     context: MiraContext,
     id: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    activity: string | null
 ): Promise<void> {
     v.parse(idSchema, id);
     await context.client.begin(async (query) => {
@@ -447,7 +449,7 @@ export async function finalizeMiraComputerCommand(
         signal.throwIfAborted();
         const rows = await query<
             { id: string }[]
-        >`UPDATE mira_tool_receipts SET state='succeeded',finished_at=clock_timestamp()
+        >`UPDATE mira_tool_receipts SET state='succeeded',finished_at=clock_timestamp(),command_record=${activity}::text::jsonb
             WHERE id=${id} AND run_id=${context.run!.id} AND state='running' RETURNING id`;
         if (rows.length !== 1) throw new Error("Computer result lost its tool receipt.");
         signal.throwIfAborted();

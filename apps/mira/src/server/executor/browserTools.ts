@@ -65,8 +65,11 @@ export function createMiraBrowserTools(): MiraToolDefinition[] {
     const lifecycle = {
         automatic: false,
         commitsIndependently: true,
-        finalize: (context: MiraToolContext, signal: AbortSignal) =>
-            finalizeMiraBrowserCommand(context, context.receiptId, signal),
+        finalize: (
+            context: MiraToolContext,
+            signal: AbortSignal,
+            activity: string | null
+        ) => finalizeMiraBrowserCommand(context, context.receiptId, signal, activity),
         onFailure: (context: MiraToolContext) =>
             abandonMiraBrowserCommand(context, context.receiptId),
     };

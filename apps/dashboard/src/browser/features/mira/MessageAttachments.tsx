@@ -1,5 +1,5 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Button, ErrorNotice, fileTypeIcon } from "@homelab/ui";
+import { Button, ErrorNotice, fileTypeIcon, InfiniteScrollTrigger } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -37,15 +37,13 @@ export function MessageAttachments({ ids }: { readonly ids: string[] }) {
                     );
                 })}
             </div>
-            {files.data && files.data.length > visible && (
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setVisible((count) => count + 8)}
-                >
-                    Show more files ({files.data.length - visible})
-                </Button>
-            )}
+            <InfiniteScrollTrigger
+                itemCount={visible}
+                hasMore={(files.data?.length ?? 0) > visible}
+                loading={false}
+                onLoadMore={() => setVisible((count) => count + 8)}
+                loadingLabel="Loading more attachments…"
+            />
             {files.data && files.data.length < ids.length && (
                 <p className="text-xs text-primary-400">
                     Some attachments are no longer available.

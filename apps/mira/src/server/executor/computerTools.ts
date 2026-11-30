@@ -47,8 +47,11 @@ export function createMiraComputerTools(): MiraToolDefinition[] {
     const lifecycle = {
         automatic: false,
         commitsIndependently: true,
-        finalize: (context: MiraToolContext, signal: AbortSignal) =>
-            finalizeMiraComputerCommand(context, context.receiptId, signal),
+        finalize: (
+            context: MiraToolContext,
+            signal: AbortSignal,
+            activity: string | null
+        ) => finalizeMiraComputerCommand(context, context.receiptId, signal, activity),
         onFailure: (context: MiraToolContext) =>
             abandonMiraComputerCommand(context, context.receiptId),
     };

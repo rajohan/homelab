@@ -1,6 +1,6 @@
-import { Button, CompactFilePath } from "@homelab/ui";
+import { CompactFilePath, InfiniteScrollTrigger } from "@homelab/ui";
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ChatDiffLines } from "./ChatDiffLines";
 import { readUnifiedDiff } from "./unifiedDiff";
@@ -19,6 +19,7 @@ export function ChatDiffPreview({
     const [selected, setSelected] = useState<number | null>(0);
     const [limit, setLimit] = useState(180);
     const [visible, setVisible] = useState(32);
+    const lineViewport = useRef<HTMLElement>(null);
     return (
         <div className="space-y-2">
             {truncated && (
@@ -57,33 +58,30 @@ export function ChatDiffPreview({
                     </button>
                     {selected === index && (
                         <section
+                            ref={lineViewport}
                             className="max-h-[50dvh] overflow-auto"
                             aria-label={`Diff for ${file.path}`}
                         >
                             <ChatDiffLines file={file} limit={limit} />
-                            {file.lines.length > limit && (
-                                <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    className="m-2"
-                                    onClick={() => setLimit((n) => n + 180)}
-                                >
-                                    Show more lines
-                                </Button>
-                            )}
+                            <InfiniteScrollTrigger
+                                rootRef={lineViewport}
+                                itemCount={limit}
+                                hasMore={file.lines.length > limit}
+                                loading={false}
+                                onLoadMore={() => setLimit((n) => n + 180)}
+                                loadingLabel="Loading more lines…"
+                            />
                         </section>
                     )}
                 </section>
             ))}
-            {files.length > visible && (
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setVisible((n) => n + 32)}
-                >
-                    Show more files
-                </Button>
-            )}
+            <InfiniteScrollTrigger
+                itemCount={visible}
+                hasMore={files.length > visible}
+                loading={false}
+                onLoadMore={() => setVisible((n) => n + 32)}
+                loadingLabel="Loading more files…"
+            />
         </div>
     );
 }

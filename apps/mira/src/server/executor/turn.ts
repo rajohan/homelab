@@ -4,9 +4,9 @@ import {
     type MiraChatgptStatus,
 } from "@homelab/contracts/miraChatgpt";
 import type { SQL } from "bun";
-import * as v from "valibot";
 
 import { runtimeEnvironment } from "../config/environment";
+import { recordProviderActivity } from "../data/chatActivity";
 import { resolveMiraChatSettings } from "../data/chatSettings";
 import { acknowledgeChatSteering, claimChatSteering } from "../data/chatSteering";
 import { readMiraComputerReadiness } from "../data/computerWait";
@@ -316,43 +316,24 @@ export async function executeMiraTurn(
             );
         }
         const tools = createMiraToolRouter(
-            [
-                ...createMiraTools(
-                    client,
-                    run,
-                    filesDirectory,
-                    agentMail,
-                    moltbook,
-                    hereNow,
-                    daytona,
-                    github,
-                    localCode,
-                    operations,
-                    dashboard
-                ),
-                ...(computerAssistance
-                    ? [
-                          {
-                              name: "mira_live_assistance_finish",
-                              description:
-                                  "End this live computer assistance after your current reply when the operator asks you to stop or their coaching task has ended. This only stops continued work; it does not change local computer consent.",
-                              inputSchema: {
-                                  type: "object",
-                                  properties: {},
-                                  additionalProperties: false,
-                              },
-                              execute: (input: unknown, signal: AbortSignal) => {
-                                  signal.throwIfAborted();
-                                  v.parse(v.strictObject({}), input);
-                                  assistanceFinished = true;
-                                  return Promise.resolve(
-                                      "Live assistance will finish after this reply."
-                                  );
-                              },
-                          },
-                      ]
-                    : []),
-            ]
+            createMiraTools(
+                client,
+                run,
+                filesDirectory,
+                agentMail,
+                moltbook,
+                hereNow,
+                daytona,
+                github,
+                localCode,
+                operations,
+                dashboard,
+                computerAssistance
+                    ? () => {
+                          assistanceFinished = true;
+                      }
+                    : undefined
+            )
                 .map((tool) => {
                     if (!computerAssistance || tool.name !== "mira_computer_observe")
                         return tool;
@@ -540,6 +521,12 @@ export async function executeMiraTurn(
                             signal
                         );
                     },
+                    ...(chatSearch
+                        ? {
+                              onProviderActivity: (turnId, item) =>
+                                  recordProviderActivity(client, run, turnId, item),
+                          }
+                        : {}),
                     onActivity: (next) => {
                         const thinking = next.thinking ?? activity.thinking;
                         activity = {

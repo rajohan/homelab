@@ -24,6 +24,7 @@ import { auditMira, lockMiraProposals, type MiraContext, MiraFailure } from "./c
 import { saveMemory } from "./documents";
 import type { MiraClaim } from "./queue";
 import { addTaskProgress, saveTask } from "./tasks";
+import { requestedToolActivity, toolEvidence } from "./toolEvidence";
 
 /**
  * Validate a model proposal against the fixed set of human-confirmed product writes.
@@ -300,7 +301,7 @@ export function createMiraQuestionTools(run: MiraClaim): MiraToolDefinition[] {
                     .digest("hex");
                 const [saved] = await query<
                     { id: string }[]
-                >`UPDATE mira_tool_receipts SET state='awaiting_approval',proposal=${JSON.stringify(request)}::text::jsonb,input_hash=${hash},message='Waiting for your answer.',finished_at=clock_timestamp() WHERE id=${context.receiptId} AND run_id=${run.id} AND state='running' AND EXISTS(SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
+                >`UPDATE mira_tool_receipts SET state='awaiting_approval',proposal=${JSON.stringify(request)}::text::jsonb,input_hash=${hash},command_record=${JSON.stringify(requestedToolActivity("mira_request_user_input", request))}::text::jsonb,message='Waiting for your answer.',finished_at=clock_timestamp() WHERE id=${context.receiptId} AND run_id=${run.id} AND state='running' AND EXISTS(SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
                 if (!saved)
                     throw new MiraFailure("CONFLICT", "The question lost its run lease.");
                 return {
@@ -410,7 +411,11 @@ export async function answerMiraQuestion(
         await query`DELETE FROM mira_messages WHERE id=${input.id}
             AND conversation_id=${link.conversationId} AND role='assistant'
             AND attachment_ids='[]'::jsonb`;
-        await query`UPDATE mira_tool_receipts SET state='succeeded',message=${answer},proposal=NULL,finished_at=clock_timestamp() WHERE id=${input.id}`;
+        const details = toolEvidence("mira_request_user_input", request, {
+            state: "answered",
+            count: parts.length / 2,
+        });
+        await query`UPDATE mira_tool_receipts SET state='succeeded',message=${answer},command_record=${JSON.stringify(details)}::text::jsonb,proposal=NULL,finished_at=clock_timestamp() WHERE id=${input.id}`;
         await auditMira(query, context, "question.answered", input.id);
         return { state: "answered" };
     });

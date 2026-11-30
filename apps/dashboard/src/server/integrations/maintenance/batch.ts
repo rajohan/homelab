@@ -340,7 +340,7 @@ function stepDetails(step: RestartStep) {
  * @returns Displayable progress without connection details or service identity evidence.
  */
 export function summarizeRestartBatch(
-    { id, steps, phase }: RestartBatch,
+    { id, steps, phase, requested }: RestartBatch,
     messages = new Map<string, string>()
 ) {
     const followUp = steps
@@ -349,6 +349,7 @@ export function summarizeRestartBatch(
     return {
         id,
         phase,
+        requestedAt: new Date(requested).toISOString(),
         total: steps.length,
         completed: steps.filter((s) => s.state === "done").length,
         skipped: steps.filter((s) => s.state === "skipped").length,

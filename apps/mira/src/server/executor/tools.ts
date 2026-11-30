@@ -43,6 +43,8 @@ import {
     saveTask,
     taskProgress,
 } from "../data/tasks";
+import { completedToolActivity } from "../data/toolActivity";
+import { requestedToolActivity, toolEvidence } from "../data/toolEvidence";
 import { readMiraPdf } from "../files/content";
 import { createImprovementTools } from "../improvement/tools";
 import type { AgentMailReadConfiguration } from "../integrations/agentmail/configuration";
@@ -141,6 +143,7 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
  * @param dashboard - Scoped dashboard machine credential, retained only in the executor.
  * @param localCode - Optional Main mapping; the run freezes its target before inference.
  * @param daytona - Nonsecret cloud job mapping; model tools cannot execute or approve.
+ * @param finishAssistance - Ends continued computer assistance for this turn after the current reply.
  * @returns The fixed tool declarations for this conversation and their checked handlers.
  */
 export function createMiraTools(
@@ -154,7 +157,8 @@ export function createMiraTools(
     github?: GitHubBinding | GitHubConfiguration,
     localCode?: LocalCodeBinding,
     operations?: MiraOperationsConfiguration,
-    dashboard?: MiraDashboardConfiguration
+    dashboard?: MiraDashboardConfiguration,
+    finishAssistance?: () => void
 ): RuntimeTool<RuntimeToolResult>[] {
     const context: MiraContext = {
         client,
@@ -176,6 +180,23 @@ export function createMiraTools(
     );
     const definitions: MiraToolDefinition[] = [
         ...hostTools,
+        ...(finishAssistance
+            ? [
+                  {
+                      name: "mira_live_assistance_finish",
+                      automatic: false,
+                      recovery: true,
+                      description:
+                          "End this live computer assistance after your current reply when the operator asks you to stop or their coaching task has ended. This only stops continued work; it does not change local computer consent.",
+                      inputSchema: object({}),
+                      action: (input: unknown) => {
+                          v.parse(v.strictObject({}), input);
+                          finishAssistance();
+                          return Promise.resolve({ state: "finishing_after_reply" });
+                      },
+                  },
+              ]
+            : []),
         ...createMiraDashboardTools(
             run,
             dashboard,
@@ -269,6 +290,7 @@ export function createMiraTools(
                               truncated: false,
                           };
                 return {
+                    name: file.metadata.name,
                     text: document.text.slice(parsed.offset, parsed.offset + 48_000),
                     nextOffset:
                         document.text.length > parsed.offset + 48_000
@@ -536,7 +558,7 @@ export function createMiraTools(
             name: "mira_dashboard_state",
             readOnly: true,
             description: operationalRead
-                ? "Read stored host states, backup health and last success per task, observed installed Homelab container versions, active incidents and recent jobs. Use the source timestamps and stale flags. A successful backup is not a restore test."
+                ? "Read stored host states, current host and service restart requirements, backup health and last success per task, installed Homelab container versions, active incidents and recent jobs. Check hostRestartChecks before reporting outstanding maintenance. Use the source timestamps and stale flags. A successful backup is not a restore test."
                 : "Read recorded incidents, recent infrastructure job outcomes and snapshot timestamps.",
             inputSchema: object({}),
             automatic: true,
@@ -739,6 +761,7 @@ export function createMiraTools(
                     ...(call.reviewer ? { childThreadId: call.threadId } : {}),
                 };
                 let actionCompleted = false;
+                const manualActivity = run.manual && !run.automationId;
                 try {
                     const invoke = async (query?: TransactionSQL) => {
                         signal.throwIfAborted();
@@ -774,9 +797,14 @@ export function createMiraTools(
                             const fingerprint = new Bun.CryptoHasher("sha256")
                                 .update(JSON.stringify(proposal))
                                 .digest("hex");
+                            const proposedActivity = manualActivity
+                                ? JSON.stringify(
+                                      requestedToolActivity(definition.name, input)
+                                  )
+                                : null;
                             const saved = await connection<
                                 { id: string }[]
-                            >`UPDATE mira_tool_receipts SET state='awaiting_approval',proposal=${JSON.stringify(proposal)}::text::jsonb,input_hash=${fingerprint},message='Review the exact proposed fields before approving.',finished_at=now() WHERE id=${receipt} AND state='running' AND EXISTS (SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
+                            >`UPDATE mira_tool_receipts SET state='awaiting_approval',proposal=${JSON.stringify(proposal)}::text::jsonb,input_hash=${fingerprint},command_record=${proposedActivity}::text::jsonb,message='Review the exact proposed fields before approving.',finished_at=now() WHERE id=${receipt} AND state='running' AND EXISTS (SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
                             if (!saved[0])
                                 throw new MiraFailure(
                                     "CONFLICT",
@@ -804,12 +832,17 @@ export function createMiraTools(
                             ? (result as RuntimeToolResult)
                             : JSON.stringify({ ok: true, result });
                         if (structuredOutput) runtimeContentItems(output);
-                        if (finalize) await finalize(scoped, signal);
+                        const detail = manualActivity
+                            ? JSON.stringify(
+                                  completedToolActivity(definition.name, input, result)
+                              )
+                            : null;
+                        if (finalize) await finalize(scoped, signal, detail);
                         else {
                             const connection = query ?? client;
                             const saved = await connection<
                                 { id: string }[]
-                            >`UPDATE mira_tool_receipts SET state='succeeded', finished_at=now() WHERE id=${receipt} AND state='running' AND EXISTS (SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
+                            >`UPDATE mira_tool_receipts SET state='succeeded', finished_at=now(), command_record=COALESCE(command_record,${detail}::text::jsonb) WHERE id=${receipt} AND state='running' AND EXISTS (SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
                             if (!saved[0])
                                 throw new MiraFailure(
                                     "CONFLICT",
@@ -860,7 +893,13 @@ export function createMiraTools(
                     else if (known)
                         message = "The tool input was invalid; no change was committed.";
                     try {
-                        await client`UPDATE mira_tool_receipts SET state=${known ? "failed" : "unknown"}, message=${message}, finished_at=now() WHERE id=${receipt} AND state='running'`;
+                        const state = known ? "failed" : "unknown";
+                        const detail = manualActivity
+                            ? JSON.stringify(
+                                  toolEvidence(definition.name, input, { state })
+                              )
+                            : null;
+                        await client`UPDATE mira_tool_receipts SET state=${state}, message=${message}, command_record=COALESCE(command_record,${detail}::text::jsonb),finished_at=now() WHERE id=${receipt} AND state='running'`;
                     } catch {
                         outcomeUncertain = !readOnly;
                         uncertain ||= outcomeUncertain;

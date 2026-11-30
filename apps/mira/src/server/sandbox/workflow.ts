@@ -27,6 +27,7 @@ const git = (...args: string[]) => [
 
 interface Step {
     name: string;
+    argv: string[];
     exitCode: number;
     timedOut: boolean;
     truncated: boolean;
@@ -122,13 +123,14 @@ export async function executeDaytonaChecks(
         });
         steps.push({
             name,
+            argv,
             exitCode: result.exitCode,
             timedOut: result.timedOut,
             truncated: result.truncated,
             milliseconds: Date.now() - started,
         });
         append(
-            `\n--- ${name} (exit ${result.exitCode}) ---\n${result.stdout}${result.stderr}`
+            `\n--- ${name} (exit ${result.exitCode}) ---\n$ ${argv.map((arg) => Bun.$.escape(arg)).join(" ")}\n${result.stdout}${result.stderr}`
         );
         if (required && (result.exitCode !== 0 || result.timedOut))
             throw new Error(`Failed: ${name}`);

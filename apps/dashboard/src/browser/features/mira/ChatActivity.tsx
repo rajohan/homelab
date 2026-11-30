@@ -1,4 +1,5 @@
 import type { MiraRun } from "@homelab/contracts/mira";
+import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import { type InfiniteScrollContinuation, MarkdownText } from "@homelab/ui";
 import { Activity, Brain, LoaderCircle } from "lucide-react";
 
@@ -6,8 +7,8 @@ import type { api } from "../../api/client";
 import { ActivityFeed } from "./ActivityFeed";
 import { ChatActivityDisclosure } from "./ChatActivityDisclosure";
 import { ChatActivityRow } from "./ChatActivityRow";
+import { chatActivityRowHover } from "./chatActivityStyles";
 import type { ChatDisplaySettings } from "./chatDisplay";
-import { toolLabel } from "./toolLabel";
 
 const phases = {
     thinking: "Thinking…",
@@ -105,7 +106,9 @@ export function ChatActivity({
                                                 row.kind === "note" &&
                                                 row.message === liveNote
                                         ) && (
-                                            <li className="flex gap-2 py-1">
+                                            <li
+                                                className={`${chatActivityRowHover} flex gap-2 px-1 py-0.5`}
+                                            >
                                                 <Brain
                                                     size={14}
                                                     aria-hidden="true"

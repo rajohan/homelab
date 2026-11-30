@@ -1,3 +1,4 @@
+import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import {
     ActionGroup,
     Badge,
@@ -17,7 +18,6 @@ import type { ReactNode } from "react";
 import { api } from "../../api/client";
 import { MiraRunFollowup } from "./MiraRunFollowup";
 import { miraStatusTone } from "./statusTone";
-import { toolLabel } from "./toolLabel";
 
 /**
  * Inspect durable tool outcomes for the selected run, including old uncertain effects.
