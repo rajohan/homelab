@@ -101,9 +101,12 @@ export function createMiraOperationsTools(
             await client`UPDATE mira_tool_receipts t SET command_record=${JSON.stringify(record)}::text::jsonb
                 FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
                 WHERE t.id=${receiptId} AND t.run_id=r.id AND t.state='running' AND r.id=${run.id} AND r.owner=${run.owner}
+                AND (${result.exitCode !== null} OR t.command_record IS NULL)
                 AND r.manual AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested
                 AND r.lease_token=${run.leaseToken} AND r.lease_expires_at>clock_timestamp()
-                AND r.approval_revoked_at IS NOT DISTINCT FROM ${startedEpoch}::timestamptz AND c.deleted_at IS NULL`;
+                AND r.approval_revoked_at IS NOT DISTINCT FROM ${startedEpoch}::timestamptz AND c.deleted_at IS NULL`.catch(
+                () => process.emitWarning("Unable to record host command activity.")
+            );
         };
         let checking = false;
         let check: Promise<unknown> = Promise.resolve();
