@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/rajohan/homelab/compare/v0.36.0...v0.36.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **mira:** show tool results, streamline chat files and report current restart needs ([#331](https://github.com/rajohan/homelab/issues/331)) ([49bfa12](https://github.com/rajohan/homelab/commit/49bfa12f0038d2d1bfb90af9a29fde664092921f))
+
 ## [0.36.0](https://github.com/rajohan/homelab/compare/v0.35.0...v0.36.0) (2026-11-30)
 
 
