@@ -14,15 +14,29 @@ import { auditMira, type MiraContext, MiraFailure } from "./context";
  * @param owner - Authenticated account for the run and conversation.
  * @param runId - Exact run selected through the browser grant.
  * @param fileId - Attachment whose readiness and ownership the caller has checked in this transaction.
+ * @param conversationId - The owning chat when an operator adds a file between runs.
  * @returns Completion once the attachment is linked, including an identical retry.
  */
 export async function linkBrowserAttachment(
     query: TransactionSQL,
     owner: string,
-    runId: string,
-    fileId: string
+    runId: string | null,
+    fileId: string,
+    conversationId?: string
 ) {
     const ids = JSON.stringify([fileId]);
+    if (!runId && conversationId) {
+        const [chat] = await query<
+            { id: string }[]
+        >`SELECT id FROM mira_conversations WHERE id=${conversationId} AND owner=${owner} AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE`;
+        if (!chat)
+            throw new MiraFailure("NOT_FOUND", "This conversation is unavailable.");
+        await query`INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids)
+            SELECT ${Bun.randomUUIDv7()},${conversationId},'user','','completed',${ids}::text::jsonb
+            WHERE NOT EXISTS(SELECT 1 FROM mira_messages WHERE conversation_id=${conversationId} AND attachment_ids @> ${ids}::text::jsonb)`;
+        await query`UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE id=${conversationId}`;
+        return;
+    }
     const linked = await query<{ id: string }[]>`
         UPDATE mira_messages m SET attachment_ids=CASE WHEN attachment_ids @> ${ids}::text::jsonb
             THEN attachment_ids ELSE attachment_ids||${ids}::text::jsonb END
@@ -82,7 +96,13 @@ export async function attachMiraBrowserFile(
                 "BAD_REQUEST",
                 "The file name or size cannot be used in the browser."
             );
-        await linkBrowserAttachment(query, context.owner, access.runId, file.id);
+        await linkBrowserAttachment(
+            query,
+            context.owner,
+            access.retained ? null : access.runId,
+            file.id,
+            access.conversationId
+        );
         await auditMira(query, context, "browser.file_attached", file.id);
         return file;
     });

@@ -1,11 +1,4 @@
-import {
-    Button,
-    ConfirmDialog,
-    ErrorNotice,
-    FormField,
-    MarkdownField,
-    Switch,
-} from "@homelab/ui";
+import { Button, ConfirmDialog, ErrorNotice, MarkdownField, Switch } from "@homelab/ui";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -98,18 +91,14 @@ export function TaskRunDialog({
                 disabled={submitted}
                 inherit
             />
-            <FormField
+            <MarkdownField
                 label="Additional instructions"
                 description="Optional scope or priority for this run."
-            >
-                <MarkdownField
-                    label="Additional instructions"
-                    value={instructions}
-                    onChange={setInstructions}
-                    maxLength={4000}
-                    disabled={submitted}
-                />
-            </FormField>
+                value={instructions}
+                onChange={setInstructions}
+                maxLength={4000}
+                disabled={submitted}
+            />
         </ConfirmDialog>
     );
 }

@@ -12,17 +12,15 @@ parent, child = socket.socketpair()
 display, authority = ":99", "/tmp/mira-browser.xauth"
 arguments = [
     "/usr/bin/x11vnc", "-inetd", "-display", display,
-    "-auth", authority, "-quiet", "-nosel", "-noremote", "-xkb",
+    "-auth", authority, "-quiet", "-nosel", "-noremote", "-xkb", "-xrandr", "resize",
 ]
 if sys.argv[1] == "view":
     arguments.extend(["-viewonly", "-nocursor"])
 elif sys.argv[1] == "input":
     # -nofb disables XFixes cursor shapes. Black out the complete Xvfb screen so
     # this channel sends the real cursor to noVNC without streaming the page twice.
-    width, height = map(int, subprocess.check_output(
-        ["/usr/bin/xdotool", "getdisplaygeometry"], timeout=3,
-        env={**os.environ, "DISPLAY": display, "XAUTHORITY": authority}
-    ).split())
+    # Cover also the newly exposed pixels when the shared screen grows.
+    width, height = 2560, 2160
     # This private display starts Openbox directly and never runs a login greeter.
     arguments.extend(["-blackout", f"{width}x{height}+0+0", "-cursor", "most",
                       "-env", "X11VNC_AVOID_WINDOWS=never"])

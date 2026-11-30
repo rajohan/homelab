@@ -8,6 +8,11 @@ import {
     type MiraRunResolution,
     type MiraSchedule,
 } from "@homelab/contracts/mira";
+import type { MiraChatFileChange } from "@homelab/contracts/miraChatChanges";
+import type {
+    MiraChatCommand,
+    MiraChatCommandOutput,
+} from "@homelab/contracts/miraChatCommand";
 import type { MiraChatgptStatus } from "@homelab/contracts/miraChatgpt";
 import type { MiraCodeContent, MiraCodePublication } from "@homelab/contracts/miraCode";
 import type { MiraDaytonaContent } from "@homelab/contracts/miraDaytona";
@@ -306,7 +311,6 @@ export const miraRuns = pgTable(
         requestHash: text("request_hash").notNull(),
         approvalRevokedAt: time("approval_revoked_at"),
         sourceComputer: text("source_computer"),
-        browserResume: jsonb("browser_resume").$type<{ id: string; epoch: string }>(),
         reviewedRunId: uuid("reviewed_run_id").references((): AnyPgColumn => miraRuns.id),
         followupResolution: jsonb("followup_resolution").$type<MiraRunResolution>(),
         taskChangeId: uuid("task_change_id"),
@@ -438,6 +442,8 @@ export const miraAttachments = pgTable(
         bytes: integer().notNull(),
         sha256: text().notNull(),
         readyAt: time("ready_at"),
+        workRunId: uuid("work_run_id"),
+        workJobId: uuid("work_job_id"),
         purgedAt: time("purged_at"),
         purgeRetryAt: time("purge_retry_at"),
         deletedAt: time("deleted_at"),
@@ -445,6 +451,11 @@ export const miraAttachments = pgTable(
     },
     (t) => [
         index("mira_attachments_owner").on(t.owner, t.id),
+        index("mira_work_file_expiry")
+            .on(t.createdAt, t.id)
+            .where(
+                sql`(${t.workRunId} IS NOT NULL OR ${t.workJobId} IS NOT NULL) AND ${t.deletedAt} IS NULL`
+            ),
         check("mira_attachments_size", sql`${t.bytes} between 1 and 26214400`),
     ]
 );
@@ -457,6 +468,10 @@ export const miraToolReceipts = pgTable(
             .references(() => miraRuns.id),
         callId: text("call_id").notNull(),
         tool: text().notNull(),
+        fileChange: jsonb("file_change").$type<MiraChatFileChange>(),
+        commandRecord: jsonb("command_record").$type<
+            MiraChatCommand & MiraChatCommandOutput
+        >(),
         readOnly: boolean("read_only").notNull().default(false),
         inputHash: text("input_hash").notNull(),
         proposal: jsonb().$type<Record<string, unknown>>(),
@@ -789,6 +804,9 @@ export const miraDaytonaJobs = pgTable(
     {
         id: uuid().primaryKey(),
         owner: text().notNull(),
+        sourceReceiptId: uuid("source_receipt_id").references(() => miraToolReceipts.id, {
+            onDelete: "set null",
+        }),
         conversationId: uuid("conversation_id").references(() => miraConversations.id),
         taskId: uuid("task_id").references(() => miraTasks.id),
         binding: jsonb().$type<CodeJobBinding>().notNull(),
@@ -1164,17 +1182,31 @@ export const miraBrowserProfiles = pgTable(
     ]
 );
 
+export const miraBrowserWorkspaces = pgTable(
+    "mira_browser_workspaces",
+    {
+        conversationId: uuid("conversation_id")
+            .notNull()
+            .references(() => miraConversations.id),
+        hostBinding: text("host_binding").notNull(),
+        tabs: jsonb().notNull().$type<{ urls: (string | null)[]; selected: number }>(),
+    },
+    (t) => [primaryKey({ columns: [t.conversationId, t.hostBinding] })]
+);
+
 export const miraBrowserAccess = pgTable(
     "mira_browser_access",
     {
         id: uuid().primaryKey(),
         owner: text().notNull(),
-        runId: uuid("run_id")
+        conversationId: uuid("conversation_id")
             .notNull()
-            .references(() => miraRuns.id),
-        runLease: uuid("run_lease").notNull(),
+            .references(() => miraConversations.id),
+        runId: uuid("run_id").references(() => miraRuns.id),
+        runLease: uuid("run_lease"),
         downloadOrigin: text("download_origin"),
         retained: boolean().notNull().default(false),
+        slept: boolean().notNull().default(false),
         downloadApproval: uuid("download_approval"),
         controls: jsonb().notNull(),
         mode: text().notNull(),

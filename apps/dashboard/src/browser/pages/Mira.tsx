@@ -1,19 +1,17 @@
 import { IconButton, Modal } from "@homelab/ui";
 import { useParams, useSearch } from "@tanstack/react-router";
-import { Brain, Files, History, PanelLeftOpen } from "lucide-react";
+import { History, PanelLeftOpen } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as v from "valibot";
 
 import { ChatConnectionNotice } from "../features/mira/ChatConnectionNotice";
 import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
 import { ChatgptConnection } from "../features/mira/ChatgptConnection";
-import { ChatHeader } from "../features/mira/ChatHeader";
 import { ChatPanel } from "../features/mira/ChatPanel";
 import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
 import { FileLibrary } from "../features/mira/FileLibrary";
 import { MemoryLibrary } from "../features/mira/MemoryLibrary";
-import { ProposedChanges } from "../features/mira/ProposedChanges";
 import { useChatgptConnection } from "../features/mira/useChatgptConnection";
 
 /** Keep chat, its history and the live browser within the dashboard workspace.
@@ -21,6 +19,7 @@ import { useChatgptConnection } from "../features/mira/useChatgptConnection";
  */
 export function Mira() {
     const [choosingConversation, setChoosingConversation] = useState(false);
+    const [launched, setLaunched] = useState<{ chat: string; grant: string }>();
     const [rail, setRail] = useState(true);
     const showHistory = useRef<HTMLButtonElement>(null);
     const hideHistory = useRef<HTMLButtonElement>(null);
@@ -97,6 +96,10 @@ export function Mira() {
                     <ChatPanel
                         key={conversationId}
                         id={conversationId}
+                        initialBrowser={
+                            launched?.chat === conversationId ? launched.grant : undefined
+                        }
+                        onBrowserClose={() => setLaunched(undefined)}
                         renderHistoryControl={renderHistoryControl}
                         connectionControl={connectionControl}
                         connectionNotice={connectionNotice}
@@ -104,29 +107,13 @@ export function Mira() {
                         onLibrary={setLibrary}
                     />
                 ) : (
-                    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-                        <ChatHeader
-                            title="New chat"
-                            historyControl={renderHistoryControl()}
-                        >
-                            {connectionControl}
-                            <IconButton
-                                icon={Brain}
-                                label="Memory"
-                                onClick={() => setLibrary("memory")}
-                            />
-                            <IconButton
-                                icon={Files}
-                                label="Files"
-                                onClick={() => setLibrary("files")}
-                            />
-                        </ChatHeader>
-                        {connectionNotice}
-                        <div className="chat-welcome-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-                            <ChatWelcome />
-                            <ProposedChanges />
-                        </div>
-                    </section>
+                    <ChatWelcome
+                        historyControl={renderHistoryControl()}
+                        connectionControl={connectionControl}
+                        connectionNotice={connectionNotice}
+                        setLibrary={setLibrary}
+                        onBrowser={setLaunched}
+                    />
                 )}
             </div>
             {choosingConversation && (

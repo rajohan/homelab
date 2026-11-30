@@ -1,0 +1,1 @@
+ALTER TABLE "mira_tool_receipts" ADD COLUMN "command_record" jsonb;

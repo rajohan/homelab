@@ -1,3 +1,4 @@
+export { CompactFilePath } from "./components/Inventory/CompactFilePath";
 export { Badge } from "./components/Badge/Badge";
 export { Checkbox } from "./components/Checkbox/Checkbox";
 export { Popover, type PopoverControl } from "./components/Popover/Popover";
@@ -90,6 +91,11 @@ export {
 } from "./components/DropdownMenu/DropdownMenu";
 export { queryRefresh } from "./lib/queryRefresh";
 
+export {
+    markdownCodeTokens,
+    type SyntaxToken,
+} from "./components/Markdown/markdownCodeTokens";
+export { SyntaxTokens } from "./components/Markdown/SyntaxTokens";
 export { SyntaxSource } from "./components/Markdown/SyntaxSource";
 
 export { TextFilePreview } from "./components/Markdown/TextFilePreview";

@@ -101,8 +101,7 @@ export async function saveBrowserDownload(
     const context: MiraContext = {
         client,
         owner: initial.context.owner,
-        actor: initial.context.actor,
-        run: initial.context.run!,
+        actor: `human:${initial.context.owner}`,
     };
     requireSignal(signal);
     return saveMiraFile(
@@ -113,15 +112,16 @@ export async function saveBrowserDownload(
             const current = await bind(query);
             if (
                 current.context.owner !== context.owner ||
-                current.context.run?.id !== context.run!.id
+                current.access.conversationId !== initial.access.conversationId
             )
                 throw new Error("The browser download owner changed.");
             await auditMira(query, context, "file.browser_downloaded", command.id);
             await linkBrowserAttachment(
                 query,
                 context.owner,
-                context.run!.id,
-                command.id
+                current.access.retained ? null : current.access.runId,
+                command.id,
+                current.access.conversationId
             );
             await settle(query, current.accessId);
         }

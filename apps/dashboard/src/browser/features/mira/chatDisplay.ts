@@ -1,14 +1,14 @@
 import * as v from "valibot";
 
-const key = "homelab:mira:chat-display:v2";
+const key = "homelab:mira:chat-display:v3";
 const schema = v.object({
-    showThinking: v.boolean(),
-    showTools: v.boolean(),
+    showActivity: v.boolean(),
+    showFiles: v.boolean(),
 });
 export type ChatDisplaySettings = v.InferOutput<typeof schema>;
 const defaults: ChatDisplaySettings = {
-    showThinking: true,
-    showTools: true,
+    showActivity: true,
+    showFiles: true,
 };
 
 /**
@@ -23,12 +23,17 @@ export function readChatDisplay(): ChatDisplaySettings {
         );
         if (parsed.success) return parsed.output;
         const legacy = v.safeParse(
-            v.object({ showTools: v.boolean() }),
+            v.object({ showThinking: v.boolean(), showTools: v.boolean() }),
             JSON.parse(
-                globalThis.localStorage.getItem("homelab:mira:chat-display:v1") ?? "null"
+                globalThis.localStorage.getItem("homelab:mira:chat-display:v2") ?? "null"
             )
         );
-        return legacy.success ? { ...defaults, ...legacy.output } : defaults;
+        return legacy.success
+            ? {
+                  ...defaults,
+                  showActivity: legacy.output.showThinking || legacy.output.showTools,
+              }
+            : defaults;
     } catch {
         return defaults;
     }

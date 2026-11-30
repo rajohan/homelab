@@ -115,15 +115,13 @@ export function AutomationEditor({
                         onChange={(event) => setTitle(event.target.value)}
                     />
                 </FormField>
-                <FormField label="Instructions">
-                    <MarkdownField
-                        label="Instructions"
-                        required
-                        maxLength={32_000}
-                        value={prompt}
-                        onChange={setPrompt}
-                    />
-                </FormField>
+                <MarkdownField
+                    label="Instructions"
+                    required
+                    maxLength={32_000}
+                    value={prompt}
+                    onChange={setPrompt}
+                />
                 <Fieldset legend="Model">
                     <ModelSettings
                         draft={settings}

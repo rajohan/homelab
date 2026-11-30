@@ -17,6 +17,7 @@ import * as v from "valibot";
 import { boundedRequestBody } from "../http/requestBody";
 import { readBoundedJson } from "../integrations/http/readJson";
 import type { OperationsContext } from "../operations/context";
+import { OperationFailure } from "../operations/errors";
 import { prepareBrowserDisplay } from "./browserDisplay";
 import type {
     BrowserNavigationProof,
@@ -90,11 +91,13 @@ export function desktopBrowserViewerRequest(
                 );
                 if (request.kind !== "preview" && !access.control)
                     throw new Error("Take control to send input.");
-                let proof: BrowserNavigationProof | undefined;
                 if (request.kind === "foreground") {
                     if (!access.desktopConnectionId)
                         throw new Error("The paired PC changed.");
-                    proof = await createProof();
+                    const proof = await createProof();
+                    let windowResult:
+                        | v.InferOutput<typeof desktopBrowserWindowResultSchema>
+                        | undefined;
                     const challenge = await navigation.foreground(
                         {
                             owner,
@@ -120,15 +123,18 @@ export function desktopBrowserViewerRequest(
                                 request,
                                 AbortSignal.timeout(9000)
                             );
-                            v.parse(desktopBrowserWindowResultSchema, result);
+                            windowResult = v.parse(
+                                desktopBrowserWindowResultSchema,
+                                result
+                            );
                             await access.verify();
                         }
                     );
-                    if (challenge)
-                        return Response.json(
-                            { status: "verify", challengeId: challenge },
-                            { status: 202, headers }
-                        );
+                    if (!challenge) return Response.json(windowResult, { headers });
+                    return Response.json(
+                        { status: "verify", challengeId: challenge },
+                        { status: 202, headers }
+                    );
                 }
                 const signal = AbortSignal.any([
                     incoming.signal,
@@ -146,40 +152,16 @@ export function desktopBrowserViewerRequest(
                 await access.verify();
                 signal.throwIfAborted();
                 if (request.kind === "embed") {
-                    const receipt = v.parse(desktopBrowserSurfaceSchema, result);
-                    if (
-                        !request.ticket &&
-                        receipt.presentation === "available" &&
-                        access.control &&
-                        access.desktopConnectionId
-                    )
-                        navigation.bind(
-                            {
-                                owner,
-                                accessId,
-                                epoch,
-                                processId: access.processId,
-                                connectionId: access.desktopConnectionId,
-                            },
-                            await createProof()
-                        );
-                    return Response.json(receipt, { headers });
+                    const surface = v.parse(desktopBrowserSurfaceSchema, result);
+                    if (request.takeover && surface.presentation !== "detached")
+                        navigation.release(owner, accessId, epoch);
+                    return Response.json(surface, { headers });
                 }
-                if (request.kind === "foreground" || request.kind === "devtools") {
-                    const receipt = v.parse(desktopBrowserWindowResultSchema, result);
-                    if (proof && access.desktopConnectionId)
-                        navigation.bind(
-                            {
-                                owner,
-                                accessId,
-                                epoch,
-                                processId: access.processId,
-                                connectionId: access.desktopConnectionId,
-                            },
-                            proof
-                        );
-                    return Response.json(receipt, { headers });
-                }
+                if (request.kind === "devtools")
+                    return Response.json(
+                        v.parse(desktopBrowserWindowResultSchema, result),
+                        { headers }
+                    );
                 if (request.kind === "viewport")
                     return Response.json(
                         v.parse(desktopBrowserViewportResultSchema, result),
@@ -253,7 +235,19 @@ export function desktopBrowserViewerRequest(
                     },
                 });
             },
-            catch: () => new Error("Windows browser request did not complete."),
+            catch: (error) => error,
         })
-    ).catch(() => Response.json({ ok: false }, { status: 409, headers }));
+    ).catch((error: unknown) =>
+        Response.json(
+            { ok: false },
+            {
+                status:
+                    error instanceof OperationFailure &&
+                    error.message === "STEP_UP_REQUIRED"
+                        ? 412
+                        : 409,
+                headers,
+            }
+        )
+    );
 }

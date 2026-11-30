@@ -275,8 +275,21 @@ export async function openPublicBrowser(grant: BrowserGrant, signal: AbortSignal
                 documentOnly: Boolean(chatOrigin),
             };
         };
-        await add(grant.initialUrl);
-        for (const page of initialPages) await page.close();
+        if (grant.restoredTabs) {
+            const restored: string[] = [];
+            for (const url of grant.restoredTabs.urls) {
+                await add(url ?? undefined, true);
+                restored.push(current().id);
+            }
+            for (const page of initialPages) await page.close();
+            await command(
+                { action: "select", tabId: restored[grant.restoredTabs.selected]! },
+                true
+            );
+        } else {
+            await add(grant.initialUrl === "about:blank" ? undefined : grant.initialUrl);
+            for (const page of initialPages) await page.close();
+        }
         return {
             close,
             observe,

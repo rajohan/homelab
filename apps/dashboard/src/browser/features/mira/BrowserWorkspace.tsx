@@ -477,7 +477,8 @@ export function BrowserWorkspace({
                 <BrowserViewportControls
                     key={`viewport:${state.epoch}`}
                     active={responsive}
-                    disabled={!control || Boolean(busy)}
+                    control={control}
+                    disabled={Boolean(busy)}
                     current={tabs.viewport}
                     tabId={tabs.selectedId}
                     accessId={access.id}
@@ -511,7 +512,7 @@ export function BrowserWorkspace({
                 />
             )}
             {actionError && <ErrorNotice error={actionError} />}
-            {state && displayAvailable ? (
+            {state && displayAvailable && (windows || tabs) ? (
                 windows ? (
                     <DesktopBrowserLiveView
                         key={access.id + state.epoch}

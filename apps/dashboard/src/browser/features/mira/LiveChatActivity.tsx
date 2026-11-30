@@ -1,15 +1,19 @@
 import type { MiraRun } from "@homelab/contracts/mira";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { api } from "../../api/client";
 import { ChatActivity } from "./ChatActivity";
 import type { ChatDisplaySettings } from "./chatDisplay";
 
-function useActivity(id: string, kind: "tools" | "notes", active: boolean) {
+function useActivity(id: string, active: boolean, enabled: boolean, open: boolean) {
+    const kind = "timeline";
     const client = useQueryClient();
-    const queryKey = ["operations", "mira", "activity", id, kind];
+    const queryKey = ["operations", "mira", "activity", id, kind, active];
+    const interval = active ? 1000 : 10_000;
     const latest = useQuery({
         queryKey,
+        enabled,
         queryFn: async ({ signal }) => {
             type Page = Awaited<ReturnType<typeof api.mira.activity.query>>;
             const previous = client.getQueryData<Page>(queryKey);
@@ -37,7 +41,7 @@ function useActivity(id: string, kind: "tools" | "notes", active: boolean) {
                 ],
             };
         },
-        refetchInterval: active ? 1000 : 5000,
+        refetchInterval: active || open ? interval : false,
     });
     const history = useInfiniteQuery({
         queryKey: ["operations", "mira", "activity-history", id, kind],
@@ -80,22 +84,35 @@ function useActivity(id: string, kind: "tools" | "notes", active: boolean) {
 export function LiveChatActivity({
     run,
     display,
-}: {
-    readonly run: MiraRun;
-    readonly display: ChatDisplaySettings;
-}) {
-    const active = ["queued", "running"].includes(run.state);
-    const tools = useActivity(run.id, "tools", active);
-    const notes = useActivity(run.id, "notes", active);
+    historicalRunId,
+}:
+    | {
+          readonly run: MiraRun;
+          readonly historicalRunId?: never;
+          readonly display: ChatDisplaySettings;
+      }
+    | {
+          readonly run?: never;
+          readonly historicalRunId: string;
+          readonly display: ChatDisplaySettings;
+      }) {
+    const [open, setOpen] = useState(false);
+    const active = run?.state === "queued" || run?.state === "running";
+    const activity = useActivity(
+        historicalRunId ?? run.id,
+        active,
+        display.showActivity && (!historicalRunId || open),
+        open
+    );
     return (
         <ChatActivity
             run={run}
-            tools={tools.rows}
+            runId={historicalRunId ?? run.id}
+            rows={activity.rows}
             display={display}
-            toolTotal={tools.total}
-            toolContinuation={tools.continuation}
-            notes={notes.rows}
-            noteContinuation={notes.continuation}
+            total={activity.total}
+            continuation={activity.continuation}
+            onOpenChange={setOpen}
         />
     );
 }

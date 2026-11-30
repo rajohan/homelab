@@ -1,5 +1,6 @@
 """Fixed file operations for the development checkout assigned by the parent chat."""
 import fcntl
+import difflib
 import hashlib
 import json
 import os
@@ -50,6 +51,38 @@ def snapshot(directory, name):
         if len(data) > LIMIT or b"\0" in data:
             raise ValueError("File exceeds the limit or contains binary data.")
         return data.decode("utf-8"), hashlib.sha256(data).hexdigest(), info
+
+
+def describe_change(path, before, after, executable=False):
+    def git_lines(text):
+        parts = (text or "").split("\n")
+        return [part + "\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+    old, new = git_lines(before), git_lines(after)
+    change = {"additions": None, "deletions": None, "patch": None}
+    if not old or not new:
+        change.update(additions=len(new), deletions=len(old))
+    if len(old) + len(new) > 4000:
+        return change
+    lines = difflib.unified_diff(old, new, fromfile="/dev/null" if before is None else "a/" + path,
+                                 tofile="/dev/null" if after is None else "b/" + path, n=3)
+    patch = ["diff --git a/" + path + " b/" + path + "\n"]
+    if before is None:
+        patch.append("new file mode 100644\n")
+    elif after is None:
+        patch.append("deleted file mode " + ("100755" if executable else "100644") + "\n")
+    added = deleted = 0
+    for i, line in enumerate(lines):
+        if i >= 2:
+            added += line.startswith("+")
+            deleted += line.startswith("-")
+        patch.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+    text = "".join(patch)
+    # The SSH report is bounded. Keep accurate counts even when the diff is too large.
+    change.update(additions=added, deletions=deleted)
+    if len(json.dumps(text, ensure_ascii=False).encode("utf-8")) <= 24000:
+        change["patch"] = text
+    return change
 
 
 def operate(req):
@@ -109,7 +142,7 @@ def operate(req):
                 if original is None:
                     raise ValueError("File does not exist.")
                 os.unlink(name, dir_fd=directory)
-                return {"sha256": None, "deleted": True}
+                return {"sha256": None, "deleted": True, "change": describe_change(path, text, None, original.st_mode & stat.S_IXUSR)}
             data = replacement.encode("utf-8")
             if len(data) > LIMIT or b"\0" in data:
                 raise ValueError("New content exceeds the limit or contains binary data.")
@@ -135,7 +168,7 @@ def operate(req):
                     os.unlink(temporary, dir_fd=directory)
                 except FileNotFoundError:
                     pass
-            return {"sha256": updated, "changed": True}
+            return {"sha256": updated, "changed": True, "change": describe_change(path, text, replacement)}
         finally:
             os.close(directory)
     finally:

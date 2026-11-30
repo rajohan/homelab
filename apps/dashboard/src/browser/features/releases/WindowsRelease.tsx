@@ -36,6 +36,8 @@ export function WindowsRelease({
                     download && (
                         <a
                             href={download.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className={buttonStyles({ variant: "secondary", size: "sm" })}
                             onClick={(event) => {
                                 if (expiresAt <= Date.now()) {

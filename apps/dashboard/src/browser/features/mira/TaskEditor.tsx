@@ -107,14 +107,12 @@ export function TaskEditor({
                         }
                     />
                 </FormField>
-                <FormField label="Description">
-                    <MarkdownField
-                        label="Description"
-                        value={value.description}
-                        maxLength={32_000}
-                        onChange={(description) => setValue({ ...value, description })}
-                    />
-                </FormField>
+                <MarkdownField
+                    label="Description"
+                    value={value.description}
+                    maxLength={32_000}
+                    onChange={(description) => setValue({ ...value, description })}
+                />
                 <div className="grid gap-4 sm:grid-cols-3">
                     <Fieldset legend="Status">
                         <Select
@@ -174,17 +172,15 @@ export function TaskEditor({
                         }
                     />
                 </FormField>
-                <FormField label="Completion criteria">
-                    <MarkdownField
-                        label="Completion criteria"
-                        value={value.completionCriteria}
-                        maxLength={4000}
-                        onChange={(completionCriteria) =>
-                            setValue({ ...value, completionCriteria })
-                        }
-                        placeholder="What must be true before this task is done?"
-                    />
-                </FormField>
+                <MarkdownField
+                    label="Completion criteria"
+                    value={value.completionCriteria}
+                    maxLength={4000}
+                    onChange={(completionCriteria) =>
+                        setValue({ ...value, completionCriteria })
+                    }
+                    placeholder="What must be true before this task is done?"
+                />
                 <FormField label="Labels, separated by commas">
                     <Input
                         value={labels}

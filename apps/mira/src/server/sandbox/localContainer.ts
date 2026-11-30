@@ -23,6 +23,11 @@ export const localCodeConfigurationSchema = v.strictObject({
     egress: v.optional(browserEgressSchema),
 });
 type Configuration = v.InferOutput<typeof localCodeConfigurationSchema>;
+export const localCheckCommand = [
+    "bun",
+    "--no-env-file",
+    "/opt/homelab/local-check.js",
+] as const;
 
 /**
  * Durable callbacks supplied by the trusted queue owner, never the model or sandbox.
@@ -88,13 +93,7 @@ export function localCodeContainerSpec(configuration: Configuration, owner: stri
         User: "bun",
         WorkingDir: "/tmp",
         Entrypoint: ["/usr/bin/timeout"],
-        Cmd: [
-            "--signal=KILL",
-            "660s",
-            "bun",
-            "--no-env-file",
-            "/opt/homelab/local-check.js",
-        ],
+        Cmd: ["--signal=KILL", "660s", ...localCheckCommand],
         Labels: { [label]: owner },
         OpenStdin: true,
         StdinOnce: true,

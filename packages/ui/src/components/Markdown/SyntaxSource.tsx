@@ -1,4 +1,5 @@
-import { codeHighlightClasses, markdownCodeTokens } from "./markdownCodeTokens";
+import { markdownCodeTokens } from "./markdownCodeTokens";
+import { SyntaxTokens } from "./SyntaxTokens";
 
 /** Render stored source using the Markdown editor's tokenizer, type and palette.
  * @returns An escaped code block, including for unsupported languages.
@@ -13,21 +14,10 @@ export function SyntaxSource({
     return (
         <pre className="markdown-code-lines m-0">
             <code>
-                <span
-                    className={
-                        language.toLowerCase() === "css" ? "language-css" : undefined
-                    }
-                >
-                    {markdownCodeTokens(source, language).map(({ text, kind, offset }) =>
-                        kind ? (
-                            <span key={offset} className={codeHighlightClasses[kind]}>
-                                {text}
-                            </span>
-                        ) : (
-                            text
-                        )
-                    )}
-                </span>
+                <SyntaxTokens
+                    language={language}
+                    tokens={markdownCodeTokens(source, language)}
+                />
             </code>
         </pre>
     );

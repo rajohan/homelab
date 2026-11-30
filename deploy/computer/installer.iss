@@ -55,6 +55,7 @@ Type: files; Name: "{userstartup}\Homelab.lnk"
 var
   StartupShown: Boolean;
   Maintenance: THandle;
+  RollbackVersion: String;
   ExpectedPaths, ExpectedHashes: TArrayOfString;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -155,6 +156,88 @@ begin
 #include "@INVENTORY@"
 end;
 
+function ReleaseName(Name: String): Boolean;
+var Index, Parts, Digits: Integer;
+begin
+  Result := False; Parts := 1; Digits := 0;
+  if (Length(Name) < 5) or (Length(Name) > 32) then Exit;
+  for Index := 1 to Length(Name) do
+    if (Name[Index] >= '0') and (Name[Index] <= '9') then Inc(Digits)
+    else if (Name[Index] = '.') and (Digits > 0) then begin Inc(Parts); Digits := 0; end
+    else Exit;
+  Result := (Parts = 3) and (Digits > 0);
+end;
+
+procedure ReadRollbackVersion;
+var Previous: String;
+begin
+  if RegQueryStringValue(HKCU,
+     'Software\Microsoft\Windows\CurrentVersion\Uninstall\{52017324-6EBD-4BE6-A1EC-833EBDB364F7}_is1',
+     'DisplayVersion', Previous) and (Previous <> '{#Version}') and ReleaseName(Previous)
+  then RollbackVersion := Previous
+  else RollbackVersion := GetPreviousData('RollbackVersion', '');
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'RollbackVersion', RollbackVersion);
+end;
+
+function IsPackageFile(Name: String): Boolean;
+var Index: Integer;
+begin
+  Result := True;
+  for Index := 0 to GetArrayLength(ExpectedPaths) - 1 do
+    if CompareText(Name, ExpectedPaths[Index]) = 0 then Exit;
+  Result := (CompareText(ExtractFileDir(Name), '%SystemDrive%\ProgramData\Microsoft\Windows\Caches') = 0)
+    and (CompareText(ExtractFileExt(Name), '.db') = 0);
+end;
+
+procedure PrunePackage(Directory, Relative: String);
+var Item: TFindRec; Child: String;
+begin
+  CheckLocalPath(Directory);
+  if FindFirst(Directory + '\*', Item) then begin
+    try
+      repeat
+        if (Item.Name <> '.') and (Item.Name <> '..') and
+           ((Item.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) = 0) then begin
+          Child := Directory + '\' + Item.Name;
+          if (Item.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            PrunePackage(Child, Relative + Item.Name + '\')
+          else if IsPackageFile(Relative + Item.Name) then begin
+            CheckLocalPath(Child);
+            if not DeleteFile(Child) then Log('A file in an obsolete Homelab release is still in use.');
+          end;
+        end;
+      until not FindNext(Item);
+    finally FindClose(Item); end;
+  end;
+  RemoveDir(Directory); { Preserves directories with unrecognized or in-use files. }
+end;
+
+procedure PruneVersions;
+var Root, Candidate: String; Item: TFindRec;
+begin
+  { An unidentified previous install might still be the user's rollback. }
+  if not ReleaseName(RollbackVersion) then Exit;
+  Root := ExpandConstant('{app}\versions');
+  CheckLocalPath(Root);
+  if FindFirst(Root + '\*', Item) then begin
+    try
+      repeat
+        if ReleaseName(Item.Name) and (Item.Name <> '{#Version}') and (Item.Name <> RollbackVersion)
+          and ((Item.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0)
+          and ((Item.Attributes and FILE_ATTRIBUTE_REPARSE_POINT) = 0) then begin
+          Candidate := Root + '\' + Item.Name;
+          if FileExists(Candidate + '\mira-computer-desktop.exe') and FileExists(Candidate + '\mira-computer.exe')
+          then PrunePackage(Candidate, '');
+        end;
+      until not FindNext(Item);
+    finally FindClose(Item); end;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
@@ -163,6 +246,7 @@ begin
       ExpandConstant('{localappdata}\Programs\Homelab\MiraComputer')) <> 0 then
       RaiseException('Homelab installs only in the current user''s Programs folder.');
     AcquireMaintenance;
+    ReadRollbackVersion;
     LoadInventory;
     CheckTree(ExpandConstant('{app}'), '', False);
     CheckTree(ExpandConstant('{app}\versions\{#Version}'), '', True);
@@ -193,13 +277,15 @@ var Windows: TWindowsVersion; EngineDir: String; Code: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
   GetWindowsVersionEx(Windows);
-  if Windows.Build >= 22000 then Exit;
-  EngineDir := ExpandConstant('{app}\browser-engines\{#Engine}');
-  CheckLocalPath(EngineDir);
-  if not Exec(ExpandConstant('{sys}\icacls.exe'),
-    '"' + EngineDir + '" /grant *S-1-15-2-1:(OI)(CI)(RX) *S-1-15-2-2:(OI)(CI)(RX)',
-    '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    RaiseException('Could not grant the browser renderer access to its installed engine.');
+  if Windows.Build < 22000 then begin
+    EngineDir := ExpandConstant('{app}\browser-engines\{#Engine}');
+    CheckLocalPath(EngineDir);
+    if not Exec(ExpandConstant('{sys}\icacls.exe'),
+      '"' + EngineDir + '" /grant *S-1-15-2-1:(OI)(CI)(RX) *S-1-15-2-2:(OI)(CI)(RX)',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      RaiseException('Could not grant the browser renderer access to its installed engine.');
+  end;
+  PruneVersions;
 end;
 
 procedure DeinitializeSetup;

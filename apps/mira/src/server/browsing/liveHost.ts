@@ -317,6 +317,19 @@ export async function serveBrowserLive(options: {
     };
     options.signal.addEventListener("abort", stop, { once: true });
     return {
+        currentTabs: (id: string) => {
+            const strip = entries.get(id)?.strip;
+            return strip && performance.now() - strip.readAt < 1500 ? strip.tabs : null;
+        },
+        viewing: (id: string) => {
+            const strip = entries.get(id)?.strip;
+            return Boolean(
+                (strip && performance.now() - strip.requestedAt < 3000) ||
+                [views.get(id), controls.get(id)].some(
+                    (viewer) => viewer?.connected && !viewer.socket.destroyed
+                )
+            );
+        },
         register: (accessId: string, entry: Entry) => {
             entries.set(accessId, entry);
         },

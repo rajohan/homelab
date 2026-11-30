@@ -2,10 +2,11 @@
 import subprocess
 import sys
 
-if len(sys.argv) != 2 or sys.argv[1] not in ("png", "jpg"):
+if len(sys.argv) != 2 or sys.argv[1] not in ("png", "jpg", "jpg-compact"):
     raise SystemExit("Unsupported screenshot format")
 with subprocess.Popen(
-    ["/usr/bin/scrot", "--silent", "--format", sys.argv[1], "--quality", "80", "-"],
+    ["/usr/bin/scrot", "--silent", "--format", "png" if sys.argv[1] == "png" else "jpg",
+     "--quality", "45" if sys.argv[1] == "jpg-compact" else "80", "-"],
     stdout=subprocess.PIPE,
     stderr=subprocess.DEVNULL,
 ) as process:

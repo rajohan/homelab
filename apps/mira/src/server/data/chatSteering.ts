@@ -2,7 +2,6 @@ import type { MiraChatSettings, miraMessageInputSchema } from "@homelab/contract
 import type { SQL, TransactionSQL } from "bun";
 import type * as v from "valibot";
 
-import { lockBrowserOwner, selectedChatBrowserAvailable } from "./browserAccess";
 import { validateMiraModelSelection } from "./chatSettings";
 import { auditMira, type MiraContext, MiraFailure } from "./context";
 import { enqueueTurn, miraMessageHash } from "./conversations";
@@ -30,7 +29,7 @@ export async function sendMiraMessage(
  * @param query - Existing transaction; request locking precedes conversation locking.
  * @param context - Verified human account, never a model-selected actor.
  * @param input - Human text and stable request identity.
- * @param initialSettings - Initial preferences for a new conversation, never applied to an existing one.
+ * @param initialSettings - Preferences submitted with the first message, including for a browser-created draft.
  * @returns The active or newly queued run receiving the reply.
  */
 export async function sendMiraMessageInTransaction(
@@ -53,38 +52,29 @@ export async function sendMiraMessageInTransaction(
             );
         return { id: existing.id };
     }
-    if (input.browser) {
-        if (context.actor !== `human:${context.owner}` || initialSettings || context.run)
-            throw new MiraFailure(
-                "FORBIDDEN",
-                "Only the operator can share tabs with an existing chat."
-            );
-        await lockBrowserOwner(query, context.owner);
-        if (
-            !(await selectedChatBrowserAvailable(
-                query,
-                context.owner,
-                input.conversationId,
-                input.browser
-            ))
-        )
-            throw new MiraFailure(
-                "CONFLICT",
-                "These tabs changed or are busy. Refresh the browser before sharing them."
-            );
-    }
     if (initialSettings) {
         await validateMiraModelSelection(query, initialSettings);
         const [created] = await query<{ id: string }[]>`
             INSERT INTO mira_conversations (id, owner, title, settings)
             VALUES (${input.conversationId}, ${context.owner}, 'New conversation', ${JSON.stringify(initialSettings)}::text::jsonb)
             ON CONFLICT (id) DO NOTHING RETURNING id`;
-        if (!created)
-            throw new MiraFailure(
-                "CONFLICT",
-                "This chat already exists. Open it from history."
-            );
-        await auditMira(query, context, "conversation.created", created.id);
+        if (created) await auditMira(query, context, "conversation.created", created.id);
+        else {
+            // The browser can persist an empty draft before its first message.
+            // Serialize with other admissions before checking for an existing run.
+            await query`SELECT id FROM mira_conversations WHERE id=${input.conversationId} AND owner=${context.owner} FOR UPDATE`;
+            const [draft] = await query<{ id: string }[]>`
+                UPDATE mira_conversations c SET settings=${JSON.stringify(initialSettings)}::text::jsonb
+                WHERE c.id=${input.conversationId} AND c.owner=${context.owner} AND c.deleted_at IS NULL AND c.archived_at IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE conversation_id=c.id)
+                    AND EXISTS(SELECT 1 FROM mira_browser_access WHERE conversation_id=c.id AND owner=c.owner)
+                RETURNING c.id`;
+            if (!draft)
+                throw new MiraFailure(
+                    "CONFLICT",
+                    "This chat already exists. Open it from history."
+                );
+        }
         return enqueueTurn(query, context, input);
     }
     const [chat] = await query<
@@ -134,11 +124,7 @@ export async function sendMiraMessageInTransaction(
             "CONFLICT",
             "Wait for the stopped or automatic run to finish before sending."
         );
-    if (input.browser)
-        throw new MiraFailure(
-            "CONFLICT",
-            "Wait for the current reply before sharing these tabs."
-        );
+
     const [count] = await query<
         { total: number }[]
     >`SELECT count(*)::int AS total FROM mira_chat_inputs WHERE conversation_id=${chat.id} AND state IN ('pending','sending')`;

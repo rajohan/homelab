@@ -167,7 +167,13 @@ export function createMiraTools(
         report ||
         (run.manual && !run.automationId && !run.calendarEventId && !run.taskAssessment);
     let uncertain = false;
-    const hostTools = createMiraOperationsTools(client, run, operations);
+    const hostTools = createMiraOperationsTools(
+        client,
+        run,
+        operations,
+        undefined,
+        filesDirectory
+    );
     const definitions: MiraToolDefinition[] = [
         ...hostTools,
         ...createMiraDashboardTools(

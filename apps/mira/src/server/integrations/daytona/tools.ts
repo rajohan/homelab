@@ -7,11 +7,11 @@ import { idSchema } from "@homelab/contracts/operations";
 import type { SQL } from "bun";
 import * as v from "valibot";
 
-import { type MiraContext, MiraFailure } from "../../data/context";
+import { MiraFailure } from "../../data/context";
 import { listMiraDaytona, readMiraDaytona, saveMiraDaytona } from "../../data/daytona";
 import type { MiraClaim } from "../../data/queue";
 import { isMiraReportRun } from "../../data/reportAccess";
-import type { RuntimeTool } from "../../runtime/protocol";
+import type { MiraToolDefinition } from "../../executor/toolDefinition";
 import type { CodeJobBinding } from "../../sandbox/localBinding";
 import {
     daytonaCheckContent,
@@ -20,16 +20,6 @@ import {
     daytonaSourceContent,
     daytonaSourceSchema,
 } from "../../sandbox/profile";
-
-type DaytonaTool = Omit<RuntimeTool, "execute"> & {
-    automatic: boolean;
-    transactional?: boolean;
-    action: (
-        input: unknown,
-        signal: AbortSignal,
-        context?: MiraContext
-    ) => Promise<unknown>;
-};
 
 /**
  * Expose recorded code proposals and owned results without granting model execution or spending authority.
@@ -42,14 +32,14 @@ export function createDaytonaTools(
     client: SQL,
     run: MiraClaim,
     configuration?: CodeJobBinding
-): DaytonaTool[] {
+): MiraToolDefinition[] {
     const context = { client, owner: run.owner, actor: "mira" };
     const target = run.executionTarget ?? "daytona";
     const inputFile = v.strictObject({
         id: idSchema,
         name: v.pipe(v.string(), v.maxLength(160)),
     });
-    const tools: DaytonaTool[] = [
+    const tools: MiraToolDefinition[] = [
         {
             name: "mira_code_executions",
             automatic: true,
@@ -207,7 +197,8 @@ export function createDaytonaTools(
                             outputs: parsed.outputs,
                         },
                     },
-                    configuration
+                    configuration,
+                    owned.receiptId
                 );
             },
         },

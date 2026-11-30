@@ -9,7 +9,6 @@ import {
     DetailSection,
     ErrorNotice,
     formatDateTime,
-    FormField,
     InfiniteScrollTrigger,
     Markdown,
     MarkdownField,
@@ -273,16 +272,15 @@ export function TaskDetail({
                             if (canAddProgress) add.mutate(undefined);
                         }}
                     >
-                        <FormField label="Add progress">
-                            <MarkdownField
-                                label="Add progress"
-                                value={progress}
-                                maxLength={miraProgressMaxLength}
-                                required
-                                disabled={add.isPending}
-                                onChange={setProgress}
-                            />
-                        </FormField>
+                        <MarkdownField
+                            label="Add progress"
+                            hideLabel
+                            value={progress}
+                            maxLength={miraProgressMaxLength}
+                            required
+                            disabled={add.isPending}
+                            onChange={setProgress}
+                        />
                         {add.error && <ErrorNotice error={add.error} />}
                         <ActionGroup stretch={false}>
                             <Button

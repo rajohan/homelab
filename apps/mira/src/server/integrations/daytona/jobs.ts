@@ -2,6 +2,7 @@ import type { MiraDaytonaContent } from "@homelab/contracts/miraDaytona";
 import type { SQL } from "bun";
 
 import { miraActionApproval } from "../../data/approvalPolicy";
+import { chatCommandRecord, recordCodeJobCommand } from "../../data/chatCommands";
 import {
     MiraFailure,
     type MiraQuery,
@@ -394,8 +395,34 @@ export async function dispatchMiraDaytona(
                 signal.throwIfAborted();
                 await client`UPDATE mira_daytona_jobs SET message=${logWarning} WHERE id=${job.id} AND lease_token=${job.token}`;
             }
-            if (observed.state === "completed")
-                await client`UPDATE mira_daytona_jobs SET exit_code=${observed.exitCode},outcome=CASE WHEN cancel_requested THEN 'cancelled' ELSE ${observed.exitCode === 0 ? "completed" : "failed"} END,phase='collecting',version=version+1,updated_at=now() WHERE id=${job.id} AND lease_token=${job.token} AND lease_expires_at>clock_timestamp()`;
+            if (observed.state === "completed") {
+                await client.begin(async (query) => {
+                    const [logs] = await query<
+                        {
+                            stdout: string;
+                            stderr: string;
+                            output: string;
+                            partial: boolean;
+                        }[]
+                    >`UPDATE mira_daytona_jobs SET exit_code=${observed.exitCode},outcome=CASE WHEN cancel_requested THEN 'cancelled' ELSE ${observed.exitCode === 0 ? "completed" : "failed"} END,phase='collecting',version=version+1,updated_at=now() WHERE id=${job.id} AND lease_token=${job.token} AND lease_expires_at>clock_timestamp() RETURNING stdout,stderr,output,coalesce(message=${logWarning},false) AS partial`;
+                    if (logs)
+                        await recordCodeJobCommand(
+                            query,
+                            job,
+                            chatCommandRecord(
+                                "daytona",
+                                platform?.fixed ? command : job.content.command,
+                                {
+                                    exitCode: observed.exitCode,
+                                    stdout: logs.stdout,
+                                    stderr: logs.stderr,
+                                    log: logs.stdout || logs.stderr ? "" : logs.output,
+                                    truncated: logs.partial,
+                                }
+                            )
+                        );
+                });
+            }
             return true;
         }
         if (job.phase === "collecting") {
@@ -415,7 +442,7 @@ export async function dispatchMiraDaytona(
             await saveMiraFile(
                 context,
                 filesDirectory,
-                { id, name, bytes },
+                { id, name, bytes, work: { jobId: job.id } },
                 async (query) => {
                     await guard(query, job, configuration);
                     await query`UPDATE mira_daytona_jobs SET files=CASE WHEN files @> ${JSON.stringify([{ name, id }])}::text::jsonb THEN files ELSE files || ${JSON.stringify([{ name, id }])}::text::jsonb END,version=version+1,updated_at=now() WHERE id=${job.id} AND lease_token=${job.token} AND phase='collecting'`;

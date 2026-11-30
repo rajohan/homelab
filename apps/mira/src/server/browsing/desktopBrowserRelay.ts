@@ -1,8 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import type {
-    DesktopBrowserDispatch,
-    DesktopBrowserPoll,
+import {
+    type DesktopBrowserDispatch,
+    type DesktopBrowserPoll,
+    desktopBrowserProtocol,
 } from "@homelab/contracts/miraDesktopBrowserDevice";
 import * as v from "valibot";
 
@@ -291,7 +292,10 @@ export class DesktopBrowserRelay {
         )
             throw unavailable();
         device.seen = performance.now();
+        // Previous companions can still finish a close handshake while they await an app update.
+        if (poll.protocol !== desktopBrowserProtocol) device.session?.retire();
         device.ready =
+            poll.protocol === desktopBrowserProtocol &&
             poll.ready &&
             (poll.sessionId === null || device.session?.accessId === poll.sessionId);
         if (!device.session && (poll.sessionId || poll.reply)) return { kind: "close" };
