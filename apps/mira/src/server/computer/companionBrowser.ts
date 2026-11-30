@@ -72,13 +72,15 @@ export async function runDesktopBrowserDevice(
         if (session) await session.worker.close();
         session = undefined;
         reply = undefined;
-        nextProbe = 0;
         profileCheck = 0;
-        lastProfiles = "";
     };
     try {
         while (!signal.aborted) {
-            if (session?.worker.signal.aborted) await close();
+            if (session?.worker.signal.aborted) {
+                ready = false;
+                nextProbe = 0;
+                await close();
+            }
             if (!session && performance.now() >= nextProbe) {
                 try {
                     await run(command, ["--available"], {
@@ -92,7 +94,9 @@ export async function runDesktopBrowserDevice(
                 } catch {
                     ready = false;
                 }
-                nextProbe = performance.now() + 15_000;
+                // The installation is immutable during a connection. Every real worker also
+                // checks the interactive desktop before opening a browser or accepting work.
+                nextProbe = ready ? Infinity : performance.now() + 15_000;
             }
             signal.throwIfAborted();
             try {
@@ -156,6 +160,8 @@ export async function runDesktopBrowserDevice(
                 if (!session) {
                     if (work.body.method !== "initialize")
                         throw new Error("Browser session is unavailable.");
+                    ready = false;
+                    nextProbe = performance.now() + 15_000;
                     const worker = new RpcProcess({
                         command,
                         args: [],
@@ -201,6 +207,10 @@ export async function runDesktopBrowserDevice(
                         work.body.method,
                         work.body.params
                     );
+                    if (work.body.method === "initialize") {
+                        ready = true;
+                        nextProbe = Infinity;
+                    }
                     reply = { id: work.id, ok: true, result };
                 } catch {
                     reply = { id: work.id, ok: false };

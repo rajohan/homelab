@@ -135,6 +135,10 @@
     color: #f8f8f2;
     tab-size: 4;
 }
+.markdown-code-lines.markdown-patch {
+    padding: 0;
+    overflow: visible;
+}
 .markdown-content :is(.markdown-checklist, .contains-task-list) {
     list-style: none;
     padding-inline-start: 0;

@@ -1,6 +1,5 @@
 import {
     type BrowserViewport,
-    serverBrowserProjection,
     serverBrowserScreen,
 } from "@homelab/contracts/miraBrowserViewport";
 import { Button } from "@homelab/ui";
@@ -43,7 +42,7 @@ export function BrowserLiveView({
         control ? clipboard : null,
         onControlsChange
     );
-    const frame = serverBrowserProjection(viewport ?? { mode: "auto" });
+    const frame = !viewport || viewport.mode === "auto" ? serverBrowserScreen : viewport;
     useEffect(() => {
         const target = container.current;
         if (!target) return;
@@ -146,17 +145,12 @@ export function BrowserLiveView({
                         aspectRatio: `${frame.width} / ${frame.height}`,
                     }}
                 >
-                    <div
-                        className="absolute top-0 left-0 grid aspect-8/5"
-                        style={{
-                            width: `${(100 * serverBrowserScreen.width) / frame.width}%`,
-                        }}
-                    >
+                    <div className="absolute inset-0 grid grid-cols-1 grid-rows-1">
                         <div
                             ref={container}
                             aria-label="Remote Chromium window"
                             inert={control}
-                            className="pointer-events-none col-start-1 row-start-1 aspect-8/5 w-full overflow-hidden"
+                            className="pointer-events-none col-start-1 row-start-1 size-full overflow-hidden"
                         />
                         {control && state === "connected" && (
                             <BrowserInputLayer

@@ -29,14 +29,12 @@ export function RecallSettings({
                 <>
                     <Switch
                         label="Use saved memory"
-                        description="Automatically remember useful preferences, decisions and ongoing work. Keep them current and remove obsolete notes. You can edit and delete entries in Memory."
                         checked={settings.useMemory !== false}
                         disabled={disabled}
                         onChange={(useMemory) => onChange({ ...settings, useMemory })}
                     />
                     <Switch
                         label="Use conversation history"
-                        description="Find relevant earlier conversations and allow this conversation to be found by them. Archived, deleted and excluded conversations stay out of searches."
                         checked={settings.useHistory !== false}
                         disabled={disabled}
                         onChange={(useHistory) => onChange({ ...settings, useHistory })}

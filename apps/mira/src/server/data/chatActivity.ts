@@ -1,3 +1,8 @@
+import type {
+    MiraChatCommand,
+    MiraChatCommandOutput,
+} from "@homelab/contracts/miraChatCommand";
+
 import type { MiraContext } from "./context";
 import { MiraFailure } from "./context";
 
@@ -8,30 +13,64 @@ import { MiraFailure } from "./context";
  */
 export async function readChatActivity(
     context: MiraContext,
-    input: { id: string; kind: "tools" | "notes"; before?: string | undefined }
+    input: {
+        id: string;
+        kind: "tools" | "notes" | "timeline";
+        before?: string | undefined;
+    }
 ) {
     const [run] = await context.client<
         { id: string }[]
     >`SELECT r.id FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id WHERE r.id=${input.id} AND r.owner=${context.owner} AND c.owner=${context.owner} AND c.deleted_at IS NULL`;
     if (!run) throw new MiraFailure("NOT_FOUND", "Run not found.");
-    const table =
-        input.kind === "tools"
-            ? context.client`mira_tool_receipts`
-            : context.client`mira_work_notes`;
-    const fields =
-        input.kind === "tools"
-            ? context.client`tool,state,message`
-            : context.client`'Work note'::text AS tool,'succeeded'::text AS state,content AS message`;
+    const sql = context.client;
+    const tools = sql`SELECT id,'tool' AS kind,tool,state,message,created_at,
+        file_change->>'path' AS "filePath", command_record - ARRAY['stdout','stderr','log'] AS command
+        FROM mira_tool_receipts WHERE run_id=${input.id}`;
+    const notes = sql`SELECT id,'note' AS kind,'Work note' AS tool,'succeeded' AS state,content AS message,created_at,
+        NULL::text AS "filePath",NULL::jsonb AS command FROM mira_work_notes WHERE run_id=${input.id}`;
+    const events = { tools, notes, timeline: sql`${tools} UNION ALL ${notes}` }[
+        input.kind
+    ];
     const rows = await context.client<
-        { id: string; tool: string; state: string; message: string | null }[]
-    >`SELECT id,${fields} FROM ${table} WHERE run_id=${input.id} AND (${input.before ?? null}::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM ${table} WHERE id=${input.before ?? null}::uuid AND run_id=${input.id})) ORDER BY created_at DESC,id DESC LIMIT 31`;
+        {
+            id: string;
+            kind: "tool" | "note";
+            tool: string;
+            state: string;
+            message: string | null;
+            filePath: string | null;
+            command: MiraChatCommand | null;
+            createdAt: string;
+        }[]
+    >`WITH events AS NOT MATERIALIZED (${events}) SELECT id,kind,tool,state,message,"filePath",command,created_at::text AS "createdAt" FROM events WHERE (${input.before ?? null}::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM events WHERE id=${input.before ?? null}::uuid)) ORDER BY created_at DESC,id DESC LIMIT 31`;
     const [count] = await context.client<
         { total: number }[]
-    >`SELECT count(*)::int AS total FROM ${table} WHERE run_id=${input.id}`;
+    >`SELECT count(*)::int AS total FROM (${events}) e`;
     const page = rows.slice(0, 30);
     return {
         rows: page.toReversed(),
         total: count?.total ?? 0,
         nextCursor: rows.length > 30 ? page.at(-1)!.id : null,
     };
+}
+
+/** Load only the saved display streams of an exact receipt in an owned, visible manual chat.
+ * @param context - Signed-in dashboard operator.
+ * @param input - Run ID and the expanded receipt's ID.
+ * @returns Plain text bounded and filtered before it reached storage.
+ */
+export async function readActivityCommand(
+    context: MiraContext,
+    input: { id: string; receiptId: string }
+): Promise<MiraChatCommandOutput> {
+    const [row] = await context.client<
+        MiraChatCommandOutput[]
+    >`SELECT t.command_record->>'stdout' AS stdout,
+        t.command_record->>'stderr' AS stderr,t.command_record->>'log' AS log FROM mira_tool_receipts t
+        JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        WHERE c.deleted_at IS NULL AND r.manual AND r.automation_id IS NULL AND r.owner=${context.owner}
+        AND r.id=${input.id} AND t.id=${input.receiptId} AND t.command_record IS NOT NULL`;
+    if (!row) throw new MiraFailure("NOT_FOUND", "Command output is unavailable.");
+    return row;
 }

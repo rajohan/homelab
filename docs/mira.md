@@ -386,12 +386,30 @@ including retained actions without a live conversation.
 
 ### Chat activity and provider allowance
 
-The chat's **Work notes** and **Tools** panels show current activity while collapsed.
-Older entries load using the shared infinite-scroll control. Each panel follows new
-entries at the bottom until the reader scrolls up; **Latest activity** resumes following.
-Run status appears below both panels. Work notes are provider-supplied display summaries,
-not a complete internal reasoning log. Tool counts cover the full run, with bounded pages
-and refreshed durable receipt states.
+**Activity** shows the latest event beside the run status. Expand it for a chronological
+list of tool outcomes and provider-supplied work summaries. Earlier replies keep their
+own activity, loaded on demand. Open a recorded command to see its target, exit code when
+available, and retained output. Command output is fetched when opened. Chat settings let you show or hide Activity and Files and changes independently.
+
+Manual chat records the command after the SSH transport sends it, then adds its
+exit code and output when the host confirms the outcome. Code jobs add their observed
+results to the originating tool receipt. Each output stream retains up to 4,096
+characters. Credential queries and recognizable secret-bearing output are withheld
+before storage. Older receipts keep the details originally recorded. Codex's
+native shell is disabled in Mira. ChatGPT runs use the same Homelab tools.
+
+**Files and changes** collects the chat's attachments, returned code-job files and
+confirmed edits to explicitly assigned workspace files. Open a patch to inspect additions
+and deletions with the same language highlighting as the editor. The full patch is available to download when its preview is incomplete. Large edits and unavailable patch files retain
+their recorded path and any known counts. Terminal commands contribute files when their
+job returns them to the conversation.
+
+Mira keeps internal workspace patches and code-job outputs for seven days after the work
+finishes. Code checks can still return `changes.txt` with the normalized patch or a note
+that no patch was supplied. Pending jobs, reviews and publications keep their inputs
+available. Files sent in either direction as chat attachments stay in **Files** until the
+operator deletes them, even after the chat is deleted. Existing files with uncertain
+sharing history also require manual deletion.
 
 **ChatGPT quota** shows provider-reported remaining percentages,
 reset times when supplied, and observation time. Missing or stale telemetry is shown as

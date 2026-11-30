@@ -28,6 +28,7 @@ import {
     reserveMiraBrowserProcess,
 } from "./browserProcesses";
 import { prepareMiraBrowserProfile } from "./browserProfileHost";
+import { readBrowserWorkspaceTabs } from "./browserWorkspaceTabs";
 import type { MiraContext } from "./context";
 
 export const browserHostConfigurationSchema = v.strictObject({
@@ -242,6 +243,15 @@ export async function openMiraBrowserSession(
         },
     };
     let displayContainerId: string | undefined;
+    const hostBinding =
+        record.profileId && (!record.desktopConnectionId || browserLink)
+            ? [
+                  record.profileId,
+                  browserLink ? "windows" : "server",
+                  browserLink?.device.deviceId ?? config.hostId,
+                  access.policy.origins.join(","),
+              ].join(":")
+            : null;
     const grant = {
         origins: access.policy.origins,
         initialUrl: access.policy.initialUrl,
@@ -250,50 +260,65 @@ export async function openMiraBrowserSession(
             ? { uploads: true as const, downloads: true as const }
             : {}),
     };
+    const restoring: (string | null)[] = [];
     const session = await openBrowserSession(
         async (signal) => {
+            const restoredTabs = await readBrowserWorkspaceTabs(
+                host.client,
+                access.conversationId,
+                hostBinding,
+                access.policy.origins,
+                access.policy.initialUrl
+            );
+            if (restoredTabs) restoring.push(...restoredTabs.urls);
+            const initialGrant = { ...grant, ...(restoredTabs ? { restoredTabs } : {}) };
             if (record.desktopConnectionId) {
                 if (!browserLink)
                     throw new Error("The selected Windows browser disconnected.");
-                const worker = await openBrowserWorker(null, grant, signal, () => ({
-                    fileChunkBytes: desktopBrowserFileChunkBytes,
-                    signal: browserLink.signal,
-                    close: () => {
-                        browserLink.retire();
-                        return Promise.resolve();
-                    },
-                    request: (input, operation, timeout) => {
-                        const request = v.parse(
-                            v.strictObject({
-                                method: v.string(),
-                                params: v.unknown(),
-                            }),
-                            input
-                        );
-                        return browserLink.request(
-                            request.method === "initialize"
-                                ? {
-                                      ...request,
-                                      params: {
-                                          ...v.parse(
-                                              v.record(v.string(), v.unknown()),
-                                              request.params
-                                          ),
-                                          ownerId: host.owner,
-                                          ...(record.profileId
-                                              ? {
-                                                    savedProfileId: record.profileId,
-                                                }
-                                              : {}),
-                                      },
-                                  }
-                                : request,
-                            operation,
-                            checkControl,
-                            timeout
-                        );
-                    },
-                }));
+                const worker = await openBrowserWorker(
+                    null,
+                    initialGrant,
+                    signal,
+                    () => ({
+                        fileChunkBytes: desktopBrowserFileChunkBytes,
+                        signal: browserLink.signal,
+                        close: () => {
+                            browserLink.retire();
+                            return Promise.resolve();
+                        },
+                        request: (input, operation, timeout) => {
+                            const request = v.parse(
+                                v.strictObject({
+                                    method: v.string(),
+                                    params: v.unknown(),
+                                }),
+                                input
+                            );
+                            return browserLink.request(
+                                request.method === "initialize"
+                                    ? {
+                                          ...request,
+                                          params: {
+                                              ...v.parse(
+                                                  v.record(v.string(), v.unknown()),
+                                                  request.params
+                                              ),
+                                              ownerId: host.owner,
+                                              ...(record.profileId
+                                                  ? {
+                                                        savedProfileId: record.profileId,
+                                                    }
+                                                  : {}),
+                                          },
+                                      }
+                                    : request,
+                                operation,
+                                checkControl,
+                                timeout
+                            );
+                        },
+                    })
+                );
                 await advanceMiraBrowserProcess(host.client, claim, {
                     phase: "created",
                     containerId: null,
@@ -307,7 +332,7 @@ export async function openMiraBrowserSession(
                     ...fixed,
                     ...(profile ? { profile: { id: profile.id } } : {}),
                 },
-                grant,
+                initialGrant,
                 signal,
                 (input, lifetime) =>
                     openBrowserConnection(input, lifetime, {
@@ -345,8 +370,27 @@ export async function openMiraBrowserSession(
         browserLink?.retire();
         throw error;
     });
+    const loadingAddresses = new Map<string, string>();
+    if (restoring.some(Boolean)) {
+        try {
+            // Both native engines initially report about:blank while a restored tab navigates.
+            // Capture the identities before the host starts processing any workspace commands.
+            const initial = await session.workspace(owner);
+            if (initial && initial.items.length === restoring.length) {
+                for (const [index, tab] of initial.items.entries()) {
+                    const target = restoring[index];
+                    if (!tab.url && target) loadingAddresses.set(tab.id, target);
+                }
+            }
+        } catch (error) {
+            await session.close();
+            throw error;
+        }
+    }
     return {
         ...session,
+        hostBinding,
+        loadingAddresses,
         claim: { ...record.claim },
         display:
             displayContainerId || record.desktopConnectionId

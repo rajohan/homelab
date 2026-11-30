@@ -24,6 +24,17 @@ function scopedAnchors(prefix: string) {
             if (typeof href === "string" && href.startsWith("#")) {
                 const dest = ids.get(href.slice(1));
                 if (dest) el.properties.href = "#" + dest;
+            } else if (el.tagName === "a" && typeof href === "string") {
+                const page = globalThis.location;
+                const url = URL.parse(href, page?.href);
+                if (
+                    url &&
+                    (url.protocol === "https:" || url.protocol === "http:") &&
+                    url.origin !== page?.origin
+                ) {
+                    el.properties.target = "_blank";
+                    el.properties.rel = ["noopener", "noreferrer"];
+                }
             }
             if (Array.isArray(el.properties.ariaDescribedBy))
                 el.properties.ariaDescribedBy = el.properties.ariaDescribedBy.map(

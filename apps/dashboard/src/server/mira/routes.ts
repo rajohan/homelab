@@ -94,7 +94,8 @@ import {
     listCalendar,
     saveCalendarEvent,
 } from "@homelab/mira/data/calendar";
-import { readChatActivity } from "@homelab/mira/data/chatActivity";
+import { readActivityCommand, readChatActivity } from "@homelab/mira/data/chatActivity";
+import { readChatFiles } from "@homelab/mira/data/chatFiles";
 import {
     cancelChatgptLogin,
     readChatgptConnection,
@@ -198,10 +199,7 @@ import * as v from "valibot";
 import { runOperation, trpc } from "../api/trpc";
 import { requireCapability } from "../automation/authentication";
 import { buildDependencySnapshot } from "../integrations/releases/dependencies";
-import {
-    authorizeAutomationAdministration,
-    authorizedOperations,
-} from "../operations/authorization";
+import { authorizedOperations } from "../operations/authorization";
 import type { OperationsContext } from "../operations/context";
 import { OperationFailure } from "../operations/errors";
 import { miraBrowserRouter } from "./browserRoutes";
@@ -608,15 +606,25 @@ export const miraRouter = trpc.router({
         })
     ),
     models: trpc.procedure.query(({ ctx }) => execute(ctx, listMiraModels)),
+    chatFiles: trpc.procedure
+        .input(v.strictObject({ id: idSchema, before: v.optional(idSchema) }))
+        .query(({ ctx, input }) =>
+            execute(ctx, (mira) => readChatFiles(mira, input.id, input.before))
+        ),
     activity: trpc.procedure
         .input(
             v.strictObject({
                 id: idSchema,
-                kind: v.picklist(["tools", "notes"]),
+                kind: v.picklist(["tools", "notes", "timeline"]),
                 before: v.optional(idSchema),
             })
         )
         .query(({ ctx, input }) => execute(ctx, (mira) => readChatActivity(mira, input))),
+    activityCommand: trpc.procedure
+        .input(v.strictObject({ id: idSchema, receiptId: idSchema }))
+        .query(({ ctx, input }) =>
+            execute(ctx, (mira) => readActivityCommand(mira, input))
+        ),
     conversations: trpc.router({
         settings: trpc.procedure
             .input(miraChatSettingsUpdateSchema)
@@ -667,7 +675,6 @@ export const miraRouter = trpc.router({
             )
             .mutation(({ ctx, input: { initialSettings, ...message } }) =>
                 execute(ctx, async (mira) => {
-                    if (message.browser) await authorizeAutomationAdministration(ctx);
                     return sendMiraMessage(mira, message, initialSettings);
                 })
             ),

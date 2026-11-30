@@ -55,6 +55,7 @@ export async function deleteMiraBrowserProfile(
                 "PRECONDITION_FAILED",
                 "Stop browser access and wait for cleanup before deleting its profile."
             );
+        await query`DELETE FROM mira_browser_workspaces w USING mira_conversations c WHERE w.conversation_id=c.id AND c.owner=${context.owner} AND split_part(w.host_binding,':',1)=${id}`;
         await query`UPDATE mira_browser_profiles SET state='deleted',snapshot=NULL,quota_slot=NULL WHERE id=${id}`;
         await auditMira(query, context, "browser.profile_deletion_requested", id);
     });

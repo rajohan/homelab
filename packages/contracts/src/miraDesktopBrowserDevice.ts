@@ -3,7 +3,7 @@ import * as v from "valibot";
 import { miraBrowserWorkspaceCommandSchema } from "./miraBrowser";
 
 const uuid = v.pipe(v.string(), v.uuid());
-export const desktopBrowserProtocol = 6;
+export const desktopBrowserProtocol = 7;
 export const desktopBrowserNavigationSchema = v.strictObject({
     epoch: uuid,
     commandId: uuid,
@@ -31,7 +31,7 @@ const profiles = v.strictObject({
     profileIds: v.pipe(v.array(uuid), v.maxLength(4)),
 });
 export const desktopBrowserPollSchema = v.strictObject({
-    protocol: v.literal(desktopBrowserProtocol),
+    protocol: v.picklist([6, desktopBrowserProtocol]),
     connectionId: uuid,
     ready: v.boolean(),
     sessionId: v.nullable(uuid),

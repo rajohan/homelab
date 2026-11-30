@@ -66,7 +66,7 @@ export const codeHighlightClasses: Record<string, string> = Object.fromEntries(
     tokenKinds.map((kind) => [kind, "token " + kind])
 );
 type Stream = ReturnType<Tokenizer["tokenize"]>;
-interface Piece {
+export interface SyntaxToken {
     text: string;
     kind: string | undefined;
     offset: number;
@@ -77,11 +77,11 @@ interface Piece {
  * @param language - Fence label, canonical name or alias.
  * @returns Flat tokens with stable source offsets.
  */
-export function markdownCodeTokens(code: string, language: string): Piece[] {
+export function markdownCodeTokens(code: string, language: string): SyntaxToken[] {
     const name = markdownLanguage(language);
     if (!name || code.length > 32_000 || !isCodeLanguageLoaded(name))
         return [{ text: code, kind: undefined, offset: 0 }];
-    const pieces: Piece[] = [];
+    const pieces: SyntaxToken[] = [];
     let offset = 0;
     function flatten(stream: Stream, kind?: string) {
         for (const entry of stream) {

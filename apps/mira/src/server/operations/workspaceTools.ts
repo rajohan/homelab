@@ -1,13 +1,28 @@
+import type { MiraChatFileChange } from "@homelab/contracts/miraChatChanges";
 import type { MiraHostCommand } from "@homelab/contracts/miraOperations";
 import * as v from "valibot";
 
 import { MiraFailure } from "../data/context";
+import { saveMiraFile } from "../data/files";
 import type { MiraToolContext, MiraToolDefinition } from "../executor/toolDefinition";
 import { sandboxPathSchema } from "../sandbox/edits";
 import program from "./workspace.py" with { type: "text" };
 
 const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
 const fileLimit = 262_144;
+const count = v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0)));
+const receipt = v.object({
+    sha256: v.nullable(digest),
+    changed: v.optional(v.boolean()),
+    deleted: v.optional(v.boolean()),
+    change: v.optional(
+        v.object({
+            additions: count,
+            deletions: count,
+            patch: v.nullable(v.pipe(v.string(), v.maxLength(24_000))),
+        })
+    ),
+});
 const assignment = v.strictObject({
     childThreadId: v.pipe(v.string(), v.uuid()),
     checkout: v.pipe(v.string(), v.maxLength(1024), v.regex(/^\/[^\r\n\0]+$/)),
@@ -50,11 +65,13 @@ type Grant = {
 /** Expose per-child source assignments only inside one owner-initiated chat turn.
  * @param dispatch - The existing leased, cancellable main-host transport.
  * @param access - Reads and rechecks the operator's current permission epoch.
+ * @param filesDirectory - Private attachment storage for bounded patches from verified edits.
  * @returns Parent assignment and child file tools backed by the same development checkout.
  */
 export function createWorkspaceTools(
     dispatch: Dispatch,
-    access: (signal: AbortSignal, epoch?: string | null) => Promise<string | null>
+    access: (signal: AbortSignal, epoch?: string | null) => Promise<string | null>,
+    filesDirectory?: string
 ): MiraToolDefinition[] {
     const grants = new Map<string, Grant>();
     const invoke = async (request: object, epoch: string | null, signal: AbortSignal) => {
@@ -225,16 +242,61 @@ export function createWorkspaceTools(
             action: async (input, signal, context) => {
                 const value = v.parse(edit, input);
                 const grant = grantFor(context, value.path);
-                return invoke(
-                    {
-                        ...value,
-                        checkout: grant.checkout,
-                        identity: grant.identity,
-                        operation: "edit",
-                    },
-                    grant.epoch,
-                    signal
+                const { change, ...result } = v.parse(
+                    receipt,
+                    await invoke(
+                        {
+                            ...value,
+                            checkout: grant.checkout,
+                            identity: grant.identity,
+                            operation: "edit",
+                        },
+                        grant.epoch,
+                        signal
+                    )
                 );
+                if (!change) return result;
+                const writeOperation = value.beforeSha256 === null ? "added" : "modified";
+                const record: MiraChatFileChange = {
+                    path: value.path,
+                    operation: value.content === null ? "deleted" : writeOperation,
+                    additions: change.additions,
+                    deletions: change.deletions,
+                };
+                const runId = context.run!.id;
+                await context.client`UPDATE mira_tool_receipts SET file_change=${JSON.stringify(record)}::text::jsonb
+                    WHERE id=${context.receiptId} AND run_id=${runId} AND state='running'`;
+                if (change.patch && filesDirectory) {
+                    try {
+                        await saveMiraFile(
+                            context,
+                            filesDirectory,
+                            {
+                                id: Bun.randomUUIDv7(),
+                                name:
+                                    (value.path.split("/").at(-1) ?? "changes").slice(
+                                        0,
+                                        195
+                                    ) + ".diff",
+                                bytes: Buffer.from(change.patch),
+                                work: { runId },
+                            },
+                            async (query, file) => {
+                                const [linked] = await query<
+                                    { id: string }[]
+                                >`UPDATE mira_tool_receipts SET file_change=${JSON.stringify({ ...record, patchId: file.id })}::text::jsonb
+                                WHERE id=${context.receiptId} AND run_id=${runId} AND state='running' RETURNING id`;
+                                if (!linked)
+                                    throw new Error(
+                                        "The file change is no longer active."
+                                    );
+                            }
+                        );
+                    } catch {
+                        // Attachment capacity or storage cannot undo the verified edit.
+                    }
+                }
+                return result;
             },
         },
     ];

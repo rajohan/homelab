@@ -169,7 +169,7 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
             await runComputerPresence({
                 companion,
                 credential: existing.credential,
-                expiresAt: existing.expiresAt,
+
                 ...(createHost
                     ? {
                           connectionWork: computerConnectionWork({

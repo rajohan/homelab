@@ -4,6 +4,7 @@ if [ "${MIRA_BROWSER_NETWORK:-offline}" = public ] || [ "${MIRA_BROWSER_NETWORK:
     # Only the host-created online container has this ephemeral policy directory.
     cp /opt/mira-browser/proxy-policy.json /etc/chromium/policies/managed/mira.json
 fi
+sh /opt/mira-browser/resize.sh 1280 800
 openbox >/tmp/mira-browser-wm.log 2>&1 &
 for attempt in $(seq 1 100); do
     xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id # 0x' && break

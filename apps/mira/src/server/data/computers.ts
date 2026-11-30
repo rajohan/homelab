@@ -51,7 +51,7 @@ export function createMiraComputerPairing(context: MiraContext, input: unknown) 
 /**
  * List owned computer metadata without ever returning pairing or device verifiers.
  * @param context - Signed-in operator context.
- * @returns At most fifty recent records; connected means heartbeat freshness, not control readiness.
+ * @returns Current enrollments and paired devices. Connected means a fresh heartbeat only.
  */
 export async function listMiraComputers(
     context: MiraContext
@@ -66,7 +66,8 @@ export async function listMiraComputers(
         SELECT id,label,version,state,platform,companion_version AS "companionVersion",paired_at AS "pairedAt",expires_at AS "expiresAt",last_seen_at AS "lastSeenAt",
         (state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp()) IS TRUE AS connected
         FROM mira_computers WHERE owner=${context.owner}
-        ORDER BY (state<>'revoked' AND expires_at>clock_timestamp()) DESC,created_at DESC,id DESC LIMIT 50`;
+          AND (state='paired' OR (state='pending' AND expires_at>clock_timestamp()))
+        ORDER BY (expires_at>clock_timestamp()) DESC,created_at DESC,id DESC LIMIT 50`;
     return rows.map((row) => ({
         ...row,
         pairedAt: row.pairedAt?.toISOString() ?? null,
@@ -140,6 +141,19 @@ export async function enrollMiraComputer(client: SQL, token: string, input: unkn
     });
 }
 
+/** Remove obsolete inventory entries after the enrollment rate-limit window.
+ * @param client - Shared application database.
+ * @returns Completion of one bounded sweep. Referenced device history stays available for audit.
+ */
+export async function cleanupMiraComputers(client: SQL) {
+    await client`DELETE FROM mira_computers WHERE id IN (
+        SELECT c.id FROM mira_computers c
+        WHERE (c.state='revoked' OR (c.state='pending' AND c.expires_at<=now()))
+          AND c.created_at<now()-interval '1 hour'
+          AND NOT EXISTS (SELECT 1 FROM mira_computer_access a WHERE a.computer_id=c.id)
+        ORDER BY c.created_at LIMIT 100 FOR UPDATE OF c SKIP LOCKED)`;
+}
+
 /**
  * Start a new connection generation, invalidating heartbeats from any earlier connection.
  * @param client - Shared application database.
@@ -159,7 +173,8 @@ export async function connectMiraComputer(
     const connectionId = crypto.randomUUID();
     await client.begin(async (query) => {
         const device = await requireComputerDevice(query, token);
-        await query`UPDATE mira_computers SET companion_version=${metadata.version ?? null},connection_id=${connectionId},sequence=0,last_seen_at=clock_timestamp(),connection_expires_at=clock_timestamp()+interval '45 seconds' WHERE id=${device.id}`;
+        await query`UPDATE mira_computers SET companion_version=${metadata.version ?? null},connection_id=${connectionId},sequence=0,
+            last_seen_at=now(),expires_at=now()+interval '30 days',connection_expires_at=clock_timestamp()+interval '45 seconds' WHERE id=${device.id}`;
         await retireComputerDeviceCommands(query, device.owner, device.id);
     });
     return {
@@ -183,7 +198,8 @@ export async function heartbeatMiraComputer(client: SQL, token: string, input: u
     if (!presented)
         throw new MiraFailure("FORBIDDEN", "Computer credential is invalid or expired.");
     const rows = await client<{ id: string }[]>`
-        UPDATE mira_computers SET sequence=${metadata.sequence},last_seen_at=clock_timestamp(),connection_expires_at=clock_timestamp()+interval '45 seconds'
+        UPDATE mira_computers SET sequence=${metadata.sequence},last_seen_at=now(),expires_at=now()+interval '30 days',
+            connection_expires_at=clock_timestamp()+interval '45 seconds'
         WHERE id=${presented.id} AND state='paired' AND credential_digest=${presented.digest} AND expires_at>clock_timestamp()
           AND connection_id=${metadata.connectionId} AND sequence<${metadata.sequence} AND connection_expires_at>clock_timestamp() RETURNING id`;
     if (!rows[0])

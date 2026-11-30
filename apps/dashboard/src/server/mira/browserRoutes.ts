@@ -1,3 +1,4 @@
+import { miraChatSettingsSchema } from "@homelab/contracts/mira";
 import {
     miraBrowserAccessListSchema,
     miraBrowserAccessStopSchema,
@@ -10,6 +11,7 @@ import {
 } from "@homelab/contracts/miraBrowser";
 import {
     listMiraBrowserAccess,
+    openChatBrowser,
     stopMiraBrowserAccess,
 } from "@homelab/mira/data/browserAccess";
 import {
@@ -19,7 +21,6 @@ import {
     transferMiraBrowserControl,
 } from "@homelab/mira/data/browserConsole";
 import { attachMiraBrowserFile } from "@homelab/mira/data/browserFileAttachments";
-import { readMiraBrowserLive } from "@homelab/mira/data/browserLive";
 import {
     deleteMiraBrowserProfile,
     listMiraBrowserProfiles,
@@ -65,6 +66,24 @@ function execute<T>(
 }
 
 export const miraBrowserRouter = trpc.router({
+    open: trpc.procedure
+        .input(
+            v.strictObject({
+                conversationId: v.pipe(v.string(), v.uuid()),
+                initialSettings: v.exactOptional(miraChatSettingsSchema),
+                resumeFrom: v.exactOptional(v.pipe(v.string(), v.uuid())),
+            })
+        )
+        .mutation(({ ctx, input }) =>
+            execute(ctx, true, (mira) =>
+                openChatBrowser(
+                    mira,
+                    input.conversationId,
+                    input.initialSettings,
+                    input.resumeFrom
+                )
+            )
+        ),
     downloadPermission: trpc.procedure
         .input(miraBrowserDownloadPermissionSchema)
         .mutation(({ ctx, input }) =>
@@ -132,40 +151,7 @@ export const miraBrowserRouter = trpc.router({
     transfer: trpc.procedure.input(miraBrowserTransferSchema).mutation(({ ctx, input }) =>
         execute(ctx, true, async (mira) => {
             await transferMiraBrowserControl(mira, input);
-            const linked = ctx.browserNavigation;
-            if (!linked) return;
-            if (input.controller !== "human") {
-                linked.windows.release(mira.owner, input.id, input.epoch);
-                return;
-            }
-            // The display can still be starting after transfer. The first tab command
-            // and Open on PC can independently bind the resulting human generation.
-            try {
-                const live = await readMiraBrowserLive(mira, {
-                    owner: mira.owner,
-                    accessId: input.id,
-                    epoch: null,
-                });
-                if (live.controller === "human" && live.desktopConnectionId)
-                    linked.windows.bind(
-                        {
-                            owner: mira.owner,
-                            accessId: input.id,
-                            epoch: live.epoch,
-                            processId: live.processId,
-                            connectionId: live.desktopConnectionId,
-                        },
-                        await linked.proof()
-                    );
-            } catch (error) {
-                if (
-                    !(
-                        error instanceof MiraFailure &&
-                        error.code === "PRECONDITION_FAILED"
-                    )
-                )
-                    throw error;
-            }
+            ctx.browserNavigation?.windows.release(mira.owner, input.id, input.epoch);
         })
     ),
     command: trpc.procedure
@@ -204,9 +190,15 @@ export const miraBrowserRouter = trpc.router({
             execute(ctx, false, async (mira) => {
                 const linked = ctx.browserNavigation;
                 if (!linked) return null;
+                const proof = await linked.proof();
                 if (input.wait)
-                    await linked.windows.waitForCompletion(mira.owner, input.id, signal);
-                return linked.windows.inspect(mira, input.id, await linked.proof());
+                    await linked.windows.waitForCompletion(
+                        mira.owner,
+                        input.id,
+                        proof,
+                        signal
+                    );
+                return linked.windows.inspect(mira, input.id, proof);
             })
         ),
     resolveVerification: trpc.procedure
@@ -230,16 +222,23 @@ export const miraBrowserRouter = trpc.router({
     list: trpc.procedure.input(miraBrowserAccessListSchema).query(({ ctx, input }) =>
         execute(ctx, false, async (mira) => {
             const grants = await listMiraBrowserAccess(mira, input);
-            return grants.map((grant) => ({
-                ...grant,
-                verification:
-                    input && (grant.state === "active" || grant.state === "held")
-                        ? (ctx.browserNavigation?.windows.promptForGrant(
-                              mira.owner,
-                              grant.id
-                          ) ?? null)
-                        : null,
-            }));
+            const linked = ctx.browserNavigation;
+            return Promise.all(
+                grants.map(async (grant) => ({
+                    ...grant,
+                    verification:
+                        input &&
+                        linked &&
+                        (grant.state === "active" || grant.state === "held")
+                            ? await linked.windows.pending(
+                                  mira.owner,
+                                  grant.id,
+                                  null,
+                                  linked.proof
+                              )
+                            : null,
+                }))
+            );
         })
     ),
     stop: trpc.procedure.input(miraBrowserAccessStopSchema).mutation(({ ctx, input }) =>

@@ -60,14 +60,12 @@ export function MemoryEditor({
                         maxLength={160}
                     />
                 </FormField>
-                <FormField label="What Mira should remember">
-                    <MarkdownField
-                        label="What Mira should remember"
-                        value={content}
-                        onChange={setContent}
-                        maxLength={32_000}
-                    />
-                </FormField>
+                <MarkdownField
+                    label="What Mira should remember"
+                    value={content}
+                    onChange={setContent}
+                    maxLength={32_000}
+                />
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button

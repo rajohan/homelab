@@ -1,9 +1,25 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import { browserWorkspaceWarning } from "@homelab/contracts/miraBrowser";
 import {
     type BrowserViewport,
-    serverBrowserProjection,
+    serverBrowserScreen,
 } from "@homelab/contracts/miraBrowserViewport";
 import type { CDPSession, Page, Protocol } from "puppeteer-core";
+
+const exec = promisify(execFile);
+async function resizeScreen(viewport: BrowserViewport) {
+    const { width, height } = viewport.mode === "auto" ? serverBrowserScreen : viewport;
+    await exec(
+        "/bin/sh",
+        ["/opt/mira-browser/resize.sh", String(width), String(height)],
+        {
+            timeout: 3000,
+            maxBuffer: 4096,
+        }
+    );
+}
 
 interface BrowserTab {
     page: Page;
@@ -51,7 +67,7 @@ export function createServerViewport(control: CDPSession) {
             screenHeight: viewport.height,
             deviceScaleFactor: 1,
             mobile: viewport.mode === "mobile",
-            scale: serverBrowserProjection(viewport).scale,
+            scale: 1,
         });
     };
     const restoreWindows = async () => {
@@ -69,6 +85,7 @@ export function createServerViewport(control: CDPSession) {
         }
         const changed: BrowserTab[] = [];
         try {
+            await resizeScreen(next);
             for (const tab of tabs) {
                 if (tab.page.isClosed()) continue;
                 changed.push(tab);
@@ -76,6 +93,9 @@ export function createServerViewport(control: CDPSession) {
             }
             if (next.mode === "auto") await restoreWindows();
         } catch (error) {
+            // A disappearing X server can fail this rollback. Restore each live tab
+            // independently and keep the original failure for the operator.
+            await resizeScreen(value).catch(() => {});
             await Promise.allSettled(
                 changed
                     .filter(({ page }) => !page.isClosed())

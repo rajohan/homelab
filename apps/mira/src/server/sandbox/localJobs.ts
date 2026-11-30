@@ -4,6 +4,7 @@ import type { SQL, TransactionSQL } from "bun";
 import * as v from "valibot";
 
 import { miraActionApproval } from "../data/approvalPolicy";
+import { chatCommandRecord, recordCodeJobCommand } from "../data/chatCommands";
 import { requireConversation, requireTask } from "../data/context";
 import { miraDaytonaHash, validateDaytonaInputs } from "../data/daytona";
 import { readMiraFile, saveMiraFile } from "../data/files";
@@ -17,6 +18,7 @@ import {
 import {
     cleanupLocalCodeContainer,
     executeLocalCodeCheck,
+    localCheckCommand,
     type LocalCodeJournal,
 } from "./localContainer";
 import {
@@ -307,7 +309,12 @@ export async function dispatchMiraLocalCode(
             await saveMiraFile(
                 context,
                 options.filesDirectory,
-                { id, name: output.name, bytes: Buffer.from(output.text) },
+                {
+                    id,
+                    name: output.name,
+                    bytes: Buffer.from(output.text),
+                    work: { jobId: job.id },
+                },
                 async (query) => {
                     running.throwIfAborted();
                     await authority(query, job);
@@ -326,6 +333,16 @@ export async function dispatchMiraLocalCode(
                 { id: string }[]
             >`UPDATE mira_daytona_jobs SET state=${outcome},outcome=${outcome},exit_code=${result.exitCode},phase='closed',message=NULL,version=version+1,updated_at=clock_timestamp() WHERE id=${job.id} AND lease_token=${job.token} AND phase='collecting' AND cleanup='confirmed' RETURNING id`;
             if (!done) throw new Error("Local code finalization changed.");
+            await recordCodeJobCommand(
+                query,
+                job,
+                chatCommandRecord("main", localCheckCommand.join(" "), {
+                    exitCode: result.exitCode,
+                    log:
+                        result.files.find((file) => file.name === "check-log.txt")
+                            ?.text ?? "",
+                })
+            );
         });
     } catch {
         controller.abort();

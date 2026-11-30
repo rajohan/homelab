@@ -11,12 +11,12 @@ import { browserUploadAttachmentSchema } from "../browsing/upload";
 import { lockBrowserOwner, readBrowserAccess } from "./browserAccess";
 import { type MiraContext, MiraFailure } from "./context";
 
-async function choices(query: TransactionSQL, owner: string, runId: string) {
+async function choices(query: TransactionSQL, owner: string, conversationId: string) {
     const rows = await query<MiraBrowserUploadFile[]>`
         SELECT f.id,f.name,f.bytes AS size,f.sha256 FROM mira_attachments f
         WHERE f.owner=${owner} AND f.ready_at IS NOT NULL AND f.deleted_at IS NULL
-        AND EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id
-            WHERE r.id=${runId} AND r.owner=${owner} AND m.attachment_ids @> jsonb_build_array(f.id::text))
+        AND EXISTS(SELECT 1 FROM mira_conversations c JOIN mira_messages m ON m.conversation_id=c.id
+            WHERE c.id=${conversationId} AND c.owner=${owner} AND c.deleted_at IS NULL AND m.attachment_ids @> jsonb_build_array(f.id::text))
         ORDER BY f.created_at DESC,f.id DESC LIMIT 100`;
     return rows.filter((file) => v.is(browserUploadAttachmentSchema, file));
 }
@@ -51,7 +51,7 @@ export async function listMiraBrowserUploads(
                 "PRECONDITION_FAILED",
                 "Take control of the browser before selecting a file."
             );
-        return choices(query, context.owner, access.runId);
+        return choices(query, context.owner, access.conversationId);
     });
 }
 
@@ -84,7 +84,7 @@ export async function requireBrowserUpload(
             "FORBIDDEN",
             "The confirmed upload website is no longer available."
         );
-    const available = await choices(query, owner, access.runId);
+    const available = await choices(query, owner, access.conversationId);
     const file = available.find((item) => item.id === operation.file.id);
     if (
         !file ||

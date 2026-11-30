@@ -65,6 +65,8 @@ export function MiraComputers() {
                     {download && (
                         <a
                             href={download.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className={buttonStyles({
                                 variant: "secondary",
                                 size: "sm",
@@ -189,9 +191,9 @@ export function MiraComputers() {
 
 function computerStatus(computer: MiraComputerSummary, checkedAt: number): string {
     if (computer.state === "revoked") return "Revoked";
-    if (Date.parse(computer.expiresAt) <= checkedAt) return "Expired";
+    if (Date.parse(computer.expiresAt) <= checkedAt) return "Pairing expired";
     if (computer.state === "pending") return "Waiting for pairing";
-    return computer.connected ? "Connected" : "Offline";
+    return computer.connected ? "Connected" : "Disconnected";
 }
 function platformLabel(platform: string): string {
     if (platform === "win32") return "Windows";
@@ -200,6 +202,6 @@ function platformLabel(platform: string): string {
 
 function computerStatusTone(status: string) {
     if (status === "Connected") return "positive";
-    if (status === "Offline") return "warning";
+    if (status === "Disconnected" || status === "Pairing expired") return "warning";
     return status === "Waiting for pairing" ? "info" : "neutral";
 }

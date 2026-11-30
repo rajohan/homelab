@@ -20,10 +20,11 @@ export async function readMiraBrowserReadiness(context: MiraContext) {
     if (!run) return { state: "unavailable" as const };
     if (!run.enabled) return { state: "disabled" as const };
     const [last] = await context.client<
-        { id: string }[]
-    >`SELECT g.id FROM mira_browser_access g
+        { id: string; slept: boolean }[]
+    >`SELECT g.id,g.slept FROM mira_browser_access g
         WHERE g.owner=${context.owner} AND g.run_id=${context.run.id} AND g.run_lease=${context.run.leaseToken} ORDER BY g.created_at DESC,g.id DESC LIMIT 1`;
     if (!last) return { state: "waiting" as const };
+    if (last.slept) return { state: "sleeping" as const };
     const access = await readBrowserAccess(context.client, context.owner, last.id);
     if (
         !access?.available ||

@@ -2,6 +2,7 @@ export const browserDriverVersion = "chromium-live-3";
 import {
     miraBrowserActionSchema,
     miraBrowserFileRequestSchema,
+    miraBrowserSavedTabsSchema,
     miraBrowserTabCommandSchema,
     miraBrowserTabsSchema,
     miraBrowserWorkspaceCommandSchema,
@@ -22,6 +23,7 @@ const address = v.pipe(v.string(), v.minLength(1), v.maxLength(2048));
 const grantSchema = v.strictObject({
     origins: v.pipe(v.array(address), v.minLength(1), v.maxLength(16)),
     initialUrl: address,
+    restoredTabs: v.optional(miraBrowserSavedTabsSchema),
     mode: v.picklist(["view", "control"]),
     uploads: v.optional(v.literal(true)),
     downloads: v.optional(v.literal(true)),

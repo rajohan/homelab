@@ -18,6 +18,7 @@ import {
 } from "react";
 import { is, parse } from "valibot";
 
+import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
 import { BrowserPageContextMenu, type PageNavigation } from "./BrowserPageContextMenu";
@@ -65,6 +66,7 @@ export function DesktopBrowserLiveView({
     readonly navigate: PageNavigation;
 }) {
     const queries = useQueryClient();
+    const identity = useIdentityClient();
     const viewport = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const keyboard = useRef<HTMLTextAreaElement>(null);
@@ -153,7 +155,25 @@ export function DesktopBrowserLiveView({
                     documentId: frame.documentId,
                 };
                 if (kind === "foreground") await allowForeground.current?.();
-                const response = await viewerRequest(url, request, lifetime.signal);
+                const response =
+                    kind === "foreground"
+                        ? await identity.verifiedOperation(
+                              async (signal) => {
+                                  const result = await viewerRequest(
+                                      url,
+                                      request,
+                                      AbortSignal.any([signal, lifetime.signal])
+                                  );
+                                  if (result.status === 412)
+                                      throw new Error("STEP_UP_REQUIRED");
+                                  return result;
+                              },
+                              (error) =>
+                                  error instanceof Error &&
+                                  error.message === "STEP_UP_REQUIRED",
+                              lifetime.signal
+                          )
+                        : await viewerRequest(url, request, lifetime.signal);
                 if (kind === "foreground" && response.status === 202) {
                     void queries.invalidateQueries({
                         queryKey: ["operations", "mira", "browser-console"],
@@ -189,7 +209,7 @@ export function DesktopBrowserLiveView({
             lifetime.abort();
             openWindow.current = null;
         };
-    }, [control, frame, queries, url, renew, allowForeground]);
+    }, [control, frame, queries, url, renew, allowForeground, identity]);
     useEffect(() => {
         if (native) {
             wakePreview.current = () => renew.current?.();

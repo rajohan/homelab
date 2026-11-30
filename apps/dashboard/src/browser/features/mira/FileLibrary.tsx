@@ -67,7 +67,7 @@ export function FileLibrary({
             />
         );
     return (
-        <Modal title="Mira files" onClose={onClose} size="wide">
+        <Modal title="Files" onClose={onClose} size="wide">
             <div className="space-y-4">
                 {query.isPending && <LoadingState label="Loading files…" />}
                 {query.data?.pages

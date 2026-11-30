@@ -21,6 +21,8 @@ const desktopEnvironment = {
     PATH: "/usr/bin:/bin",
 };
 
+class DesktopOutputTooLarge extends Error {}
+
 async function desktop(
     command: string[],
     signal: AbortSignal,
@@ -42,7 +44,9 @@ async function desktop(
         for await (const chunk of child.stdout) {
             length += chunk.length;
             if (length > maximum)
-                throw new Error("Browser desktop output exceeds its bound.");
+                throw new DesktopOutputTooLarge(
+                    "Browser desktop output exceeds its bound."
+                );
             chunks.push(chunk);
         }
         if ((await child.exited) !== 0)
@@ -121,20 +125,24 @@ async function pasteBrowserText(text: string, signal: AbortSignal) {
  * @returns A bounded PNG/JPEG and unchanged native dimensions for coordinate input.
  */
 export async function browserDesktopFrame(signal: AbortSignal) {
-    let bytes = await desktop(
-        ["/usr/bin/python3", "-I", "/opt/mira-browser/capture.py", "png"],
-        signal
-    );
-    let mediaType: "image/png" | "image/jpeg" = "image/png";
-    if (bytes.length > 2 * 1024 * 1024) {
-        bytes = await desktop(
-            ["/usr/bin/python3", "-I", "/opt/mira-browser/capture.py", "jpg"],
-            signal
+    const capture = (format: string) =>
+        desktop(
+            ["/usr/bin/python3", "-I", "/opt/mira-browser/capture.py", format],
+            signal,
+            2 * 1024 * 1024
         );
+    let bytes: Buffer;
+    let mediaType: "image/png" | "image/jpeg" = "image/png";
+    try {
+        bytes = await capture("png");
+    } catch (error) {
+        if (!(error instanceof DesktopOutputTooLarge)) throw error;
         mediaType = "image/jpeg";
+        bytes = await capture("jpg").catch((error: unknown) => {
+            if (!(error instanceof DesktopOutputTooLarge)) throw error;
+            return capture("jpg-compact");
+        });
     }
-    if (bytes.length > 2 * 1024 * 1024)
-        throw new Error("Browser screenshot exceeds its transport budget.");
     const { width, height } = imageSize(bytes);
     if (!width || !height || width > 8192 || height > 8192)
         throw new Error("Invalid browser desktop dimensions.");

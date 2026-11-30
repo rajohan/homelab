@@ -34,8 +34,8 @@ type Pending = {
         | "foreground";
     destination: string | null;
     execute: (guard: () => void) => Promise<void>;
-    requester: BrowserNavigationProof;
-    participants: Set<string>;
+    childId: string;
+    childSession?: string;
     committing: boolean;
     finished: AbortController;
     deadline: number;
@@ -44,26 +44,15 @@ type Pending = {
 type Window = {
     scope: Scope;
     original: BrowserNavigationProof;
-    participants: Map<string, number>;
+    attached: boolean;
+    deviceLease: ReturnType<typeof setTimeout>;
     confirmation?: {
         verifier: BrowserNavigationProof;
-        participants: Set<string>;
         until: number;
     };
     pending?: Pending;
 };
-const presenceMs = 90_000;
 const confirmationMs = 5 * 60_000;
-function present(entry: Window, proof: BrowserNavigationProof) {
-    const now = Date.now();
-    for (const [key, until] of entry.participants)
-        if (until <= now) entry.participants.delete(key);
-    if (entry.participants.size < 12 || entry.participants.has(proof.sessionKey))
-        entry.participants.set(
-            proof.sessionKey,
-            Math.min(proof.expiresAt, now + presenceMs)
-        );
-}
 const unavailable = (message = "This browser verification has ended.") =>
     new OperationFailure("PRECONDITION_FAILED", message);
 
@@ -99,19 +88,6 @@ async function sameHuman(proof: BrowserNavigationProof, owner: string, fresh = t
 /** Authorize browser controls across the dashboard and its paired Windows window. */
 export class DesktopBrowserNavigation {
     private readonly windows = new Map<string, Window>();
-    // Dashboard sessions can outlive the maximum delay supported by setTimeout.
-    // Every operation checks the exact expiry. This only releases unused references.
-    private readonly cleanup = setInterval(() => {
-        const now = Date.now();
-        for (const [id, entry] of this.windows) {
-            if (entry.original.expiresAt <= now) {
-                this.clear(entry);
-                this.windows.delete(id);
-            } else if (entry.confirmation && entry.confirmation.until <= now)
-                delete entry.confirmation;
-        }
-    }, 60_000).unref();
-
     private clear(entry: Window) {
         if (entry.pending) {
             clearTimeout(entry.pending.timer);
@@ -119,17 +95,23 @@ export class DesktopBrowserNavigation {
         }
         delete entry.pending;
     }
-    /** Bind the original authenticated session to a live grant and exact Windows connection. */
-    bind(scope: Scope, proof: BrowserNavigationProof) {
+    // Only an explicit Open on PC can associate a login with the detached window.
+    private opener(scope: Scope, proof: BrowserNavigationProof): Window {
         const old = this.windows.get(scope.accessId);
-        if (sameWindow(old, scope)) {
-            present(old, proof);
-            return;
-        }
-        if (old) this.clear(old);
-        const entry: Window = { scope, original: proof, participants: new Map() };
-        present(entry, proof);
+        if (sameWindow(old, scope) && old.original.sessionKey === proof.sessionKey)
+            return old;
+        if (old?.pending?.committing)
+            throw unavailable("A browser action is being confirmed.");
+        if (old) this.release(old.scope.owner, scope.accessId);
+        // A live companion polls while its process exists. Sleeping or disconnected
+        // browsers stop renewing this binding, even if their last close reply was lost.
+        const deviceLease = setTimeout(
+            () => this.release(scope.owner, scope.accessId, scope.epoch),
+            120_000
+        ).unref();
+        const entry = { scope, original: proof, attached: false, deviceLease };
         this.windows.set(scope.accessId, entry);
+        return entry;
     }
     /** Release the operator's session when this browser stops or returns to Mira.
      * @param owner - Signed-in operator who completed the control change.
@@ -144,6 +126,7 @@ export class DesktopBrowserNavigation {
             (epoch && epoch !== entry.scope.epoch)
         )
             return;
+        clearTimeout(entry.deviceLease);
         this.clear(entry);
         this.windows.delete(accessId);
     }
@@ -156,19 +139,16 @@ export class DesktopBrowserNavigation {
         action: "navigation" | "download" = "navigation"
     ) {
         const entry = this.windows.get(scope.accessId);
-        if (sameWindow(entry, scope) && entry.original.sessionKey !== proof.sessionKey)
-            await sameHuman(entry.original, scope.owner, false);
         if (await sameHuman(proof, scope.owner)) return true;
-        if (!sameWindow(entry, scope)) return false;
-        if (action === "download" && entry.original.sessionKey !== proof.sessionKey)
-            return false;
-        const receipt = entry.confirmation;
         if (
-            !receipt ||
-            receipt.until <= Date.now() ||
-            !receipt.participants.has(proof.sessionKey)
+            !sameWindow(entry, scope) ||
+            !entry.attached ||
+            entry.original.sessionKey !== proof.sessionKey ||
+            action === "download"
         )
             return false;
+        const receipt = entry.confirmation;
+        if (!receipt || receipt.until <= Date.now()) return false;
         await sameHuman(proof, scope.owner, false);
         try {
             return await sameHuman(receipt.verifier, scope.owner);
@@ -242,13 +222,12 @@ export class DesktopBrowserNavigation {
         if (command.operation.method !== "tabs") throw unavailable();
         const input = command.operation.input;
         const url = "url" in input && input.url ? new URL(input.url).origin : null;
-        return this.request(entry, requester, input.action, url, (guard) =>
+        return this.request(entry, input.action, url, (guard) =>
             this.enqueue(mira, entry, command, guard)
         );
     }
     private request(
         entry: Window,
-        requester: BrowserNavigationProof,
         action: Pending["action"],
         destination: string | null,
         execute: Pending["execute"]
@@ -259,20 +238,12 @@ export class DesktopBrowserNavigation {
             if (entry.pending?.id === id) this.clear(entry);
         }, 120_000);
         timer.unref();
-        present(entry, requester);
-        // A dashboard that was asleep can still acknowledge this open prompt before confirmation.
-        const participants = new Set([
-            entry.original.sessionKey,
-            requester.sessionKey,
-            ...entry.participants.keys(),
-        ]);
         entry.pending = {
             id,
+            childId: crypto.randomUUID(),
             action,
             destination,
             execute,
-            requester,
-            participants,
             committing: false,
             finished: new AbortController(),
             deadline: Date.now() + 120_000,
@@ -290,17 +261,31 @@ export class DesktopBrowserNavigation {
         open: () => Promise<void>
     ) {
         await sameHuman(proof, scope.owner, false);
-        this.bind(scope, proof);
-        const entry = this.windows.get(scope.accessId)!;
+        const current = this.windows.get(scope.accessId);
+        // A second dashboard must verify in its own login before replacing the opener.
+        if (
+            (!sameWindow(current, scope) ||
+                current.original.sessionKey !== proof.sessionKey) &&
+            !(await sameHuman(proof, scope.owner))
+        )
+            throw new OperationFailure("PRECONDITION_FAILED", "STEP_UP_REQUIRED");
+        const entry = this.opener(scope, proof);
         await this.live(mira, entry);
         const fresh = await this.verified(scope, proof);
         if (this.windows.get(scope.accessId) !== entry) throw unavailable();
         if (entry.pending) return entry.pending.id;
-        if (fresh) return null;
-        const receipt = this.request(entry, proof, "foreground", null, async (guard) => {
+        if (fresh) {
+            await open();
+            if (this.windows.get(scope.accessId) !== entry) throw unavailable();
+            entry.attached = true;
+            return null;
+        }
+        const receipt = this.request(entry, "foreground", null, async (guard) => {
             await this.live(mira, entry);
             guard();
             await open();
+            guard();
+            entry.attached = true;
         });
         return receipt.status === "verify" ? receipt.challengeId : null;
     }
@@ -319,13 +304,13 @@ export class DesktopBrowserNavigation {
         );
         const entry = this.windows.get(request.accessId);
         if (
-            !entry ||
+            !entry?.attached ||
             entry.scope.owner !== device.owner ||
             entry.scope.epoch !== request.epoch ||
             entry.scope.connectionId !== request.connectionId
         )
             return { status: "unavailable" };
-        return this.operate(
+        const result = await this.operate(
             { client, owner: device.owner, actor: `human:${device.owner}` },
             entry,
             {
@@ -337,6 +322,10 @@ export class DesktopBrowserNavigation {
             entry.original,
             () => signal.throwIfAborted()
         );
+        if (result.status !== "verify") return result;
+        return entry.pending?.id === result.challengeId
+            ? { status: "verify", challengeId: entry.pending.childId }
+            : { status: "unavailable" };
     }
     /** Use the same verification when the original dashboard initiates a tab command.
      * @returns A receipt for a paired window, or null to use the ordinary dashboard policy.
@@ -347,32 +336,14 @@ export class DesktopBrowserNavigation {
         proof: BrowserNavigationProof
     ): Promise<Result | null> {
         if (command.operation.method !== "tabs") return null;
-        let entry = this.windows.get(command.id);
-        if (!entry || entry.scope.epoch !== command.epoch) {
-            const live = await readMiraBrowserLive(mira, {
-                owner: mira.owner,
-                accessId: command.id,
-                epoch: command.epoch,
-            }).catch((error: unknown) => {
-                if (error instanceof MiraFailure && error.code === "PRECONDITION_FAILED")
-                    return null;
-                throw error;
-            });
-            if (!live?.desktopConnectionId || !live.control) return null;
-            await sameHuman(proof, mira.owner, false);
-            this.bind(
-                {
-                    owner: mira.owner,
-                    accessId: command.id,
-                    epoch: command.epoch,
-                    processId: live.processId,
-                    connectionId: live.desktopConnectionId,
-                },
-                proof
-            );
-            entry = this.windows.get(command.id);
-        }
-        if (!entry || entry.scope.owner !== mira.owner) return null;
+        const entry = this.windows.get(command.id);
+        if (
+            !entry?.attached ||
+            entry.scope.epoch !== command.epoch ||
+            entry.scope.owner !== mira.owner ||
+            entry.original.sessionKey !== proof.sessionKey
+        )
+            return null;
         return this.operate(mira, entry, command, proof);
     }
     /** Mark presence in this human-controlled browser and mirror its pending prompt.
@@ -385,22 +356,21 @@ export class DesktopBrowserNavigation {
     async pending(
         owner: string,
         accessId: string,
-        epoch: string,
+        epoch: string | null,
         proof: () => Promise<BrowserNavigationProof>
     ) {
         const entry = this.windows.get(accessId);
-        if (!entry || entry.scope.owner !== owner || entry.scope.epoch !== epoch)
-            return null;
-        const current = await proof();
-        present(entry, current);
         if (
-            entry.pending &&
-            !entry.pending.committing &&
-            entry.participants.has(current.sessionKey) &&
-            entry.pending.participants.size < 14
+            !entry ||
+            entry.scope.owner !== owner ||
+            (epoch && entry.scope.epoch !== epoch)
         )
-            entry.pending.participants.add(current.sessionKey);
-        return entry.pending?.id ?? null;
+            return null;
+        if (!entry.pending) return null;
+        const current = await proof();
+        return entry.original.sessionKey === current.sessionKey
+            ? (entry.pending?.id ?? null)
+            : null;
     }
     /** Mirror a challenge to the exact paired browser process without granting it an account credential.
      * @param owner - Authenticated owner from the private companion receiver.
@@ -416,40 +386,48 @@ export class DesktopBrowserNavigation {
             entry.scope.connectionId !== connectionId
         )
             return null;
-        return entry.pending ? { epoch: entry.scope.epoch, id: entry.pending.id } : null;
+        if (entry.original.expiresAt <= Date.now()) {
+            this.release(owner, accessId);
+            return null;
+        }
+        entry.deviceLease.refresh();
+        return entry.attached && entry.pending
+            ? { epoch: entry.scope.epoch, id: entry.pending.childId }
+            : null;
     }
-    private challenge(owner: string, id: string) {
+    private challenge(owner: string, id: string, proof: BrowserNavigationProof) {
         for (const entry of this.windows.values()) {
+            const pending = entry.pending;
+            if (entry.scope.owner !== owner || !pending || pending.deadline <= Date.now())
+                continue;
+            if (pending.id === id && entry.original.sessionKey === proof.sessionKey)
+                return { entry, pending };
+            // The companion receives a separate one-use identifier on its authenticated device channel.
             if (
-                entry.scope.owner === owner &&
-                entry.pending?.id === id &&
-                entry.pending.deadline > Date.now()
-            )
-                return { entry, pending: entry.pending };
+                entry.attached &&
+                pending.childId === id &&
+                (!pending.childSession || pending.childSession === proof.sessionKey)
+            ) {
+                pending.childSession = proof.sessionKey;
+                return { entry, pending };
+            }
         }
         return null;
-    }
-    /** Read a prompt for a specific active grant already returned by the owner's run listing.
-     * @param owner - Signed-in account allowed to read the run.
-     * @param id - Browser grant belonging to that run.
-     * @returns Only the identifier of its unexpired prompt.
-     */
-    promptForGrant(owner: string, id: string) {
-        const entry = this.windows.get(id);
-        return entry?.scope.owner === owner &&
-            entry.pending &&
-            entry.pending.deadline > Date.now()
-            ? entry.pending.id
-            : null;
     }
     /** Wait briefly for a visible prompt to change; ownership and liveness are rechecked by inspection.
      * @param owner - Currently authenticated human account.
      * @param id - Exact, pending confirmation.
+     * @param proof - Login viewing the scoped verification.
      * @param signal - Ends the wait if the client disconnects.
      * @returns Completion after a decision, timeout or client disconnect.
      */
-    async waitForCompletion(owner: string, id: string, signal: AbortSignal | undefined) {
-        const pending = this.challenge(owner, id)?.pending;
+    async waitForCompletion(
+        owner: string,
+        id: string,
+        proof: BrowserNavigationProof,
+        signal: AbortSignal | undefined
+    ) {
+        const pending = this.challenge(owner, id, proof)?.pending;
         if (!pending || signal?.aborted) return;
         const stop = AbortSignal.any([
             pending.finished.signal,
@@ -464,8 +442,6 @@ export class DesktopBrowserNavigation {
         try {
             await this.live(mira, entry);
             await sameHuman(entry.original, mira.owner, false);
-            if (pending.requester.sessionKey !== entry.original.sessionKey)
-                await sameHuman(pending.requester, mira.owner, false);
             return entry.pending === pending;
         } catch (error) {
             if (!(error instanceof MiraFailure || error instanceof OperationFailure))
@@ -478,13 +454,11 @@ export class DesktopBrowserNavigation {
      * @returns A scoped action description while the grant and original session are still live.
      */
     async inspect(mira: MiraContext, id: string, proof: BrowserNavigationProof) {
-        const match = this.challenge(mira.owner, id);
+        const match = this.challenge(mira.owner, id, proof);
         if (!match || !(await this.active(mira, match.entry, match.pending))) return null;
         const fresh = await sameHuman(proof, mira.owner);
         if (match.entry.pending !== match.pending) return null;
         const { pending } = match;
-        if (!pending.committing && pending.participants.size < 14)
-            pending.participants.add(proof.sessionKey);
         return {
             action: pending.action,
             destination: pending.destination,
@@ -500,7 +474,7 @@ export class DesktopBrowserNavigation {
         approve: boolean,
         proof: BrowserNavigationProof
     ) {
-        const match = this.challenge(mira.owner, id);
+        const match = this.challenge(mira.owner, id, proof);
         if (!match) return false;
         const { entry, pending } = match;
         if (pending.committing) return false;
@@ -520,15 +494,13 @@ export class DesktopBrowserNavigation {
                 if (
                     entry.pending !== pending ||
                     Date.now() >= pending.deadline ||
-                    Math.min(proof.expiresAt, pending.requester.expiresAt) <= Date.now()
+                    Math.min(proof.expiresAt, entry.original.expiresAt) <= Date.now()
                 )
                     throw unavailable();
             });
             if (entry.pending !== pending) return true;
-            pending.participants.add(proof.sessionKey);
             entry.confirmation = {
                 verifier: proof,
-                participants: pending.participants,
                 until: Math.min(proof.expiresAt, Date.now() + confirmationMs),
             };
             this.clear(entry);
@@ -544,8 +516,6 @@ export class DesktopBrowserNavigation {
     }
     /** Release all session verifiers and pending commands on listener shutdown. */
     close() {
-        clearInterval(this.cleanup);
-        for (const entry of this.windows.values()) this.clear(entry);
-        this.windows.clear();
+        for (const [id, entry] of this.windows) this.release(entry.scope.owner, id);
     }
 }

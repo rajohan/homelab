@@ -53,7 +53,14 @@ export const miraBrowserWorkspaceCommandSchema = v.variant("action", [
         viewport: browserViewportSchema,
     }),
 ]);
+export const miraBrowserSavedTabsSchema = v.strictObject({
+    urls: v.pipe(v.array(v.nullable(address)), v.minLength(1), v.maxLength(8)),
+    selected: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(7)),
+});
+export type MiraBrowserSavedTabs = v.InferOutput<typeof miraBrowserSavedTabsSchema>;
+
 export const miraBrowserTabsSchema = v.strictObject({
+    detached: v.exactOptional(v.boolean()),
     selectedId: id,
     viewport: v.optional(browserViewportSchema),
     canGoBack: v.optional(v.boolean()),
@@ -88,10 +95,9 @@ export const miraBrowserAccessListSchema = v.optional(
 );
 export interface MiraBrowserAccessSummary {
     id: string;
-    runId: string;
+    runId: string | null;
     mode: "view" | "control";
     state: "pending" | "active" | "held" | "stopping" | "closed" | "unavailable";
-    heldEpoch?: string;
     expiresAt: string | null;
     origins: string[];
     initialUrl: string | null;

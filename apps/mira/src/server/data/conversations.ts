@@ -145,9 +145,30 @@ export async function readConversation(
         limit: 50,
         ...(before ? { before } : {}),
     });
+    const replies = parts
+        .filter(
+            (part) => part.role === "assistant" && part.sourceMessageId === part.partId
+        )
+        .map((part) => part.partId);
+    const historic =
+        replies.length > 0
+            ? await context.client<
+                  { messageId: string; runId: string; tools: boolean; notes: boolean }[]
+              >`SELECT r.assistant_message_id AS "messageId",r.id AS "runId",
+        EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id) AS tools,
+        EXISTS(SELECT 1 FROM mira_work_notes n WHERE n.run_id=r.id) AS notes
+        FROM mira_runs r WHERE r.owner=${context.owner} AND r.conversation_id=${id}
+        AND r.assistant_message_id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(replies)}::text::jsonb))`
+            : [];
+    const activity = new Map(
+        historic
+            .filter((row) => row.tools || row.notes)
+            .map(({ messageId, ...detail }) => [messageId, detail])
+    );
     const rows: MiraMessage[] = parts.map(
         ({ partId, role, content, state, attachmentIds, createdAt }) => ({
             id: partId,
+            ...(activity.has(partId) && { activity: activity.get(partId)! }),
             role,
             content,
             state,
@@ -289,17 +310,6 @@ export async function enqueueTurn(
         await query`UPDATE mira_conversations SET settings=${JSON.stringify(conversation.settings)}::text::jsonb WHERE id=${input.conversationId}`;
     }
     const manual = source.manual ?? !source.automationId;
-    if (
-        input.browser &&
-        (!manual ||
-            taskId ||
-            source.automationId ||
-            context.actor !== `human:${context.owner}`)
-    )
-        throw new MiraFailure(
-            "FORBIDDEN",
-            "Tabs can only be shared with a manual chat message."
-        );
     const settings = {
         ...conversation.settings,
         executionTarget: conversation.settings.executionTarget ?? miraDefaultCodeTarget,
@@ -325,8 +335,6 @@ export async function enqueueTurn(
     await query`INSERT INTO mira_messages (id,conversation_id,role,content,state,attachment_ids) VALUES (${assistantMessage},${input.conversationId},'assistant','','queued','[]'::jsonb)`;
     await query`INSERT INTO mira_runs (id, owner, request_key, request_hash, conversation_id, user_message_id, assistant_message_id, automation_id, automation_kind, task_id, state, priority, budget_seconds, manual, settings, source_computer) VALUES (${id}, ${context.owner}, ${requestKey}, ${hash}, ${input.conversationId}, ${userMessage}, ${assistantMessage}, ${source.automationId ?? null}, (SELECT kind FROM mira_automations WHERE id=${source.automationId ?? null} AND owner=${context.owner}), ${taskId ?? null}, 'queued', ${manual ? 100 : 0}, ${budgetSeconds}, ${manual}, ${JSON.stringify(settings)}::text::jsonb, ${manual ? (input.sourceComputer ?? null) : null})`;
     await query`UPDATE mira_conversations SET version = version + 1, updated_at = now() WHERE id = ${input.conversationId}`;
-    if (input.browser)
-        await query`UPDATE mira_runs SET browser_resume=${JSON.stringify(input.browser)}::text::jsonb WHERE id=${id}`;
     await auditMira(query, context, "run.queued", id);
     return { id };
 }
@@ -438,14 +446,15 @@ export async function changeConversation(
             await query`UPDATE mira_browser_access SET policy=NULL,state=CASE WHEN state='pending' THEN 'closed' ELSE 'stopping' END,
                 closed_at=CASE WHEN state='pending' THEN clock_timestamp() ELSE NULL END
                 WHERE owner=${context.owner} AND state IN ('pending','active')
-                    AND run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner})`;
+                    AND conversation_id=${input.id}`;
             const browserAccess = await query<
                 { id: string }[]
-            >`SELECT id FROM mira_browser_access WHERE owner=${context.owner} AND run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner})`;
+            >`SELECT id FROM mira_browser_access WHERE owner=${context.owner} AND conversation_id=${input.id}`;
             for (const access of browserAccess)
                 await retireBrowserCommands(query, context.owner, access.id);
         }
         if (input.action === "delete") {
+            await query`DELETE FROM mira_browser_workspaces WHERE conversation_id=${input.id}`;
             const computerAccess = await query<
                 { id: string }[]
             >`SELECT id FROM mira_computer_access WHERE owner=${context.owner} AND run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner})`;
@@ -454,7 +463,7 @@ export async function changeConversation(
             await query`UPDATE mira_improvements SET content='{}'::jsonb,content_hash='',message=NULL WHERE owner=${context.owner} AND conversation_id=${input.id}`;
             await query`UPDATE mira_code_publications SET content=jsonb_set(jsonb_set(content,'{title}','"chore: deleted proposal"'::jsonb),'{body}','"Conversation deleted."'::jsonb),content_hash='',message=NULL,inspection_requested=false,inspection_token=NULL,observation=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1,updated_at=now() WHERE owner=${context.owner} AND conversation_id=${input.id}`;
             await query`UPDATE mira_daytona_jobs SET content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,content_hash='',stdout='',stderr='',output='',files='[]'::jsonb,message=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1 WHERE owner=${context.owner} AND conversation_id=${input.id}`;
-            await query`UPDATE mira_tool_receipts SET proposal=NULL,state=CASE WHEN state='awaiting_approval' THEN 'rejected' ELSE state END WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner}) AND proposal IS NOT NULL`;
+            await query`UPDATE mira_tool_receipts SET proposal=NULL,file_change=NULL,command_record=NULL,state=CASE WHEN state='awaiting_approval' THEN 'rejected' ELSE state END WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner}) AND (proposal IS NOT NULL OR file_change IS NOT NULL OR command_record IS NOT NULL)`;
             await query`DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner})`;
             await query`UPDATE mira_messages SET content = '', parts='[]'::jsonb, attachment_ids = '[]'::jsonb WHERE conversation_id = ${input.id}`;
             await query`UPDATE mira_tasks SET conversation_id = NULL, version = version + 1, updated_at = now() WHERE conversation_id = ${input.id} AND owner = ${context.owner}`;

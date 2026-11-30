@@ -25,6 +25,7 @@ import {
     recoverMiraBrowserProcesses,
 } from "./browserHost";
 import { retireBrowserCommands } from "./browserRetirement";
+import { checkpointBrowserWorkspace } from "./browserWorkspaceTabs";
 import { readMiraFile } from "./files";
 
 export interface MiraBrowserHealth {
@@ -87,7 +88,6 @@ export async function runMiraBrowserHost(
             client,
             owner: candidate.owner,
             actor: "browser:host",
-            run: { id: candidate.runId, leaseToken: candidate.runLease },
         };
         let session: Awaited<ReturnType<typeof open>> | undefined;
         let cleanupFailed: boolean;
@@ -121,6 +121,9 @@ export async function runMiraBrowserHost(
                     },
                 });
             const running = AbortSignal.any([lifetime, current.signal]);
+            let lastUse = performance.now();
+            let nextCheckpoint = 0;
+            let epoch: string | null = null;
             while (!running.aborted) {
                 if (await display?.synchronize(candidate.id))
                     await current.observe(running);
@@ -134,9 +137,35 @@ export async function runMiraBrowserHost(
                     (await claimMiraBrowserCommand(client, current.claim));
                 running.throwIfAborted();
                 if (!command) {
+                    const now = performance.now();
+                    if (now >= nextCheckpoint) {
+                        const tabs =
+                            display?.currentTabs(candidate.id) ??
+                            (await current.workspace(running));
+                        const viewed = Boolean(
+                            display?.viewing(candidate.id) || tabs?.detached
+                        );
+                        if (viewed) lastUse = now;
+                        const state = await checkpointBrowserWorkspace(
+                            client,
+                            current.claim,
+                            current.hostBinding,
+                            tabs,
+                            now - lastUse >= 30_000,
+                            epoch,
+                            current.loadingAddresses
+                        );
+                        if (state.sleep) break;
+                        if (state.epoch !== epoch) {
+                            epoch = state.epoch;
+                            lastUse = now;
+                        }
+                        nextCheckpoint = now + 2000;
+                    }
                     await delay(100, undefined, { signal: running });
                     continue;
                 }
+                lastUse = performance.now();
                 // Claiming holds modelBusy, so control cannot change between this
                 // final display shutdown and dispatch of a model command.
                 if (await display?.synchronize(candidate.id, true))

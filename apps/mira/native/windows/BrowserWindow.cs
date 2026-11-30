@@ -56,6 +56,13 @@ internal sealed class BrowserWindow : MiraWindow
     private bool inputPreviewPending;
     private Task<Reading> previewReading;
     private readonly Panel pages = new Panel { Dock=DockStyle.Fill, BackColor=MiraWindow.Canvas };
+    // A small local window can show the same full-resolution streamed page.
+    // Its next local interaction returns the actual WebView to the native surface.
+    private readonly PictureBox localPreview = new PictureBox { Visible=false,Dock=DockStyle.Fill,
+        SizeMode=PictureBoxSizeMode.Zoom,BackColor=MiraWindow.Canvas,TabStop=false };
+    private readonly Timer localPreviewTimer = new Timer { Interval=500 };
+    private bool readingLocalPreview;
+    private readonly Stopwatch localPreviewAge=new Stopwatch();
     private readonly BrowserChrome chrome = new BrowserChrome();
     private readonly BrowserContextMenu contextMenu=new BrowserContextMenu();
     private readonly BrowserSurface surface;
@@ -87,6 +94,13 @@ internal sealed class BrowserWindow : MiraWindow
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ShowWindowFrame(false);
         Content.Controls.Add(pages); Content.Controls.Add(chrome);
+        pages.Controls.Add(localPreview);
+        localPreview.MouseDown+=delegate { ClaimFocusedPanel(); };
+        localPreview.VisibleChanged+=delegate {
+            if(localPreview.Visible) localPreviewTimer.Start();
+            else { localPreviewTimer.Stop(); SetLocalPreview(null); }
+        };
+        localPreviewTimer.Tick+=RefreshLocalPreview;
         pages.MouseDown+=delegate {
             if(verification==null || verification.HasExited)return;
             try { verification.StandardInput.WriteLine("cancel"); verification.StandardInput.Flush(); }
@@ -95,7 +109,7 @@ internal sealed class BrowserWindow : MiraWindow
 
         surface=new BrowserSurface(pages,EndSession,delegate(double zoom) {
             if(selected!=null && selected.View.ZoomFactor!=zoom) { selected.View.ZoomFactor=zoom; ResizePage(); }
-        },SurfaceMounted,contextMenu.Close,delegate { ClaimNativePanel(false); },
+        },SurfaceMounted,delegate { contextMenu.Close(); localPreview.Visible=false; },delegate { ClaimNativePanel(false); },
             ()=>human && writable && !ending && !choosingDownload && verificationId==Guid.Empty && !securityPrompt.Pending);
         pages.ClientSizeChanged+=delegate { ResizePage(); };
         Activated+=delegate { if(foreground) ClaimFocusedPanel(); };
@@ -146,6 +160,7 @@ internal sealed class BrowserWindow : MiraWindow
     {
         if (!foreground) return;
         contextMenu.Close();
+        localPreview.Visible=false;
         foreground = false;
         CloseDownloads();
         CloseVerification();
@@ -384,7 +399,7 @@ internal sealed class BrowserWindow : MiraWindow
             files.Uploads=writable && data.ContainsKey("uploads") && BrowserProtocol.Bool(data,"uploads");
             files.Downloads=writable && data.ContainsKey("downloads") && BrowserProtocol.Bool(data,"downloads");
             string url = BrowserProtocol.Str(data, "initialUrl", 2048);
-            if (!BrowserRuntime.Website(url)) throw new InvalidDataException();
+            if (url != "about:blank" && !BrowserRuntime.Website(url)) throw new InvalidDataException();
             string root = BrowserRuntime.ProfileRoot;
             string profile = temporaryProfile = Path.Combine(root, "temporary", temporary);
             if (data.ContainsKey("savedProfileId")) {
@@ -398,7 +413,18 @@ internal sealed class BrowserWindow : MiraWindow
             BrowserRuntime.CheckDirectory(profile);
             await BrowserFiles.RecoverStaging();
             environment = await BrowserRuntime.Open(profile);
-            await Add(url);
+            if (data.ContainsKey("restoredTabs")) {
+                var saved = BrowserProtocol.Map(data["restoredTabs"]);
+                var urls = saved["urls"] as object[];
+                if (urls == null || urls.Length < 1 || urls.Length > 8) throw new InvalidDataException();
+                int active = BrowserProtocol.Int(saved, "selected", 0, urls.Length - 1);
+                foreach (var item in urls) {
+                    var website = item as string;
+                    if (item != null && (website == null || !BrowserRuntime.Website(website))) throw new InvalidDataException();
+                    await Add(website ?? "about:blank");
+                }
+                SelectTab(tabs[active]);
+            } else await Add(url);
             return new { version = 1, driver = "chromium-live-3" };
         }
         if (selected == null || IsDisposed) throw new InvalidOperationException();
@@ -691,6 +717,7 @@ internal sealed class BrowserWindow : MiraWindow
     private void InvalidateDocument()
     {
         contextMenu.Close();
+        SetLocalPreview(null);
         if (input!=null) input.InvalidatePointer();
         InvalidateObservation();
     }
@@ -828,6 +855,12 @@ internal sealed class BrowserWindow : MiraWindow
         if(native && nativePanelOwner && viewport.FollowsPanel) {
             var current=NativePanelSize();
             if(!current.Same(viewport)) viewport=current;
+        }
+        if(tab==selected) {
+            bool mirror=native && !nativePanelOwner && viewport!=BrowserViewport.Automatic &&
+                (viewport.Width>pages.ClientSize.Width || viewport.Height>pages.ClientSize.Height);
+            localPreview.Visible=mirror;
+            if(mirror && pages.Controls.GetChildIndex(localPreview)!=0) localPreview.BringToFront();
         }
         return tab.Layout.Layout(viewport,pages.ClientSize,native,nativePanelOwner);
     }
@@ -983,7 +1016,7 @@ internal sealed class BrowserWindow : MiraWindow
     }
     private object Workspace()
     {
-        return new { selectedId = selected.Id, viewport=viewport.Value, canGoBack = selected.Core.CanGoBack, canGoForward = selected.Core.CanGoForward,
+        return new { detached = foreground, selectedId = selected.Id, viewport=viewport.Value, canGoBack = selected.Core.CanGoBack, canGoForward = selected.Core.CanGoForward,
             items = tabs.Where(t => t.Ready).Select(t => new {
                 id = t.Id, url = BrowserRuntime.Website(t.Core.Source) ? t.Core.Source : null,
                 title = BrowserRuntime.Website(t.Core.Source) ? Short(t.Core.DocumentTitle,2048) : ""
@@ -1062,7 +1095,40 @@ internal sealed class BrowserWindow : MiraWindow
         internal string Outline;
         internal bool Stable;
     }
-    private static async Task<Frame> CapturePage(Tab tab,string document)
+    private void SetLocalPreview(Image image)
+    {
+        var old=localPreview.Image;
+        localPreview.Image=image;
+        if(old!=null) old.Dispose();
+    }
+    private void ShowLocalPreview(Tab tab,string document,Image image)
+    {
+        if(!localPreview.Visible || !LocalPage || !human || nativePanelOwner || selected!=tab || tab.Document!=document || tab.Loading!=null || ending) return;
+        double scale=Math.Min(1,Math.Min((double)localPreview.ClientSize.Width/image.Width,(double)localPreview.ClientSize.Height/image.Height));
+        if(scale<=0) return;
+        SetLocalPreview(new Bitmap(image,new Size(Math.Max(1,(int)Math.Round(image.Width*scale)),Math.Max(1,(int)Math.Round(image.Height*scale)))));
+        localPreviewAge.Restart();
+    }
+    private async void RefreshLocalPreview(object sender,EventArgs args)
+    {
+        // Reuse streamed frames whenever possible. A local window still updates
+        // after its remote observer leaves, until the local operator takes control.
+        if(readingLocalPreview || previewReading!=null || !localPreview.Visible || !human || !LocalPage ||
+            (localPreview.Image!=null && localPreviewAge.ElapsedMilliseconds<450)) return;
+        var tab=selected;
+        if(tab==null || tab.Loading!=null) return;
+        string doc=tab.Document;
+        readingLocalPreview=true;
+        try {
+            using(var capture=new MemoryStream()) {
+                await tab.Core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg,capture);
+                capture.Position=0;
+                using(var image=Image.FromStream(capture)) ShowLocalPreview(tab,doc,image);
+            }
+        } catch(Exception) { /* A navigation or handoff can end this frame. */ }
+        finally { readingLocalPreview=false; }
+    }
+    private async Task<Frame> CapturePage(Tab tab,string document)
     {
         // Read the painted page. DevTools' screenshot path temporarily resizes an
         // emulated surface, which is visible when this same WebView is mounted locally.
@@ -1070,11 +1136,18 @@ internal sealed class BrowserWindow : MiraWindow
             await tab.Core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg,capture);
             capture.Position=0;
             using (var image=Image.FromStream(capture)) {
+                ShowLocalPreview(tab,document,image);
                 const int limit=3*1024*1024/4*3; // 3 MiB after base64 encoding.
                 if (capture.Length<=limit) return EncodeFrame(tab,document,capture,image.Size);
-                // Very detailed frames can exceed the wire budget at native JPEG quality.
-                // Bound only the transferred pixels; input maps them back to the CSS viewport.
-                double ratio=Math.Min(1,1024.0/Math.Max(image.Width,image.Height));
+                // Retain the requested pixel dimensions whenever they fit the transfer budget.
+                var codec=System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c=>c.MimeType=="image/jpeg");
+                using(var parameters=new System.Drawing.Imaging.EncoderParameters(1))
+                using(var compressed=new MemoryStream()) {
+                    parameters.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,55L);
+                    image.Save(compressed,codec,parameters);
+                    if(compressed.Length<=limit) return EncodeFrame(tab,document,compressed,image.Size);
+                }
+                double ratio=Math.Min(1,Math.Sqrt((double)limit/capture.Length)*0.9);
                 var size=new Size(Math.Max(1,(int)(image.Width*ratio)),Math.Max(1,(int)(image.Height*ratio)));
                 using (var reduced=new Bitmap(image,size))
                 using (var encoded=new MemoryStream()) {
@@ -1156,6 +1229,8 @@ internal sealed class BrowserWindow : MiraWindow
     {
         CloseVerification();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
+        localPreviewTimer.Dispose();
+        SetLocalPreview(null);
         surface.Dispose();
         securityPrompt.Dispose();
         foreach (var tab in tabs) tab.View.Dispose();

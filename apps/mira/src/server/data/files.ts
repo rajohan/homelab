@@ -8,6 +8,7 @@ import type { SQL, TransactionSQL } from "bun";
 import * as v from "valibot";
 
 import { auditMira, type MiraContext, MiraFailure } from "./context";
+import { expireMiraWorkFiles } from "./fileRetention";
 
 export const miraFileLimit = 25 * 1024 * 1024;
 
@@ -75,7 +76,12 @@ export function miraFileType(bytes: Uint8Array): string {
 export async function saveMiraFile(
     context: MiraContext,
     directory: string | undefined,
-    input: { id: string; name: string; bytes: Uint8Array },
+    input: {
+        id: string;
+        name: string;
+        bytes: Uint8Array;
+        work?: { runId: string } | { jobId: string };
+    },
     accept?: (query: TransactionSQL, attachment: MiraAttachment) => Promise<void>
 ): Promise<MiraAttachment> {
     v.parse(idSchema, input.id);
@@ -133,7 +139,10 @@ export async function saveMiraFile(
                 "PRECONDITION_FAILED",
                 "File storage or upload rate limit reached. Remove unused files or try again later."
             );
-        await query`INSERT INTO mira_attachments (id, owner, name, media_type, bytes, sha256) VALUES (${input.id}, ${context.owner}, ${input.name}, ${mediaType}, ${input.bytes.length}, ${sha256})`;
+        const work = input.work;
+        await query`INSERT INTO mira_attachments (id, owner, name, media_type, bytes, sha256, work_run_id, work_job_id)
+            VALUES (${input.id}, ${context.owner}, ${input.name}, ${mediaType}, ${input.bytes.length}, ${sha256},
+                ${work && "runId" in work ? work.runId : null}, ${work && "jobId" in work ? work.jobId : null})`;
     });
     try {
         return await context.client.begin(async (query) => {
@@ -374,6 +383,7 @@ export async function cleanupMiraFiles(
 ): Promise<number> {
     if (!directory) return 0;
     const root = await miraFileDirectory(directory);
+    await expireMiraWorkFiles(client);
     const result = await client.begin(async (query) => {
         await query`SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:files', 0))`;
         const rows = await query<

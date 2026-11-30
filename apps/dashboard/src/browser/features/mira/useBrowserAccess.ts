@@ -1,60 +1,56 @@
-import type { MiraRun } from "@homelab/contracts/mira";
+import { type MiraChatSettings, miraDefaultChatSettings } from "@homelab/contracts/mira";
 import type { MiraBrowserAccessSummary } from "@homelab/contracts/miraBrowser";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { useOperation } from "../operations/useOperation";
 
-/**
- * Observe the conversation's open browser across turns without changing control.
- * @param conversationId - The chat open in this panel.
- * @param run - Latest run, used to poll more frequently while Mira is working.
- * @returns The newest request and freshness/error metadata for conservative presentation.
+const browserKey = (id: string) => ["operations", "mira", "browser-access", id];
+
+/** Read the active grant. Only a live browser needs status updates.
+ * @param conversationId - Chat whose tabs the operator can open.
+ * @returns The active browser grant and its loading state.
  */
-export function useBrowserAccess(conversationId: string, run: MiraRun | null) {
-    const running = run?.state === "running" && !run.cancelRequested;
-    const [now, setNow] = useState(Date.now);
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 1000);
-        return () => clearInterval(timer);
-    }, []);
-    const query = useQuery({
-        queryKey: ["operations", "mira", "browser-access", conversationId],
+export function useBrowserAccess(conversationId: string) {
+    return useQuery({
+        queryKey: browserKey(conversationId),
         queryFn: ({ signal }) =>
             api.mira.browser.list.query({ conversationId }, { signal }),
-        refetchInterval: (current) => {
-            if (running) return 1000;
-            const latest = current.state.data?.[0];
-            return latest && !["closed"].includes(latest.state) ? 5000 : false;
+        refetchInterval: (query) => {
+            const grant = query.state.data?.[0];
+            if (!grant || grant.state === "closed") return false;
+            return grant.state === "pending" ? 750 : 5000;
         },
         retry: false,
     });
-    return {
-        ...query,
-        now,
-        fresh:
-            !query.error &&
-            !query.isPending &&
-            now - query.dataUpdatedAt < (running ? 5000 : 10_000),
-    };
 }
 
-/**
- * Describe observed access without treating a cached badge as an execution permit.
- * @param access - Current browser, if one exists in the conversation.
- * @param fresh - Whether the latest status read is recent and successful.
- * @returns A short user-visible status; actual commands recheck server and local authority.
+/** Open the same workspace from a draft or a saved chat.
+ * @param id - Stable chat ID, including a draft before its first message.
+ * @param opened - Present the live grant when the host accepts the request.
+ * @param draft - Create the chat with its draft model settings when necessary.
+ * @returns The launch action and its status.
  */
-export function browserAccessLabel(
-    access: MiraBrowserAccessSummary | undefined,
-    fresh: boolean
-): string {
-    if (access?.state === "closed") return "Stopped";
-    if (access?.state === "stopping") return "Stopping";
-    if (!fresh) return "Status unavailable";
-    if (!access) return "Not running";
-    if (access.state === "unavailable") return "Unavailable";
-    if (access.state === "held") return "Your control";
-    if (access.state === "pending") return "Starting";
-    return access.mode === "view" ? "View only" : "Active";
+export function useOpenChatBrowser(
+    id: string,
+    opened: (grant: MiraBrowserAccessSummary) => void,
+    draft = false
+) {
+    const queries = useQueryClient();
+    return useOperation(async (resumeFrom: string | undefined, signal) => {
+        const settings = queries.getQueryData<{ settings?: MiraChatSettings }>([
+            "mira-draft",
+            id,
+        ])?.settings;
+        const grant = await api.mira.browser.open.mutate(
+            {
+                conversationId: id,
+                ...(resumeFrom && { resumeFrom }),
+                ...(draft && { initialSettings: settings ?? miraDefaultChatSettings }),
+            },
+            { signal }
+        );
+        queries.setQueryData(browserKey(id), [grant]);
+        opened(grant);
+    });
 }

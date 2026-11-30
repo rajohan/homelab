@@ -107,13 +107,15 @@ function spawnCommand(args: string[]) {
  * @param command - Exact approved shell program and bounded execution deadline.
  * @param signal - Run cancellation or loss of authority.
  * @param spawn - Process transport; tests substitute a disposable child without changing global process functions.
+ * @param onSent - Optional receipt notification after the remote shell's stdin was written and closed.
  * @returns Bounded untrusted output and observed exit code; transport uncertainty throws.
  */
 export async function executeMiraHostCommand(
     target: MiraOperationsTarget,
     command: MiraHostCommand,
     signal: AbortSignal,
-    spawn = spawnCommand
+    spawn = spawnCommand,
+    onSent?: () => Promise<void>
 ) {
     const deadline = AbortSignal.any([
         signal,
@@ -152,6 +154,7 @@ export async function executeMiraHostCommand(
             (async () => {
                 await connected.stdin.write(command.command + "\n");
                 await connected.stdin.end();
+                await onSent?.();
             })(),
         ]);
         deadline.throwIfAborted();

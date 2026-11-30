@@ -24,6 +24,7 @@ export type ResizeWindowsViewport = (
  */
 export function BrowserViewportControls({
     active,
+    control,
     disabled,
     current,
     tabId,
@@ -37,6 +38,7 @@ export function BrowserViewportControls({
     close,
 }: {
     readonly active: boolean;
+    readonly control: boolean;
     readonly disabled: boolean;
     readonly current: BrowserViewport;
     readonly tabId: string;
@@ -59,7 +61,7 @@ export function BrowserViewportControls({
                 queryKey: ["operations", "mira", "browser-console", accessId],
             }),
     });
-    const busy = disabled || change.isPending;
+    const busy = !control || disabled || change.isPending;
     function apply(size: BrowserViewport) {
         if (busy) return;
         if (windows) {
@@ -98,6 +100,7 @@ export function BrowserViewportControls({
             apply({ mode: "panel", width, height });
     }
     function followPanel(explicit: boolean) {
+        if (!control) return;
         if (current.mode !== "panel" && current.mode !== "auto") return;
         // Native geometry follows the window. A deliberate divider drag can take layout
         // control back from another viewer even if its last reported dimensions match.

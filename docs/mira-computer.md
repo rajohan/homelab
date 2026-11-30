@@ -82,7 +82,7 @@ The child receives only explicitly selected OS/display variables. Provider token
 
 ## Computer pairing foundation
 
-Computer enrollment belongs to the signed-in Homelab operator. Creating or revoking a pairing requires the existing recent human/MFA verification, and machine principals cannot call these management procedures. A ticket expires after ten minutes and can be consumed exactly once. Only its SHA-256 verifier is stored. Successful enrollment replaces it with a distinct, computer-only credential that expires after thirty days; a lost enrollment response requires a new ticket. No credential or verifier is returned by list APIs or copied into audit records.
+Computer enrollment belongs to the signed-in Homelab operator. Creating or revoking a pairing requires recent human/MFA verification. A single-use ticket expires after ten minutes. The server stores its SHA-256 verifier and replaces it on successful enrollment with a separate computer credential. Thirty days of inactivity expire that credential. A lost enrollment response requires a new ticket. List APIs and audit records omit credentials and verifiers.
 
 The companion initiates outbound HTTPS requests to `/api/mira/computers/enroll`, `/connect` and `/heartbeat`. Credentials belong only in the Authorization header, never URLs, browser cookies, logs or model context. The machine endpoint rejects browser Origin/Cookie headers and accepts only bounded JSON bodies with a five-second read deadline and eight concurrent receivers. The separate private route must terminate TLS. The companion enforces HTTPS, certificate verification and redirect refusal.
 
@@ -116,7 +116,7 @@ The overlay itself does not configure DNS, TLS or firewall policy.
 
 For this homelab, computer traffic must use the existing NordVPN Meshnet route. Keep the dedicated TLS hostname on private DNS/routing, permit only the intended Meshnet peers or their existing routed LAN path, and expose no public reverse-proxy router or port forward. Binding a private address alone does not prove Meshnet isolation: qualify firewall rules, DNS, IPv6 and any proxy forwarding before activation. Loss of Meshnet must interrupt the companion, without a public fallback. The companion opens no listener on the PC. No network policy or production service is changed by building this PR.
 
-Settings > Computers creates a ten-minute, single-use pairing code, lists presence and revokes pairings after recent human verification. Connected means that the server received a fresh heartbeat; it does not claim screen readiness. Revoked/expired pairings remain identifiable. Closing the code dialog clears its transient UI state.
+Settings > Computers creates a ten-minute, single-use pairing code and lists paired computers. An authenticated connection or heartbeat renews the pairing for 30 days. After 45 seconds without a heartbeat the computer shows as disconnected and may reconnect with its existing credential until the pairing expires. Revocation removes the computer from the list and invalidates its credential immediately. Historical access and audit records remain available. Closing the code dialog clears its transient UI state.
 
 Build the entrypoint with the pinned Bun revision on its native runner: `bun --no-env-file scripts/buildComputer.ts linux-x64` on Linux or `bun --no-env-file scripts/buildComputer.ts windows-x64` on Windows. Cross-compilation is refused because this Canary's default cross-target downloader selects a stable version; release CI builds the Windows distribution on a Windows runner. Artifacts are under `apps/mira/dist/computer/<platform>/`. The executable contains its verified Bun runtime and disables automatic dotenv, bunfig, package.json and tsconfig loading. Windows `run` requires the complete package built with `scripts/buildWindowsComputer.ts`, described below. Release publication and updater qualification remain separate work.
 
@@ -506,7 +506,7 @@ upgrade or uninstall. The desktop and packaged CLI hold a shared installation
 lease; maintenance holds an exclusive handle to the same per-user file throughout
 its work. CLI cancellation retains its lease until controller cleanup completes.
 The installer neither force-closes processes nor schedules replacements on reboot.
-New versions use separate payload directories. Reinstalling the same version
+An upgrade keeps the new app and the previously installed version for rollback. Under the installation lock, it removes recognized package files from older version directories. Shared browser engines, profiles and unrecognized files remain available. Reinstalling the same version
 accepts only byte-identical existing files; altered files or unexpected additions
 require uninstalling first. Program directories cannot be linked or network paths.
 Uninstall removes the logged program files and shortcuts, while retaining user

@@ -229,12 +229,10 @@ export async function enqueueMiraBrowserCommand(
  * @returns At most two candidate grants with their original executor context.
  */
 export async function pendingMiraBrowsers(client: SQL) {
-    return client<
-        { id: string; owner: string; runId: string; runLease: string }[]
-    >`SELECT g.id,g.owner,g.run_id AS "runId",g.run_lease AS "runLease"
-        FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
-        WHERE g.state='pending' AND r.state='running' AND NOT r.cancel_requested
-            AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp()
+    return client<{ id: string; owner: string }[]>`SELECT g.id,g.owner
+        FROM mira_browser_access g LEFT JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
+        WHERE g.state='pending' AND ((g.retained AND g.run_id IS NULL) OR (r.state='running' AND NOT r.cancel_requested
+            AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp()))
         ORDER BY g.created_at,g.id LIMIT 2`;
 }
 /**
@@ -256,22 +254,24 @@ export async function browserHostContext(
     if (!first) throw failure();
     await lockBrowserOwner(query, first.owner);
     const [row] = await query<
-        { accessId: string; runId: string; runLease: string }[]
+        { accessId: string; runId: string | null; runLease: string | null }[]
     >`SELECT p.access_id AS "accessId",g.run_id AS "runId",g.run_lease AS "runLease"
         FROM mira_browser_processes p JOIN mira_browser_access g ON g.id=p.access_id
         WHERE p.id=${claim.id} AND p.host_id=${claim.hostId} AND p.lease_token=${claim.leaseToken} AND p.state='active' AND p.phase='created' AND p.lease_expires_at>clock_timestamp()`;
     if (!row) throw failure();
+    if (row.runId) await query`SELECT id FROM mira_runs WHERE id=${row.runId} FOR SHARE`;
+    const access = await readBrowserAccess(query, first.owner, row.accessId);
+    if (!access?.available) throw failure();
     const context: MiraContext = {
         client,
         transaction: query,
         owner: first.owner,
         actor: "browser:host",
-        run: { id: row.runId, leaseToken: row.runLease },
+        ...(!access.retained && row.runId && row.runLease
+            ? { run: { id: row.runId, leaseToken: row.runLease } }
+            : {}),
     };
-    await query`SELECT id FROM mira_runs WHERE id=${row.runId} FOR SHARE`;
-    const access = await readBrowserAccess(query, context.owner, row.accessId);
-    if (!access?.available) throw failure();
-    return { context, accessId: row.accessId, claim };
+    return { context, accessId: row.accessId, claim, access };
 }
 
 /**

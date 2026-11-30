@@ -3,6 +3,7 @@ import path from "node:path";
 import {
     connectedBrowserScope,
     internetBrowserScope,
+    miraBrowserSavedTabsSchema,
     publicBrowserScope,
     unrestrictedBrowserSites,
 } from "@homelab/contracts/miraBrowser";
@@ -13,6 +14,7 @@ const grantSchema = v.strictObject({
     executable: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
     origins: v.pipe(v.array(address), v.minLength(1), v.maxLength(16)),
     initialUrl: address,
+    restoredTabs: v.optional(miraBrowserSavedTabsSchema),
     mode: v.picklist(["view", "control"]),
     savedProfile: v.optional(v.literal(true)),
     uploads: v.optional(v.literal(true)),
@@ -32,7 +34,14 @@ export function browserGrant(input: unknown): BrowserGrant {
     if (unrestrictedBrowserSites(grant.origins)) {
         if ((grant.uploads || grant.downloads) && grant.mode !== "control")
             throw new Error("File transfers require control access.");
-        browserUrl(grant.initialUrl, grant.origins);
+        if (grant.initialUrl !== "about:blank")
+            browserUrl(grant.initialUrl, grant.origins);
+        if (grant.restoredTabs) {
+            if (grant.restoredTabs.selected >= grant.restoredTabs.urls.length)
+                throw new Error("Invalid saved tab selection.");
+            for (const url of grant.restoredTabs.urls)
+                if (url !== null) browserUrl(url, grant.origins);
+        }
         return grant;
     }
     throw new Error("Legacy exact-site browser sessions are no longer supported.");

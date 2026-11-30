@@ -12,6 +12,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import * as v from "valibot";
 
+import { ChatDiffPreview } from "./ChatDiffPreview";
+
 /**
  * Preview passive images or bounded extracted document text in the shared scrollable modal.
  * @returns A safe preview and a direct authenticated download of the original file.
@@ -19,9 +21,11 @@ import * as v from "valibot";
 export function AttachmentPreview({
     file,
     onClose,
+    changePreview = false,
 }: {
     readonly file: Pick<MiraAttachment, "id" | "name" | "mediaType" | "bytes">;
     readonly onClose: () => void;
+    readonly changePreview?: boolean;
 }) {
     const image = describeFile(file).kind === "image";
     const url = `/api/mira/files/${file.id}`;
@@ -52,27 +56,36 @@ export function AttachmentPreview({
                 )}
                 {!image && text.isPending && <LoadingState label="Reading document…" />}
                 {text.error && <ErrorNotice error={text.error} />}
-                {text.data && (
-                    <TextFilePreview
-                        name={file.name}
-                        mediaType={file.mediaType}
+                {text.data?.text.startsWith("diff --git ") ? (
+                    <ChatDiffPreview
                         text={text.data.text}
                         truncated={text.data.truncated}
                     />
+                ) : (
+                    text.data && (
+                        <TextFilePreview
+                            name={file.name}
+                            mediaType={file.mediaType}
+                            text={text.data.text}
+                            truncated={text.data.truncated}
+                        />
+                    )
                 )}
-                <ActionGroup>
-                    <a
-                        href={url}
-                        download={file.name}
-                        className={buttonStyles({
-                            variant: "secondary",
-                            fullWidth: true,
-                        })}
-                    >
-                        <Download size={16} aria-hidden="true" />
-                        Download
-                    </a>
-                </ActionGroup>
+                {(!changePreview || text.data?.truncated || text.isError) && (
+                    <ActionGroup>
+                        <a
+                            href={url}
+                            download={file.name}
+                            className={buttonStyles({
+                                variant: "secondary",
+                                fullWidth: true,
+                            })}
+                        >
+                            <Download size={16} aria-hidden="true" />
+                            Download
+                        </a>
+                    </ActionGroup>
+                )}
             </div>
         </Modal>
     );

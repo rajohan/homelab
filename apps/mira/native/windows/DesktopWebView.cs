@@ -58,7 +58,12 @@ internal sealed class DesktopWebView : UserControl
             if (IsDisposed) return;
             view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
             Controls.Add(view);
-            await view.EnsureCoreWebView2Async(environment);
+            if (challenge.HasValue) {
+                var options = environment.CreateCoreWebView2ControllerOptions();
+                options.ProfileName = "BrowserVerification";
+                options.IsInPrivateModeEnabled = true;
+                await view.EnsureCoreWebView2Async(environment, options);
+            } else await view.EnsureCoreWebView2Async(environment);
             if (IsDisposed) return;
             Configure(view.CoreWebView2);
             view.CoreWebView2.Navigate(challenge.HasValue?VerificationUrl:DesktopBridge.Dashboard+"/mira");

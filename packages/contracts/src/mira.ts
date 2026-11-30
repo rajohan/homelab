@@ -111,7 +111,6 @@ export const miraStateChangeSchema = v.strictObject({
     action: v.picklist(["archive", "restore", "delete"]),
 });
 export const miraMessageInputSchema = v.strictObject({
-    browser: v.exactOptional(v.strictObject({ id: idSchema, epoch: idSchema })),
     sourceComputer: v.exactOptional(v.union([idSchema, v.literal("unavailable")])),
     conversationId: idSchema,
     requestId: idSchema,
@@ -253,6 +252,7 @@ export interface MiraMessagePart {
 }
 export interface MiraMessage {
     id: string;
+    activity?: { runId: string; tools: boolean; notes: boolean };
     role: "user" | "assistant";
     content: string;
     state: "queued" | "streaming" | "completed" | "interrupted" | "failed";

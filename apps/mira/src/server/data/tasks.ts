@@ -392,6 +392,10 @@ export async function deleteTask(
                 OR (t.tool='mira_task_progress' AND t.proposal->>'taskId'=${id}))`;
         await query`UPDATE mira_daytona_jobs SET content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,content_hash='',stdout='',stderr='',output='',files='[]'::jsonb,message=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1 WHERE owner=${context.owner} AND task_id=${id}`;
         await query`DELETE FROM mira_progress WHERE task_id = ${id}`;
+        await query`UPDATE mira_tool_receipts t SET command_record=NULL FROM mira_runs r
+            WHERE t.run_id=r.id AND r.owner=${context.owner} AND t.command_record IS NOT NULL AND
+            (r.task_id=${id} OR EXISTS(SELECT 1 FROM mira_daytona_jobs j WHERE j.owner=r.owner AND j.task_id=${id}
+                AND j.source_receipt_id=t.id AND j.conversation_id=r.conversation_id))`;
         await auditMira(query, context, "task.deleted", id);
     });
 }

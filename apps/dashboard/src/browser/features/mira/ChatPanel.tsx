@@ -5,20 +5,36 @@ import {
     DropdownMenu,
     ErrorNotice,
     FieldsForm,
+    IconButton,
     LoadingState,
     Modal,
-    Switch,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Archive, Brain, Files, Monitor, Pencil, Settings2, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+    Archive,
+    Brain,
+    Files,
+    Monitor,
+    PanelsTopLeft,
+    Pencil,
+    Settings2,
+    Trash2,
+} from "lucide-react";
+import {
+    type ReactNode,
+    useEffect,
+    useEffectEvent,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { BrowserAccessPanel } from "./BrowserAccessPanel";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
+import { ChatChanges } from "./ChatChanges";
 import { ChatComposer } from "./ChatComposer";
 import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
 import { ChatHeader } from "./ChatHeader";
@@ -34,11 +50,17 @@ import { LiveChatActivity } from "./LiveChatActivity";
 import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
-import { useBrowserAccess } from "./useBrowserAccess";
+import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
+
+function onVisibilityChange(notify: () => void) {
+    document.addEventListener("visibilitychange", notify);
+    return () => document.removeEventListener("visibilitychange", notify);
+}
+const pageVisible = () => !document.hidden;
 
 /**
  * Send durable messages, observe streamed text and stop or manage an owned conversation.
@@ -50,9 +72,13 @@ export function ChatPanel({
     connectionControl,
     connectionNotice,
     settingsOpen,
+    initialBrowser,
+    onBrowserClose,
     onLibrary,
 }: {
     readonly id: string;
+    readonly initialBrowser: string | undefined;
+    readonly onBrowserClose: () => void;
     readonly settingsOpen: boolean;
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
@@ -90,15 +116,47 @@ export function ChatPanel({
                 : 5000,
     });
     const latest = query.data;
-    const browserQuery = useBrowserAccess(id, latest?.run ?? null);
-    const [viewingBrowser, setViewingBrowser] = useState<string>();
-    const [browserForMessage, setBrowserForMessage] = useState<{
-        id: string;
-        epoch: string;
-    } | null>(null);
+    const browserQuery = useBrowserAccess(id);
+    const openedByMira = latest?.tools?.find(
+        (tool) => tool.tool === "mira_browser_open" && tool.state === "succeeded"
+    )?.id;
+    useEffect(() => {
+        if (openedByMira)
+            void client.invalidateQueries({
+                queryKey: ["operations", "mira", "browser-access", id],
+                exact: true,
+            });
+    }, [client, id, openedByMira]);
+    const [viewingBrowser, setViewingBrowser] = useState(initialBrowser);
+    const launch = useOpenChatBrowser(id, (grant) =>
+        setViewingBrowser(
+            grant.state === "closed" || grant.state === "unavailable"
+                ? undefined
+                : grant.id
+        )
+    );
+    const visible = useSyncExternalStore(onVisibilityChange, pageVisible, () => true);
+    const restoreOpenPane = useEffectEvent(() => {
+        if (
+            viewingBrowser &&
+            !document.hidden &&
+            !launch.isPending &&
+            !latest?.conversation.archivedAt
+        )
+            launch.mutate(viewingBrowser);
+    });
+    useEffect(() => {
+        document.addEventListener("visibilitychange", restoreOpenPane);
+        return () => document.removeEventListener("visibilitychange", restoreOpenPane);
+    }, []);
+    function hideTabs() {
+        setViewingBrowser(undefined);
+        onBrowserClose();
+    }
     const fitBrowser = useRef<(() => void) | null>(null);
     const browser = browserQuery.data?.[0];
     const openBrowser =
+        visible &&
         browser &&
         browser.id === viewingBrowser &&
         (browser.state === "active" || browser.state === "held")
@@ -129,7 +187,6 @@ export function ChatPanel({
         const contentKey = JSON.stringify({
             text,
             attachmentIds: attachments.map((file) => file.id),
-            browser: browserForMessage,
         });
         if (request.current?.text !== contentKey)
             request.current = { text: contentKey, id: crypto.randomUUID() };
@@ -141,12 +198,10 @@ export function ChatPanel({
                 requestId: request.current.id,
                 text,
                 attachmentIds: attachments.map((file) => file.id),
-                ...(browserForMessage && { browser: browserForMessage }),
             },
             { signal }
         );
         clear();
-        setBrowserForMessage(null);
         request.current = null;
     });
     const cancel = useOperation((runId: string) =>
@@ -172,7 +227,17 @@ export function ChatPanel({
         });
     });
     const active = ["queued", "running"].includes(latest?.run?.state ?? "");
-    const error = send.error ?? cancel.error ?? change.error ?? rename.error;
+    const error =
+        launch.error ??
+        (viewingBrowser && browser?.state === "unavailable"
+            ? new Error(
+                  "The browser is unavailable. Check the browser integration and try again."
+              )
+            : null) ??
+        send.error ??
+        cancel.error ??
+        change.error ??
+        rename.error;
     if (query.isPending)
         return (
             <Card>
@@ -252,6 +317,29 @@ export function ChatPanel({
                         </>
                     }
                 >
+                    {!archived && (
+                        <IconButton
+                            icon={PanelsTopLeft}
+                            label={
+                                openBrowser ? "Hide browser tabs" : "Show browser tabs"
+                            }
+                            aria-expanded={Boolean(openBrowser)}
+                            busy={
+                                launch.isPending ||
+                                (browser?.id === viewingBrowser &&
+                                    browser?.state === "pending")
+                            }
+                            onClick={() => {
+                                if (openBrowser) hideTabs();
+                                else if (
+                                    browser &&
+                                    ["active", "held", "pending"].includes(browser.state)
+                                )
+                                    setViewingBrowser(browser.id);
+                                else launch.mutate(undefined);
+                            }}
+                        />
+                    )}
                     {connectionControl}
                     <DropdownMenu
                         label="Conversation actions"
@@ -326,6 +414,8 @@ export function ChatPanel({
                     <ChatTranscript
                         key={`transcript:${id}`}
                         messages={messages}
+                        display={display}
+                        currentRunId={run?.id}
                         onReadAloud={
                             conversation.archivedAt
                                 ? undefined
@@ -347,49 +437,21 @@ export function ChatPanel({
                             },
                         }}
                         activity={
-                            run ? (
-                                <LiveChatActivity
-                                    key={run.id}
-                                    run={run}
-                                    display={display}
-                                />
-                            ) : null
+                            <div className="grid min-w-0 gap-2 empty:hidden">
+                                {run && (
+                                    <LiveChatActivity
+                                        key={run.id}
+                                        run={run}
+                                        display={display}
+                                    />
+                                )}
+                                {display.showFiles && (
+                                    <ChatChanges conversationId={id} active={active} />
+                                )}
+                            </div>
                         }
                     />
                     <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
-                        <div hidden={Boolean(openBrowser)}>
-                            <BrowserAccessPanel
-                                query={browserQuery}
-                                onView={setViewingBrowser}
-                            />
-                        </div>
-                        {!archived &&
-                            (browserForMessage ||
-                                (!active &&
-                                    browser?.state === "held" &&
-                                    browser.heldEpoch)) && (
-                                <div className="chat-column py-1">
-                                    <Switch
-                                        label="Use these tabs in my next message"
-                                        checked={Boolean(browserForMessage)}
-                                        disabled={
-                                            send.isPending ||
-                                            (!browserForMessage && !browserQuery.fresh)
-                                        }
-                                        className="items-center px-2"
-                                        onChange={(checked) => {
-                                            setBrowserForMessage(
-                                                checked && browser?.heldEpoch
-                                                    ? {
-                                                          id: browser.id,
-                                                          epoch: browser.heldEpoch,
-                                                      }
-                                                    : null
-                                            );
-                                        }}
-                                    />
-                                </div>
-                            )}
                         <ComputerAccessPanel
                             run={run}
                             waiting={
@@ -511,7 +573,7 @@ export function ChatPanel({
                     />
                 )}
             </section>
-            {!openBrowser && browserQuery.fresh && browser?.verification && (
+            {!openBrowser && !browserQuery.isError && browser?.verification && (
                 <BrowserVerificationDialog
                     key={browser.verification}
                     id={browser.verification}
@@ -528,7 +590,7 @@ export function ChatPanel({
                     fitOnResize={fitBrowser}
                     key={openBrowser.id}
                     access={openBrowser}
-                    onClose={() => setViewingBrowser(undefined)}
+                    onClose={hideTabs}
                 />
             )}
         </>

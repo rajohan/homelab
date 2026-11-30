@@ -1,0 +1,77 @@
+{
+    "type": "diff",
+    "version": "10",
+    "dialect": "postgres",
+    "id": "a2fd74a6-4038-48ba-a793-bee66398e400",
+    "prevIds": ["5ee32e15-0ad3-427f-af7e-f48081e6b91b"],
+    "footprints": [
+        {
+            "statementType": "add_column",
+            "statementTarget": [
+                "column",
+                "public",
+                "mira_daytona_jobs",
+                "source_receipt_id"
+            ],
+            "writes": [
+                "s|col|public.mira_daytona_jobs.source_receipt_id",
+                "n|col|public.mira_daytona_jobs.source_receipt_id",
+                "e|col|public.mira_daytona_jobs.source_receipt_id"
+            ],
+            "reads": ["n|tbl|public.mira_daytona_jobs", "n|sch|public"]
+        },
+        {
+            "statementType": "create_fk",
+            "statementTarget": ["table", "public", "mira_daytona_jobs"],
+            "writes": [
+                "s|fk|public.mira_daytona_jobs.mira_daytona_jobs_source_receipt_id_mira_tool_receipts_id_fkey",
+                "n|fk|public.mira_daytona_jobs.mira_daytona_jobs_source_receipt_id_mira_tool_receipts_id_fkey",
+                "e|fk|public.mira_daytona_jobs.mira_daytona_jobs_source_receipt_id_mira_tool_receipts_id_fkey",
+                "n|con|public.mira_daytona_jobs.mira_daytona_jobs_source_receipt_id_mira_tool_receipts_id_fkey"
+            ],
+            "reads": [
+                "n|tbl|public.mira_daytona_jobs",
+                "n|sch|public",
+                "n|tbl|public.mira_tool_receipts",
+                "n|sch|public",
+                "n|col|public.mira_daytona_jobs.source_receipt_id",
+                "n|col|public.mira_tool_receipts.id",
+                "e|uniqueness|public.mira_tool_receipts.id"
+            ]
+        }
+    ],
+    "deltas": [
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_daytona_jobs",
+                "name": "source_receipt_id",
+                "type": "uuid",
+                "typeSchema": null,
+                "notNull": false,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_daytona_jobs",
+                "name": "mira_daytona_jobs_source_receipt_id_mira_tool_receipts_id_fkey",
+                "nameExplicit": false,
+                "columns": ["source_receipt_id"],
+                "schemaTo": "public",
+                "tableTo": "mira_tool_receipts",
+                "columnsTo": ["id"],
+                "onUpdate": "NO ACTION",
+                "onDelete": "SET NULL",
+                "entityType": "fks"
+            }
+        }
+    ]
+}

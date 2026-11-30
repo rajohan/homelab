@@ -193,12 +193,14 @@ function human(context: MiraContext): void {
  * @param context - Human or fenced model owner.
  * @param input - Exact draft and optional links.
  * @param binding - Configured account.
+ * @param receiptId - Exact originating chat tool receipt supplied by the executor, when available.
  * @returns Persisted proposal.
  */
 export async function saveMiraDaytona(
     context: MiraContext,
     input: MiraDaytonaSave,
-    binding?: CodeJobBinding
+    binding?: CodeJobBinding,
+    receiptId?: string
 ): Promise<MiraDaytonaJob> {
     const account = configured(context, binding),
         content = v.parse(miraDaytonaContentSchema, input.content),
@@ -225,8 +227,9 @@ export async function saveMiraDaytona(
                 binding: string;
                 conversationId: string | null;
                 taskId: string | null;
+                sourceReceiptId: string | null;
             }[]
-        >`SELECT owner,version,state,content_hash AS hash,binding_hash AS binding,conversation_id AS "conversationId",task_id AS "taskId" FROM mira_daytona_jobs WHERE id=${input.id} FOR UPDATE`;
+        >`SELECT owner,version,state,content_hash AS hash,binding_hash AS binding,conversation_id AS "conversationId",task_id AS "taskId",source_receipt_id AS "sourceReceiptId" FROM mira_daytona_jobs WHERE id=${input.id} FOR UPDATE`;
         if (row?.owner !== undefined && row.owner !== context.owner)
             throw new MiraFailure("NOT_FOUND", "Daytona job not found.");
         if (
@@ -254,9 +257,14 @@ export async function saveMiraDaytona(
         await requireConversation(query, context.owner, input.conversationId);
         await requireTask(query, context.owner, input.taskId);
         await validateDaytonaInputs(query, context.owner, content);
+        const unchanged =
+            row?.hash === hash &&
+            row.conversationId === input.conversationId &&
+            row.taskId === input.taskId;
+        const source = (unchanged && row.sourceReceiptId) || receiptId || null;
         await (row
-            ? query`UPDATE mira_daytona_jobs SET content=${JSON.stringify(content)}::text::jsonb,content_hash=${hash},conversation_id=${input.conversationId},task_id=${input.taskId},version=version+1,updated_at=now(),message=NULL WHERE id=${input.id}`
-            : query`INSERT INTO mira_daytona_jobs(id,owner,binding,binding_hash,content,content_hash,conversation_id,task_id,execution_target) VALUES(${input.id},${context.owner},${JSON.stringify(isLocalCodeBinding(account) ? v.parse(localCodeBindingSchema, account) : daytonaBindingRecord(account))}::text::jsonb,${targetHash},${JSON.stringify(content)}::text::jsonb,${hash},${input.conversationId},${input.taskId},${local ? "main" : "daytona"})`);
+            ? query`UPDATE mira_daytona_jobs SET content=${JSON.stringify(content)}::text::jsonb,content_hash=${hash},source_receipt_id=${source},conversation_id=${input.conversationId},task_id=${input.taskId},version=version+1,updated_at=now(),message=NULL WHERE id=${input.id}`
+            : query`INSERT INTO mira_daytona_jobs(id,owner,binding,binding_hash,content,content_hash,source_receipt_id,conversation_id,task_id,execution_target) VALUES(${input.id},${context.owner},${JSON.stringify(isLocalCodeBinding(account) ? v.parse(localCodeBindingSchema, account) : daytonaBindingRecord(account))}::text::jsonb,${targetHash},${JSON.stringify(content)}::text::jsonb,${hash},${source},${input.conversationId},${input.taskId},${local ? "main" : "daytona"})`);
         await auditMira(query, context, "daytona.draft_saved", input.id);
         return readMiraDaytona(query, context.owner, input.id);
     });

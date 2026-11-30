@@ -121,20 +121,20 @@ export function ChatSettings({
                     />
                     <div className="space-y-3">
                         <Switch
-                            label="Show work notes"
-                            checked={options.display.showThinking}
-                            onChange={(showThinking) =>
+                            label="Show activity"
+                            checked={options.display.showActivity}
+                            onChange={(showActivity) =>
                                 options.onDisplayChange({
                                     ...options.display,
-                                    showThinking,
+                                    showActivity,
                                 })
                             }
                         />
                         <Switch
-                            label="Show tools"
-                            checked={options.display.showTools}
-                            onChange={(showTools) =>
-                                options.onDisplayChange({ ...options.display, showTools })
+                            label="Show files and changes"
+                            checked={options.display.showFiles}
+                            onChange={(showFiles) =>
+                                options.onDisplayChange({ ...options.display, showFiles })
                             }
                         />
                     </div>

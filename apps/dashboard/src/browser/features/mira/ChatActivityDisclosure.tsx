@@ -1,4 +1,4 @@
-import { MarkdownText } from "@homelab/ui";
+import { CompactFilePath, MarkdownText } from "@homelab/ui";
 import { ChevronRight, type LucideIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
@@ -10,19 +10,26 @@ export function ChatActivityDisclosure({
     icon: Icon,
     count,
     summary,
+    summaryFormat = "text",
+    onOpenChange,
     children,
 }: {
     readonly label: string;
     readonly icon: LucideIcon;
     readonly count?: number | undefined;
     readonly summary: string;
+    readonly summaryFormat?: "text" | "code" | "path";
+    readonly onOpenChange?: ((open: boolean) => void) | undefined;
     readonly children: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
     return (
         <details
             open={open}
-            onToggle={(event) => setOpen(event.currentTarget.open)}
+            onToggle={(event) => {
+                setOpen(event.currentTarget.open);
+                onOpenChange?.(event.currentTarget.open);
+            }}
             className="group/activity min-w-0"
         >
             <summary
@@ -40,8 +47,14 @@ export function ChatActivityDisclosure({
                         {count}
                     </span>
                 )}
-                <span className="min-w-0 flex-1 truncate text-primary-400 group-open/activity:invisible [&_span]:truncate">
-                    <MarkdownText>{summary}</MarkdownText>
+                <span className="min-w-0 flex-1 truncate text-primary-400 group-open/activity:invisible">
+                    {summaryFormat === "path" && <CompactFilePath path={summary} />}
+                    {summaryFormat === "code" && <code>{summary}</code>}
+                    {summaryFormat === "text" && (
+                        <span className="[&_span]:truncate">
+                            <MarkdownText>{summary}</MarkdownText>
+                        </span>
+                    )}
                 </span>
                 <ChevronRight
                     size={13}
@@ -49,7 +62,7 @@ export function ChatActivityDisclosure({
                     className="shrink-0 text-primary-400 group-open/activity:rotate-90 motion-safe:transition-transform"
                 />
             </summary>
-            {children}
+            {open && children}
         </details>
     );
 }

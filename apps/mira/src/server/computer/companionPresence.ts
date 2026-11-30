@@ -11,7 +11,7 @@ import { type ComputerCompanion, ComputerConnectionError } from "./companion";
 export async function runComputerPresence(options: {
     companion: ComputerCompanion;
     credential: string;
-    expiresAt: string;
+
     signal: AbortSignal;
     status: (status: "connected" | "reconnecting" | "stopped") => void;
     wait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
@@ -25,11 +25,7 @@ export async function runComputerPresence(options: {
         ((milliseconds, signal) => delay(milliseconds, undefined, { signal }));
     try {
         while (!options.signal.aborted) {
-            if (
-                Date.parse(options.expiresAt) <= Date.now() ||
-                !Number.isFinite(Date.parse(options.expiresAt))
-            )
-                throw new Error("Computer pairing expired. Pair again in Settings.");
+            // The server owns the rolling inactivity deadline and checks revocation on reconnect.
             try {
                 const connection = await options.companion.connect(
                     options.credential,

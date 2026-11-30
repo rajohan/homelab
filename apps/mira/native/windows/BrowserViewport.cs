@@ -57,7 +57,7 @@ internal sealed class BrowserViewport
             if(choice==Automatic) {
                 if(view.Dock!=DockStyle.Fill) view.Dock=DockStyle.Fill;
             } else {
-                if(native && area.Width>0 && area.Height>0)
+if(native && panelOwnedHere && area.Width>0 && area.Height>0)
                     scale=Math.Min(1,Math.Min((double)area.Width/choice.Width,(double)area.Height/choice.Height));
                 int width=Math.Max(1,(int)Math.Round(choice.Width*scale)),height=Math.Max(1,(int)Math.Round(choice.Height*scale));
                 if(view.Dock!=DockStyle.None) view.Dock=DockStyle.None;

@@ -157,7 +157,7 @@ export async function transferMiraBrowserControl(
         if (access.retained && request.controller === "mira")
             throw new MiraFailure(
                 "PRECONDITION_FAILED",
-                "Share these tabs with your next message to continue."
+                "Ask Mira to use the browser in this chat to return control."
             );
         if (console.epoch !== request.epoch || console.state !== "idle")
             throw unavailable();

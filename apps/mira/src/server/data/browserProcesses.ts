@@ -23,8 +23,8 @@ interface ProcessRow extends Authority {
     leaseExpiresAt: Date;
     current: boolean;
     owner: string;
-    runId: string;
-    runLease: string;
+    runId: string | null;
+    runLease: string | null;
     hostToken: string;
 }
 function failure() {
@@ -73,7 +73,9 @@ function context(
         transaction,
         owner: row.owner,
         actor: "browser:host",
-        run: { id: row.runId, leaseToken: row.runLease },
+        ...(row.runId && row.runLease
+            ? { run: { id: row.runId, leaseToken: row.runLease } }
+            : {}),
     };
 }
 async function lockOwner(query: TransactionSQL, owner: string) {
@@ -147,7 +149,12 @@ export async function reserveMiraBrowserProcess(
     const reserve = async (query: TransactionSQL) => {
         await capacity(query);
         const [grant] = await query<
-            { owner: string; runId: string; runLease: string; profileId: string | null }[]
+            {
+                owner: string;
+                runId: string | null;
+                runLease: string | null;
+                profileId: string | null;
+            }[]
         >`
             SELECT owner,run_id AS "runId",run_lease AS "runLease",profile_id AS "profileId" FROM mira_browser_access WHERE id=${request.accessId} AND host_token=${request.hostToken}`;
         if (!grant) throw failure();

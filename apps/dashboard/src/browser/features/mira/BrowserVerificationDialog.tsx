@@ -175,7 +175,7 @@ export function BrowserVerificationDialog({
                 description:
                     action +
                     (destination ? " · " + destination : " on your paired PC") +
-                    ". Confirm once for the open views of this browser.",
+                    ". Confirm for this browser window.",
             })}
             onClose={dismiss}
         >

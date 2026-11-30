@@ -8,12 +8,13 @@ import type { SQL } from "bun";
 import * as v from "valibot";
 
 import { miraDependenciesAllowed } from "../data/automations";
+import { chatCommandRecord } from "../data/chatCommands";
 import { lockMiraProposals, MiraFailure } from "../data/context";
 import type { MiraClaim } from "../data/queue";
 import { isMiraReportRun, miraReportRunAllowed } from "../data/reportAccess";
 import type { MiraToolContext, MiraToolDefinition } from "../executor/toolDefinition";
 import { miraOperationsBinding, type MiraOperationsConfiguration } from "./configuration";
-import { executeMiraHostCommand } from "./ssh";
+import { executeMiraHostCommand, MiraHostCommandFailure } from "./ssh";
 import { createWorkspaceTools } from "./workspaceTools";
 
 const inspectCommands = {
@@ -36,13 +37,15 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
  * @param run - Service-owned run, never a model-supplied identity.
  * @param configuration - Optional operator-provisioned SSH destinations and owner binding.
  * @param execute - Trusted SSH transport; tests use isolated fake hosts.
+ * @param filesDirectory - Attachment storage for recorded development changes.
  * @returns Discovery, fixed inspections and direct requested shell execution; no implicit automation grants.
  */
 export function createMiraOperationsTools(
     client: SQL,
     run: MiraClaim,
     configuration?: MiraOperationsConfiguration,
-    execute = executeMiraHostCommand
+    execute = executeMiraHostCommand,
+    filesDirectory?: string
 ): MiraToolDefinition[] {
     const report = isMiraReportRun(run);
     if (
@@ -85,12 +88,23 @@ export function createMiraOperationsTools(
     const dispatch = async (
         input: v.InferOutput<typeof miraHostCommandSchema>,
         signal: AbortSignal,
-        epoch?: string | null
+        epoch?: string | null,
+        receiptId?: string
     ) => {
         const startedEpoch = await access(signal, epoch);
         const target = connection(input.target);
         const controller = new AbortController();
         const effective = AbortSignal.any([signal, controller.signal]);
+        const journal = async (result: Parameters<typeof chatCommandRecord>[2]) => {
+            if (!receiptId || report) return;
+            const record = chatCommandRecord(target.id, input.command, result);
+            await client`UPDATE mira_tool_receipts t SET command_record=${JSON.stringify(record)}::text::jsonb
+                FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+                WHERE t.id=${receiptId} AND t.run_id=r.id AND t.state='running' AND r.id=${run.id} AND r.owner=${run.owner}
+                AND r.manual AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested
+                AND r.lease_token=${run.leaseToken} AND r.lease_expires_at>clock_timestamp()
+                AND r.approval_revoked_at IS NOT DISTINCT FROM ${startedEpoch}::timestamptz AND c.deleted_at IS NULL`;
+        };
         let checking = false;
         let check: Promise<unknown> = Promise.resolve();
         const timer = setInterval(() => {
@@ -103,7 +117,13 @@ export function createMiraOperationsTools(
                 });
         }, 1000);
         try {
-            const result = await execute(target, input, effective);
+            const result = await execute(
+                target,
+                input,
+                effective,
+                undefined,
+                receiptId && !report ? () => journal({ exitCode: null }) : undefined
+            );
             try {
                 await access(effective, startedEpoch);
             } catch {
@@ -112,7 +132,11 @@ export function createMiraOperationsTools(
                     "Host command completed after authority was lost. Reconcile before retrying."
                 );
             }
+            await journal(result);
             return result;
+        } catch (error) {
+            if (error instanceof MiraHostCommandFailure) await journal(error.result);
+            throw error;
         } finally {
             clearInterval(timer);
             await check;
@@ -166,7 +190,7 @@ export function createMiraOperationsTools(
                 },
                 ["target", "inspect"]
             ),
-            action: async (input, signal) => {
+            action: async (input, signal, scoped) => {
                 const parsed = v.parse(miraHostInspectionSchema, input);
                 return dispatch(
                     {
@@ -178,7 +202,9 @@ export function createMiraOperationsTools(
                         reason: "Inspect host",
                         timeoutSeconds: 60,
                     },
-                    signal
+                    signal,
+                    undefined,
+                    scoped.receiptId
                 );
             },
         },
@@ -187,7 +213,7 @@ export function createMiraOperationsTools(
     return [
         ...reads,
         ...(!run.taskId && configuration.targets.some((target) => target.id === "main")
-            ? createWorkspaceTools(dispatch, access)
+            ? createWorkspaceTools(dispatch, access, filesDirectory)
             : []),
         {
             name: "mira_homelab_command",
@@ -255,7 +281,7 @@ export function createMiraOperationsTools(
                 });
                 // Live permission fences still apply immediately before dispatch.
                 await access(signal, epoch);
-                return dispatch(parsed, signal, epoch);
+                return dispatch(parsed, signal, epoch, scoped.receiptId);
             },
         },
         {
@@ -300,7 +326,7 @@ export function createMiraOperationsTools(
                     } = proposal;
                     return command;
                 });
-                return dispatch(parsed, signal, epoch);
+                return dispatch(parsed, signal, epoch, scoped.receiptId);
             },
         },
     ];
