@@ -21,7 +21,7 @@ export function ChatPaneDivider({
     onCommit,
 }: {
     readonly controls: string;
-    readonly onCommit: () => void;
+    readonly onCommit?: () => void;
 }) {
     const handle = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(savedWidth);
@@ -67,7 +67,7 @@ export function ChatPaneDivider({
             /* Optional preference. */
         }
         // Measure the sibling after React has applied the final flex basis.
-        requestAnimationFrame(onCommit);
+        if (onCommit) requestAnimationFrame(onCommit);
     }
     return (
         <div

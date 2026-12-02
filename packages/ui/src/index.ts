@@ -5,6 +5,7 @@ export { Popover, type PopoverControl } from "./components/Popover/Popover";
 export { AvailabilityTimeline } from "./components/Chart/AvailabilityTimeline";
 export { TimeSeriesChart } from "./components/Chart/TimeSeriesChart";
 export { formatMetric, utilization, type MetricUnit } from "./lib/formatMetric";
+export { RefreshButton } from "./components/Button/RefreshButton";
 export { Button } from "./components/Button/Button";
 export { ActionGroup } from "./components/Button/ActionGroup";
 export { DetailSection } from "./components/Modal/DetailSection";

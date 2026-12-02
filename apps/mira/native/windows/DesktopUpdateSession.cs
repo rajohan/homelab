@@ -9,8 +9,8 @@ using Homelab.Mira.Computer;
 internal sealed class DesktopUpdateResult
 {
     internal bool Clean;
-    internal bool UpToDate;
-    internal string AvailableVersion;
+    internal string Status, Version;
+    internal string AvailableVersion { get { return Status == "available" ? Version : null; } }
     internal DesktopUpdateArtifact Artifact;
 }
 
@@ -31,15 +31,21 @@ internal sealed class DesktopUpdateSession : IDisposable
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException();
         return Task.Run(delegate { return Execute(checkOnly, onDownload); });
     }
-    private static string ReadVersion(Stream input)
+    private static DesktopUpdateResult ReadOffer(Stream input)
     {
         string header = DesktopUpdateArtifact.ReadHeader(input);
-        if (header == "{\"status\":\"current\"}") return null;
+        if (header == "{\"status\":\"current\"}") return new DesktopUpdateResult { Status = "current" };
+        if (header == "{\"status\":\"unavailable\"}") return new DesktopUpdateResult { Status = "unavailable" };
         var data = ConsentProtocol.Object(header);
-        ConsentProtocol.Keys(data, "version");
+        string status = "available";
+        if (data.ContainsKey("status")) {
+            ConsentProtocol.Keys(data, "version", "status");
+            status = ConsentProtocol.Text(data, "status", 16);
+            if (status != "publishing" && status != "unverified" && status != "failed") throw new InvalidDataException();
+        } else ConsentProtocol.Keys(data, "version");
         string version = ConsentProtocol.Text(data, "version", 14);
         if (!Regex.IsMatch(version, @"\A[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z")) throw new InvalidDataException();
-        return version;
+        return new DesktopUpdateResult { Status = status, Version = version };
     }
     private DesktopUpdateResult Execute(bool checkOnly, Action<string> onDownload)
     {
@@ -48,7 +54,7 @@ internal sealed class DesktopUpdateSession : IDisposable
         var finished = new ManualResetEvent(false);
         var clock = Stopwatch.StartNew();
         DesktopUpdateArtifact artifact = null, offered = null;
-        string availableVersion = null;
+        DesktopUpdateResult result = null;
         int timeout = checkOnly ? 30000 : 300000;
         var receipt = new object();
         bool accepting = true;
@@ -61,13 +67,13 @@ internal sealed class DesktopUpdateSession : IDisposable
             Stream stdout = child.Output, stderr = child.Error;
             output = new Thread(delegate() {
                 try {
-                    availableVersion = ReadVersion(stdout);
-                    if (checkOnly || availableVersion == null) {
+                    result = ReadOffer(stdout);
+                    if (checkOnly || result.AvailableVersion == null) {
                         if (stdout.ReadByte() != -1) throw new InvalidDataException();
                         return;
                     }
-                    if (onDownload != null) onDownload(availableVersion);
-                    var received = DesktopUpdateArtifact.Receive(stdout, staging, availableVersion);
+                    if (onDownload != null) onDownload(result.Version);
+                    var received = DesktopUpdateArtifact.Receive(stdout, staging, result.Version);
                     lock (receipt) {
                         if (accepting) offered = received;
                         else received.Dispose();
@@ -99,16 +105,18 @@ internal sealed class DesktopUpdateSession : IDisposable
             finished.Dispose();
         }
         bool valid = clean && success && Volatile.Read(ref failed) == 0;
-        bool upToDate = valid && artifact == null && availableVersion == null;
         if (!valid) {
             if (artifact != null) artifact.Dispose();
             artifact = null;
+            result = new DesktopUpdateResult { Status = !checkOnly && result != null && result.AvailableVersion != null ? "download_failed" : null };
         }
         if (artifact != null) {
             try { artifact.RequireFresh(); }
-            catch { artifact.Dispose(); artifact = null; }
+            catch { artifact.Dispose(); artifact = null; result.Status = "download_failed"; }
         }
-        return new DesktopUpdateResult { Clean = clean, UpToDate = upToDate, Artifact = artifact, AvailableVersion = valid ? availableVersion : null };
+        result.Clean = clean;
+        result.Artifact = artifact;
+        return result;
     }
     public void Dispose() { stop.Dispose(); }
 }

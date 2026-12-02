@@ -289,14 +289,15 @@ def install_native_recipe(driver, item, run, emit, replace, lock):
         # Toolchain activation already ran the configured verification before returning.
         UPDATE_HEALTH = "passed"
     if active:
-        if application in {"loki", "openclaw"}:
+        if application in {"adguard-home", "loki", "openclaw"}:
             # An active service can still be starting. Retry only the read-only
             # health probe for these recipes, never installation or restart.
             deadline = time.monotonic() + 60
+            failure = application.replace("-", "_") + "_readiness_failed"
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise UpdateRefusal(application + "_readiness_failed")
+                    raise UpdateRefusal(failure)
                 try:
                     run(driver["health"], timeout=min(10, remaining))
                     break
@@ -305,7 +306,7 @@ def install_native_recipe(driver, item, run, emit, replace, lock):
                         raise
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        raise UpdateRefusal(application + "_readiness_failed") from None
+                        raise UpdateRefusal(failure) from None
                     time.sleep(min(2, remaining))
         else:
             run(driver["health"])

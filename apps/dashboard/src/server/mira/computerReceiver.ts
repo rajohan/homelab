@@ -1,3 +1,4 @@
+import { computerPublicationPreference } from "@homelab/contracts/miraComputerUpdates";
 import {
     desktopBrowserDeviceNavigationSchema,
     desktopBrowserDispatchSchema,
@@ -218,7 +219,13 @@ export function miraComputerReceiver(
                         }
                         if (url.pathname.endsWith("/update")) {
                             v.parse(v.strictObject({}), input);
-                            return await computerUpdate(client, repository, token);
+                            return await computerUpdate(
+                                client,
+                                repository,
+                                token,
+                                request.headers.get("prefer") ===
+                                    computerPublicationPreference
+                            );
                         }
                         if (url.pathname.endsWith("/commands/claim"))
                             return await claimMiraComputerCommand(client, token, input);

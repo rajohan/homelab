@@ -1,14 +1,16 @@
-import { miraDefaultChatSettings } from "@homelab/contracts/mira";
-import { ErrorNotice, IconButton } from "@homelab/ui";
+import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contracts/mira";
+import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, Brain, Files, PanelsTopLeft } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { Bot, Brain, Files, Globe, Network } from "lucide-react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
+import { ChatPaneDivider } from "./ChatPaneDivider";
+import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibrary } from "./FileLibrary";
@@ -20,13 +22,13 @@ import { useChatDraft } from "./useChatDraft";
  * @returns A first-message composer that retains its draft and request identity after an error.
  */
 export function ChatWelcome({
-    historyControl,
+    renderHistoryControl,
     connectionControl,
     connectionNotice,
     setLibrary,
     onBrowser,
 }: {
-    readonly historyControl: ReactNode;
+    readonly renderHistoryControl: (paneOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
     readonly setLibrary: (value: "files" | "memory") => void;
@@ -58,6 +60,12 @@ export function ChatWelcome({
     const { text, setText } = draft;
     const [selectingFile, setSelectingFile] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [tab, setTab] = useState<MiraWorkspaceTab>();
+    function selectTab(next: MiraWorkspaceTab) {
+        setTab(next);
+        if (next === "browser" && !open.isPending) open.mutate(undefined);
+    }
+    const trigger = useRef<HTMLButtonElement>(null);
     const [showSettings, setShowSettings] = useState(false);
 
     const start = useOperation(async (_input: undefined, signal) => {
@@ -82,74 +90,124 @@ export function ChatWelcome({
         if (client.getQueryData(["mira-new-chat-id"]) === conversationId)
             client.removeQueries({ queryKey: ["mira-new-chat-id"], exact: true });
     });
+    const browserContent = open.error ? (
+        <ErrorNotice error={open.error} />
+    ) : (
+        <LoadingState label="Opening browser…" />
+    );
     return (
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <ChatHeader title="New chat" historyControl={historyControl}>
-                {connectionControl}
-                <IconButton
-                    icon={PanelsTopLeft}
-                    label="Show browser tabs"
-                    busy={open.isPending}
-                    onClick={() => open.mutate(undefined)}
-                />
-                <IconButton
-                    icon={Brain}
-                    label="Memory"
-                    onClick={() => setLibrary("memory")}
-                />
-                <IconButton
-                    icon={Files}
-                    label="Files"
-                    onClick={() => setLibrary("files")}
-                />
-            </ChatHeader>
-            {connectionNotice}
-            {open.error && <ErrorNotice error={open.error} />}
-            <div className="chat-welcome-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-                <section className="chat-column my-auto shrink-0 py-5 sm:py-8 [@media(max-height:28rem)]:py-1">
-                    <div className="w-full">
-                        <div className="mb-6 flex flex-col items-center gap-3 text-center sm:mb-8 [@media(max-height:20rem)]:sr-only [@media(max-height:28rem)]:mb-2">
-                            <div className="grid size-12 place-items-center rounded-2xl border border-accent-400/20 bg-accent-400/10 text-accent-300 [@media(max-height:28rem)]:hidden">
-                                <Bot size={26} aria-hidden="true" />
+        <>
+            <section
+                id={"chat-pane-" + conversationId}
+                className={`min-h-0 min-w-0 flex-col ${tab ? "chat-split:flex chat-split:flex-[0_0_var(--chat-share,40%)] hidden" : "flex flex-1"}`}
+            >
+                <ChatHeader
+                    title="New chat"
+                    historyControl={renderHistoryControl(Boolean(tab))}
+                >
+                    {connectionControl}
+                    <DropdownMenu
+                        label="Conversation actions"
+                        triggerRef={trigger}
+                        actions={[
+                            {
+                                id: "browser",
+                                label: "Browser",
+                                icon: Globe,
+                                disabled: open.isPending,
+                                onSelect: () => selectTab("browser"),
+                            },
+                            {
+                                id: "subagents",
+                                label: "Subagents",
+                                icon: Network,
+                                onSelect: () => selectTab("subagents"),
+                            },
+                            {
+                                id: "memory",
+                                label: "Memory",
+                                icon: Brain,
+                                onSelect: () => setLibrary("memory"),
+                            },
+                            {
+                                id: "files",
+                                label: "Files",
+                                icon: Files,
+                                onSelect: () => setLibrary("files"),
+                            },
+                        ]}
+                    />
+                </ChatHeader>
+                {connectionNotice}
+                <div className="chat-welcome-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+                    <section className="chat-column my-auto shrink-0 py-5 sm:py-8 [@media(max-height:28rem)]:py-1">
+                        <div className="w-full">
+                            <div className="mb-6 flex flex-col items-center gap-3 text-center sm:mb-8 [@media(max-height:20rem)]:sr-only [@media(max-height:28rem)]:mb-2">
+                                <div className="grid size-12 place-items-center rounded-2xl border border-accent-400/20 bg-accent-400/10 text-accent-300 [@media(max-height:28rem)]:hidden">
+                                    <Bot size={26} aria-hidden="true" />
+                                </div>
+                                <h2 className="text-3xl font-semibold tracking-tight text-primary-50 sm:text-4xl">
+                                    How can Mira help?
+                                </h2>
                             </div>
-                            <h2 className="text-3xl font-semibold tracking-tight text-primary-50 sm:text-4xl">
-                                How can Mira help?
-                            </h2>
+                            <ChatComposer
+                                text={text}
+                                onText={setText}
+                                attachments={draft.attachments}
+                                onAttachments={draft.setAttachments}
+                                uploading={uploading}
+                                onUploading={setUploading}
+                                sending={start.isPending}
+                                onBrowse={() => setSelectingFile(true)}
+                                onSend={() => start.mutate(undefined)}
+                                onSetup={() => setShowSettings(true)}
+                            />
+                            {selectingFile && (
+                                <FileLibrary
+                                    onClose={() => setSelectingFile(false)}
+                                    onSelect={(file) => {
+                                        draft.addFile(file);
+                                        setSelectingFile(false);
+                                    }}
+                                />
+                            )}
+                            {showSettings && (
+                                <DraftChatSettings
+                                    id={conversationId}
+                                    settings={draft.settings ?? miraDefaultChatSettings}
+                                    onSave={draft.setSettings}
+                                    onClose={() => setShowSettings(false)}
+                                />
+                            )}
+                            {start.error && <ErrorNotice error={start.error} />}
                         </div>
-                        <ChatComposer
-                            text={text}
-                            onText={setText}
-                            attachments={draft.attachments}
-                            onAttachments={draft.setAttachments}
-                            uploading={uploading}
-                            onUploading={setUploading}
-                            sending={start.isPending}
-                            onBrowse={() => setSelectingFile(true)}
-                            onSend={() => start.mutate(undefined)}
-                            onSetup={() => setShowSettings(true)}
-                        />
-                        {selectingFile && (
-                            <FileLibrary
-                                onClose={() => setSelectingFile(false)}
-                                onSelect={(file) => {
-                                    draft.addFile(file);
-                                    setSelectingFile(false);
-                                }}
-                            />
+                    </section>
+                    <ProposedChanges />
+                </div>
+            </section>
+            {tab && (
+                <>
+                    <ChatPaneDivider controls={"chat-pane-" + conversationId} />
+                    <ChatWorkspacePanel
+                        id={conversationId}
+                        selected={tab}
+                        onClose={() => {
+                            setTab(undefined);
+                            requestAnimationFrame(() =>
+                                trigger.current?.focus({ preventScroll: true })
+                            );
+                        }}
+                    >
+                        {tab === "subagents" ? (
+                            <div className="p-3 sm:p-4">
+                                <EmptyState message="No subagents in this conversation yet." />
+                            </div>
+                        ) : (
+                            browserContent
                         )}
-                        {showSettings && (
-                            <DraftChatSettings
-                                id={conversationId}
-                                settings={draft.settings ?? miraDefaultChatSettings}
-                                onSave={draft.setSettings}
-                                onClose={() => setShowSettings(false)}
-                            />
-                        )}
-                        {start.error && <ErrorNotice error={start.error} />}
-                    </div>
-                </section>
-                <ProposedChanges />
-            </div>
-        </section>
+                    </ChatWorkspacePanel>
+                </>
+            )}
+        </>
     );
 }

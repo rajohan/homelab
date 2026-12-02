@@ -24,6 +24,7 @@ import {
 import { readMiraRecallContext, readMiraRecallPolicy } from "../data/recall";
 import { isMiraReportRun } from "../data/reportAccess";
 import { listMiraSkills, miraSkillsRepositoryOnly } from "../data/skills";
+import { recordSubagent } from "../data/subagents";
 import { acknowledgeTaskSteering, readTaskSteering } from "../data/taskSteering";
 import type { AgentMailReadConfiguration } from "../integrations/agentmail/configuration";
 import type { MiraDashboardConfiguration } from "../integrations/dashboard/connection";
@@ -570,6 +571,8 @@ export async function executeMiraTurn(
                         ? {
                               onProviderActivity: (turnId, item) =>
                                   recordProviderActivity(client, run, turnId, item),
+                              onSubagent: (turnId, item) =>
+                                  recordSubagent(client, run, turnId, item),
                           }
                         : {}),
                     onActivity: (next) => {

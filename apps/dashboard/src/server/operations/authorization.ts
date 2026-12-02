@@ -22,23 +22,30 @@ export function authorizedOperations(context: OperationsContext, capability: Cap
     return { operations: context.operations, principal: context.principal };
 }
 
+/** Verify current MFA for the same signed-in operator before starting sensitive work.
+ * @param context - Request-bound identity and verifier.
+ * @returns The freshly verified operator.
+ */
+export async function requireFreshOperator(context: OperationsContext) {
+    if (context.principal?.kind !== "human" || !context.verifyHuman)
+        throw new OperationFailure("FORBIDDEN", "A verified operator is required.");
+    const current = await context.verifyHuman();
+    if (current.kind !== "human" || current.id !== context.principal.id)
+        throw new OperationFailure("UNAUTHORIZED", "The signed-in account changed.");
+    return current;
+}
+
 /**
  * Recheck recent human MFA before administering machine identities.
  * @param context - The request-bound central identity verifier and runtime.
  * @returns The current human actor and operational database.
  */
 export async function authorizeAutomationAdministration(context: OperationsContext) {
-    if (
-        context.principal?.kind !== "human" ||
-        !context.verifyHuman ||
-        !context.operations
-    )
+    const current = await requireFreshOperator(context);
+    if (!context.operations)
         throw new OperationFailure(
-            "FORBIDDEN",
-            "Only a verified operator can manage automation access."
+            "PRECONDITION_FAILED",
+            "Dashboard operations have not been configured."
         );
-    const current = await context.verifyHuman();
-    if (current.kind !== "human" || current.id !== context.principal.id)
-        throw new OperationFailure("UNAUTHORIZED", "The signed-in account changed.");
     return { client: context.operations.client, actor: `human:${current.id}` };
 }

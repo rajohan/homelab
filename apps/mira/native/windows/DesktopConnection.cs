@@ -169,7 +169,14 @@ internal sealed class DesktopConnection : IDisposable
             if (blocked) { notice = "Homelab could not confirm process cleanup. Close the app before trying again."; return; }
             if (closing || stopping) return;
             AvailableVersion = artifact == null ? null : artifact.Version;
-            if (result.UpToDate) { noticeTitle = "Homelab is up to date"; notice = "You’re using the latest verified Windows release."; return; }
+            switch (result.Status) {
+                case "current": noticeTitle = "Homelab is up to date"; notice = "There’s no newer Windows release to install."; return;
+                case "publishing": noticeTitle = "Homelab " + result.Version + " is being published"; notice = "The Windows installer will be available after the release build is verified. Homelab will check again automatically."; return;
+                case "failed": noticeTitle = "Release build failed"; notice = "Homelab " + result.Version + " could not be published. See Releases in the dashboard for the build status."; return;
+                case "unverified": noticeTitle = "Windows installer unavailable"; notice = "There’s no verified Windows installer for Homelab " + result.Version + ". Check Releases in the dashboard."; return;
+                case "unavailable": noticeTitle = "Update status unavailable"; notice = "The dashboard has no current Windows release information. Refresh the release in the dashboard and try again."; return;
+                case "download_failed": notice = "The Windows installer could not be downloaded or verified. Check for updates again."; return;
+            }
             if (artifact == null) { notice = "Homelab couldn't get a verified update. Check your computer pairing and home network, then try again."; return; }
             UpdateStatus("Homelab " + artifact.Version + " is ready to install.");
             if (!await dialog.Confirm(artifact.Version, presenceStopped != null) || closing || stopping || blocked) return;

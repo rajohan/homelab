@@ -47,6 +47,7 @@ const fileChangeSchema = v.object({
 });
 
 export interface ProviderActivity {
+    agentThreadId?: string;
     id: string;
     tool: "web_search" | "command_execution" | "apply_patch";
     state: "succeeded" | "failed" | "rejected";

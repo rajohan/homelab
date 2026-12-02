@@ -289,6 +289,11 @@ export interface MiraActivity {
     thinkingId?: string;
     thinkingOffset?: number;
 }
+export type MiraWorkspaceTab = "browser" | "subagents";
+export type MiraWorkspaceRequest = { id: string } & (
+    | { tab: "browser"; accessId: string }
+    | { tab: "subagents" }
+);
 export interface MiraRun {
     followupResolution?: MiraRunResolution | null;
     manual?: boolean;

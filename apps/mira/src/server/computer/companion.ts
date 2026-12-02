@@ -12,7 +12,10 @@ import {
     miraComputerEnrollmentSchema,
     miraComputerScopeSchema,
 } from "@homelab/contracts/miraComputers";
-import { miraComputerUpdateReceiptSchema } from "@homelab/contracts/miraComputerUpdates";
+import {
+    computerPublicationPreference,
+    miraComputerUpdateReceiptSchema,
+} from "@homelab/contracts/miraComputerUpdates";
 import {
     desktopBrowserDeviceNavigationSchema,
     desktopBrowserDispatchSchema,
@@ -439,7 +442,7 @@ export class ComputerCompanion {
      * Request passive update evidence using only this private server's paired credential.
      * @param token - OS-vault device credential; never sent to the public asset host.
      * @param signal - Human cancellation and update deadline.
-     * @returns A bounded lifetime candidate, or null when no fresh verified release is available.
+     * @returns A bounded lifetime candidate or the server's passive release status.
      */
     async update(token: string, signal: AbortSignal) {
         if (!readComputerCredential(token, "device"))
@@ -449,7 +452,7 @@ export class ComputerCompanion {
             await this.send("update", token, {}, signal)
         );
         if (!result.success) throw new ComputerConnectionError(false);
-        return result.output.update;
+        return result.output;
     }
 
     /** Exchange one browser poll over the existing private, outbound device connection.
@@ -537,6 +540,9 @@ export class ComputerCompanion {
                     headers: {
                         authorization: `Bearer ${token}`,
                         "content-type": "application/json",
+                        ...(route === "update"
+                            ? { prefer: computerPublicationPreference }
+                            : {}),
                     },
                     body: encoded,
                     signal,

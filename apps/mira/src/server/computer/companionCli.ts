@@ -147,9 +147,9 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
                         stopped.signal
                     );
                     print(
-                        update
-                            ? JSON.stringify({ version: update.version })
-                            : '{"status":"current"}'
+                        update.status === "available"
+                            ? JSON.stringify({ version: update.update.version })
+                            : JSON.stringify(update)
                     );
                     return;
                 }
@@ -163,7 +163,7 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
                     (file, update, signal) =>
                         writeComputerUpdate(file, update, process.stdout, signal)
                 );
-                if (result === null) print('{"status":"current"}');
+                if (result) print(JSON.stringify(result));
                 return;
             }
             if (supervised) print(`Paired: ${existing.id}`);

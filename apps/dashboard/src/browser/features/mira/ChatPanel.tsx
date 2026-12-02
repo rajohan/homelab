@@ -1,11 +1,15 @@
-import { miraDefaultChatSettings } from "@homelab/contracts/mira";
 import {
+    miraDefaultChatSettings,
+    type MiraWorkspaceRequest,
+    type MiraWorkspaceTab,
+} from "@homelab/contracts/mira";
+import {
+    Button,
     Card,
     ConfirmDialog,
     DropdownMenu,
     ErrorNotice,
     FieldsForm,
-    IconButton,
     LoadingState,
     Modal,
 } from "@homelab/ui";
@@ -15,8 +19,9 @@ import {
     Archive,
     Brain,
     Files,
+    Globe,
     Monitor,
-    PanelsTopLeft,
+    Network,
     Pencil,
     Settings2,
     Trash2,
@@ -31,6 +36,7 @@ import {
 } from "react";
 
 import { api } from "../../api/client";
+import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
@@ -42,6 +48,7 @@ import { ChatModelControl } from "./ChatModelControl";
 import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatTranscript } from "./ChatTranscript";
+import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { ComputerAccessPanel } from "./ComputerAccessPanel";
 import { chatMessageSource } from "./desktopClient";
@@ -51,6 +58,7 @@ import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
+import { SubagentPanel } from "./SubagentPanel";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
@@ -95,9 +103,10 @@ export function ChatPanel({
     const [dialog, setDialog] = useState<"rename" | "delete" | "settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
+    const identity = useIdentityClient();
     const [voice] = useState(
         () =>
-            new MiraVoiceConnection(id, () => {
+            new MiraVoiceConnection(id, identity, () => {
                 void client.invalidateQueries({
                     queryKey: ["operations", "mira", "conversation", id],
                 });
@@ -128,6 +137,11 @@ export function ChatPanel({
                 exact: true,
             });
     }, [client, id, openedByMira]);
+    const [selectedTab, setSelectedTab] = useState<MiraWorkspaceTab | undefined>(
+        initialBrowser ? "browser" : undefined
+    );
+    const [presented, setPresented] = useState(false);
+    const workspaceButton = useRef<HTMLButtonElement>(null);
     const [viewingBrowser, setViewingBrowser] = useState(initialBrowser);
     const launch = useOpenChatBrowser(id, (grant) =>
         setViewingBrowser(
@@ -140,7 +154,14 @@ export function ChatPanel({
     const browser = browserQuery.data?.[0];
     const archived = Boolean(latest?.conversation.archivedAt);
     const restoreOpenPane = useEffectEvent(() => {
-        if (viewingBrowser && !document.hidden && !launch.isPending && !archived)
+        if (
+            !presented &&
+            selectedTab === "browser" &&
+            viewingBrowser &&
+            !document.hidden &&
+            !launch.isPending &&
+            !archived
+        )
             launch.mutate(viewingBrowser);
     });
     useEffect(() => onVisibilityChange(restoreOpenPane), []);
@@ -150,12 +171,53 @@ export function ChatPanel({
     useEffect(() => {
         if (grantRemoved) restoreOpenPane();
     }, [grantRemoved]);
+    function selectTab(tab: MiraWorkspaceTab) {
+        setPresented(false);
+        setSelectedTab(tab);
+        if (tab !== "browser") return;
+        if (browser && ["active", "held", "pending"].includes(browser.state))
+            setViewingBrowser(browser.id);
+        else if (!launch.isPending) launch.mutate(undefined);
+    }
+    const lastPresentation = useRef<string | null | undefined>(undefined);
+    const present = useEffectEvent((request: MiraWorkspaceRequest) => {
+        setPresented(true);
+        if (request.tab === "browser") {
+            setViewingBrowser(request.accessId);
+            void client.invalidateQueries({
+                queryKey: ["operations", "mira", "browser-access", id],
+                exact: true,
+            });
+        }
+        setSelectedTab(request.tab);
+    });
+    const workspaceRequest = latest?.run?.workspaceRequest;
+    const loaded = Boolean(latest);
+    const canPresent = visible && !archived && !dialog;
+    useEffect(() => {
+        if (!loaded) return;
+        const last = lastPresentation.current;
+        if (last === undefined || !workspaceRequest) {
+            lastPresentation.current = workspaceRequest?.id ?? null;
+            return;
+        }
+        // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- A server request can arrive while a dialog or hidden tab defers presentation.
+        if (last === workspaceRequest.id || !canPresent) return;
+        present(workspaceRequest);
+        lastPresentation.current = workspaceRequest.id;
+    }, [loaded, workspaceRequest, canPresent]);
     function hideTabs() {
+        setPresented(false);
+        setSelectedTab(undefined);
+        requestAnimationFrame(() =>
+            workspaceButton.current?.focus({ preventScroll: true })
+        );
         setViewingBrowser(undefined);
         onBrowserClose();
     }
     const fitBrowser = useRef<(() => void) | null>(null);
     const openBrowser =
+        selectedTab === "browser" &&
         visible &&
         browser &&
         browser.id === viewingBrowser &&
@@ -226,17 +288,16 @@ export function ChatPanel({
         });
     });
     const active = ["queued", "running"].includes(latest?.run?.state ?? "");
-    const error =
+
+    const paneOpen = Boolean(selectedTab && (selectedTab !== "browser" || !archived));
+    const browserError =
         launch.error ??
         (viewingBrowser && browser?.state === "unavailable"
             ? new Error(
                   "The browser is unavailable. Check the browser integration and try again."
               )
-            : null) ??
-        send.error ??
-        cancel.error ??
-        change.error ??
-        rename.error;
+            : null);
+    const error = send.error ?? cancel.error ?? change.error ?? rename.error;
     if (query.isPending)
         return (
             <Card>
@@ -272,16 +333,50 @@ export function ChatPanel({
     const supportsImages = Boolean(
         catalog.data?.fresh && selectedModel?.inputModalities.includes("image")
     );
+    let browserPane: ReactNode = <LoadingState label="Connecting to browser…" />;
+    if (openBrowser) {
+        browserPane = (
+            <BrowserWorkspace
+                key={openBrowser.id}
+                fitOnResize={fitBrowser}
+                focusOnOpen={!presented}
+                access={openBrowser}
+                onClose={hideTabs}
+            />
+        );
+    } else if (
+        browserError ||
+        (launch.isSuccess && !viewingBrowser) ||
+        (presented &&
+            !browserQuery.isFetching &&
+            browserQuery.isSuccess &&
+            browser?.id !== viewingBrowser)
+    ) {
+        browserPane = (
+            <div className="grid gap-3 p-4">
+                <ErrorNotice
+                    error={browserError ?? new Error("The browser is unavailable.")}
+                />
+                <Button
+                    variant="secondary"
+                    className="justify-self-start"
+                    onClick={() => selectTab("browser")}
+                >
+                    Try again
+                </Button>
+            </div>
+        );
+    }
     return (
         <>
             <section
                 id={"chat-pane-" + id}
                 aria-label="Chat"
-                className={`min-h-0 min-w-0 flex-col overflow-hidden ${openBrowser ? "chat-split:flex chat-split:flex-[0_0_var(--chat-share,40%)] hidden" : "flex flex-1"}`}
+                className={`min-h-0 min-w-0 flex-col overflow-hidden ${paneOpen ? "chat-split:flex chat-split:flex-[0_0_var(--chat-share,40%)] hidden" : "flex flex-1"}`}
             >
                 <ChatHeader
                     title={conversation.title}
-                    historyControl={renderHistoryControl(Boolean(openBrowser))}
+                    historyControl={renderHistoryControl(paneOpen)}
                     details={
                         <>
                             <ChatModelControl
@@ -317,33 +412,24 @@ export function ChatPanel({
                     }
                 >
                     {connectionControl}
-                    {!archived && (
-                        <IconButton
-                            icon={PanelsTopLeft}
-                            label={
-                                openBrowser ? "Hide browser tabs" : "Show browser tabs"
-                            }
-                            aria-expanded={Boolean(openBrowser)}
-                            busy={
-                                launch.isPending ||
-                                (browser?.id === viewingBrowser &&
-                                    browser?.state === "pending")
-                            }
-                            onClick={() => {
-                                if (openBrowser) hideTabs();
-                                else if (
-                                    browser &&
-                                    ["active", "held", "pending"].includes(browser.state)
-                                )
-                                    setViewingBrowser(browser.id);
-                                else launch.mutate(undefined);
-                            }}
-                        />
-                    )}
                     <DropdownMenu
+                        triggerRef={workspaceButton}
                         label="Conversation actions"
                         disabled={change.isPending || rename.isPending}
                         actions={[
+                            {
+                                id: "browser",
+                                label: "Browser",
+                                icon: Globe,
+                                disabled: archived,
+                                onSelect: () => selectTab("browser"),
+                            },
+                            {
+                                id: "subagents",
+                                label: "Subagents",
+                                icon: Network,
+                                onSelect: () => selectTab("subagents"),
+                            },
                             {
                                 id: "settings",
                                 label: "Chat settings",
@@ -581,19 +667,31 @@ export function ChatPanel({
                     id={browser.verification}
                 />
             )}
-            {openBrowser && (
-                <ChatPaneDivider
-                    controls={"chat-pane-" + id}
-                    onCommit={() => fitBrowser.current?.()}
-                />
-            )}
-            {openBrowser && (
-                <BrowserWorkspace
-                    fitOnResize={fitBrowser}
-                    key={openBrowser.id}
-                    access={openBrowser}
-                    onClose={hideTabs}
-                />
+            {paneOpen && selectedTab && (
+                <>
+                    <ChatPaneDivider
+                        controls={"chat-pane-" + id}
+                        onCommit={() => fitBrowser.current?.()}
+                    />
+                    <ChatWorkspacePanel
+                        id={id}
+                        selected={selectedTab}
+                        focusOnOpen={!presented}
+                        hasOwnHeader={selectedTab === "browser" && Boolean(openBrowser)}
+                        onClose={hideTabs}
+                    >
+                        {selectedTab === "browser" ? (
+                            browserPane
+                        ) : (
+                            <SubagentPanel
+                                conversationId={id}
+                                runId={run?.id}
+                                active={active}
+                                display={display}
+                            />
+                        )}
+                    </ChatWorkspacePanel>
+                </>
             )}
         </>
     );

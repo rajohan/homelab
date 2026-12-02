@@ -1,0 +1,343 @@
+{
+    "type": "diff",
+    "version": "10",
+    "dialect": "postgres",
+    "id": "aaae889c-f748-4e20-b93b-9152afd8a0f1",
+    "prevIds": ["15f634ad-f953-43b1-9d9f-a59ef242356b"],
+    "footprints": [
+        {
+            "statementType": "create_table",
+            "statementTarget": ["table", "public", "mira_subagent_messages"],
+            "writes": [
+                "s|tbl|public.mira_subagent_messages",
+                "n|tbl|public.mira_subagent_messages",
+                "e|tbl|public.mira_subagent_messages",
+                "n|rel|public.mira_subagent_messages",
+                "n|type|public.mira_subagent_messages",
+                "n|rel|public.mira_subagent_messages_pkey"
+            ],
+            "reads": ["n|sch|public"]
+        },
+        {
+            "statementType": "add_column",
+            "statementTarget": ["column", "public", "mira_subagents", "effort"],
+            "writes": [
+                "s|col|public.mira_subagents.effort",
+                "n|col|public.mira_subagents.effort",
+                "e|col|public.mira_subagents.effort"
+            ],
+            "reads": ["n|tbl|public.mira_subagents", "n|sch|public"]
+        },
+        {
+            "statementType": "create_index",
+            "statementTarget": [
+                "index",
+                "public",
+                "mira_subagent_messages",
+                "mira_subagent_message_source"
+            ],
+            "writes": [
+                "s|idx|public.mira_subagent_message_source",
+                "n|idx|public.mira_subagent_message_source",
+                "e|idx|public.mira_subagent_message_source",
+                "n|rel|public.mira_subagent_message_source"
+            ],
+            "reads": [
+                "n|tbl|public.mira_subagent_messages",
+                "n|sch|public",
+                "n|col|public.mira_subagent_messages.agent_id",
+                "n|col|public.mira_subagent_messages.provider_turn",
+                "n|col|public.mira_subagent_messages.provider_item"
+            ]
+        },
+        {
+            "statementType": "create_index",
+            "statementTarget": [
+                "index",
+                "public",
+                "mira_subagent_messages",
+                "mira_subagent_message_order"
+            ],
+            "writes": [
+                "s|idx|public.mira_subagent_message_order",
+                "n|idx|public.mira_subagent_message_order",
+                "e|idx|public.mira_subagent_message_order",
+                "n|rel|public.mira_subagent_message_order"
+            ],
+            "reads": [
+                "n|tbl|public.mira_subagent_messages",
+                "n|sch|public",
+                "n|col|public.mira_subagent_messages.agent_id",
+                "n|col|public.mira_subagent_messages.provider_turn",
+                "n|col|public.mira_subagent_messages.position",
+                "n|col|public.mira_subagent_messages.id"
+            ]
+        },
+        {
+            "statementType": "create_fk",
+            "statementTarget": ["table", "public", "mira_subagent_messages"],
+            "writes": [
+                "s|fk|public.mira_subagent_messages.mira_subagent_messages_agent_id_mira_subagents_id_fkey",
+                "n|fk|public.mira_subagent_messages.mira_subagent_messages_agent_id_mira_subagents_id_fkey",
+                "e|fk|public.mira_subagent_messages.mira_subagent_messages_agent_id_mira_subagents_id_fkey",
+                "n|con|public.mira_subagent_messages.mira_subagent_messages_agent_id_mira_subagents_id_fkey"
+            ],
+            "reads": [
+                "n|tbl|public.mira_subagent_messages",
+                "n|sch|public",
+                "n|tbl|public.mira_subagents",
+                "n|sch|public",
+                "n|col|public.mira_subagent_messages.agent_id",
+                "n|col|public.mira_subagents.id",
+                "e|uniqueness|public.mira_subagents.id"
+            ]
+        }
+    ],
+    "deltas": [
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "name": "mira_subagent_messages",
+                "isRlsEnabled": false,
+                "entityType": "tables"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "id",
+                "type": "uuid",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "agent_id",
+                "type": "uuid",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "provider_turn",
+                "type": "text",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "provider_item",
+                "type": "text",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "position",
+                "type": "integer",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": "2147483647",
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "role",
+                "type": "text",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "content",
+                "type": "text",
+                "typeSchema": null,
+                "notNull": true,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagents",
+                "name": "effort",
+                "type": "text",
+                "typeSchema": null,
+                "notNull": false,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "mira_subagent_message_source",
+                "nameExplicit": true,
+                "columns": [
+                    {
+                        "value": "agent_id",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    },
+                    {
+                        "value": "provider_turn",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    },
+                    {
+                        "value": "provider_item",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    }
+                ],
+                "isUnique": true,
+                "where": null,
+                "with": "",
+                "method": "btree",
+                "entityType": "indexes"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "mira_subagent_message_order",
+                "nameExplicit": true,
+                "columns": [
+                    {
+                        "value": "agent_id",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    },
+                    {
+                        "value": "provider_turn",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    },
+                    {
+                        "value": "position",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    },
+                    {
+                        "value": "id",
+                        "isExpression": false,
+                        "asc": true,
+                        "nullsFirst": false,
+                        "opclass": null
+                    }
+                ],
+                "isUnique": false,
+                "where": null,
+                "with": "",
+                "method": "btree",
+                "entityType": "indexes"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "mira_subagent_messages_agent_id_mira_subagents_id_fkey",
+                "nameExplicit": false,
+                "columns": ["agent_id"],
+                "schemaTo": "public",
+                "tableTo": "mira_subagents",
+                "columnsTo": ["id"],
+                "onUpdate": "NO ACTION",
+                "onDelete": "CASCADE",
+                "entityType": "fks"
+            }
+        },
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_subagent_messages",
+                "name": "mira_subagent_messages_pkey",
+                "columns": ["id"],
+                "nameExplicit": false,
+                "entityType": "pks"
+            }
+        }
+    ]
+}

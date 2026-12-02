@@ -8,7 +8,7 @@ import { TRPCClientError } from "@trpc/client";
 import { useEffect, useRef, useState } from "react";
 import type * as v from "valibot";
 
-import { api } from "../../api/client";
+import { api, requiresStepUp } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 
 /**
@@ -20,7 +20,10 @@ export function useBrowserCommand() {
     const queries = useQueryClient();
     const pending = useRef(false);
     const lifetime = useRef<AbortController | null>(null);
-    const [isPending, setPending] = useState(false);
+    const [pendingMethod, setPendingMethod] =
+        useState<
+            v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"]["method"]
+        >();
     const [error, setError] = useState<Error | null>(null);
     useEffect(
         () => () => {
@@ -31,7 +34,7 @@ export function useBrowserCommand() {
     const mutate = (input: v.InferOutput<typeof miraBrowserHumanCommandSchema>) => {
         if (pending.current) return false;
         pending.current = true;
-        setPending(true);
+        setPendingMethod(input.operation.method);
         setError(null);
         const controller = new AbortController();
         lifetime.current = controller;
@@ -41,9 +44,7 @@ export function useBrowserCommand() {
                     api.mira.browser.command.mutate(input, {
                         signal: AbortSignal.any([signal, controller.signal]),
                     }),
-                (value) =>
-                    value instanceof TRPCClientError &&
-                    value.message === "STEP_UP_REQUIRED",
+                requiresStepUp,
                 controller.signal
             )
             .then(
@@ -71,10 +72,10 @@ export function useBrowserCommand() {
             )
             .finally(() => {
                 pending.current = false;
-                setPending(false);
+                setPendingMethod(undefined);
                 lifetime.current = null;
             });
         return true;
     };
-    return { mutate, isPending, error };
+    return { mutate, isPending: pendingMethod !== undefined, pendingMethod, error };
 }

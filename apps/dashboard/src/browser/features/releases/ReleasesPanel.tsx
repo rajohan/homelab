@@ -1,11 +1,11 @@
 import { releasePublicationState } from "@homelab/contracts/deployment";
 import {
     Badge,
-    Button,
     buttonStyles,
     ErrorNotice,
     LoadingState,
     queryRefresh,
+    RefreshButton,
     SectionHeader,
     SectionPanel,
 } from "@homelab/ui";
@@ -30,7 +30,8 @@ export function ReleasesPanel() {
     });
     const refresh = useJobOperation(
         (input: { action: string; requestId: string }, signal) =>
-            api.jobs.run.mutate(input, { signal })
+            api.jobs.run.mutate(input, { signal }),
+        true
     );
     const data = query.data;
     const release = data?.release;
@@ -51,9 +52,9 @@ export function ReleasesPanel() {
             description="Current app versions and the latest published release."
             icon={PackageCheck}
             actions={
-                <Button
-                    variant="secondary"
-                    disabled={!data?.configured || refresh.isPending}
+                <RefreshButton
+                    pending={refresh.isPending}
+                    disabled={!data?.configured}
                     onClick={() =>
                         void refresh
                             .mutateAsync({
@@ -64,7 +65,7 @@ export function ReleasesPanel() {
                     }
                 >
                     Refresh release
-                </Button>
+                </RefreshButton>
             }
         >
             {query.isPending && <LoadingState label="Loading release status…" />}

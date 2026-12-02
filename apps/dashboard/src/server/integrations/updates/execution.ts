@@ -77,6 +77,8 @@ const refusals = {
     apt_removal_required:
         "This package update requires removing or replacing another installed package. Review the APT plan on the host before updating; no installation was started.",
     apt_dependency_review: aptDependencyReviewMessage,
+    adguard_home_readiness_failed:
+        "The approved AdGuard Home version was installed. Its health check still failed after 60 seconds. Check the service and refresh its software report.",
     loki_readiness_failed:
         "The approved Loki version was installed, but readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying.",
     openclaw_readiness_failed:

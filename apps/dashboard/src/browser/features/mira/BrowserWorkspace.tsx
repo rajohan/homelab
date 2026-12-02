@@ -37,9 +37,11 @@ export function BrowserWorkspace({
     access,
     onClose,
     fitOnResize,
+    focusOnOpen = true,
 }: {
     readonly access: MiraBrowserAccessSummary;
     readonly onClose: () => void;
+    readonly focusOnOpen?: boolean;
     readonly fitOnResize: RefObject<(() => void) | null>;
 }) {
     const queries = useQueryClient();
@@ -85,7 +87,9 @@ export function BrowserWorkspace({
         };
     }, []);
     const heading = useRef<HTMLHeadingElement>(null);
+    const shouldFocus = useRef(focusOnOpen);
     useEffect(() => {
+        if (!shouldFocus.current) return;
         const trigger = document.activeElement;
         heading.current?.focus({ preventScroll: true });
         return () => {
@@ -427,7 +431,6 @@ export function BrowserWorkspace({
     return (
         <aside
             ref={pane}
-            data-browser-pane
             aria-label="Browser workspace"
             onKeyDownCapture={navigateWithKeys}
             className={`flex min-h-0 min-w-0 flex-col bg-surface-panel ${fullscreen ? "fixed inset-0 z-40" : "flex-1"}`}
@@ -550,6 +553,7 @@ export function BrowserWorkspace({
                         request={fileRequest ?? null}
                         preview={preview ?? null}
                         now={now}
+                        refreshing={command.pendingMethod === "observe"}
                         disabled={Boolean(busy)}
                         onCommand={send}
                         onClose={() => {

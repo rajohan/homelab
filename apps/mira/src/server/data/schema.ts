@@ -7,6 +7,7 @@ import {
     type MiraQuota,
     type MiraRunResolution,
     type MiraSchedule,
+    type MiraWorkspaceRequest,
 } from "@homelab/contracts/mira";
 import type { MiraChatFileChange } from "@homelab/contracts/miraChatChanges";
 import type {
@@ -320,6 +321,7 @@ export const miraRuns = pgTable(
         taskResumed: boolean("task_resumed").notNull().default(false),
         taskAutoStarted: boolean("task_auto_started").notNull().default(false),
         activity: jsonb().$type<MiraActivity>(),
+        workspaceRequest: jsonb("workspace_request").$type<MiraWorkspaceRequest>(),
         effectiveSettings: jsonb("effective_settings").$type<MiraChatSettings>(),
         settings: jsonb()
             .$type<MiraChatSettings>()
@@ -471,6 +473,7 @@ export const miraToolReceipts = pgTable(
             .notNull()
             .references(() => miraRuns.id),
         callId: text("call_id").notNull(),
+        agentThreadId: uuid("agent_thread_id"),
         tool: text().notNull(),
         fileChange: jsonb("file_change").$type<MiraChatFileChange>(),
         commandRecord: jsonb("command_record").$type<
@@ -1383,6 +1386,53 @@ export const miraBrowserConsoles = pgTable(
         check(
             "mira_browser_console_frame",
             sql`(${t.frame} IS NULL) = (${t.frameAt} IS NULL)`
+        ),
+    ]
+);
+
+export const miraSubagents = pgTable(
+    "mira_subagents",
+    {
+        id: uuid().primaryKey(),
+        runId: uuid("run_id")
+            .notNull()
+            .references(() => miraRuns.id, { onDelete: "cascade" }),
+        threadId: uuid("thread_id").notNull(),
+        name: text().notNull(),
+        model: text(),
+        effort: text(),
+        state: text().notNull(),
+        assignment: text(),
+        reply: text(),
+        updatedAt: time("updated_at").notNull().defaultNow(),
+    },
+    (t) => [uniqueIndex("mira_subagents_run_thread").on(t.runId, t.threadId)]
+);
+
+export const miraSubagentMessages = pgTable(
+    "mira_subagent_messages",
+    {
+        id: uuid().primaryKey(),
+        agentId: uuid("agent_id")
+            .notNull()
+            .references(() => miraSubagents.id, { onDelete: "cascade" }),
+        providerTurn: text("provider_turn").notNull(),
+        providerItem: text("provider_item").notNull(),
+        position: integer().notNull().default(2_147_483_647),
+        role: text().notNull(),
+        content: text().notNull(),
+    },
+    (t) => [
+        uniqueIndex("mira_subagent_message_source").on(
+            t.agentId,
+            t.providerTurn,
+            t.providerItem
+        ),
+        index("mira_subagent_message_order").on(
+            t.agentId,
+            t.providerTurn,
+            t.position,
+            t.id
         ),
     ]
 );

@@ -180,6 +180,7 @@ import {
     sourceTaskTitle,
 } from "@homelab/mira/data/sourceTaskRefresh";
 import { sourcePreparationKey } from "@homelab/mira/data/sourceUpdates";
+import { listSubagents, readSubagent } from "@homelab/mira/data/subagents";
 import { readTaskExecution, runMiraTask } from "@homelab/mira/data/taskExecution";
 import { reviewTaskRun } from "@homelab/mira/data/taskRecovery";
 import {
@@ -207,7 +208,7 @@ import * as v from "valibot";
 import { runOperation, trpc } from "../api/trpc";
 import { requireCapability } from "../automation/authentication";
 import { buildDependencySnapshot } from "../integrations/releases/dependencies";
-import { authorizedOperations } from "../operations/authorization";
+import { authorizedOperations, requireFreshOperator } from "../operations/authorization";
 import type { OperationsContext } from "../operations/context";
 import { OperationFailure } from "../operations/errors";
 import { miraBrowserRouter } from "./browserRoutes";
@@ -240,6 +241,32 @@ function execute<T>(
     });
 }
 
+function executeWork<T>(
+    context: OperationsContext,
+    operation: (mira: MiraContext) => Promise<T>
+) {
+    return execute(context, async (mira) => {
+        await requireFreshOperator(context);
+        return operation(mira);
+    });
+}
+
+const subagentRead = v.strictObject({
+    id: idSchema,
+    agent: idSchema,
+    after: v.optional(
+        v.strictObject({
+            turn: idSchema,
+            position: v.pipe(
+                v.number(),
+                v.integer(),
+                v.minValue(0),
+                v.maxValue(2_147_483_647)
+            ),
+            id: idSchema,
+        })
+    ),
+});
 const record = v.strictObject({ id: idSchema });
 const voiceOffer = {
     model: v.pipe(v.string(), v.maxLength(120)),
@@ -362,7 +389,7 @@ export const miraRouter = trpc.router({
         approve: trpc.procedure
             .input(miraDaytonaApproveSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) =>
+                executeWork(ctx, (mira) =>
                     approveMiraDaytona(
                         mira,
                         input,
@@ -394,7 +421,7 @@ export const miraRouter = trpc.router({
         approve: trpc.procedure
             .input(miraSocialApproveSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) =>
+                executeWork(ctx, (mira) =>
                     approveMiraSocial(mira, input, ctx.operations?.moltbookBinding)
                 )
             ),
@@ -430,7 +457,7 @@ export const miraRouter = trpc.router({
         approve: trpc.procedure
             .input(miraCodeApproveSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) =>
+                executeWork(ctx, (mira) =>
                     approveMiraCode(
                         mira,
                         input,
@@ -478,7 +505,7 @@ export const miraRouter = trpc.router({
         approve: trpc.procedure
             .input(miraPublicationApproveSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) =>
+                executeWork(ctx, (mira) =>
                     approveMiraPublication(
                         mira,
                         input,
@@ -507,7 +534,7 @@ export const miraRouter = trpc.router({
         approve: trpc.procedure
             .input(miraMailApproveSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) =>
+                executeWork(ctx, (mira) =>
                     approveMiraMail(
                         mira,
                         input,
@@ -543,7 +570,7 @@ export const miraRouter = trpc.router({
         answer: trpc.procedure
             .input(miraQuestionAnswerSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) => answerMiraQuestion(mira, input))
+                executeWork(ctx, (mira) => answerMiraQuestion(mira, input))
             ),
         list: trpc.procedure
             .input(record)
@@ -554,23 +581,14 @@ export const miraRouter = trpc.router({
             .input(miraProposalDecisionSchema)
             .mutation(({ ctx, input }) =>
                 execute(ctx, async (mira) => {
+                    const current = input.approve
+                        ? await requireFreshOperator(ctx)
+                        : undefined;
                     const [proposal] = await mira.client<
                         { tool: string }[]
                     >`SELECT t.tool FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE t.id=${input.id} AND r.owner=${mira.owner}`;
                     let hostVerified = false;
-                    if (input.approve && proposal?.tool === "mira_homelab_command") {
-                        authorizedOperations(ctx, "updates:apply");
-                        if (!ctx.verifyHuman)
-                            throw new OperationFailure(
-                                "FORBIDDEN",
-                                "Host commands require a freshly verified operator."
-                            );
-                        const current = await ctx.verifyHuman();
-                        if (current.kind !== "human" || current.id !== mira.owner)
-                            throw new OperationFailure(
-                                "UNAUTHORIZED",
-                                "The signed-in account changed."
-                            );
+                    if (current && proposal?.tool === "mira_homelab_command") {
                         requireCapability(current, "updates:apply");
                         requireCapability(current, "jobs:run");
                         hostVerified = true;
@@ -621,11 +639,18 @@ export const miraRouter = trpc.router({
         .query(({ ctx, input }) =>
             execute(ctx, (mira) => readChatFiles(mira, input.id, input.before))
         ),
+    subagents: trpc.procedure
+        .input(v.strictObject({ id: idSchema, before: v.optional(idSchema) }))
+        .query(({ ctx, input }) => execute(ctx, (mira) => listSubagents(mira, input))),
+    subagent: trpc.procedure
+        .input(subagentRead)
+        .query(({ ctx, input }) => execute(ctx, (mira) => readSubagent(mira, input))),
     activity: trpc.procedure
         .input(
             v.strictObject({
                 id: idSchema,
                 kind: v.picklist(["tools", "notes", "timeline"]),
+                agentThreadId: v.optional(idSchema),
                 before: v.optional(idSchema),
             })
         )
@@ -684,9 +709,9 @@ export const miraRouter = trpc.router({
                 })
             )
             .mutation(({ ctx, input: { initialSettings, ...message } }) =>
-                execute(ctx, async (mira) => {
-                    return sendMiraMessage(mira, message, initialSettings);
-                })
+                executeWork(ctx, (mira) =>
+                    sendMiraMessage(mira, message, initialSettings)
+                )
             ),
     }),
     runs: trpc.router({
@@ -745,7 +770,7 @@ export const miraRouter = trpc.router({
         prepareDependency: trpc.procedure
             .input(prepareSourceUpdatesSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, async (mira) => {
+                executeWork(ctx, async (mira) => {
                     const { operations, principal } = authorizedOperations(
                         ctx,
                         "updates:read"
@@ -816,7 +841,7 @@ export const miraRouter = trpc.router({
                 })
             )
             .mutation(({ ctx, input }) =>
-                execute(ctx, async (mira) => {
+                executeWork(ctx, async (mira) => {
                     const { operations, principal } = authorizedOperations(
                         ctx,
                         "updates:read"
@@ -850,7 +875,7 @@ export const miraRouter = trpc.router({
         run: trpc.procedure
             .input(miraTaskRunInputSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) => runMiraTask(mira, input))
+                executeWork(ctx, (mira) => runMiraTask(mira, input))
             ),
         list: trpc.procedure
             .input(miraTaskBoardFilterSchema)
@@ -859,10 +884,22 @@ export const miraRouter = trpc.router({
             ),
         create: trpc.procedure
             .input(miraTaskInputSchema)
-            .mutation(({ ctx, input }) => execute(ctx, (mira) => saveTask(mira, input))),
+            .mutation(({ ctx, input }) =>
+                (input.assignee === "mira" &&
+                    input.status !== "done" &&
+                    input.status !== "blocked"
+                    ? executeWork
+                    : execute)(ctx, (mira) => saveTask(mira, input))
+            ),
         update: trpc.procedure
             .input(miraTaskUpdateSchema)
-            .mutation(({ ctx, input }) => execute(ctx, (mira) => saveTask(mira, input))),
+            .mutation(({ ctx, input }) =>
+                (input.assignee === "mira" &&
+                    input.status !== "done" &&
+                    input.status !== "blocked"
+                    ? executeWork
+                    : execute)(ctx, (mira) => saveTask(mira, input))
+            ),
         delete: trpc.procedure
             .input(versionedIdSchema)
             .mutation(({ ctx, input }) =>
@@ -876,7 +913,9 @@ export const miraRouter = trpc.router({
         addProgress: trpc.procedure
             .input(miraProgressInputSchema)
             .mutation(({ ctx, input }) =>
-                execute(ctx, (mira) => addTaskProgress(mira, input.taskId, input.text))
+                executeWork(ctx, (mira) =>
+                    addTaskProgress(mira, input.taskId, input.text)
+                )
             ),
     }),
     reports: trpc.router({

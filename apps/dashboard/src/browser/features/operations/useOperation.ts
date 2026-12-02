@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
 
+import { requiresStepUp } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 
 /**
@@ -21,9 +21,7 @@ export function useOperation<T, R>(
         mutationFn: (input: T) =>
             identity.verifiedOperation(
                 (signal) => operation(input, signal),
-                (error) =>
-                    error instanceof TRPCClientError &&
-                    error.message === "STEP_UP_REQUIRED",
+                requiresStepUp,
                 verificationLifetime?.()
             ),
         onSuccess: () => {

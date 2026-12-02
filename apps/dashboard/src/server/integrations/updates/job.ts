@@ -8,6 +8,7 @@ import { publishNotification } from "../../notifications/publish";
 import { readAptObservation } from "./apt";
 import type { UpdateTarget } from "./configuration";
 import { checkHomeAssistantSource } from "./homeAssistantObservation";
+import { observeHostSoftware } from "./hostSoftware";
 import { type ImageUpdate, resolveImageUpdate } from "./registry";
 import { compareRelease, latestRelease } from "./releases";
 
@@ -219,7 +220,7 @@ export function updatesJob(
             timeoutMs: Math.min(
                 3_540_000,
                 120_000 +
-                    sources.length * 30_000 +
+                    sources.length * 60_000 +
                     sources.filter((source) => source.publisher === null).length *
                         90_000 +
                     Math.ceil(
@@ -292,21 +293,58 @@ export function updatesJob(
                 await context.reportProgress(
                     `Checking available versions for ${source.label}.`
                 );
+                const localTargets = targets.filter(
+                    (target) => target.source === source.id
+                );
+                const aptTargets = localTargets.filter(
+                    (target) => target.driver.kind === "apt"
+                );
+                if (aptTargets.length > 1)
+                    throw new Error("APT observation target is ambiguous");
+                const aptTarget = row.value.coveredKinds.includes("os")
+                    ? aptTargets[0]
+                    : undefined;
+                const hostTarget = aptTargets[0] ?? localTargets[0];
+                let observed = row.value;
+                let unavailableItems: UpdateItem[] = [];
+                if (hostTarget && observed.coveredKinds.some((kind) => kind !== "os")) {
+                    try {
+                        observed = await observeHostSoftware(
+                            hostTarget,
+                            observed,
+                            AbortSignal.any([context.signal, AbortSignal.timeout(30_000)])
+                        );
+                    } catch {
+                        context.signal.throwIfAborted();
+                        unavailableItems = observed.items
+                            .filter((item) => item.kind !== "os")
+                            .map((item) => ({
+                                id: item.id,
+                                name: item.name,
+                                kind: item.kind,
+                                security: false,
+                                held: item.held,
+                                installed: "Not reported",
+                                available: null,
+                                status: "unknown",
+                            }));
+                        observed = {
+                            ...observed,
+                            complete: false,
+                            items: observed.items.filter((item) => item.kind === "os"),
+                        };
+                        await context.reportProgress(
+                            `Current software inventory for ${source.label} could not be read.`
+                        );
+                    }
+                }
                 const resolved = await resolveUpdates(
-                    row.value,
+                    observed,
                     context.signal,
                     releases,
                     request
                 );
-                const aptTargets = targets.filter(
-                    (target) =>
-                        target.source === source.id && target.driver.kind === "apt"
-                );
-                if (aptTargets.length > 1)
-                    throw new Error("APT observation target is ambiguous");
-                const aptTarget = resolved.coveredKinds.includes("os")
-                    ? aptTargets[0]
-                    : undefined;
+                resolved.items.push(...unavailableItems);
                 const check = async () => {
                     context.signal.throwIfAborted();
                     let report = resolved;

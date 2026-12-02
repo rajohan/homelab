@@ -1,8 +1,9 @@
 import type { MiraMessage } from "@homelab/contracts/mira";
 import { type MiraVoiceName, miraVoiceNames } from "@homelab/contracts/miraVoice";
+import { type IdentityClient, IdentityError } from "@homelab/ui/identity/client";
 import * as v from "valibot";
 
-import { api } from "../../api/client";
+import { api, requiresStepUp } from "../../api/client";
 import { chatMessageSource } from "./desktopClient";
 
 const responseMetadata = v.object({ speechId: v.optional(v.string()) });
@@ -79,13 +80,23 @@ export class MiraVoiceConnection {
     private reading = false;
     private outbox: { id: string; text: string }[] = [];
     private sending = false;
+    private verification = new AbortController();
+    private verificationPaused = false;
+    private readonly identity: IdentityClient;
 
     /** Bind audio and retry identities to exactly one conversation.
      * @param conversationId - Owned conversation; switching conversations destroys this transport.
+     * @param identity - The signed-in dashboard session used to verify message submission.
      * @param changed - Refresh visible text after ordinary message admission.
      * @param draftPreview - Negotiate playback only while trying a voice before the first message.
      */
-    constructor(conversationId: string, changed: () => void, draftPreview = false) {
+    constructor(
+        conversationId: string,
+        identity: IdentityClient,
+        changed: () => void,
+        draftPreview = false
+    ) {
+        this.identity = identity;
         this.conversationId = conversationId;
         this.draftPreview = draftPreview;
         this.changed = changed;
@@ -302,6 +313,7 @@ export class MiraVoiceConnection {
     }
     /** Retry an unavailable connection or an unacknowledged text submission. */
     retry() {
+        this.verificationPaused = false;
         clearTimeout(this.sendTimer);
         this.sendTimer = undefined;
         void this.audio.play().catch(() => {});
@@ -312,11 +324,15 @@ export class MiraVoiceConnection {
     }
     /** Discard unsent transcripts; previously accepted task work is not cancelled. */
     discardPending() {
+        this.verification.abort();
+        this.verification = new AbortController();
+        this.verificationPaused = false;
         this.outbox = [];
         this.persist();
     }
     /** Attach lifecycle ownership, including React development remounts. */
     mount() {
+        if (this.verification.signal.aborted) this.verification = new AbortController();
         this.destroyed = false;
         this.update({
             microphone: false,
@@ -331,6 +347,7 @@ export class MiraVoiceConnection {
     }
     /** Release all media, timers and callbacks when leaving this conversation. */
     destroy() {
+        this.verification.abort();
         this.destroyed = true;
         this.captureGeneration++;
         this.closeConnection();
@@ -643,26 +660,53 @@ export class MiraVoiceConnection {
         void this.sendPending();
     }
     private async sendPending() {
-        if (this.sending || this.destroyed || this.sendTimer !== undefined) return;
+        if (
+            this.sending ||
+            this.destroyed ||
+            this.verificationPaused ||
+            this.sendTimer !== undefined ||
+            this.draftPreview
+        )
+            return;
         const next = this.outbox[0];
         if (!next) return;
         this.sending = true;
+        const lifetime = this.verification.signal;
         try {
             const source = await chatMessageSource();
             if (!this.destroyed && this.outbox[0]?.id === next.id) {
-                await api.mira.conversations.send.mutate({
-                    ...source,
-                    conversationId: this.conversationId,
-                    requestId: next.id,
-                    text: next.text,
-                    attachmentIds: [],
-                });
+                await this.identity.verifiedOperation(
+                    (signal) =>
+                        api.mira.conversations.send.mutate(
+                            {
+                                ...source,
+                                conversationId: this.conversationId,
+                                requestId: next.id,
+                                text: next.text,
+                                attachmentIds: [],
+                            },
+                            { signal: AbortSignal.any([signal, lifetime]) }
+                        ),
+                    requiresStepUp,
+                    lifetime
+                );
                 this.outbox = this.outbox.filter((item) => item.id !== next.id);
                 this.persist();
                 if (this.value.transcript === next.text) this.update({ transcript: "" });
                 this.changed();
             }
-        } catch {
+        } catch (error) {
+            if (lifetime.aborted) return;
+            if (
+                (error instanceof IdentityError && error.code === "CANCELLED") ||
+                requiresStepUp(error)
+            ) {
+                this.verificationPaused = true;
+                this.update({
+                    error: "Verify your identity to send the waiting voice transcript. Choose Retry when ready.",
+                });
+                return;
+            }
             this.update({
                 error: "A voice transcript is waiting to send. Retry or discard it below; retrying cannot duplicate an accepted message.",
             });

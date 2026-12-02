@@ -5,6 +5,7 @@ import path from "node:path";
 
 import {
     type MiraComputerUpdate,
+    type MiraComputerUpdateReceipt,
     miraComputerUpdateSchema,
     miraComputerUpdateUrl,
 } from "@homelab/contracts/miraComputerUpdates";
@@ -37,24 +38,31 @@ function sameRelease(before: MiraComputerUpdate, after: MiraComputerUpdate): boo
  * @param installed - Version compiled into the running Windows package.
  * @param getUpdate - Paired computer's private release lookup.
  * @param signal - Cancellation for the lookup.
- * @returns A newer verified release with its remaining lifetime, or null if up to date.
+ * @returns A newer verified release with its remaining lifetime, or a display-only check result.
  */
 export async function availableComputerUpdate(
     installed: string,
-    getUpdate: (signal: AbortSignal) => Promise<MiraComputerUpdate | null>,
+    getUpdate: (signal: AbortSignal) => Promise<MiraComputerUpdateReceipt>,
     signal: AbortSignal
 ) {
     signal.throwIfAborted();
     const started = performance.now();
-    const candidate = await getUpdate(
+    const receipt = await getUpdate(
         AbortSignal.any([signal, AbortSignal.timeout(30_000)])
     );
     signal.throwIfAborted();
-    if (!candidate) throw new Error("No fresh verified Windows update is available.");
-    const update = v.parse(miraComputerUpdateSchema, candidate);
+    if ("status" in receipt) {
+        return newerVersion(installed, receipt.version)
+            ? { status: receipt.status, version: receipt.version }
+            : { status: "current" as const };
+    }
+    if (!receipt.update) return { status: "unavailable" as const };
+    const update = v.parse(miraComputerUpdateSchema, receipt.update);
     const validForMs = Math.floor(update.validForMs - (performance.now() - started));
     if (validForMs <= 0) throw new Error("The update evidence expired.");
-    return newerVersion(installed, update.version) ? { ...update, validForMs } : null;
+    return newerVersion(installed, update.version)
+        ? { status: "available" as const, update: { ...update, validForMs } }
+        : { status: "current" as const };
 }
 
 async function receive(
@@ -175,19 +183,19 @@ async function verifyFile(
  * Stage one newer Windows installer, authenticate its evidence twice and scope the file to its consumer.
  * @param options - Stable installed version, authenticated private-server lookup, cancellation and optional test transport/temp parent.
  * @param consume - Trusted local consumer invoked only after verification; it must await all file users and never delegate authority from remote data.
- * @returns The consumer's result, or null when fresh release evidence shows the installed version is current or newer.
+ * @returns The consumer's result after a verified download, or a display-only status.
  */
 export async function withComputerUpdate<T>(
     options: {
         installedVersion: string;
-        getUpdate: (signal: AbortSignal) => Promise<MiraComputerUpdate | null>;
+        getUpdate: (signal: AbortSignal) => Promise<MiraComputerUpdateReceipt>;
         signal: AbortSignal;
         request?: ComputerFetch;
         temporaryDirectory?: string;
         onDownload?: (version: string) => void;
     },
     consume: (file: string, update: MiraComputerUpdate, signal: AbortSignal) => Promise<T>
-): Promise<T | null> {
+) {
     const deadline = new AbortController();
     const signal = AbortSignal.any([options.signal, deadline.signal]);
     let timer = setTimeout(() => deadline.abort(), 300_000);
@@ -195,12 +203,13 @@ export async function withComputerUpdate<T>(
     let staged: FileHandle | undefined;
     try {
         signal.throwIfAborted();
-        const update = await availableComputerUpdate(
+        const check = await availableComputerUpdate(
             options.installedVersion,
             options.getUpdate,
             signal
         );
-        if (!update) return null;
+        if (check.status !== "available") return check;
+        const { update } = check;
         options.onDownload?.(update.version);
         clearTimeout(timer);
         timer = setTimeout(() => deadline.abort(), update.validForMs);
@@ -212,10 +221,8 @@ export async function withComputerUpdate<T>(
         staged = await open(file, "wx+", 0o600);
         await receive(update, staged, signal, options.request ?? fetchComputer);
         const confirmationStarted = performance.now();
-        const confirmation = v.parse(
-            miraComputerUpdateSchema,
-            await options.getUpdate(signal)
-        );
+        const receipt = await options.getUpdate(signal);
+        const confirmation = v.parse(miraComputerUpdateSchema, receipt.update);
         await verifyFile(staged, file, update, signal);
         signal.throwIfAborted();
         const validForMs = Math.floor(

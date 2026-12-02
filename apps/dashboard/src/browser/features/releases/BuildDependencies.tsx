@@ -14,16 +14,17 @@ import {
     ErrorNotice,
     LoadingState,
     queryRefresh,
+    RefreshButton,
     SectionHeader,
 } from "@homelab/ui";
-import { skipToken, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, PackageSearch } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { useOperation } from "../operations/useOperation";
+import { SourcePreparationResult } from "./SourcePreparationResult";
 
 const statuses = {
     available: { label: "Update available", tone: "warning" },
@@ -47,7 +48,8 @@ export function BuildDependencies() {
     });
     const refresh = useJobOperation(
         (input: { action: string; requestId: string }, signal) =>
-            api.jobs.run.mutate(input, { signal })
+            api.jobs.run.mutate(input, { signal }),
+        true
     );
     const [selection, setSelection] = useState<{
         request: PrepareSourceUpdates;
@@ -56,26 +58,16 @@ export function BuildDependencies() {
     const prepare = useOperation((input: PrepareSourceUpdates, signal) =>
         api.mira.tasks.prepareDependency.mutate(input, { signal })
     );
-    const taskId = prepare.data?.id;
-    const preparedTask = useQuery({
-        queryKey: ["operations", "mira", "task", taskId, "detail"],
-        queryFn: taskId
-            ? ({ signal }) => api.mira.tasks.read.query({ id: taskId }, { signal })
-            : skipToken,
-        // The scheduler links the chat after the preparation request has returned.
-        refetchInterval: ({ state }) =>
-            taskId &&
-            !state.data?.conversationId &&
-            Date.now() - prepare.submittedAt < 60_000
-                ? 5000
-                : false,
-    });
     const snapshot = query.data?.snapshot;
     const items = snapshot?.value.items ?? query.data?.pending ?? [];
     const fresh = Boolean(snapshot?.fresh && !query.isError);
     function statusFor(item: (typeof items)[number]) {
         if (!snapshot) return query.data?.configured ? "pending" : "disabled";
         return fresh ? item.status : "stale";
+    }
+    function statusBadge(item: (typeof items)[number]) {
+        const status = statuses[statusFor(item)];
+        return <Badge tone={status.tone}>{status.label}</Badge>;
     }
     const available =
         fresh && snapshot ? availableSourceUpdates(snapshot.value.items) : [];
@@ -100,9 +92,10 @@ export function BuildDependencies() {
                 }
                 actions={
                     <ActionGroup>
-                        <Button
-                            variant="secondary"
-                            disabled={!query.data?.configured || refresh.isPending}
+                        <RefreshButton
+                            pendingLabel="Checking"
+                            pending={refresh.isPending}
+                            disabled={!query.data?.configured}
                             onClick={() =>
                                 void refresh
                                     .mutateAsync({
@@ -114,8 +107,8 @@ export function BuildDependencies() {
                             }
                         >
                             Check updates
-                        </Button>
-                        {available.length > 0 && (
+                        </RefreshButton>
+                        {available.length > 1 && (
                             <Button onClick={() => review(available, true)}>
                                 Prepare all ({available.length})
                             </Button>
@@ -123,12 +116,14 @@ export function BuildDependencies() {
                     </ActionGroup>
                 }
             />
+            {prepare.data && <SourcePreparationResult task={prepare.data} />}
             {query.isPending && <LoadingState label="Loading dependency updates…" />}
             {query.isError && <ErrorNotice error={query.error} />}
             {refresh.isError && <ErrorNotice error={refresh.error} />}
             {items.length > 0 && (
                 <DataTable
                     label="Homelab source dependencies"
+                    className="@max-3xl:[&_[data-slot=status]]:justify-self-start"
                     compact
                     rows={items}
                     getKey={(item) => item.id}
@@ -171,17 +166,17 @@ export function BuildDependencies() {
                         {
                             id: "status",
                             label: "Status",
+                            mobile: "status",
                             sortValue: (item) => statuses[statusFor(item)].label,
-                            render: (item) => {
-                                const status = statuses[statusFor(item)];
-                                return <Badge tone={status.tone}>{status.label}</Badge>;
-                            },
+                            render: statusBadge,
                         },
-                        ...(available.length > 1
+                        ...(available.length > 0
                             ? [
                                   {
                                       id: "review",
-                                      label: "Review",
+                                      label: "Prepare update",
+                                      hideLabel: true,
+                                      mobile: "footer-actions" as const,
                                       render: (item: (typeof items)[number]) => {
                                           const update = available.find(
                                               (row) => row.dependency === item.id
@@ -191,12 +186,13 @@ export function BuildDependencies() {
                                                   <Button
                                                       size="sm"
                                                       variant="secondary"
-                                                      aria-label={`Prepare ${item.name} with Mira`}
+                                                      className="@max-3xl:w-full"
+                                                      aria-label={`Prepare ${item.name} ${update.available} with Mira`}
                                                       onClick={() =>
                                                           review([update], false)
                                                       }
                                                   >
-                                                      Prepare with Mira
+                                                      Prepare
                                                   </Button>
                                               )
                                           );
@@ -206,26 +202,6 @@ export function BuildDependencies() {
                             : []),
                     ]}
                 />
-            )}
-            {taskId && (
-                <output className="text-sm text-primary-300">
-                    {preparedTask.data
-                        ? `Task #${preparedTask.data.number} is ready. `
-                        : "Preparation task ready. "}
-                    {preparedTask.data?.conversationId ? (
-                        <Link
-                            className="text-accent-300 underline"
-                            to="/mira/$conversationId"
-                            params={{ conversationId: preparedTask.data.conversationId }}
-                        >
-                            Open task chat
-                        </Link>
-                    ) : (
-                        <Link className="text-accent-300 underline" to="/tasks">
-                            View tasks
-                        </Link>
-                    )}
-                </output>
             )}
             {selection && (
                 <ConfirmDialog

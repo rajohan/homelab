@@ -1,4 +1,4 @@
-import { Badge, Button, CatalogRow, formatDateTime } from "@homelab/ui";
+import { Badge, Button, CatalogRow, formatDateTime, RefreshButton } from "@homelab/ui";
 import { Cog, Server } from "lucide-react";
 
 import {
@@ -55,12 +55,14 @@ function incompleteNote(plan: RestartPlan) {
 export function RestartTargetCard({
     plan,
     refreshing,
+    refreshDisabled,
     stale,
     onRefresh,
     onRestart,
 }: {
     readonly plan: RestartPlan;
     readonly refreshing: boolean;
+    readonly refreshDisabled: boolean;
     readonly stale: boolean;
     readonly onRefresh: (plan: RestartPlan) => void;
     readonly onRestart: (plan: RestartPlan) => void;
@@ -93,14 +95,14 @@ export function RestartTargetCard({
             description={plan.impact}
             actions={
                 <>
-                    <Button
-                        variant="secondary"
+                    <RefreshButton
                         size="sm"
-                        disabled={refreshing}
+                        pending={refreshing}
+                        disabled={refreshDisabled}
                         onClick={() => onRefresh(plan)}
                     >
                         Refresh
-                    </Button>
+                    </RefreshButton>
                     {!plan.external && (
                         <Button
                             size="sm"
