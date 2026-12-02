@@ -1,11 +1,14 @@
 import { validateMiraSkillPackages } from "@homelab/contracts/miraSkillPackages";
 import {
+    type AvailableSourceUpdate,
     sourceDependencyConfigSchema,
     sourceVersionSchema,
 } from "@homelab/contracts/sourceDependencies";
 import * as v from "valibot";
 
 import information from "../../../../../package.json";
+import { MiraFailure } from "../data/context";
+import { numericOrder } from "../data/sourceUpdates";
 import {
     parseSandboxEditPlan,
     resolveSandboxEdit,
@@ -59,18 +62,35 @@ function parseManifest(text: string) {
 /**
  * Prepare one immutable edit plan from selected public release tags and an exact Homelab base.
  * @param input - Current base commit and selected old/new skill versions from Updates.
+ * @param candidates - Verified, fresh versions for this chat or the linked Updates task.
  * @param signal - Deadline and cancellation for every download.
  * @param initial - Optional owned structured plan for other dependencies in a mixed batch.
  * @returns A compatible checked edit document plus compact provenance for the task and chat.
  */
 export async function prepareSkillUpdatePlan(
     input: unknown,
+    candidates: readonly AvailableSourceUpdate[],
     signal: AbortSignal,
     initial?: Uint8Array
 ) {
     const { commit, skills } = v.parse(requestSchema, input);
     if (new Set(skills.map((s) => s.skill)).size !== skills.length)
         throw new Error("Choose each skill only once.");
+    for (const { skill, pinned, version } of skills) {
+        if (
+            numericOrder(version, pinned) <= 0 ||
+            !candidates.some(
+                (row) =>
+                    row.dependency === "skills:" + skill &&
+                    row.pinned === pinned &&
+                    row.available === version
+            )
+        )
+            throw new MiraFailure(
+                "CONFLICT",
+                "Choose the exact newer skill version offered by Updates for this run."
+            );
+    }
     const files: SandboxEditPlan["files"] = initial
         ? parseSandboxEditPlan(initial, commit).files
         : [];
@@ -117,7 +137,6 @@ export async function prepareSkillUpdatePlan(
             installed.version !== pinned ||
             installed.version !== entry.version ||
             installed.revision !== entry.revision ||
-            pinned === version ||
             JSON.stringify([
                 installed.update,
                 installed.include,

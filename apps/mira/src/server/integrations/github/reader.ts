@@ -78,6 +78,38 @@ function summary(raw: v.InferOutput<typeof pull>) {
         updatedAt: raw.updated_at,
     };
 }
+interface VerifiedSourceFile {
+    commit: string;
+    path: string;
+    guidance: string[];
+    mode: string;
+    bytes: number;
+    gitSha: string;
+    sha256: string;
+    text: string;
+}
+
+/** At most one previously verified file, held only for the owning run's GitHub tools. */
+export interface GitHubSliceCache {
+    file?: VerifiedSourceFile;
+}
+
+function sourcePage(source: VerifiedSourceFile, offset: number) {
+    const { text, ...metadata } = source;
+    if (!sandboxTextBoundary(text, offset))
+        throw new Error("Choose a valid UTF-16 character boundary within the file.");
+    let end = Math.min(text.length, offset + 8192);
+    if (!sandboxTextBoundary(text, end)) end--;
+    return {
+        ...metadata,
+        status: "slice" as const,
+        content: text.slice(offset, end),
+        offset,
+        nextOffset: end < text.length ? end : null,
+        length: text.length,
+    };
+}
+
 /** Fixed-repository passive context for planning; no write method or merge/CI authority is exposed. */
 export class GitHubReader extends GitHubClient {
     /**
@@ -236,13 +268,21 @@ export class GitHubReader extends GitHubClient {
      * Read a verified regular UTF-8 file or a bounded slice at an exact current main commit.
      * @param input - Exact main commit, validated path and optional UTF-16 start offset for a slice.
      * @param signal - Deadline and cancellation.
+     * @param cache - Run-local verified source reused across paged calls.
      * @returns Exact text, mode and fingerprints, or an explicit missing/unsupported/too-large result.
      */
     async sourceFile(
         input: v.InferInput<typeof githubSourceFileSchema>,
-        signal: AbortSignal
+        signal: AbortSignal,
+        cache?: GitHubSliceCache
     ) {
         const { commit, path, offset } = v.parse(githubSourceFileSchema, input);
+        const cached = cache?.file;
+        if (offset !== undefined && cached?.commit === commit && cached.path === path) {
+            await this.verifyBinding(signal);
+            await this.requireBase(commit, signal);
+            return sourcePage(cached, offset);
+        }
         const tree = await this.source(commit, signal),
             entry = tree.find((item) => item.path === path);
         const parents = path.split("/").slice(0, -1);
@@ -287,20 +327,9 @@ export class GitHubReader extends GitHubClient {
             if (offset === undefined)
                 result = { ...metadata, status: "ready" as const, content: text };
             else {
-                if (!sandboxTextBoundary(text, offset))
-                    throw new Error(
-                        "Choose a valid UTF-16 character boundary within the file."
-                    );
-                let end = Math.min(text.length, offset + 8192);
-                if (!sandboxTextBoundary(text, end)) end--;
-                result = {
-                    ...metadata,
-                    status: "slice" as const,
-                    content: text.slice(offset, end),
-                    offset,
-                    nextOffset: end < text.length ? end : null,
-                    length: text.length,
-                };
+                const file = { ...metadata, text };
+                result = sourcePage(file, offset);
+                if (cache) cache.file = file;
             }
         }
         await this.requireBase(commit, signal);

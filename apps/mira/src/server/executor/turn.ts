@@ -136,12 +136,8 @@ export async function executeMiraTurn(
     let attachments: Awaited<ReturnType<typeof prepareMiraAttachments>> | undefined;
     let activity: MiraActivity = { phase: "preparing", tool: null };
     const completedNotes: MiraActivity[] = [];
-    async function flushActivity(current: MiraActivity) {
-        for (const note of completedNotes.splice(0)) {
-            if (!(await saveMiraActivity(client, run, note))) return false;
-        }
-        return saveMiraActivity(client, run, current);
-    }
+    const flushActivity = (current: MiraActivity) =>
+        saveMiraActivity(client, run, current, completedNotes.splice(0));
     let savedActivity = "";
     let text = "";
     const parts: MiraMessagePart[] = [];
@@ -208,7 +204,8 @@ export async function executeMiraTurn(
     const flush = setInterval(() => {
         if (
             updating ||
-            (persisted === text &&
+            (completedNotes.length === 0 &&
+                persisted === text &&
                 savedParts === JSON.stringify(parts) &&
                 savedActivity === JSON.stringify(activity))
         )
@@ -727,6 +724,8 @@ export async function executeMiraTurn(
         await finishWorkspace().catch(() => {});
         clearInterval(flush);
         await update;
+        // A transport error can also arrive between display updates.
+        await flushActivity(activity).catch(() => false);
         let message =
             "The reply could not be verified. Review this run before continuing; actions were not replayed.";
         if (deadline.signal.aborted)

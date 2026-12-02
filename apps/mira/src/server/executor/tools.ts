@@ -36,6 +36,7 @@ import type { MiraClaim } from "../data/queue";
 import { readMiraRecallPolicy } from "../data/recall";
 import { isMiraReportRun, miraReportRunAllowed } from "../data/reportAccess";
 import { miraRunNeedsFollowup } from "../data/runResolution";
+import { reviewedSourceUpdates } from "../data/sourceUpdates";
 import {
     addTaskProgress,
     listTasks,
@@ -58,6 +59,7 @@ import type {
     GitHubBinding,
     GitHubConfiguration,
 } from "../integrations/github/configuration";
+import { githubTarget } from "../integrations/github/configuration";
 import { createGitHubReadTools } from "../integrations/github/readTools";
 import { createGitHubTools } from "../integrations/github/tools";
 import type { HereNowReadConfiguration } from "../integrations/herenow/configuration";
@@ -310,6 +312,11 @@ export function createMiraTools(
                           }
                           const result = await prepareSkillUpdatePlan(
                               selected,
+                              await reviewedSourceUpdates(
+                                  client,
+                                  run,
+                                  githubTarget.repository
+                              ),
                               AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
                               initial
                           );

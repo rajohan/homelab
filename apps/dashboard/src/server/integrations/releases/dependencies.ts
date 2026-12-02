@@ -1,79 +1,23 @@
+import { sourceVersionSchema } from "@homelab/contracts/sourceDependencies";
 import {
-    sourceDependencyConfigSchema,
-    type sourceUpdateSchema,
-    sourceVersionSchema,
-} from "@homelab/contracts/sourceDependencies";
+    dependencies,
+    type Dependency,
+    fingerprint,
+    numericOrder,
+    stableBunVersion,
+} from "@homelab/mira/data/sourceUpdates";
+export {
+    buildDependencies,
+    buildDependencySnapshot,
+} from "@homelab/mira/data/sourceUpdates";
 import type { SQL } from "bun";
 import * as v from "valibot";
 
-import information from "../../../../../../package.json";
 import { enqueueJob, lockQueue } from "../../jobs/queue";
 import type { JobDefinition } from "../../jobs/types";
 import { OperationFailure } from "../../operations/errors";
 import { readBoundedJson } from "../http/readJson";
 import { githubReleaseRequest } from "../updates/github";
-
-const stableBunVersion = v.pipe(v.string(), v.regex(/^\d+\.\d+\.\d+$/));
-type Source = v.InferOutput<typeof sourceUpdateSchema>;
-type Dependency = {
-    id: string;
-    name: string;
-    version: string;
-    source: Source | { kind: "bun" };
-};
-
-/**
- * Derive every non-Dependabot source pin from the root manifest.
- * @returns Validated Windows, skill and Bun channel observations; missing feeds fail qualification.
- */
-export function buildDependencies(): Dependency[] {
-    const entries: Dependency[] = [];
-    const configuration = v.parse(sourceDependencyConfigSchema, information.config);
-    for (const [group, records] of Object.entries(configuration)) {
-        for (const [id, value] of Object.entries(records)) {
-            const parsed = value;
-            entries.push({
-                id: `${group}:${id}`,
-                name:
-                    (
-                        {
-                            inno: "Inno Setup",
-                            webview2: "WebView2 SDK",
-                            browserRuntime: "Mira browser runtime",
-                            impeccable: "Impeccable",
-                            intent: "Intent",
-                        } as Record<string, string>
-                    )[id] ?? id,
-                version: parsed.version,
-                source: parsed.update,
-            });
-        }
-    }
-    const bun = information.packageManager.replace(/^bun@/, "");
-    v.parse(stableBunVersion, bun);
-    entries.push({
-        id: "runtime:bun",
-        name: "Bun",
-        version: bun,
-        source: { kind: "bun" },
-    });
-    return entries;
-}
-
-const dependencies = buildDependencies();
-const fingerprint = new Bun.CryptoHasher("sha256")
-    .update(JSON.stringify([dependencies, information.config.skills]))
-    .digest("hex");
-
-function numericOrder(left: string, right: string): number {
-    const a = left.split(".").map(Number);
-    const b = right.split(".").map(Number);
-    for (let index = 0; index < Math.max(a.length, b.length); index++) {
-        const difference = (a[index] ?? 0) - (b[index] ?? 0);
-        if (difference) return difference;
-    }
-    return 0;
-}
 
 function sourceUrl(source: Dependency["source"]): string {
     if (source.kind === "github")
@@ -230,27 +174,6 @@ export async function readBuildDependencies(
         })
     );
     return { fingerprint, items };
-}
-
-/**
- * Read the last scheduled source check only when it describes the running manifest.
- * @param client - Operations database; no network or package manager is called here.
- * @returns Stored source observations with explicit freshness, or null before the first compatible check.
- */
-export async function buildDependencySnapshot(client: SQL) {
-    const [snapshot] = await client<
-        {
-            value: Awaited<ReturnType<typeof readBuildDependencies>>;
-            capturedAt: string;
-            fresh: boolean;
-        }[]
-    >`SELECT value, captured_at::text AS "capturedAt", captured_at > now() - interval '2 hours' AS fresh
-        FROM operation_snapshots WHERE key = 'homelab.dependencies'`;
-    const [lastCheck] = await client<{ state: string }[]>`SELECT state FROM job_runs
-        WHERE action = 'homelab.dependencies' AND state NOT IN ('queued', 'running')
-        ORDER BY id DESC LIMIT 1`;
-    if (snapshot && lastCheck && lastCheck.state !== "succeeded") snapshot.fresh = false;
-    return snapshot?.value.fingerprint === fingerprint ? snapshot : null;
 }
 
 /**

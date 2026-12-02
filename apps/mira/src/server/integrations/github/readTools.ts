@@ -9,6 +9,7 @@ import type { GitHubConfiguration } from "./configuration";
 import {
     githubPullReadSchema,
     GitHubReader,
+    type GitHubSliceCache,
     githubSourceFileSchema,
     githubSourceTreeSchema,
     githubWorkSchema,
@@ -38,6 +39,7 @@ export function createGitHubReadTools(
     configuration?: GitHubConfiguration,
     request: typeof fetch = fetch
 ): ReturnType<typeof createGitHubTools> {
+    const slices: GitHubSliceCache = {};
     const access = async (signal: AbortSignal, version?: number) => {
         signal.throwIfAborted();
         if (!configuration || configuration.owner !== run.owner)
@@ -168,7 +170,7 @@ export function createGitHubReadTools(
             action: (input, signal) => {
                 const parsed = v.parse(githubSourceFileSchema, input);
                 return read(signal, (reader, deadline) =>
-                    reader.sourceFile(parsed, deadline)
+                    reader.sourceFile(parsed, deadline, slices)
                 );
             },
         },

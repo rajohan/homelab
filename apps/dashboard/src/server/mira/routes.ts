@@ -173,6 +173,7 @@ import {
     saveMiraSocial,
     verifyMiraSocial,
 } from "@homelab/mira/data/social";
+import { sourcePreparationKey } from "@homelab/mira/data/sourceUpdates";
 import { readTaskExecution, runMiraTask } from "@homelab/mira/data/taskExecution";
 import { reviewTaskRun } from "@homelab/mira/data/taskRecovery";
 import {
@@ -771,20 +772,11 @@ export const miraRouter = trpc.router({
                                 `- ${item.name}: ${item.pinned} to ${item.available}`
                         )
                         .join("\n");
-                    const digest = new Bun.CryptoHasher("sha256")
-                        .update(
-                            JSON.stringify([
-                                mira.owner,
-                                repository,
-                                ...updates.flatMap((item) => [
-                                    item.dependency,
-                                    item.pinned,
-                                    item.available,
-                                ]),
-                            ])
-                        )
-                        .digest("hex");
-                    const preparationKey = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+                    const preparationKey = sourcePreparationKey(
+                        mira.owner,
+                        repository,
+                        updates
+                    );
                     return saveTask(
                         mira,
                         {

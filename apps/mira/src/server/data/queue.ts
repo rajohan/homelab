@@ -19,7 +19,7 @@ import {
     miraQueueAvailable,
     miraRunConcurrencyPerLane,
 } from "./capacity";
-import { auditMira, type MiraContext } from "./context";
+import { auditMira, type MiraContext, type MiraQuery } from "./context";
 import { enqueueTurn } from "./conversations";
 import { scheduleMiraEvents } from "./events";
 import { miraObservationFingerprint, notifyMiraRun } from "./notifications";
@@ -461,17 +461,29 @@ export async function listMiraRuns(
  * @param client - Executor-owned database pool.
  * @param run - Current fenced lease.
  * @param activity - Observed provider stage or host-tool execution.
+ * @param completed - Summary sections the provider finished since the last write, in order.
  * @returns Whether the current run accepted the update.
  */
 export async function saveMiraActivity(
     client: SQL,
     run: MiraClaim,
-    activity: MiraActivity
+    activity: MiraActivity,
+    completed: readonly MiraActivity[] = []
 ): Promise<boolean> {
-    const rows = await client<
-        { id: string }[]
-    >`UPDATE mira_runs SET activity = ${JSON.stringify(activity)}::text::jsonb WHERE id = ${run.id} AND state = 'running' AND NOT cancel_requested AND lease_token = ${run.leaseToken} AND lease_expires_at > now() RETURNING id`;
-    return rows.length === 1;
+    const write = async (query: MiraQuery, section: MiraActivity) => {
+        const rows = await query<
+            { id: string }[]
+        >`UPDATE mira_runs SET activity = ${JSON.stringify(section)}::text::jsonb WHERE id = ${run.id} AND state = 'running' AND NOT cancel_requested AND lease_token = ${run.leaseToken} AND lease_expires_at > now() RETURNING id`;
+        return rows.length === 1;
+    };
+    if (completed.length === 0) return write(client, activity);
+    // Each UPDATE fires mira_work_note_changed, journaling sections in their arrival order.
+    return client.begin(async (query) => {
+        for (const section of completed) {
+            if (!(await write(query, section))) return false;
+        }
+        return write(query, activity);
+    });
 }
 
 /** Return a claimed message to its existing queue entry before submitting anything to the provider.
