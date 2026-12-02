@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.1](https://github.com/rajohan/homelab/compare/v0.38.0...v0.38.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ui:** align dashboard controls and clarify pending actions ([#340](https://github.com/rajohan/homelab/issues/340)) ([f92c0b0](https://github.com/rajohan/homelab/commit/f92c0b0e52fe394b8d517b9fc3815e99100d36d5))
+
 ## [0.38.0](https://github.com/rajohan/homelab/compare/v0.37.1...v0.38.0) (2026-12-02)
 
 
