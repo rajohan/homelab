@@ -193,6 +193,7 @@ export function ChatPanel({
     });
     const workspaceRequest = latest?.run?.workspaceRequest;
     const loaded = Boolean(latest);
+    const canPresent = visible && !archived && !dialog;
     useEffect(() => {
         if (!loaded) return;
         const last = lastPresentation.current;
@@ -200,10 +201,10 @@ export function ChatPanel({
             lastPresentation.current = workspaceRequest?.id ?? null;
             return;
         }
-        if (last === workspaceRequest.id || !visible || archived || dialog) return;
+        if (last === workspaceRequest.id || !canPresent) return;
         present(workspaceRequest);
         lastPresentation.current = workspaceRequest.id;
-    }, [loaded, workspaceRequest, visible, archived, dialog]);
+    }, [loaded, workspaceRequest, canPresent]);
     function hideTabs() {
         setPresented(false);
         setSelectedTab(undefined);
