@@ -13,6 +13,7 @@ import {
     FormField,
     LoadingState,
     Modal,
+    RefreshButton,
     SectionHeader,
     Select,
 } from "@homelab/ui";
@@ -189,8 +190,10 @@ export function ComputerAccessDialog({
                 {computers.error && <ErrorNotice error={computers.error} />}
                 {accessQuery.error && <ErrorNotice error={accessQuery.error} />}
                 {(computers.error || accessQuery.error) && (
-                    <Button
-                        variant="secondary"
+                    <RefreshButton
+                        pending={
+                            computers.isFetching || Boolean(run && accessQuery.isFetching)
+                        }
                         fullWidth
                         onClick={() => {
                             void computers.refetch();
@@ -198,7 +201,7 @@ export function ComputerAccessDialog({
                         }}
                     >
                         Refresh status
-                    </Button>
+                    </RefreshButton>
                 )}
                 {running && !supportsImages && (
                     <p className="text-sm text-primary-300">

@@ -2,18 +2,18 @@ import { compareTableValues } from "@homelab/contracts/tableSort";
 import {
     ActionGroup,
     Badge,
-    Button,
     buttonStyles,
     ErrorNotice,
     GroupedDirectory,
     LoadingState,
+    RefreshButton,
     SectionPanel,
     Select,
     SummaryStrip,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { PackageCheck, RefreshCw } from "lucide-react";
+import { PackageCheck } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -102,19 +102,14 @@ export function UpdatesPanel({ compact = false }: { readonly compact?: boolean }
                 actions={
                     !compact && (
                         <ActionGroup stretch={false}>
-                            <Button
-                                variant="secondary"
-                                disabled={check.isPending || sources.length === 0}
+                            <RefreshButton
+                                pendingLabel="Checking"
+                                pending={check.isPending}
+                                disabled={sources.length === 0}
                                 onClick={() => check.mutate(crypto.randomUUID())}
                             >
-                                <RefreshCw
-                                    aria-hidden="true"
-                                    className="size-4 shrink-0"
-                                />
-                                <span className="whitespace-nowrap">
-                                    {check.isPending ? "Checking…" : "Check updates"}
-                                </span>
-                            </Button>
+                                Check updates
+                            </RefreshButton>
                             <UpdateBatchAction
                                 disabled={
                                     query.isError ||

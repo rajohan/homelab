@@ -14,6 +14,7 @@ import {
     ErrorNotice,
     LoadingState,
     queryRefresh,
+    RefreshButton,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -47,7 +48,8 @@ export function BuildDependencies() {
     });
     const refresh = useJobOperation(
         (input: { action: string; requestId: string }, signal) =>
-            api.jobs.run.mutate(input, { signal })
+            api.jobs.run.mutate(input, { signal }),
+        true
     );
     const [selection, setSelection] = useState<{
         request: PrepareSourceUpdates;
@@ -90,9 +92,10 @@ export function BuildDependencies() {
                 }
                 actions={
                     <ActionGroup>
-                        <Button
-                            variant="secondary"
-                            disabled={!query.data?.configured || refresh.isPending}
+                        <RefreshButton
+                            pendingLabel="Checking"
+                            pending={refresh.isPending}
+                            disabled={!query.data?.configured}
                             onClick={() =>
                                 void refresh
                                     .mutateAsync({
@@ -104,7 +107,7 @@ export function BuildDependencies() {
                             }
                         >
                             Check updates
-                        </Button>
+                        </RefreshButton>
                         {available.length > 1 && (
                             <Button onClick={() => review(available, true)}>
                                 Prepare all ({available.length})

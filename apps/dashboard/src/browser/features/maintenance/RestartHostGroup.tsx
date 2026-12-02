@@ -11,13 +11,13 @@ import { RestartTargetCard } from "./RestartTargetCard";
  */
 export function RestartHostGroup({
     group,
-    refreshing,
+    refreshAction,
     stale,
     onRefresh,
     onRestart,
 }: {
     readonly group: RestartGroup;
-    readonly refreshing: boolean;
+    readonly refreshAction: string | undefined;
     readonly stale: boolean;
     readonly onRefresh: (plan: RestartPlan) => void;
     readonly onRestart: (plan: RestartPlan) => void;
@@ -38,7 +38,10 @@ export function RestartHostGroup({
                     <RestartTargetCard
                         key={plan.target}
                         plan={plan}
-                        refreshing={refreshing}
+                        refreshing={
+                            refreshAction === `maintenance.inspect.${plan.inspectTarget}`
+                        }
+                        refreshDisabled={Boolean(refreshAction)}
                         stale={stale}
                         onRefresh={onRefresh}
                         onRestart={onRestart}

@@ -52,7 +52,8 @@ export function MaintenancePanel() {
     const groups = restartGroups(plans, search, requirement, location);
     const refresh = useJobOperation(
         (input: { action: string; requestId: string }, signal) =>
-            api.jobs.run.mutate(input, { signal })
+            api.jobs.run.mutate(input, { signal }),
+        true
     );
     const clear =
         !query.isError &&
@@ -190,7 +191,9 @@ export function MaintenancePanel() {
                     renderItem={(group) => (
                         <RestartHostGroup
                             group={group}
-                            refreshing={refresh.isPending}
+                            refreshAction={
+                                refresh.isPending ? refresh.variables?.action : undefined
+                            }
                             stale={query.isError}
                             onRefresh={(plan) =>
                                 void refresh

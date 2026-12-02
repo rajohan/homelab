@@ -97,7 +97,10 @@ The **Check updates** action in Update sources runs the registered read-only
 checker across configured sources with current inventory. It joins an existing
 full check when one is queued or running. Operators need `updates:refresh` and
 `jobs:run`. The button follows the worker through completion before refreshing
-the displayed counts.
+the displayed counts. On SSH-managed hosts using the standard package inventory publisher, the
+worker reads the installed applications, runtimes and containers again before comparing
+upstream versions. It uses the publisher's local configuration without installing
+software or refreshing APT repositories. Push-only sources use their latest report.
 
 Manual single, per-host bulk and global bulk confirmations run the same scoped,
 read-only worker check before showing versions. It reads installed APT packages,
@@ -397,7 +400,8 @@ bulk and opt-in automatic queues, permissions, version fences and receipts.
   before replacement, including metadata changes during preparation. Such installations
   need a separately qualified recipe; required metadata is never silently discarded. Configuration and data
   stay untouched. Temporary staging is removed even on failure. Only a previously
-  running service is restarted; an inactive service remains inactive.
+  running service is restarted; an inactive service remains inactive. The worker allows up to
+  60 seconds for the restarted HTTP service to pass its health check. Only this probe is retried.
 - **OpenClaw:** `recipe` contains `application: "openclaw"`, a fixed `command` argv
   prefix and the existing systemd `service`. The prefix must enter the actual owning
   account and its runtime/environment (for example the existing `runuser`/`env` entry
