@@ -17,7 +17,7 @@ import {
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { CalendarDays } from "lucide-react";
+import { CalendarCheck, CalendarDays, Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -140,6 +140,7 @@ export function CalendarEditor({
                     {remove.error && <ErrorNotice error={remove.error} />}
                     <ActionGroup>
                         <Button
+                            icon={CalendarCheck}
                             variant="secondary"
                             disabled={pending}
                             onClick={() => setConfirmDelete(false)}
@@ -147,6 +148,7 @@ export function CalendarEditor({
                             Keep event
                         </Button>
                         <Button
+                            icon={Trash2}
                             variant="danger"
                             busy={remove.isPending}
                             onClick={() => remove.mutate(target)}
@@ -270,6 +272,7 @@ export function CalendarEditor({
                     <ActionGroup>
                         {target ? (
                             <Button
+                                icon={Trash2}
                                 variant="danger"
                                 disabled={pending}
                                 onClick={() => setConfirmDelete(true)}
@@ -278,6 +281,7 @@ export function CalendarEditor({
                             </Button>
                         ) : (
                             <Button
+                                icon={X}
                                 variant="secondary"
                                 disabled={pending}
                                 onClick={onClose}
@@ -286,6 +290,7 @@ export function CalendarEditor({
                             </Button>
                         )}
                         <Button
+                            icon={Save}
                             type="submit"
                             busy={save.isPending}
                             disabled={!valid || !title.trim()}

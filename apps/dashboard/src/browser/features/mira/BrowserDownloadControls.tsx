@@ -9,7 +9,7 @@ import {
     RefreshButton,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { useRef, useState } from "react";
 import * as v from "valibot";
 
@@ -85,7 +85,7 @@ export function BrowserDownloadControls({
                     <LoadingState label={`Waiting for ${receipt.name}…`} />
                 )}
                 <ActionGroup>
-                    <Button variant="secondary" onClick={onClose}>
+                    <Button icon={X} variant="secondary" onClick={onClose}>
                         Close
                     </Button>
                     {!file && (timedOut || files.error) && (
@@ -143,7 +143,7 @@ export function BrowserDownloadControls({
                 <output className="block text-sm text-primary-300">{notice}</output>
             )}
             <ActionGroup>
-                <Button variant="secondary" onClick={onClose}>
+                <Button icon={X} variant="secondary" onClick={onClose}>
                     Cancel
                 </Button>
                 <Button type="submit" disabled={!target || disabled || !parsed.success}>

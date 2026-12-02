@@ -1,5 +1,6 @@
 import { Button } from "@homelab/ui";
 import RFB from "@novnc/novnc";
+import { Unplug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -76,6 +77,7 @@ export function BrowserInputLayer({
                         )}
                         {state === "disconnected" && (
                             <Button
+                                icon={Unplug}
                                 variant="secondary"
                                 className="pointer-events-auto absolute inset-x-0 top-3 mx-auto w-fit shadow"
                                 onClick={() => {

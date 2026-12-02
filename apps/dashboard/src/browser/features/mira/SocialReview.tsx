@@ -12,7 +12,7 @@ import {
     Modal,
     SectionHeader,
 } from "@homelab/ui";
-import { ExternalLink, MessageSquare, Send } from "lucide-react";
+import { ExternalLink, MessageSquare, Send, X } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -135,6 +135,7 @@ export function SocialReview({
                         "queued_verification",
                     ].includes(draft.state) && (
                         <Button
+                            icon={X}
                             variant="danger"
                             busy={cancel.isPending}
                             disabled={approve.isPending || verify.isPending}
@@ -179,6 +180,7 @@ export function SocialReview({
                     )}
                     {draft.state === "verification_required" && (
                         <Button
+                            icon={Send}
                             busy={verify.isPending}
                             disabled={
                                 cancel.isPending || !/^-?\d{1,12}\.\d{2}$/.test(answer)

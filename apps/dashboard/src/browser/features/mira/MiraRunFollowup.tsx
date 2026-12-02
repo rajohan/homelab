@@ -10,7 +10,7 @@ import {
     Select,
     Textarea,
 } from "@homelab/ui";
-import { ClipboardCheck } from "lucide-react";
+import { ClipboardCheck, Save, X } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -66,7 +66,7 @@ export function MiraRunFollowup({
     if (!editing)
         return (
             <ActionGroup stretch={false}>
-                <Button variant="secondary" onClick={() => setEditing(true)}>
+                <Button icon={X} variant="secondary" onClick={() => setEditing(true)}>
                     Close follow-up
                 </Button>
             </ActionGroup>
@@ -116,6 +116,7 @@ export function MiraRunFollowup({
             {operation.isError && <ErrorNotice error={operation.error} />}
             <ActionGroup>
                 <Button
+                    icon={X}
                     type="button"
                     variant="secondary"
                     disabled={operation.isPending}
@@ -124,6 +125,7 @@ export function MiraRunFollowup({
                     Cancel
                 </Button>
                 <Button
+                    icon={Save}
                     type="submit"
                     busy={operation.isPending}
                     disabled={reason.trim().length < 4}

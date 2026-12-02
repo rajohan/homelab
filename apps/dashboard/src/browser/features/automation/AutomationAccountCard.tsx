@@ -3,6 +3,7 @@ import type {
     AutomationCredential,
 } from "@homelab/contracts/operations";
 import { ActionGroup, Badge, Button, formatDateTime } from "@homelab/ui";
+import { KeyRound, Settings2, UserRoundX } from "lucide-react";
 
 export type AutomationAction =
     | { kind: "rotate"; account: AutomationAccount }
@@ -64,6 +65,7 @@ export function AutomationAccountCard({
                         ) : (
                             !account.disabledAt && (
                                 <Button
+                                    icon={KeyRound}
                                     variant="danger"
                                     size="sm"
                                     className="w-full shrink-0 @min-[32rem]/credential:w-auto"
@@ -81,15 +83,19 @@ export function AutomationAccountCard({
             {!account.disabledAt && (
                 <ActionGroup stretch={false}>
                     <Button
+                        icon={UserRoundX}
                         variant="danger"
                         onClick={() => onAction({ kind: "disable", account })}
                     >
                         Disable account
                     </Button>
-                    <Button variant="secondary" onClick={onEdit}>
+                    <Button icon={Settings2} variant="secondary" onClick={onEdit}>
                         Edit permissions
                     </Button>
-                    <Button onClick={() => onAction({ kind: "rotate", account })}>
+                    <Button
+                        icon={KeyRound}
+                        onClick={() => onAction({ kind: "rotate", account })}
+                    >
                         Create replacement token
                     </Button>
                 </ActionGroup>

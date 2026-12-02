@@ -1,4 +1,5 @@
 import { Button } from "@homelab/ui";
+import { RotateCw, Trash2 } from "lucide-react";
 
 import type { MiraVoiceConnection } from "./voiceConnection";
 
@@ -29,11 +30,17 @@ export function VoiceStatus({
                     send
                 </span>
             )}
-            <Button size="sm" variant="secondary" onClick={() => voice.retry()}>
+            <Button
+                icon={RotateCw}
+                size="sm"
+                variant="secondary"
+                onClick={() => voice.retry()}
+            >
                 Retry voice
             </Button>
             {pending > 0 && (
                 <Button
+                    icon={Trash2}
                     size="sm"
                     variant="secondary"
                     onClick={() => voice.discardPending()}

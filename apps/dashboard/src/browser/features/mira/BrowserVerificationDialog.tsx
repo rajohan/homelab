@@ -2,6 +2,7 @@ import { Button, ErrorNotice, LoadingState, Modal } from "@homelab/ui";
 import { VerificationMethods } from "@homelab/ui/identity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
+import { MessageSquare, ShieldCheck } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { api } from "../../api/client";
@@ -159,7 +160,9 @@ export function BrowserVerificationDialog({
         return standalone && !verificationHost() ? (
             <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-4">
                 <p>This browser verification has ended.</p>
-                <Button onClick={() => location.assign("/mira")}>Return to chat</Button>
+                <Button icon={MessageSquare} onClick={() => location.assign("/mira")}>
+                    Return to chat
+                </Button>
             </main>
         ) : null;
     const action = query.data ? actions[query.data.action] : null;
@@ -185,8 +188,9 @@ export function BrowserVerificationDialog({
             {query.error && <ErrorNotice error={query.error} />}
             {query.data?.fresh && (
                 <Button
+                    icon={ShieldCheck}
                     fullWidth
-                    disabled={decision.isPending}
+                    busy={decision.isPending}
                     onClick={() => finish(true)}
                 >
                     {action}

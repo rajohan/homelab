@@ -1,7 +1,13 @@
 import type { MiraActionCursor } from "@homelab/contracts/mira";
 import { Button, ErrorNotice, IconButton, Modal } from "@homelab/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronUp,
+    ClipboardCheck,
+} from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -117,6 +123,7 @@ export function ProposedChanges({
                                     <IconButton
                                         icon={ChevronRight}
                                         label="Next request"
+                                        busy={actions.isFetchingNextPage}
                                         disabled={
                                             actions.isFetchingNextPage ||
                                             (index === requests.length - 1 &&
@@ -154,6 +161,7 @@ export function ProposedChanges({
                             )}
                             {question ? (
                                 <Button
+                                    icon={minimized ? ChevronDown : ChevronUp}
                                     size="sm"
                                     variant="secondary"
                                     aria-expanded={!minimized}
@@ -163,6 +171,7 @@ export function ProposedChanges({
                                 </Button>
                             ) : (
                                 <Button
+                                    icon={ClipboardCheck}
                                     size="sm"
                                     variant="secondary"
                                     onClick={() => setReview(current)}

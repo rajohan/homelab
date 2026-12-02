@@ -9,7 +9,7 @@ import {
     SectionPanel,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, ChevronRight } from "lucide-react";
+import { BookOpen, ChevronRight, Pause, Play } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -84,6 +84,7 @@ export function MiraSkills() {
                             (skill.control.enabled ||
                                 skill.compatibility === "available") && (
                                 <Button
+                                    icon={skill.control.enabled ? Pause : Play}
                                     variant="secondary"
                                     size="sm"
                                     busy={

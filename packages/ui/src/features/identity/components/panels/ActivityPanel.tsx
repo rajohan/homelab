@@ -1,6 +1,6 @@
 import type { TableSort } from "@homelab/contracts/tableSort";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ScrollText } from "lucide-react";
+import { RotateCw, ScrollText } from "lucide-react";
 import { useState } from "react";
 
 import { type DataColumn, DataTable } from "../../../../components/DataTable/DataTable";
@@ -95,6 +95,7 @@ export function ActivityPanel({
             <div className="space-y-3">
                 <ErrorNotice error={query.error} />
                 <Button
+                    icon={RotateCw}
                     size="sm"
                     variant="secondary"
                     onClick={() => void query.refetch()}

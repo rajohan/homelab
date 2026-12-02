@@ -8,6 +8,7 @@ import {
     MarkdownField,
     Modal,
 } from "@homelab/ui";
+import { Save, X } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -69,13 +70,19 @@ export function MemoryEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
+                        icon={X}
                         variant="secondary"
                         disabled={save.isPending}
                         onClick={onClose}
                     >
                         Cancel
                     </Button>
-                    <Button type="submit" busy={save.isPending} disabled={!title.trim()}>
+                    <Button
+                        icon={Save}
+                        type="submit"
+                        busy={save.isPending}
+                        disabled={!title.trim()}
+                    >
                         Save memory
                     </Button>
                 </ActionGroup>

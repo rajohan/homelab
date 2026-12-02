@@ -19,7 +19,7 @@ import {
     Select,
     TimePicker,
 } from "@homelab/ui";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, Save, X } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -258,6 +258,7 @@ export function AutomationEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
+                        icon={X}
                         variant="secondary"
                         onClick={onClose}
                         disabled={save.isPending}
@@ -265,6 +266,7 @@ export function AutomationEditor({
                         Cancel
                     </Button>
                     <Button
+                        icon={Save}
                         type="submit"
                         busy={save.isPending}
                         disabled={!title.trim() || !prompt.trim()}

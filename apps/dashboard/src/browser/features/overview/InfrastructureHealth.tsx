@@ -6,7 +6,6 @@ import { HostDetails } from "../infrastructure/HostDetails";
 import { HostShelf } from "../infrastructure/HostShelf";
 import { useInfrastructure } from "../infrastructure/useInfrastructure";
 import { ObservationBadge } from "../operations/ObservationBadge";
-import { OverviewLink } from "./OverviewLink";
 import { PhysicalHostHistory } from "./PhysicalHostHistory";
 
 /**
@@ -31,7 +30,6 @@ export function InfrastructureHealth() {
                     stale={stale}
                 />
             }
-            actions={<OverviewLink to="/infrastructure">Infrastructure</OverviewLink>}
         >
             {query.isPending && <LoadingState label="Loading infrastructure…" />}
             {query.isError && <ErrorNotice error={query.error} />}

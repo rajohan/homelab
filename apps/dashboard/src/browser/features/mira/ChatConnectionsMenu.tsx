@@ -1,6 +1,6 @@
 import { ActivityPanel, Badge, Button, Popover } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronDown, KeyRound, Radio } from "lucide-react";
+import { Bot, ChevronDown, KeyRound, LogIn, Radio } from "lucide-react";
 
 import { api } from "../../api/client";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
@@ -99,6 +99,7 @@ export function ChatConnectionsMenu({
                     </dl>
                     {auth.canOpen && (
                         <Button
+                            icon={LogIn}
                             fullWidth
                             onClick={() => {
                                 close();

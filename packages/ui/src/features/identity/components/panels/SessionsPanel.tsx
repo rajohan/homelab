@@ -1,4 +1,4 @@
-import { Monitor } from "lucide-react";
+import { LogOut, Monitor } from "lucide-react";
 
 import { ActionGroup, Badge, Button, SuccessNotice } from "../../../../index";
 import { formatDateTime } from "../../../../lib/formatDateTime";
@@ -16,10 +16,16 @@ export function SessionsPanel({ data, onAction, notice }: AccountPanelProps) {
             icon={Monitor}
             actions={
                 <ActionGroup>
-                    <Button size="sm" variant="danger" onClick={() => onAction("all")}>
+                    <Button
+                        icon={LogOut}
+                        size="sm"
+                        variant="danger"
+                        onClick={() => onAction("all")}
+                    >
                         Log out all
                     </Button>
                     <Button
+                        icon={LogOut}
                         size="sm"
                         variant="secondary"
                         disabled={data.sessions.length < 2}
@@ -51,6 +57,7 @@ export function SessionsPanel({ data, onAction, notice }: AccountPanelProps) {
                             </p>
                         </div>
                         <Button
+                            icon={LogOut}
                             size="sm"
                             variant={session.current ? "danger" : "secondary"}
                             onClick={() =>

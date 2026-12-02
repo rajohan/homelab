@@ -7,7 +7,7 @@ import {
 } from "@homelab/contracts/miraDesktopBrowserView";
 import { Button, ErrorNotice, IconButton } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Keyboard, KeyRound } from "lucide-react";
+import { Keyboard, KeyRound, Monitor, RotateCw } from "lucide-react";
 import {
     Fragment,
     type RefObject,
@@ -313,6 +313,7 @@ export function DesktopBrowserLiveView({
                 <div className="flex items-center justify-between gap-2 border-b border-primary-700 bg-surface-panel px-3 py-1 text-xs text-primary-200">
                     <span>Open in the separate browser window</span>
                     <Button
+                        icon={Monitor}
                         size="sm"
                         variant="secondary"
                         onClick={() => takeSurface.current?.()}
@@ -412,6 +413,7 @@ export function DesktopBrowserLiveView({
                     </output>
                     {disconnected && (
                         <Button
+                            icon={RotateCw}
                             variant="secondary"
                             onClick={() => {
                                 setDisconnected(false);

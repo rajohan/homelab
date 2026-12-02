@@ -118,6 +118,12 @@ export function NotificationPanel({ onClose }: { readonly onClose: () => void })
                         <NotificationItem
                             notification={notification}
                             pending={actions.pending}
+                            pendingAction={
+                                actions.acknowledge.isPending &&
+                                actions.acknowledge.variables?.id === notification.id
+                                    ? actions.acknowledge.variables.action
+                                    : undefined
+                            }
                             onNavigate={onClose}
                             onAction={(id, action) =>
                                 actions.acknowledge.mutate({ id, action })

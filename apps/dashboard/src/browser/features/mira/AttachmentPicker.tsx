@@ -7,7 +7,7 @@ import {
     IconButton,
     LoadingState,
 } from "@homelab/ui";
-import { Paperclip } from "lucide-react";
+import { Paperclip, RotateCw, Trash2 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useOperation } from "../operations/useOperation";
@@ -109,6 +109,7 @@ export function AttachmentPicker({
             {remaining.length > 0 && !upload.isPending && (
                 <ActionGroup>
                     <Button
+                        icon={Trash2}
                         variant="danger"
                         disabled={disabled}
                         onClick={() => {
@@ -119,6 +120,8 @@ export function AttachmentPicker({
                         Discard failed uploads
                     </Button>
                     <Button
+                        icon={RotateCw}
+                        busy={upload.isPending}
                         variant="primary"
                         disabled={disabled}
                         onClick={() => {

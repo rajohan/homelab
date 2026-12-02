@@ -13,7 +13,7 @@ import {
     Textarea,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Cloud } from "lucide-react";
+import { Check, Cloud } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -198,6 +198,7 @@ export function DaytonaRecovery({
                 <ActionGroup>
                     {recovery && !recovery.resolution && (
                         <Button
+                            icon={Check}
                             type="submit"
                             busy={resolve.isPending}
                             disabled={

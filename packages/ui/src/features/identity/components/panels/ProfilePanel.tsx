@@ -21,7 +21,12 @@ export function ProfilePanel({ data, onAction, notice }: AccountPanelProps) {
                 </Badge>
             }
             actions={
-                <Button size="sm" variant="secondary" onClick={() => onAction("email")}>
+                <Button
+                    icon={Mail}
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onAction("email")}
+                >
                     {data.user.emailVerified ? "Change email" : "Verify email"}
                 </Button>
             }

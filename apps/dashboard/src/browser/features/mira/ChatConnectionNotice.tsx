@@ -1,5 +1,5 @@
 import { Button } from "@homelab/ui";
-import { KeyRound } from "lucide-react";
+import { KeyRound, LogIn } from "lucide-react";
 
 import type { ChatgptConnectionState } from "./useChatgptConnection";
 
@@ -22,7 +22,7 @@ export function ChatConnectionNotice({
                 {!auth.canOpen && <p className="text-primary-300">{auth.description}</p>}
             </div>
             {auth.canOpen && (
-                <Button size="sm" variant="secondary" onClick={onSignIn}>
+                <Button icon={LogIn} size="sm" variant="secondary" onClick={onSignIn}>
                     {auth.action}
                 </Button>
             )}

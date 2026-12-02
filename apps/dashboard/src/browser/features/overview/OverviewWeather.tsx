@@ -10,6 +10,7 @@ import {
     CloudRain,
     CloudSun,
     Moon,
+    RotateCw,
     Snowflake,
     Sun,
 } from "lucide-react";
@@ -112,6 +113,7 @@ export function OverviewWeather() {
                                     : "The forecast is temporarily unavailable."}
                             </output>
                             <Button
+                                icon={RotateCw}
                                 variant="secondary"
                                 size="sm"
                                 busy={query.isFetching}

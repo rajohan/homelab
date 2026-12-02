@@ -1,5 +1,6 @@
 import type { DeploymentPolicySummary } from "@homelab/contracts/deployment";
 import { Badge, Button, ErrorNotice, formatDateTime } from "@homelab/ui";
+import { Pause, Play, Settings2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -73,12 +74,17 @@ export function DeploymentPolicyControl({
                     )}
                 </div>
                 <div className="flex w-full flex-col gap-2 @min-[40rem]/deployment:w-auto @min-[40rem]/deployment:flex-row">
-                    <Button variant="secondary" onClick={() => setDialog("edit")}>
+                    <Button
+                        icon={Settings2}
+                        variant="secondary"
+                        onClick={() => setDialog("edit")}
+                    >
                         Edit policy
                     </Button>
                     {policy.version > 0 &&
                         (policy.paused ? (
                             <Button
+                                icon={Play}
                                 variant="secondary"
                                 disabled={resume.isPending}
                                 onClick={() => void resume.mutateAsync().catch(() => {})}
@@ -88,6 +94,7 @@ export function DeploymentPolicyControl({
                         ) : (
                             policy.mode !== "manual" && (
                                 <Button
+                                    icon={Pause}
                                     variant="secondary"
                                     onClick={() => setDialog("pause")}
                                 >

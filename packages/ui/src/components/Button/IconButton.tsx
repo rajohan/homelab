@@ -13,7 +13,7 @@ export function IconButton({
     label,
     className,
     ...props
-}: Omit<ComponentProps<typeof Button>, "children" | "aria-label"> & {
+}: Omit<ComponentProps<typeof Button>, "children" | "aria-label" | "iconOnly"> & {
     readonly icon: LucideIcon;
     readonly label: string;
 }) {
@@ -21,6 +21,7 @@ export function IconButton({
         <Button
             variant="ghost"
             {...props}
+            iconOnly
             aria-label={label}
             title={label}
             className={cn("size-11 shrink-0 p-0", className)}

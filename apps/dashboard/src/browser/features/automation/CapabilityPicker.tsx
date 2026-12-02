@@ -4,6 +4,7 @@ import {
     capabilityDetails,
 } from "@homelab/contracts/operations";
 import { Button, Fieldset, Switch } from "@homelab/ui";
+import { ListChecks, ListX } from "lucide-react";
 
 const groups = [
     ...new Set(capabilities.map((capability) => capabilityDetails[capability].group)),
@@ -24,13 +25,19 @@ export function CapabilityPicker({
         <Fieldset legend="Permissions">
             <div className="flex flex-wrap gap-2">
                 <Button
+                    icon={ListChecks}
                     size="sm"
                     variant="secondary"
                     onClick={() => onChange([...capabilities])}
                 >
                     Select all
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => onChange([])}>
+                <Button
+                    icon={ListX}
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onChange([])}
+                >
                     Clear selection
                 </Button>
             </div>

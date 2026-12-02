@@ -3,7 +3,7 @@ import {
     type MiraBrowserFileRequest,
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice } from "@homelab/ui";
-import { Download, X } from "lucide-react";
+import { Download, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { is } from "valibot";
 
@@ -138,7 +138,7 @@ export function BrowserDeviceDownload({
                     </output>
                 )}
                 {!started && (
-                    <Button size="sm" onClick={() => setStarted(true)}>
+                    <Button icon={Download} size="sm" onClick={() => setStarted(true)}>
                         Download
                     </Button>
                 )}
@@ -148,9 +148,10 @@ export function BrowserDeviceDownload({
                         <output>Saved to chat</output>
                     ) : (
                         <Button
+                            icon={MessageSquarePlus}
                             size="sm"
                             variant="secondary"
-                            disabled={attach.isPending}
+                            busy={attach.isPending}
                             onClick={() =>
                                 attach.mutate({
                                     file: result.file,

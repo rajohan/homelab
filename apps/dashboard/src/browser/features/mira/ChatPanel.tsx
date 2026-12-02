@@ -23,6 +23,7 @@ import {
     Monitor,
     Network,
     Pencil,
+    RotateCw,
     Settings2,
     Trash2,
 } from "lucide-react";
@@ -358,6 +359,7 @@ export function ChatPanel({
                     error={browserError ?? new Error("The browser is unavailable.")}
                 />
                 <Button
+                    icon={RotateCw}
                     variant="secondary"
                     className="justify-self-start"
                     onClick={() => selectTab("browser")}

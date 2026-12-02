@@ -1,5 +1,5 @@
 import { ActionGroup, Button, Checkbox, Modal, Select } from "@homelab/ui";
-import { Monitor } from "lucide-react";
+import { Monitor, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 
 export interface ComputerConsentState {
@@ -41,6 +41,7 @@ export function ComputerConsentDialog({
             footer={
                 <ActionGroup>
                     <Button
+                        icon={X}
                         variant={state.active ? "danger" : "secondary"}
                         onClick={stop}
                     >
@@ -48,6 +49,7 @@ export function ComputerConsentDialog({
                     </Button>
                     {!state.active && (
                         <Button
+                            icon={ShieldCheck}
                             disabled={
                                 !hasTarget ||
                                 Boolean(state.foregroundLabel && !foreground)

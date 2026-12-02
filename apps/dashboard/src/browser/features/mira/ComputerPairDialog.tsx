@@ -8,6 +8,7 @@ import {
     Modal,
 } from "@homelab/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, MonitorSmartphone } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -67,6 +68,7 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                     </p>
                     <ActionGroup>
                         <Button
+                            icon={Check}
                             variant={canPairHere ? "secondary" : "primary"}
                             onClick={onClose}
                         >
@@ -74,7 +76,8 @@ export function ComputerPairDialog({ onClose }: { readonly onClose: () => void }
                         </Button>
                         {canPairHere && (
                             <Button
-                                disabled={localPair.isPending}
+                                icon={MonitorSmartphone}
+                                busy={localPair.isPending}
                                 onClick={() => {
                                     if (Date.parse(ticket.expiresAt) <= Date.now()) {
                                         setTicket(undefined);

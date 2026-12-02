@@ -1,5 +1,5 @@
 import { ActionGroup, Button, ErrorNotice, Modal } from "@homelab/ui";
-import { Download } from "lucide-react";
+import { Download, ShieldCheck, ShieldMinus, X } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -56,26 +56,30 @@ export function BrowserDownloadAccess({
                 <ActionGroup>
                     {allowed ? (
                         <Button
+                            icon={ShieldMinus}
                             variant="danger"
                             disabled={change.isPending}
+                            busy={change.isPending && change.variables === null}
                             onClick={() => change.mutate(null)}
                         >
                             Remove access
                         </Button>
                     ) : (
-                        <Button variant="secondary" onClick={onClose}>
+                        <Button icon={X} variant="secondary" onClick={onClose}>
                             Cancel
                         </Button>
                     )}
                     {origin && !same ? (
                         <Button
+                            icon={ShieldCheck}
                             disabled={change.isPending}
+                            busy={change.isPending && change.variables === origin}
                             onClick={() => change.mutate(origin)}
                         >
                             {allowed ? "Switch to this site" : "Allow this site"}
                         </Button>
                     ) : (
-                        <Button variant="secondary" onClick={onClose}>
+                        <Button icon={X} variant="secondary" onClick={onClose}>
                             Close
                         </Button>
                     )}

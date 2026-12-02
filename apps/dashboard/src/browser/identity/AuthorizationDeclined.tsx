@@ -1,4 +1,5 @@
 import { AuthFrame, Button } from "@homelab/ui";
+import { RotateCw } from "lucide-react";
 
 /**
  * Explain a declined authorization without automatically restarting the consent flow.
@@ -14,6 +15,7 @@ export function AuthorizationDeclined() {
                 ready.
             </p>
             <Button
+                icon={RotateCw}
                 fullWidth
                 onClick={() =>
                     globalThis.location.replace(

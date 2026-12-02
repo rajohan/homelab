@@ -53,11 +53,6 @@ export function HostResources({
                     anchor={sections.mounts.value}
                     rows={filesystems}
                     getKey={(row) => row.id}
-                    description={
-                        filesystems.some((row) => row.type === "zfs")
-                            ? "ZFS datasets can share free space."
-                            : undefined
-                    }
                     empty="No mounts reported for this host."
                     sorts={[
                         { label: "Mount", value: (row) => row.mount },
@@ -99,7 +94,6 @@ export function HostResources({
                     rows={networks.filter((row) => virtual || !row.virtual)}
                     getKey={(row) => row.id}
                     empty="No matching interfaces reported."
-                    description="Bridges and their member interfaces can carry the same traffic."
                     actions={
                         <Switch
                             label="Show virtual interfaces"
@@ -148,7 +142,6 @@ export function HostResources({
                     anchor={sections.disks.value}
                     rows={disks}
                     getKey={(row) => row.id}
-                    description="Partitions, logical volumes and physical disks can overlap."
                     empty="No block devices reported."
                     sorts={[
                         { label: "Device", value: (row) => row.device },

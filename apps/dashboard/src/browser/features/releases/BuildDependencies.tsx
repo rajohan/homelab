@@ -18,7 +18,7 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, PackageSearch } from "lucide-react";
+import { ExternalLink, GitPullRequest, PackageSearch } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -109,7 +109,10 @@ export function BuildDependencies() {
                             Check updates
                         </RefreshButton>
                         {available.length > 1 && (
-                            <Button onClick={() => review(available, true)}>
+                            <Button
+                                icon={GitPullRequest}
+                                onClick={() => review(available, true)}
+                            >
                                 Prepare all ({available.length})
                             </Button>
                         )}
@@ -184,6 +187,7 @@ export function BuildDependencies() {
                                           return (
                                               update && (
                                                   <Button
+                                                      icon={GitPullRequest}
                                                       size="sm"
                                                       variant="secondary"
                                                       className="@max-3xl:w-full"

@@ -18,6 +18,7 @@ export function DisableMfaPanel({ data, onAction }: AccountPanelProps) {
             icon={ShieldOff}
             actions={
                 <Button
+                    icon={ShieldOff}
                     size="sm"
                     variant="danger"
                     onClick={() => onAction("disable-mfa")}

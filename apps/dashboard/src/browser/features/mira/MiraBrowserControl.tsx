@@ -8,7 +8,7 @@ import {
     SectionPanel,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Globe } from "lucide-react";
+import { Globe, Pause, Play } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -53,6 +53,7 @@ export function MiraBrowserControl() {
             actions={
                 control && (
                     <Button
+                        icon={control.enabled ? Pause : Play}
                         variant="secondary"
                         className="w-full min-[30rem]:w-auto"
                         disabled={Boolean(controls.error)}

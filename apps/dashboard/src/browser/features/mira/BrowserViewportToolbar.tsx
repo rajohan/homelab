@@ -4,7 +4,7 @@ import {
     browserViewportSchema,
 } from "@homelab/contracts/miraBrowserViewport";
 import { Button, IconButton, Input, Select } from "@homelab/ui";
-import { RotateCw, X } from "lucide-react";
+import { Check, RotateCw, X } from "lucide-react";
 import { useState } from "react";
 import { is } from "valibot";
 
@@ -148,6 +148,7 @@ export function BrowserViewportToolbar({
             </div>
             {draft && (
                 <Button
+                    icon={Check}
                     size="sm"
                     type="submit"
                     disabled={disabled || !is(browserViewportSchema, size)}

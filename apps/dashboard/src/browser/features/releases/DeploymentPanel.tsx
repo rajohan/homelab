@@ -7,7 +7,7 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Rocket } from "lucide-react";
+import { Rocket, Square } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -70,6 +70,7 @@ export function DeploymentPanel() {
                         />
                         <div className="flex w-full flex-col gap-2 @min-[40rem]/deployment:w-auto @min-[40rem]/deployment:flex-row">
                             <Button
+                                icon={Rocket}
                                 disabled={Boolean(active) || query.isError}
                                 onClick={() =>
                                     setSelected({ id: target.id, label: target.label })
@@ -95,8 +96,9 @@ export function DeploymentPanel() {
                         actions={
                             run.state === "waiting" ? (
                                 <Button
+                                    icon={Square}
                                     variant="secondary"
-                                    disabled={cancel.isPending}
+                                    busy={cancel.isPending}
                                     onClick={() =>
                                         void cancel
                                             .mutateAsync({ id: run.id })

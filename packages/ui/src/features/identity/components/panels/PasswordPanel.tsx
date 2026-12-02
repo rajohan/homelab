@@ -17,6 +17,7 @@ export function PasswordPanel({ onAction, notice }: AccountPanelProps) {
             icon={KeyRound}
             actions={
                 <Button
+                    icon={KeyRound}
                     size="sm"
                     variant="secondary"
                     onClick={() => onAction("password")}

@@ -1,6 +1,7 @@
 import { AuthFrame, Button, LoadingState, Redirect } from "@homelab/ui";
 import { SecurityPrompt, useIdentitySession } from "@homelab/ui/identity";
 import { IdentityClient } from "@homelab/ui/identity/client";
+import { RotateCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { AuthorizationDeclined } from "./AuthorizationDeclined";
@@ -34,6 +35,7 @@ export function IdentityBoundary({
                     verified.
                 </p>
                 <Button
+                    icon={RotateCw}
                     onClick={() => {
                         void session.refetch();
                     }}

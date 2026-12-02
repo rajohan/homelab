@@ -78,6 +78,7 @@ export function DesktopComputer() {
                             <Button
                                 variant="secondary"
                                 fullWidth
+                                busy={action.isPending && action.variables === "stop"}
                                 disabled={!current.canStop || action.isPending}
                                 onClick={() => action.mutate("stop")}
                             >
@@ -88,6 +89,7 @@ export function DesktopComputer() {
                             <Button
                                 variant="secondary"
                                 fullWidth
+                                busy={action.isPending && action.variables === "connect"}
                                 disabled={!current.canStart || action.isPending}
                                 onClick={() => action.mutate("connect")}
                             >
@@ -98,6 +100,7 @@ export function DesktopComputer() {
                         <Button
                             variant="secondary"
                             fullWidth
+                            busy={action.isPending && action.variables === "update"}
                             disabled={!current.canUpdate || action.isPending}
                             onClick={() => action.mutate("update")}
                         >

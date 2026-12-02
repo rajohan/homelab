@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { Check, Download } from "lucide-react";
 
 import { ActionGroup, Button, CopyTextButton, Modal } from "../../../../index";
 import { downloadRecoveryCodes } from "../../lib/downloadRecoveryCodes";
@@ -39,7 +39,7 @@ export function RecoveryCodesDialog({
                     <Download aria-hidden="true" className="size-4" />
                     Download
                 </Button>
-                <Button size="sm" onClick={onClose}>
+                <Button icon={Check} size="sm" onClick={onClose}>
                     I saved the codes
                 </Button>
             </ActionGroup>

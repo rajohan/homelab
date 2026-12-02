@@ -1,5 +1,5 @@
 import { ActionGroup, Button, FileDropZone, Modal } from "@homelab/ui";
-import { Files, Upload } from "lucide-react";
+import { Check, Files, FolderOpen, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 
 /**
@@ -41,6 +41,7 @@ export function AttachmentDialog({
                             Drop files here or choose from your device
                         </p>
                         <Button
+                            icon={FolderOpen}
                             variant="secondary"
                             disabled={disabled}
                             onClick={onChoose}
@@ -65,7 +66,9 @@ export function AttachmentDialog({
                             Choose existing
                         </Button>
                     )}
-                    <Button onClick={onClose}>Done</Button>
+                    <Button icon={Check} onClick={onClose}>
+                        Done
+                    </Button>
                 </ActionGroup>
             </div>
         </Modal>
