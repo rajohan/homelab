@@ -23,8 +23,8 @@ export async function recordProviderActivity(
     const hash = new Bun.CryptoHasher("sha256")
         .update(JSON.stringify([turnId, item.id]))
         .digest("hex");
-    await sql`INSERT INTO mira_tool_receipts (id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at)
-        SELECT ${Bun.randomUUIDv7()},r.id,${"provider:" + hash},${item.tool},${item.tool === "web_search"},${hash},${item.state},${JSON.stringify(item.record)}::text::jsonb,clock_timestamp()
+    await sql`INSERT INTO mira_tool_receipts (id,run_id,call_id,tool,read_only,input_hash,state,command_record,agent_thread_id,finished_at)
+        SELECT ${Bun.randomUUIDv7()},r.id,${"provider:" + hash},${item.tool},${item.tool === "web_search"},${hash},${item.state},${JSON.stringify(item.record)}::text::jsonb,${item.agentThreadId ?? null},clock_timestamp()
         FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         WHERE r.id=${run.id} AND r.owner=${run.owner} AND r.manual AND r.automation_id IS NULL
         AND r.state='running' AND NOT r.cancel_requested AND r.provider_turn=${turnId} AND r.lease_token=${run.leaseToken}
@@ -42,6 +42,7 @@ export async function readChatActivity(
     input: {
         id: string;
         kind: "tools" | "notes" | "timeline";
+        agentThreadId?: string | undefined;
         before?: string | undefined;
     }
 ) {
@@ -52,13 +53,13 @@ export async function readChatActivity(
     const sql = context.client;
     const tools = sql`SELECT id,'tool' AS kind,tool,state,ARRAY[message] AS messages,created_at,
         file_change->>'path' AS "filePath", command_record - ARRAY['stdout','stderr','log'] AS command
-        FROM mira_tool_receipts WHERE run_id=${input.id}`;
+        FROM mira_tool_receipts WHERE run_id=${input.id} AND (${input.agentThreadId ?? null}::uuid IS NULL OR agent_thread_id=${input.agentThreadId ?? null})`;
     // Older runs joined standalone provider headings with blank lines in one stored note.
     // Leave prose, lists and other multi-paragraph Markdown intact.
     const joinedHeadings = String.raw`^\*\*[^*\n]+\*\*(\n\n\*\*[^*\n]+\*\*)+$`;
     const notes = sql`SELECT id,'note' AS kind,'Work note' AS tool,'succeeded' AS state,
         CASE WHEN content ~ ${joinedHeadings} THEN string_to_array(content, E'\\n\\n') ELSE ARRAY[content] END AS messages,created_at,
-        NULL::text AS "filePath",NULL::jsonb AS command FROM mira_work_notes WHERE run_id=${input.id}`;
+        NULL::text AS "filePath",NULL::jsonb AS command FROM mira_work_notes WHERE run_id=${input.id} AND ${input.agentThreadId ?? null}::uuid IS NULL`;
     const events = { tools, notes, timeline: sql`${tools} UNION ALL ${notes}` }[
         input.kind
     ];

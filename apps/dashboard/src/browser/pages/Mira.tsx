@@ -58,16 +58,16 @@ export function Mira() {
         useSearch({ strict: false })
     ).success;
     const conversationId = parsed.success ? parsed.output.conversationId : undefined;
-    const renderHistoryControl = (browserOpen = false) => (
+    const renderHistoryControl = (workspaceOpen = false) => (
         <>
             <IconButton
                 icon={History}
                 label="Open chat history"
                 aria-haspopup="dialog"
-                className={browserOpen ? "" : "chat-split:hidden"}
+                className={workspaceOpen ? "" : "chat-split:hidden"}
                 onClick={() => setChoosingConversation(true)}
             />
-            {!rail && !browserOpen && (
+            {!rail && !workspaceOpen && (
                 <IconButton
                     ref={showHistory}
                     icon={PanelLeftOpen}
@@ -83,7 +83,7 @@ export function Mira() {
         <div className="@container/chat-workspace flex min-h-0 flex-1">
             <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
                 {rail && (
-                    <aside className="chat-split:flex hidden w-[clamp(14rem,22%,17rem)] shrink-0 border-r border-primary-700 group-has-[[data-browser-pane]]/workspace:hidden">
+                    <aside className="chat-split:flex hidden w-[clamp(14rem,22%,17rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
                         <ConversationList
                             selected={conversationId}
                             landing={!conversationId}
@@ -108,7 +108,7 @@ export function Mira() {
                     />
                 ) : (
                     <ChatWelcome
-                        historyControl={renderHistoryControl()}
+                        renderHistoryControl={renderHistoryControl}
                         connectionControl={connectionControl}
                         connectionNotice={connectionNotice}
                         setLibrary={setLibrary}

@@ -6,10 +6,16 @@ import { api } from "../../api/client";
 import { ChatActivity } from "./ChatActivity";
 import type { ChatDisplaySettings } from "./chatDisplay";
 
-function useActivity(id: string, active: boolean, enabled: boolean, open: boolean) {
-    const kind = "timeline";
+function useActivity(
+    id: string,
+    active: boolean,
+    enabled: boolean,
+    open: boolean,
+    agentThreadId?: string
+) {
+    const kind = agentThreadId ? "tools" : "timeline";
     const client = useQueryClient();
-    const queryKey = ["operations", "mira", "activity", id, kind, active];
+    const queryKey = ["operations", "mira", "activity", id, kind, active, agentThreadId];
     const interval = active ? 1000 : 10_000;
     const latest = useQuery({
         queryKey,
@@ -17,14 +23,17 @@ function useActivity(id: string, active: boolean, enabled: boolean, open: boolea
         queryFn: async ({ signal }) => {
             type Page = Awaited<ReturnType<typeof api.mira.activity.query>>;
             const previous = client.getQueryData<Page>(queryKey);
-            const current = await api.mira.activity.query({ id, kind }, { signal });
+            const current = await api.mira.activity.query(
+                { id, kind, agentThreadId },
+                { signal }
+            );
             if (!previous?.rows.length) return current;
             const known = new Set(previous.rows.map((row) => row.id));
             const pages = [current];
             let page = current;
             while (page.nextCursor && !page.rows.some((row) => known.has(row.id))) {
                 page = await api.mira.activity.query(
-                    { id, kind, before: page.nextCursor },
+                    { id, kind, agentThreadId, before: page.nextCursor },
                     { signal }
                 );
                 pages.unshift(page);
@@ -44,12 +53,17 @@ function useActivity(id: string, active: boolean, enabled: boolean, open: boolea
         refetchInterval: active || open ? interval : false,
     });
     const history = useInfiniteQuery({
-        queryKey: ["operations", "mira", "activity-history", id, kind],
+        queryKey: ["operations", "mira", "activity-history", id, kind, agentThreadId],
         initialPageParam: undefined as string | undefined,
         enabled: false,
         queryFn: ({ pageParam, signal }) =>
             api.mira.activity.query(
-                { id, kind, before: pageParam ?? latest.data?.nextCursor ?? undefined },
+                {
+                    id,
+                    kind,
+                    agentThreadId,
+                    before: pageParam ?? latest.data?.nextCursor ?? undefined,
+                },
                 { signal }
             ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
@@ -85,24 +99,32 @@ export function LiveChatActivity({
     run,
     display,
     historicalRunId,
+    agentThreadId,
+    agentActive,
 }:
     | {
           readonly run: MiraRun;
           readonly historicalRunId?: never;
+          readonly agentThreadId?: never;
+          readonly agentActive?: never;
           readonly display: ChatDisplaySettings;
       }
     | {
           readonly run?: never;
           readonly historicalRunId: string;
+          readonly agentThreadId?: string;
+          readonly agentActive?: boolean;
           readonly display: ChatDisplaySettings;
       }) {
     const [open, setOpen] = useState(false);
-    const active = run?.state === "queued" || run?.state === "running";
+    const active =
+        agentActive === true || run?.state === "queued" || run?.state === "running";
     const activity = useActivity(
         historicalRunId ?? run.id,
         active,
-        display.showActivity && (!historicalRunId || open),
-        open
+        display.showActivity && (!historicalRunId || open || Boolean(agentThreadId)),
+        open,
+        agentThreadId
     );
     return (
         <ChatActivity

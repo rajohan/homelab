@@ -1,0 +1,37 @@
+{
+    "type": "diff",
+    "version": "10",
+    "dialect": "postgres",
+    "id": "15f634ad-f953-43b1-9d9f-a59ef242356b",
+    "prevIds": ["28fd689e-69db-458d-bb68-3c4ed2315585"],
+    "footprints": [
+        {
+            "statementType": "add_column",
+            "statementTarget": ["column", "public", "mira_runs", "workspace_request"],
+            "writes": [
+                "s|col|public.mira_runs.workspace_request",
+                "n|col|public.mira_runs.workspace_request",
+                "e|col|public.mira_runs.workspace_request"
+            ],
+            "reads": ["n|tbl|public.mira_runs", "n|sch|public"]
+        }
+    ],
+    "deltas": [
+        {
+            "op": "create",
+            "row": {
+                "schema": "public",
+                "table": "mira_runs",
+                "name": "workspace_request",
+                "type": "jsonb",
+                "typeSchema": null,
+                "notNull": false,
+                "dimensions": 0,
+                "default": null,
+                "generated": null,
+                "identity": null,
+                "entityType": "columns"
+            }
+        }
+    ]
+}

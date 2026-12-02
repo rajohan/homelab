@@ -1,5 +1,11 @@
 import { queryRefresh } from "@homelab/ui";
-import { createTRPCClient, httpBatchLink, httpLink, splitLink } from "@trpc/client";
+import {
+    createTRPCClient,
+    httpBatchLink,
+    httpLink,
+    splitLink,
+    TRPCClientError,
+} from "@trpc/client";
 import superjson from "superjson";
 
 import type { AppRouter } from "../../server/api/router";
@@ -9,6 +15,14 @@ const transport = {
     transformer: superjson,
     headers: { "X-Homelab-Passive": "1" },
 };
+
+/** Identify a server rejection that can be retried after fresh operator verification.
+ * @param error - Failure returned by a dashboard procedure.
+ * @returns Whether verification must precede the mutation.
+ */
+export function requiresStepUp(error: unknown) {
+    return error instanceof TRPCClientError && error.message === "STEP_UP_REQUIRED";
+}
 
 export const api = createTRPCClient<AppRouter>({
     links: [

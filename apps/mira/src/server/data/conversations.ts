@@ -6,6 +6,7 @@ import {
     type MiraMessage,
     type miraMessageInputSchema,
     type MiraRun,
+    type MiraWorkspaceRequest,
 } from "@homelab/contracts/mira";
 import type * as v from "valibot";
 
@@ -180,8 +181,9 @@ export async function readConversation(
         (MiraRun &
             Pick<MiraChatSettings, "model" | "effort" | "serviceTier"> & {
                 settingsResolved: boolean;
+                workspaceRequest: MiraWorkspaceRequest | null;
             })[]
-    >`SELECT id, manual, coalesce(effective_settings->>'model',settings->>'model') AS model,
+    >`SELECT id, manual, workspace_request AS "workspaceRequest", coalesce(effective_settings->>'model',settings->>'model') AS model,
           coalesce(effective_settings,settings)->>'effort' AS effort,
           coalesce(effective_settings,settings)->>'serviceTier' AS "serviceTier",
           effective_settings IS NOT NULL AS "settingsResolved",
@@ -466,6 +468,7 @@ export async function changeConversation(
             await query`UPDATE mira_daytona_jobs SET content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,content_hash='',stdout='',stderr='',output='',files='[]'::jsonb,message=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1 WHERE owner=${context.owner} AND conversation_id=${input.id}`;
             await query`UPDATE mira_tool_receipts SET proposal=NULL,file_change=NULL,command_record=NULL,state=CASE WHEN state='awaiting_approval' THEN 'rejected' ELSE state END WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner}) AND (proposal IS NOT NULL OR file_change IS NOT NULL OR command_record IS NOT NULL)`;
             await query`DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner})`;
+            await query`DELETE FROM mira_subagents WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=${input.id} AND owner=${context.owner})`;
             await query`UPDATE mira_messages SET content = '', parts='[]'::jsonb, attachment_ids = '[]'::jsonb WHERE conversation_id = ${input.id}`;
             await query`UPDATE mira_tasks SET conversation_id = NULL, version = version + 1, updated_at = now() WHERE conversation_id = ${input.id} AND owner = ${context.owner}`;
         }

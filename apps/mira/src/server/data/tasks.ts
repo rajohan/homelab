@@ -133,7 +133,7 @@ export async function listBoardTasks(
  * @param context - Authenticated product context.
  * @param input - Validated task fields and optional expected version.
  * @param preparation - Stable repository selection key and exact reviewed source versions.
- * @returns The affected task ID.
+ * @returns The task ID, public number, and whether this operation created it.
  */
 export async function saveTask(
     context: MiraContext,
@@ -151,11 +151,12 @@ export async function saveTask(
             // Prepare is an operator entry point. Serialize repeated clicks on the selection.
             await query`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey},0))`;
             const [existing] = await query<
-                { id: string; matches: boolean }[]
-            >`SELECT id, deleted_at IS NULL AND coalesce(preparation_key,id)=${preparationKey} AS matches FROM mira_tasks
+                { id: string; number: number; matches: boolean }[]
+            >`SELECT id, task_number AS number, deleted_at IS NULL AND coalesce(preparation_key,id)=${preparationKey} AS matches FROM mira_tasks
               WHERE owner=${context.owner} AND (id=${preparationKey} OR (preparation_key=${preparationKey} AND deleted_at IS NULL))
               ORDER BY matches DESC LIMIT 1 FOR SHARE`;
-            if (existing?.matches) return { id: existing.id };
+            if (existing?.matches)
+                return { id: existing.id, number: existing.number, created: false };
             // An existing task can have been deleted or approved for newer versions.
             if (existing) id = Bun.randomUUIDv7();
         } else {
@@ -255,17 +256,22 @@ export async function saveTask(
             (input.status === "blocked" ||
                 input.status === "done" ||
                 input.assignee !== "mira");
+        let number: number;
         if (input.id) {
-            const rows = await query<
-                { id: string }[]
-            >`UPDATE mira_tasks SET auto_start=${autoStart}, auto_start_revoked_at=CASE WHEN ${humanEdit && previous?.autoStart === true && !autoStart} THEN clock_timestamp() ELSE auto_start_revoked_at END, work_stopped_at=CASE WHEN ${stopWork} THEN clock_timestamp() ELSE work_stopped_at END, title = ${input.title}, description = ${input.description}, status = ${input.status}, assignee = ${input.assignee}, priority = ${input.priority}, labels = ${JSON.stringify(input.labels)}::text::jsonb, due_at = ${due}, completion_criteria = ${input.completionCriteria}, conversation_id = ${input.conversationId}, version = version + 1, updated_at = now() WHERE id = ${id} AND owner = ${context.owner} AND version = ${input.version ?? 0} AND deleted_at IS NULL RETURNING id`;
-            if (!rows[0])
+            const [updated] = await query<
+                { number: number }[]
+            >`UPDATE mira_tasks SET auto_start=${autoStart}, auto_start_revoked_at=CASE WHEN ${humanEdit && previous?.autoStart === true && !autoStart} THEN clock_timestamp() ELSE auto_start_revoked_at END, work_stopped_at=CASE WHEN ${stopWork} THEN clock_timestamp() ELSE work_stopped_at END, title = ${input.title}, description = ${input.description}, status = ${input.status}, assignee = ${input.assignee}, priority = ${input.priority}, labels = ${JSON.stringify(input.labels)}::text::jsonb, due_at = ${due}, completion_criteria = ${input.completionCriteria}, conversation_id = ${input.conversationId}, version = version + 1, updated_at = now() WHERE id = ${id} AND owner = ${context.owner} AND version = ${input.version ?? 0} AND deleted_at IS NULL RETURNING task_number AS number`;
+            if (!updated)
                 throw new MiraFailure(
                     "CONFLICT",
                     "The task changed. Refresh before saving."
                 );
+            number = updated.number;
         } else {
-            await query`INSERT INTO mira_tasks (id, owner, preparation_key, preparation_updates, title, description, status, assignee, priority, labels, due_at, completion_criteria, conversation_id, auto_start) VALUES (${id}, ${context.owner}, ${preparationKey ?? null}, ${preparation ? JSON.stringify(preparation.updates) : null}::text::jsonb, ${input.title}, ${input.description}, ${input.status}, ${input.assignee}, ${input.priority}, ${JSON.stringify(input.labels)}::text::jsonb, ${due}, ${input.completionCriteria}, ${input.conversationId}, ${autoStart})`;
+            const [inserted] = await query<
+                { number: number }[]
+            >`INSERT INTO mira_tasks (id, owner, preparation_key, preparation_updates, title, description, status, assignee, priority, labels, due_at, completion_criteria, conversation_id, auto_start) VALUES (${id}, ${context.owner}, ${preparationKey ?? null}, ${preparation ? JSON.stringify(preparation.updates) : null}::text::jsonb, ${input.title}, ${input.description}, ${input.status}, ${input.assignee}, ${input.priority}, ${JSON.stringify(input.labels)}::text::jsonb, ${due}, ${input.completionCriteria}, ${input.conversationId}, ${autoStart}) RETURNING task_number AS number`;
+            number = inserted!.number;
         }
         if (input.conversationId)
             await query`UPDATE mira_runs SET task_id=${id} WHERE owner=${context.owner} AND conversation_id=${input.conversationId} AND task_id IS NULL`;
@@ -297,7 +303,7 @@ export async function saveTask(
             input.assignee === "mira"
         )
             await auditMira(query, context, "task.resume_requested", id);
-        return { id };
+        return { id, number, created: !input.id };
     });
 }
 

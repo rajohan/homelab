@@ -4,6 +4,7 @@ import {
     Fragment,
     type ReactElement,
     type ReactNode,
+    type RefObject,
     useLayoutEffect,
     useRef,
 } from "react";
@@ -35,21 +36,24 @@ export function DropdownMenu({
     actions,
     disabled = false,
     triggerText,
+    triggerRef,
     point,
     closeOnWindowBlur = false,
 }: {
     readonly label: string;
     readonly actions: readonly DropdownMenuAction[];
+    readonly triggerRef?: RefObject<HTMLButtonElement | null>;
     readonly triggerText?: string | undefined;
     readonly disabled?: boolean;
     readonly point?: { x: number; y: number; restoreFocus: () => void };
     readonly closeOnWindowBlur?: boolean;
 }) {
-    const trigger = useRef<HTMLButtonElement>(null);
+    const ownTrigger = useRef<HTMLButtonElement>(null);
+    const trigger = triggerRef ?? ownTrigger;
     useLayoutEffect(() => {
         if (point && trigger.current?.getAttribute("aria-expanded") !== "true")
             trigger.current?.click();
-    }, [point]);
+    }, [point, trigger]);
     return (
         <Menu as="div" className="relative inline-flex">
             {({ close }) => (

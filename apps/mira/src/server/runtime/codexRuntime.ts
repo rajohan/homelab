@@ -4,6 +4,7 @@ import type { MiraActivity, MiraModel } from "@homelab/contracts/mira";
 import type { MiraSkillId } from "@homelab/contracts/miraSkills";
 import * as v from "valibot";
 
+import type { AgentUpdate } from "../data/subagents";
 import { assertRuntimeIsolation } from "./configuration";
 import { type GeneratedImage, imageGenerationEventSchema } from "./generatedImage";
 import {
@@ -47,6 +48,11 @@ import {
 } from "./rolloutContext";
 import { RpcProcess, type RpcProcessOptions } from "./rpcProcess";
 import { assertSkillCatalog } from "./skillCatalog";
+import {
+    childMessageUpdate,
+    collaborationUpdates,
+    readChildTurnMessages,
+} from "./subagentActivity";
 import {
     assertNoCustomSkills,
     assertSystemSkills,
@@ -619,6 +625,7 @@ export class CodexRuntime {
             onMessage?: (text: string, messageId: string, completed: boolean) => void;
             onStarted?: (turnId: string) => Promise<void>;
             onReviewerStarted?: (threadId: string) => Promise<void>;
+            onSubagent?: (parentTurn: string, update: AgentUpdate) => Promise<void>;
             attachments?: RuntimeInput[];
             onActivity?: (activity: MiraActivity) => void;
             onProviderActivity?: (
@@ -658,6 +665,35 @@ export class CodexRuntime {
         let output = "";
         let imageSaves = Promise.resolve();
         let activitySaves = Promise.resolve();
+        const pendingAssignments = new Map<
+            string,
+            { item: AgentUpdate; turnId: string }
+        >();
+        const saveChild = (item: AgentUpdate, parentId?: string) => {
+            const reviewer = active.reviewers.get(item.threadId);
+            const save = options.onSubagent;
+            if (!reviewer || !save) return;
+            activitySaves = activitySaves
+                .then(async () => {
+                    const parent = await active.acknowledged.promise;
+                    if ((!parentId || parent === parentId) && (await reviewer.owned))
+                        return save(parent, item);
+                    return;
+                })
+                .catch(() => process.emitWarning("Unable to save subagent activity."));
+        };
+        const recoveredTurns = new Set<string>();
+        const recoverMessages = async (parentTurn: string, child: string) => {
+            if (!options.onSubagent || this.connection.signal.aborted) return;
+            for await (const messages of readChildTurnMessages(
+                (method, params) => this.connection.request(method, params),
+                parentTurn,
+                child,
+                recoveredTurns
+            )) {
+                await options.onSubagent(parentTurn, { threadId: child, messages });
+            }
+        };
         let observedItems = 0;
         const generatedImages = new Set<string>();
         let lastMessageId: string | null = null;
@@ -688,6 +724,9 @@ export class CodexRuntime {
                                 "interacted",
                             ]),
                             agentThreadId: v.pipe(v.string(), v.uuid()),
+                            agentPath: v.optional(v.string()),
+                            reasoningEffort: v.nullish(v.string()),
+                            model: v.nullish(v.string()),
                         }),
                     }),
                     event.params
@@ -756,6 +795,53 @@ export class CodexRuntime {
                     }
                     const reviewer = active.reviewers.get(item.agentThreadId);
                     if (reviewer) {
+                        const name = item.agentPath?.split("/").findLast(Boolean);
+                        saveChild(
+                            {
+                                threadId: item.agentThreadId,
+                                state:
+                                    item.kind === "started" || item.kind === "interacted"
+                                        ? "running"
+                                        : item.kind,
+                                ...(name ? { name: name.slice(0, 160) } : {}),
+                                ...(item.reasoningEffort
+                                    ? { effort: item.reasoningEffort }
+                                    : {}),
+                                ...(item.model
+                                    ? { model: item.model.slice(0, 128) }
+                                    : {}),
+                            },
+                            turnId
+                        );
+                        const pending = pendingAssignments.get(item.agentThreadId);
+                        if (pending) {
+                            if (pending.turnId === turnId)
+                                saveChild(pending.item, turnId);
+                            pendingAssignments.delete(item.agentThreadId);
+                        }
+                        if (
+                            (item.kind === "completed" || item.kind === "interrupted") &&
+                            event.method === "item/completed" &&
+                            options.onSubagent
+                        ) {
+                            activitySaves = activitySaves
+                                .then(async () => {
+                                    if (
+                                        (await active.acknowledged.promise) === turnId &&
+                                        (await reviewer.owned)
+                                    )
+                                        return recoverMessages(
+                                            turnId,
+                                            item.agentThreadId
+                                        );
+                                    return;
+                                })
+                                .catch(() =>
+                                    process.emitWarning(
+                                        "Unable to read completed subagent output."
+                                    )
+                                );
+                        }
                         if (item.kind === "completed" || item.kind === "interrupted")
                             reviewer.controller.abort();
                         else if (reviewer.controller.signal.aborted)
@@ -802,12 +888,40 @@ export class CodexRuntime {
                     event.params
                 );
                 if (!parsed.success) return;
-                const child =
-                    this.environment && active.reviewers.get(parsed.output.threadId);
+                const child = active.reviewers.get(parsed.output.threadId);
                 const parentItem =
                     parsed.output.threadId === threadId &&
                     (!active.id || parsed.output.turnId === active.id);
                 if (!parentItem && !child) return;
+                if (options.onSubagent && child) {
+                    const update = childMessageUpdate(
+                        parsed.output.turnId,
+                        parsed.output.item
+                    );
+                    if (update)
+                        saveChild({
+                            threadId: parsed.output.threadId,
+                            messages: [update],
+                        });
+                }
+                if (
+                    options.onSubagent &&
+                    parentItem &&
+                    parsed.output.item.type === "collabAgentToolCall"
+                ) {
+                    for (const entry of collaborationUpdates(
+                        threadId,
+                        parsed.output.item
+                    )) {
+                        if (active.reviewers.has(entry.threadId))
+                            saveChild(entry, parsed.output.turnId);
+                        else if (pendingAssignments.size < 64)
+                            pendingAssignments.set(entry.threadId, {
+                                item: entry,
+                                turnId: parsed.output.turnId,
+                            });
+                    }
+                }
                 if (
                     options.onProviderActivity &&
                     observedItems < runtimeToolCallLimit &&
@@ -827,6 +941,7 @@ export class CodexRuntime {
                                     await child.ready;
                                     return save(parentTurn, {
                                         ...item,
+                                        agentThreadId: sourceThread,
                                         id: `${sourceThread}:${turnId}:${item.id}`,
                                         record: {
                                             ...item.record,
@@ -953,6 +1068,11 @@ export class CodexRuntime {
             } else if (event.method === "turn/completed") {
                 const result = v.parse(completedSchema, event.params);
                 if (
+                    active.reviewers.has(result.threadId) &&
+                    result.turn.status !== "inProgress"
+                )
+                    saveChild({ threadId: result.threadId, state: result.turn.status });
+                if (
                     result.threadId !== threadId ||
                     (active.id && result.turn.id !== active.id)
                 )
@@ -1058,8 +1178,16 @@ export class CodexRuntime {
                 [...active.reviewers].map(async ([id, reviewer]) => {
                     reviewer.controller.abort();
                     await reviewer.ready.catch(() => {});
-                    if (await reviewer.owned)
+                    if (!(await reviewer.owned)) return;
+                    try {
+                        if (active.id) await recoverMessages(active.id, id);
+                    } catch {
+                        process.emitWarning(
+                            "Unable to recover the complete subagent transcript."
+                        );
+                    } finally {
                         await this.connection.request("thread/delete", { threadId: id });
+                    }
                 })
             );
             options.signal?.removeEventListener("abort", abort);

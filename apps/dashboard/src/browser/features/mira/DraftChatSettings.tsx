@@ -1,6 +1,7 @@
 import type { MiraChatSettings } from "@homelab/contracts/mira";
 import { useEffect, useState } from "react";
 
+import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
 import { ChatSettings } from "./ChatSettings";
 import { useChatModels } from "./useChatModels";
@@ -23,7 +24,8 @@ export function DraftChatSettings({
 }) {
     const catalog = useChatModels();
     const [display, setDisplay] = useState(readChatDisplay);
-    const [voice] = useState(() => new MiraVoiceConnection(id, () => {}, true));
+    const identity = useIdentityClient();
+    const [voice] = useState(() => new MiraVoiceConnection(id, identity, () => {}, true));
     useEffect(() => {
         voice.mount();
         return () => voice.destroy();

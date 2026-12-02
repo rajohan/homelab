@@ -1,5 +1,6 @@
+import { releasePublicationState } from "@homelab/contracts/deployment";
 import {
-    type MiraComputerUpdate,
+    type MiraComputerUpdateReceipt,
     miraComputerUpdateSchema,
 } from "@homelab/contracts/miraComputerUpdates";
 import { requireComputerDevice } from "@homelab/mira/data/computerAuthority";
@@ -13,31 +14,47 @@ import { releaseSnapshot } from "../integrations/releases/snapshot";
  * @param client - Operations database, never the identity database.
  * @param repository - Deployment-configured source shared with the release worker.
  * @param token - Computer-only credential; pairing tickets and browser identities are not accepted.
- * @returns Bounded-lived Windows update metadata or null when current evidence is unavailable.
+ * @param reportPublication - Whether the client can display a release that is not ready for download.
+ * @returns Bounded-lived installer evidence, or a passive publication status when available.
  */
 export async function computerUpdate(
     client: SQL,
     repository: string | undefined,
-    token: string
-): Promise<{ update: MiraComputerUpdate | null }> {
+    token: string,
+    reportPublication = false
+): Promise<MiraComputerUpdateReceipt> {
     return await client.begin(async (query) => {
         await requireComputerDevice(query, token);
         const snapshot = await releaseSnapshot(query, repository);
-        const candidate =
-            snapshot?.fresh && snapshot.value.verified ? snapshot.value.computer : null;
-        if (!candidate || !snapshot) return { update: null };
+        if (!snapshot?.fresh) return { update: null };
         const validForMs = Math.min(
             300_000,
             Date.parse(snapshot.capturedAt) + 20 * 60_000 - Date.now()
         );
-        const parsed = v.safeParse(miraComputerUpdateSchema, {
-            repository,
-            version: candidate.version,
-            revision: candidate.revision,
-            size: candidate.size,
-            sha256: candidate.sha256,
-            validForMs,
-        });
-        return { update: parsed.success ? parsed.output : null };
+        if (!(validForMs > 0)) return { update: null };
+        const release = snapshot.value;
+        const candidate = release.verified ? release.computer : null;
+        if (candidate) {
+            const parsed = v.safeParse(miraComputerUpdateSchema, {
+                repository,
+                version: candidate.version,
+                revision: candidate.revision,
+                size: candidate.size,
+                sha256: candidate.sha256,
+                validForMs,
+            });
+            if (parsed.success) return { update: parsed.output };
+        }
+        if (
+            !reportPublication ||
+            !v.is(miraComputerUpdateSchema.entries.version, release.version)
+        )
+            return { update: null };
+        const state = releasePublicationState(release);
+        return {
+            update: null,
+            version: release.version,
+            status: state === "verified" ? "unverified" : state,
+        };
     });
 }

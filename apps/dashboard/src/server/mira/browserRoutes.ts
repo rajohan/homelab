@@ -30,17 +30,14 @@ import { type MiraContext, MiraFailure } from "@homelab/mira/data/context";
 import * as v from "valibot";
 
 import { runOperation, trpc } from "../api/trpc";
-import {
-    authorizeAutomationAdministration,
-    authorizedOperations,
-} from "../operations/authorization";
+import { authorizedOperations, requireFreshOperator } from "../operations/authorization";
 import type { OperationsContext } from "../operations/context";
 import { OperationFailure } from "../operations/errors";
 import { browserWorkspace } from "./browserWorkspace";
 
 function execute<T>(
     context: OperationsContext,
-    mutation: boolean,
+    freshVerification: boolean,
     operation: (mira: MiraContext) => Promise<T>
 ) {
     return runOperation(async () => {
@@ -50,7 +47,7 @@ function execute<T>(
                 "FORBIDDEN",
                 "Browser access requires a signed-in operator."
             );
-        if (mutation) await authorizeAutomationAdministration(context);
+        if (freshVerification) await requireFreshOperator(context);
         try {
             return await operation({
                 client: operations.client,
@@ -75,7 +72,7 @@ export const miraBrowserRouter = trpc.router({
             })
         )
         .mutation(({ ctx, input }) =>
-            execute(ctx, true, (mira) =>
+            execute(ctx, false, (mira) =>
                 openChatBrowser(
                     mira,
                     input.conversationId,
@@ -166,7 +163,7 @@ export const miraBrowserRouter = trpc.router({
                     );
                     if (answer) return answer;
                 }
-                await authorizeAutomationAdministration(ctx);
+                await requireFreshOperator(ctx);
                 if (
                     input.operation.method === "download" &&
                     input.operation.destination === "device"

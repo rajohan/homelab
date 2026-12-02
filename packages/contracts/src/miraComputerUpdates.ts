@@ -12,9 +12,18 @@ export const miraComputerUpdateSchema = v.strictObject({
     validForMs: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(300_000)),
 });
 export type MiraComputerUpdate = v.InferOutput<typeof miraComputerUpdateSchema>;
-export const miraComputerUpdateReceiptSchema = v.strictObject({
-    update: v.nullable(miraComputerUpdateSchema),
-});
+export const computerPublicationPreference = "homelab-release-status";
+export const miraComputerUpdateReceiptSchema = v.union([
+    v.strictObject({ update: v.nullable(miraComputerUpdateSchema) }),
+    v.strictObject({
+        update: v.null_(),
+        status: v.picklist(["publishing", "failed", "unverified"]),
+        version: miraComputerUpdateSchema.entries.version,
+    }),
+]);
+export type MiraComputerUpdateReceipt = v.InferOutput<
+    typeof miraComputerUpdateReceiptSchema
+>;
 
 /**
  * Derive the one official installer location from validated release identity, never a remote URL field.
