@@ -19,6 +19,7 @@ import type { MiraDaytonaContent } from "@homelab/contracts/miraDaytona";
 import type { MiraMailContent } from "@homelab/contracts/miraMail";
 import type { MiraPublicationContent } from "@homelab/contracts/miraPublication";
 import type { MiraSocialContent } from "@homelab/contracts/miraSocial";
+import type { AvailableSourceUpdate } from "@homelab/contracts/sourceDependencies";
 import { sql } from "drizzle-orm";
 import {
     type AnyPgColumn,
@@ -181,6 +182,7 @@ export const miraTasks = pgTable(
         id: uuid().primaryKey(),
         owner: text().notNull(),
         preparationKey: uuid("preparation_key"),
+        preparationUpdates: jsonb("preparation_updates").$type<AvailableSourceUpdate[]>(),
         number: integer("task_number").notNull(),
         title: text().notNull(),
         description: text().notNull(),

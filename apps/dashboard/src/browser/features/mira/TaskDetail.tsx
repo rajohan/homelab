@@ -33,6 +33,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { miraStatusTone } from "./statusTone";
 import { TaskExecution } from "./TaskExecution";
 import { taskPriorityTone, taskStates } from "./taskPresentation";
@@ -226,6 +227,9 @@ export function TaskDetail({
                     <DetailSection icon={ListChecks} title="Completion criteria">
                         <Markdown>{task.completionCriteria}</Markdown>
                     </DetailSection>
+                )}
+                {task.status !== "done" && task.assignee === "mira" && (
+                    <SourceTaskRefresh id={task.id} />
                 )}
                 <TaskExecution
                     id={task.id}

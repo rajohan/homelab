@@ -50,6 +50,7 @@ import { LiveChatActivity } from "./LiveChatActivity";
 import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
+import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
@@ -464,6 +465,9 @@ export function ChatPanel({
                             onManage={() => setDialog("computer")}
                         />
                         <ProposedChanges key={`proposals:${id}`} conversationId={id} />
+                        {run?.taskId && !active && !conversation.archivedAt && (
+                            <SourceTaskRefresh id={run.taskId} />
+                        )}
                     </div>
                     {!conversation.archivedAt && (
                         <ChatComposer

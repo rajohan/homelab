@@ -4,11 +4,10 @@ import {
     sourceDependencyConfigSchema,
     type sourceUpdateSchema,
 } from "@homelab/contracts/sourceDependencies";
-import type { SQL } from "bun";
 import * as v from "valibot";
 
 import information from "../../../../../package.json";
-import { MiraFailure } from "./context";
+import { MiraFailure, type MiraQuery } from "./context";
 import type { MiraClaim } from "./queue";
 
 export const stableBunVersion = v.pipe(v.string(), v.regex(/^\d+\.\d+\.\d+$/));
@@ -83,7 +82,7 @@ export function numericOrder(left: string, right: string): number {
  * @param client - Operations database; no network or package manager is called here.
  * @returns Stored source observations with explicit freshness, or null before the first compatible check.
  */
-export async function buildDependencySnapshot(client: SQL) {
+export async function buildDependencySnapshot(client: MiraQuery) {
     const [snapshot] = await client<
         {
             value: {
@@ -137,6 +136,55 @@ export function sourcePreparationKey(
     return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
 
+/** Read the version selection from an owned task, including tasks created before structured pins were stored.
+ * @param query - Database connection or current transaction.
+ * @param owner - Authenticated task owner.
+ * @param id - Linked task ID.
+ * @param repository - Repository whose manifest supplies the pins.
+ * @returns The task, its preparation key and the exact reviewed source rows.
+ */
+export async function sourceTaskSelection(
+    query: MiraQuery,
+    owner: string,
+    id: string,
+    repository: string
+) {
+    const [task] = await query<
+        {
+            id: string;
+            key: string | null;
+            updates: AvailableSourceUpdate[] | null;
+            title: string;
+            description: string;
+            status: string;
+            assignee: string;
+            version: number;
+            number: number;
+        }[]
+    >`SELECT id,preparation_key AS key,preparation_updates AS updates,title,description,status,assignee,version,task_number AS number FROM mira_tasks WHERE id=${id} AND owner=${owner} AND deleted_at IS NULL`;
+    if (!task)
+        throw new MiraFailure("NOT_FOUND", "The linked task is no longer available.");
+    const key = task.key ?? (task.id[14] === "8" ? task.id : null);
+    let reviewed = task.updates ?? [];
+    if (key && !task.updates) {
+        // Legacy tasks stored the selection hash and generated Markdown bullets. Trust only a matching hash.
+        reviewed = [];
+        for (const line of task.description.split("\n")) {
+            const match = /^- (.+): ([\d.]+) to ([\d.]+)$/u.exec(line);
+            const source = match && dependencies.find((row) => row.name === match[1]);
+            if (source && match)
+                reviewed.push({
+                    dependency: source.id,
+                    name: source.name,
+                    pinned: match[2]!,
+                    available: match[3]!,
+                });
+        }
+    }
+    if (key && sourcePreparationKey(owner, repository, reviewed) !== key) reviewed = [];
+    return { ...task, key, reviewed };
+}
+
 /** Read the candidates for this run, restricted to the original operator selection for an Updates task.
  * @param client - Product database containing the current inventory and the owned task.
  * @param run - Fenced invocation; tool arguments cannot choose the task or owner.
@@ -144,7 +192,7 @@ export function sourcePreparationKey(
  * @returns Fresh candidate rows, or an actionable error when the saved selection changed.
  */
 export async function reviewedSourceUpdates(
-    client: SQL,
+    client: MiraQuery,
     run: Pick<MiraClaim, "owner" | "taskId">,
     repository: string
 ) {
@@ -156,13 +204,16 @@ export async function reviewedSourceUpdates(
         );
     const available = availableSourceUpdates(snapshot.value.items);
     if (!run.taskId) return available;
-    const [task] = await client<
-        { id: string; key: string | null }[]
-    >`SELECT id, preparation_key AS key FROM mira_tasks WHERE id=${run.taskId} AND owner=${run.owner} AND deleted_at IS NULL`;
-    if (!task)
-        throw new MiraFailure("NOT_FOUND", "The linked task is no longer available.");
-    // Before preparation_key was added, Updates used its version-8 key as the task ID.
-    const key = task.key ?? (task.id[14] === "8" ? task.id : null);
+    const { key, reviewed } = await sourceTaskSelection(
+        client,
+        run.owner,
+        run.taskId,
+        repository
+    );
+    const scoped = available.filter((row) =>
+        reviewed.some((item) => item.dependency === row.dependency)
+    );
+    if (key && sourcePreparationKey(run.owner, repository, scoped) === key) return scoped;
     if (!key || sourcePreparationKey(run.owner, repository, available) === key)
         return available;
     const single = available.find(
@@ -171,6 +222,6 @@ export async function reviewedSourceUpdates(
     if (single) return [single];
     throw new MiraFailure(
         "CONFLICT",
-        "The versions selected for this task changed. Review the current candidates in Updates."
+        "The source versions changed. Ask the operator to review the updated versions in this task or its chat and choose Use versions and continue."
     );
 }

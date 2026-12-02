@@ -1,0 +1,1 @@
+ALTER TABLE "mira_tasks" ADD COLUMN "preparation_updates" jsonb;
