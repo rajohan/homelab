@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/rajohan/homelab/compare/v0.36.1...v0.37.0) (2026-12-02)
+
+
+### Features
+
+* **mira:** run Codex in shared Main workspaces and improve update recovery ([#333](https://github.com/rajohan/homelab/issues/333)) ([9678897](https://github.com/rajohan/homelab/commit/9678897ea6c54f8476f00fbcbce587bd00cc9ed8))
+
 ## [0.36.1](https://github.com/rajohan/homelab/compare/v0.36.0...v0.36.1) (2026-11-30)
 
 
