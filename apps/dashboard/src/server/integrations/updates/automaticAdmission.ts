@@ -4,9 +4,10 @@ import type { SQL } from "bun";
 import { enqueueJob } from "../../jobs/queue";
 import type { JobExecution, JobHandler } from "../../jobs/types";
 import { type UpdateTarget, updateTargetRevision } from "./configuration";
+import { aptDependencyReviewMessage } from "./execution";
 import { freshAptObservation, readUpdateReport } from "./inventory";
 import { readUpdatePolicies } from "./policies";
-import { matchesUpdateTarget, updateControl } from "./selection";
+import { automaticUpdateKeys, matchesUpdateTarget, updateControl } from "./selection";
 
 /** Explain whether the current automatic policy permits this exact update.
  * @param policy - Effective target policy after configuration checks.
@@ -97,16 +98,7 @@ export async function admitAutomaticUpdates(
             const installer = installers.find(
                 (candidate) => candidate.definition.key === `updates.install.${target.id}`
             )!;
-            const candidateKey = new Bun.CryptoHasher("sha256")
-                .update(
-                    JSON.stringify([
-                        updateTargetRevision(target),
-                        item.id,
-                        item.available,
-                        item.availableImage,
-                    ])
-                )
-                .digest("hex");
+            const { originalKey, key } = automaticUpdateKeys(target, item);
             if (
                 !(await context.commit(async (transaction) => {
                     // Serialize admission with operator policy writes so a
@@ -135,11 +127,15 @@ export async function admitAutomaticUpdates(
                         skip(item.name, "policy changed");
                         return;
                     }
-                    // Failed/expired automatic runs are not silently retried for the same candidate.
-                    const key = `automatic-update:${target.id}:${candidateKey}`;
+                    // Only the old kernel planner's explicit pre-install refusal can be reconsidered.
+                    // An uncertain outcome, or any attempt under the current planner, still consumes the key.
                     const [existing] = await transaction<
                         { id: string }[]
-                    >`SELECT id FROM job_runs WHERE idempotency_key=${key}`;
+                    >`SELECT id FROM job_runs r WHERE idempotency_key IN (${key}, ${originalKey})
+                      AND (idempotency_key=${key} OR state<>'failed' OR NOT EXISTS (
+                        SELECT 1 FROM operation_audit WHERE target=r.id::text AND action='jobs.progress'
+                          AND message=${aptDependencyReviewMessage}
+                      )) LIMIT 1`;
                     if (existing) {
                         skip(item.name, "already attempted");
                         return;

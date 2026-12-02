@@ -8,6 +8,7 @@ import {
     publishLocalCodeBinding,
 } from "./localBinding";
 import { dispatchMiraLocalCode } from "./localJobs";
+import { startWorkspaceBroker } from "./workspaceBroker";
 
 /**
  * Keep the local target available while one durable code job runs independently of browser work.
@@ -21,6 +22,7 @@ export async function runMiraLocalCodeHost(
         binding: LocalCodeBinding;
         socketPath: string;
         filesDirectory: string | undefined;
+        nativeWorkspace?: boolean;
         signal: AbortSignal;
     },
     dispatch = dispatchMiraLocalCode
@@ -31,6 +33,9 @@ export async function runMiraLocalCodeHost(
     let failed = false;
     let nextHeartbeat = 0;
     let heartbeat: string | undefined;
+    const broker = options.nativeWorkspace
+        ? await startWorkspaceBroker(options, () => active)
+        : undefined;
     try {
         while (!signal.aborted) {
             if (Date.now() >= nextHeartbeat) {
@@ -41,7 +46,7 @@ export async function runMiraLocalCodeHost(
                 nextHeartbeat = Date.now() + 5000;
             }
             signal.throwIfAborted();
-            if (!active)
+            if (!active && !broker?.busy())
                 active = dispatch({ ...options, signal })
                     .catch(() => {
                         if (!signal.aborted) failed = true;
@@ -56,6 +61,7 @@ export async function runMiraLocalCodeHost(
         if (!signal.aborted) throw error;
     } finally {
         controller.abort();
+        await broker?.stop();
         await active;
         // Do not revoke a newer deployment's heartbeat while the old host shuts down.
         if (heartbeat)

@@ -7,6 +7,12 @@ import * as v from "valibot";
 import { assertRuntimeIsolation } from "./configuration";
 import { type GeneratedImage, imageGenerationEventSchema } from "./generatedImage";
 import {
+    assertThreadEnvironments,
+    type EnvironmentBinding,
+    type NativeEnvironment,
+    registerNativeEnvironment,
+} from "./nativeEnvironment";
+import {
     nativeSkillGuidance,
     nativeSkillInputs,
     type NativeSkills,
@@ -19,6 +25,7 @@ import {
     deltaSchema,
     initializeSchema,
     modelsSchema,
+    nativeChildThreadSchema,
     type RuntimeEvent,
     type RuntimeInput,
     type RuntimeTool,
@@ -47,6 +54,8 @@ import {
 } from "./systemSkills";
 import { runtimeContentItems, type RuntimeToolResult } from "./toolResult";
 
+export type { NativeEnvironment } from "./nativeEnvironment";
+
 interface ActiveTurn {
     threadId: string;
     id: string | null;
@@ -69,8 +78,10 @@ export class CodexRuntime {
     private readonly workspace: string;
     private readonly webSearch: boolean;
     private readonly interactiveChat: boolean;
+    private readonly allowNativeWorkspace: boolean;
     private readonly imageGeneration: boolean;
     private readonly connection: RpcProcess;
+    private environment: EnvironmentBinding | undefined;
     private readonly threads = new Map<string, RuntimeTool<RuntimeToolResult>[]>();
     private readonly emptyThreads = new Set<string>();
     private active: ActiveTurn | null = null;
@@ -86,12 +97,14 @@ export class CodexRuntime {
         nativeSkills: NativeSkills,
         enabledSkills: readonly MiraSkillId[],
         imageGeneration: boolean,
-        interactiveChat: boolean
+        interactiveChat: boolean,
+        allowNativeWorkspace: boolean
     ) {
         this.nativeSkills = nativeSkills;
         this.nativeGuidance = nativeSkillGuidance(options.command, enabledSkills);
         this.webSearch = webSearch;
         this.interactiveChat = interactiveChat;
+        this.allowNativeWorkspace = allowNativeWorkspace;
         this.imageGeneration = imageGeneration;
         this.workspace = options.cwd;
         this.home = options.env.CODEX_HOME ?? "";
@@ -109,6 +122,7 @@ export class CodexRuntime {
      * @param enabledSkills - Current owner's enabled release-owned native skills, empty for login and service probes.
      * @param imageGeneration - Enable native images only when this manual run can persist their outputs.
      * @param webSearch - Enable the provider's read-only web search for chat or reporting.
+     * @param allowNativeWorkspace - Eligible operator chat or task, independently authorized again by the Main broker.
      * @returns An initialized adapter; initialization failure always reaps the child.
      */
     static async connect(
@@ -116,7 +130,8 @@ export class CodexRuntime {
         interactiveChat = false,
         enabledSkills: readonly MiraSkillId[] = [],
         imageGeneration = false,
-        webSearch = interactiveChat
+        webSearch = interactiveChat,
+        allowNativeWorkspace = false
     ): Promise<CodexRuntime> {
         if (!options.env.CODEX_HOME)
             throw new Error("Mira requires an explicit Codex home.");
@@ -129,7 +144,8 @@ export class CodexRuntime {
             nativeSkills,
             enabledSkills,
             imageGeneration,
-            interactiveChat
+            interactiveChat,
+            allowNativeWorkspace
         );
         try {
             const initialized = v.parse(
@@ -329,8 +345,22 @@ export class CodexRuntime {
         return models;
     }
 
+    private threadConfig() {
+        const reviewers = this.interactiveChat || Boolean(this.environment);
+        return {
+            web_search: this.webSearch ? "live" : "disabled",
+            "features.sleep_tool": this.interactiveChat,
+            "features.multi_agent": reviewers,
+            "features.multi_agent_v2": reviewers,
+            "features.multi_agent_v2_dynamic_tools": reviewers,
+            "features.image_generation": this.imageGeneration,
+            "features.shell_tool": Boolean(this.environment),
+            "features.unified_exec": Boolean(this.environment),
+        };
+    }
+
     /**
-     * Create a read-only pilot thread with only caller-registered service tools.
+     * Create a read-only controller thread with the caller's tools and optional isolated worktree.
      * @param model - Explicit model identifier selected from the runtime catalog.
      * @param workspace - Empty pilot directory, separate from runtime credentials.
      * @param tools - Trusted host tools; their handlers validate arguments and authority.
@@ -352,14 +382,8 @@ export class CodexRuntime {
                 allowProviderModelFallback: false,
                 cwd: workspace,
                 sandbox: "read-only",
-                config: {
-                    web_search: this.webSearch ? "live" : "disabled",
-                    "features.sleep_tool": this.interactiveChat,
-                    "features.multi_agent": this.interactiveChat,
-                    "features.multi_agent_v2": this.interactiveChat,
-                    "features.multi_agent_v2_dynamic_tools": this.interactiveChat,
-                    "features.image_generation": this.imageGeneration,
-                },
+                config: this.threadConfig(),
+                ...(this.environment ? { environments: [this.environment] } : {}),
                 approvalPolicy: "untrusted",
                 developerInstructions: [instructions, this.nativeGuidance]
                     .filter(Boolean)
@@ -374,6 +398,12 @@ export class CodexRuntime {
         );
         if (result.cwd !== this.workspace)
             throw new Error("Mira runtime changed the thread workspace.");
+        assertThreadEnvironments(
+            result.thread.environments,
+            this.workspace,
+            this.environment,
+            false
+        );
         this.threads.set(result.thread.id, tools);
         this.emptyThreads.add(result.thread.id);
         return result.thread.id;
@@ -405,14 +435,7 @@ export class CodexRuntime {
                 excludeTurns: true,
                 cwd: this.workspace,
                 sandbox: "read-only",
-                config: {
-                    web_search: this.webSearch ? "live" : "disabled",
-                    "features.sleep_tool": this.interactiveChat,
-                    "features.multi_agent": this.interactiveChat,
-                    "features.multi_agent_v2": this.interactiveChat,
-                    "features.multi_agent_v2_dynamic_tools": this.interactiveChat,
-                    "features.image_generation": this.imageGeneration,
-                },
+                config: this.threadConfig(),
                 approvalPolicy: "untrusted",
             })
         );
@@ -420,8 +443,59 @@ export class CodexRuntime {
             throw new Error("Mira runtime changed the restored workspace.");
         if (result.thread.id !== threadId)
             throw new Error("Mira restored an unexpected thread.");
+        assertThreadEnvironments(
+            result.thread.environments,
+            this.workspace,
+            this.environment,
+            true
+        );
         this.threads.set(threadId, tools);
         this.emptyThreads.delete(threadId);
+    }
+
+    /** Bind an idle chat to the worktree it requested and resume the same provider history.
+     * @param threadId - The current registered conversation immediately after its completed read-only turn.
+     * @param descriptor - A new, trusted lease from the code workspace broker.
+     * @param signal - Stop opening the worktree immediately if its operator run ends.
+     * @returns When the original thread is ready for its first native worktree turn.
+     */
+    async enableWorkspace(
+        threadId: string,
+        descriptor: NativeEnvironment,
+        signal: AbortSignal
+    ): Promise<void> {
+        const tools = this.threads.get(threadId);
+        if (
+            !this.allowNativeWorkspace ||
+            !tools ||
+            this.active ||
+            this.compacting ||
+            this.environment
+        )
+            throw new Error("A Main workspace requires an idle registered chat.");
+        signal.throwIfAborted();
+        const abort = () => {
+            void this.close().catch(() => {});
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        this.threads.delete(threadId);
+        try {
+            this.environment = await registerNativeEnvironment(
+                this.connection,
+                descriptor
+            );
+            v.parse(
+                v.object({ status: v.literal("unsubscribed") }),
+                await this.connection.request("thread/unsubscribe", { threadId })
+            );
+            await this.resumeThread(threadId, tools);
+            signal.throwIfAborted();
+        } catch (error) {
+            await this.close();
+            throw error;
+        } finally {
+            signal.removeEventListener("abort", abort);
+        }
     }
 
     /**
@@ -434,14 +508,23 @@ export class CodexRuntime {
             signal.throwIfAborted();
             try {
                 const attached = v.parse(
-                    threadSchema,
+                    this.environment ? nativeChildThreadSchema : threadSchema,
                     await this.connection.request("thread/resume", {
                         threadId,
                         excludeTurns: true,
                     })
                 );
-                if (attached.thread.id !== threadId || attached.cwd !== this.workspace)
+                if (
+                    attached.thread.id !== threadId ||
+                    attached.cwd !== (this.environment?.cwd ?? this.workspace)
+                )
                     throw new Error("Unexpected reviewer attachment.");
+                assertThreadEnvironments(
+                    attached.thread.environments,
+                    this.workspace,
+                    this.environment,
+                    false
+                );
                 return;
             } catch (error) {
                 // A started child can be visible to thread/read before its rollout exists.
@@ -589,7 +672,7 @@ export class CodexRuntime {
             // not be subscribed on this connection, so verify the live turn at dispatch.
             if (
                 options.onReviewerStarted &&
-                this.interactiveChat &&
+                (this.interactiveChat || this.environment) &&
                 (event.method === "item/started" || event.method === "item/completed")
             ) {
                 const activity = v.safeParse(
@@ -640,7 +723,9 @@ export class CodexRuntime {
                                         thread: v.object({
                                             id: v.literal(item.agentThreadId),
                                             parentThreadId: v.literal(threadId),
-                                            cwd: v.literal(this.workspace),
+                                            cwd: v.literal(
+                                                this.environment?.cwd ?? this.workspace
+                                            ),
                                             modelProvider: v.literal("openai"),
                                         }),
                                     }),
@@ -654,7 +739,15 @@ export class CodexRuntime {
                                 );
                             }
                         );
-                        void ready.catch(() => owned.resolve(false));
+                        void ready.catch(() => {
+                            owned.resolve(false);
+                            if (
+                                this.environment &&
+                                !active.completed &&
+                                !controller.signal.aborted
+                            )
+                                void this.close();
+                        });
                         active.reviewers.set(item.agentThreadId, {
                             ready,
                             owned: owned.promise,
@@ -708,35 +801,51 @@ export class CodexRuntime {
                     }),
                     event.params
                 );
-                if (
-                    !parsed.success ||
-                    parsed.output.threadId !== threadId ||
-                    (active.id && parsed.output.turnId !== active.id)
-                )
-                    return;
+                if (!parsed.success) return;
+                const child =
+                    this.environment && active.reviewers.get(parsed.output.threadId);
+                const parentItem =
+                    parsed.output.threadId === threadId &&
+                    (!active.id || parsed.output.turnId === active.id);
+                if (!parentItem && !child) return;
                 if (
                     options.onProviderActivity &&
                     observedItems < runtimeToolCallLimit &&
                     (parsed.output.item.type === "webSearch" ||
-                        parsed.output.item.type === "commandExecution")
+                        parsed.output.item.type === "commandExecution" ||
+                        (this.environment && parsed.output.item.type === "fileChange"))
                 ) {
-                    const { turnId } = parsed.output;
+                    const { turnId, threadId: sourceThread } = parsed.output;
                     const item = completedProviderActivity(parsed.output.item);
                     if (item) {
                         observedItems++;
                         const save = options.onProviderActivity;
                         activitySaves = activitySaves
-                            .then(async () =>
-                                (await active.acknowledged.promise) === turnId
+                            .then(async () => {
+                                const parentTurn = await active.acknowledged.promise;
+                                if (child) {
+                                    await child.ready;
+                                    return save(parentTurn, {
+                                        ...item,
+                                        id: `${sourceThread}:${turnId}:${item.id}`,
+                                        record: {
+                                            ...item.record,
+                                            target: `${item.record.target} · subagent`,
+                                        },
+                                    });
+                                }
+                                return parentTurn === turnId
                                     ? save(turnId, item)
-                                    : undefined
-                            )
+                                    : undefined;
+                            })
                             .catch(() =>
                                 process.emitWarning("Unable to save provider activity.")
                             );
                     }
                     return;
                 }
+                // Child prose and lifecycle belong to Codex collaboration, not the operator's reply.
+                if (!parentItem) return;
                 if (parsed.output.item.type === "contextCompaction") {
                     options.onActivity?.({ phase: "working", tool: null });
                     return;
@@ -799,9 +908,13 @@ export class CodexRuntime {
                 )
                     return;
                 const part = delta.output;
-                const section = `${part.itemId}:${part.summaryIndex}`;
-                if (thinkingItem !== null && thinkingItem !== section) thinking += "\n\n";
-                thinkingItem = section;
+                if (!part.delta) return;
+                const section = `${part.turnId}:${part.itemId}:${part.summaryIndex}`;
+                if (thinkingItem !== section) {
+                    thinkingItem = section;
+                    thinking = "";
+                    thinkingOffset = 0;
+                }
                 // oxlint-disable-next-line typescript/no-misused-spread -- Preserve Unicode code points for PostgreSQL offsets.
                 const characters = [...(thinking + part.delta)];
                 thinkingOffset += Math.max(0, characters.length - 32_000);
@@ -810,7 +923,7 @@ export class CodexRuntime {
                     phase: "thinking",
                     tool: null,
                     thinking,
-                    thinkingId: part.turnId,
+                    thinkingId: section,
                     thinkingOffset,
                 });
             } else if (event.method === "item/agentMessage/delta") {
@@ -893,6 +1006,26 @@ export class CodexRuntime {
                 await this.connection.request("turn/start", {
                     threadId,
                     ...options.settings,
+                    ...(this.environment
+                        ? {
+                              environments: [this.environment],
+                              approvalPolicy: "never",
+                              sandboxPolicy: {
+                                  type: "externalSandbox",
+                                  networkAccess: "restricted",
+                              },
+                          }
+                        : {
+                              environments: [
+                                  {
+                                      environmentId: "local",
+                                      cwd: this.workspace,
+                                      runtimeWorkspaceRoots: [this.workspace],
+                                  },
+                              ],
+                              approvalPolicy: "untrusted",
+                              sandboxPolicy: { type: "readOnly", networkAccess: false },
+                          }),
                     summary: "auto",
                     input: [
                         { type: "text", text, text_elements: [] },

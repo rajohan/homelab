@@ -5,6 +5,7 @@ command. Output contains only fixed progress phases and the verified version rec
 """
 import copy
 from contextlib import contextmanager
+from datetime import date
 from itertools import zip_longest
 import fcntl
 import json
@@ -321,7 +322,18 @@ def stable_parts(version):
 
 def compatible_apt_change(installed, candidate):
     """Verify a newer packaging build or dotted upstream release within the same major."""
-    pattern = r"((?:[0-9]+:)?[0-9]+(?:\.[0-9]+)*-(?=[0-9])(?:[A-Za-z0-9.+]|~bpo)*?)([0-9]+)"
+    dated = r"(?:\d+:)?((?:19|20)\d{2})(\d{2})(\d{2})(-|ubuntu\d+\.\d{2}\.\d{2}\.)(\d+)"
+    old, new = re.fullmatch(dated, installed, re.ASCII), re.fullmatch(dated, candidate, re.ASCII)
+    if old or new:
+        if not old or not new or old[1] != new[1] or old[4] != new[4]:
+            return False
+        try:
+            before = date(*(int(old[i]) for i in (1, 2, 3)))
+            after = date(*(int(new[i]) for i in (1, 2, 3)))
+        except ValueError:
+            return False
+        return (after, int(new[5])) > (before, int(old[5]))
+    pattern = r"((?:[0-9]+:)?[0-9]+(?:\.[0-9]+)*(?:-stable)?-(?=[0-9])(?:[A-Za-z0-9.+]|~bpo)*?)([0-9]+)"
     old = re.fullmatch(pattern, installed)
     new = re.fullmatch(pattern, candidate)
     if old and new and old[1] == new[1] and int(new[2]) > int(old[2]):
@@ -396,6 +408,33 @@ def signed_kernel_dependency(cache, package, change):
     )
 
 
+def rpi_kernel_dependency(cache, package, change):
+    """Allow a versioned successor of an installed Raspberry Pi kernel component."""
+    if not re.fullmatch(r"linux-(?:(?:base|headers|image)-rpi-(?:2712|v8)|libc-dev)", package.shortname):
+        return False
+    old, new, part = package.installed, package.candidate, change.candidate
+    pattern = r"(\d+:)?(\d+\.\d+\.\d+)-\d+\+rpt\d+"
+    before, after = re.fullmatch(pattern, old.version), re.fullmatch(pattern, new.version)
+    if not before or not after or before[1] != after[1] or before[2] == after[2]:
+        return False
+    abi = re.escape(after[2]) + r"\+rpt"
+    if not re.fullmatch(rf"linux-(?:(?:base|headers|image)-{abi}-rpi-(?:2712|v8)|headers-{abi}-common-rpi|kbuild-{abi})", change.shortname):
+        return False
+    prior_name = change.fullname.replace(after[2] + "+rpt", before[2] + "+rpt", 1)
+    prior = cache[prior_name].installed if prior_name in cache else None
+    if (not prior or old.source_name != "linux" or prior.source_name != "linux"
+            or prior.version != old.version or part.version != new.version
+            or part.architecture != prior.architecture):
+        return False
+    for candidate in (new, part):
+        origins = [origin for origin in candidate.origins if origin.site]
+        if (candidate.source_name != "linux" or candidate.source_version != new.version
+                or not origins or not all(origin.trusted and origin.origin == "Raspberry Pi Foundation"
+                    and origin.site == "archive.raspberrypi.com" for origin in origins)):
+            return False
+    return True
+
+
 def apt_update(item, automatic):
     """Use APT for an exact package candidate, preserving holds and refusing removals."""
     import apt
@@ -403,6 +442,8 @@ def apt_update(item, automatic):
     name = item["id"].removeprefix("apt:")
     if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+)?", name):
         raise RuntimeError("Invalid package identity")
+    # Match the exact apt-get invocation below; a recommendation is not an approved new dependency.
+    apt_pkg.config.set("APT::Install-Recommends", "false")
     cache = apt.Cache()
     package = cache[name]
     # An earlier package in the same confirmed host batch may have installed this dependency.
@@ -418,13 +459,13 @@ def apt_update(item, automatic):
         raise UpdateRefusal("apt_removal_required")
     if cache.broken_count or any(change._pkg.selected_state == apt_pkg.SELSTATE_HOLD for change in changes):
         raise RuntimeError("The update would change held software or leave broken dependencies")
-    new_kernel = None
+    new_kernel_parts = []
     for change in changes:
         if not change.candidate or (change.installed and apt_pkg.version_compare(change.candidate.version, change.installed.version) < 0):
             raise RuntimeError("Package downgrades are not permitted")
         if not change.installed:
-            if signed_kernel_dependency(cache, package, change):
-                new_kernel = change.fullname
+            if signed_kernel_dependency(cache, package, change) or rpi_kernel_dependency(cache, package, change):
+                new_kernel_parts.append(change.fullname)
             elif automatic:
                 raise UpdateRefusal("apt_dependency_review")
         elif automatic:
@@ -455,12 +496,13 @@ def apt_update(item, automatic):
     installed = cache[name].installed
     if not installed or installed.version != item["available"]:
         raise RuntimeError("Installed package version does not match the approved update")
-    if new_kernel:
-        image = cache[new_kernel].installed
-        if not image or image.version != installed.version:
-            raise RuntimeError("Installed kernel image does not match its metapackage")
-        # Explicit version pins otherwise turn each new kernel image into a manual install.
-        command(["/usr/bin/apt-mark", "auto", new_kernel])
+    if new_kernel_parts:
+        for name in new_kernel_parts:
+            part = cache[name].installed
+            if not part or part.version != installed.version:
+                raise RuntimeError("Installed kernel component does not match the approved update")
+        # Explicit pins otherwise leave obsolete dependencies permanently marked manual.
+        command(["/usr/bin/apt-mark", "auto", *new_kernel_parts])
     return installed.version, {"restartChanges": service_changes(before, service_snapshot())}
 
 

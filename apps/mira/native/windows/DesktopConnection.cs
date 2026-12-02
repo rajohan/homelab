@@ -135,7 +135,7 @@ internal sealed class DesktopConnection : IDisposable
         if (Updating && !closing) { dialog.Progress(updateMessage, true); return; }
         if (!CanUpdate) return;
         reconnect = false; updateDialog = dialog;
-        UpdateStatus(AvailableVersion == null ? "Checking for updates…" : "Downloading Homelab " + AvailableVersion + "…", true);
+        UpdateStatus("Checking for updates…", true);
         if (discovery != null) {
             discovery.Stop();
             try { await discoveryResult; } catch { }
@@ -151,8 +151,19 @@ internal sealed class DesktopConnection : IDisposable
         string noticeTitle = "Homelab couldn’t update";
         try {
             if (closing || stopping || blocked) return;
-            download = new DesktopUpdateSession(package, DesktopSettings.ServerOrigin, settings);
-            var result = await download.Run();
+            DesktopUpdateResult result;
+            using (var current = new DesktopUpdateSession(package, DesktopSettings.ServerOrigin, settings)) {
+                download = current;
+                try {
+                    result = await current.Run(onDownload: delegate(string version) {
+                        dispatch(delegate {
+                            if (download != current || closing || stopping) return;
+                            AvailableVersion = version;
+                            UpdateStatus("Downloading Homelab " + version + "…");
+                        });
+                    });
+                } finally { download = null; }
+            }
             artifact = result.Artifact;
             blocked |= !result.Clean;
             if (blocked) { notice = "Homelab could not confirm process cleanup. Close the app before trying again."; return; }
@@ -186,7 +197,6 @@ internal sealed class DesktopConnection : IDisposable
             installing = false;
             if (released && completed && !closing) { try { maintenance(false); } catch { blocked = true; } }
             if (artifact != null) { try { artifact.Dispose(); } catch { blocked = true; } }
-            if (download != null) { download.Dispose(); download = null; }
             if (blocked && !closing) Publish("Reopen Homelab after setup and process cleanup have finished.");
             updateDialog = null;
             if (notice != null && dialog.IsOpen && !closing && !stopping) dialog.Notice(noticeTitle, notice);

@@ -1,6 +1,7 @@
 import type { MiraTask, miraTaskRunInputSchema } from "@homelab/contracts/mira";
 import type * as v from "valibot";
 
+import { operatorRequestedDaytona } from "./approvalPolicy";
 import { auditMira, type MiraContext, MiraFailure, requireTask } from "./context";
 import { enqueueTurn } from "./conversations";
 import { listMiraRuns } from "./queue";
@@ -83,7 +84,7 @@ export async function runMiraTask(
         }
         const [task] = await query<
             MiraTask[]
-        >`SELECT id, title, description, completion_criteria AS "completionCriteria", assignee, status, version, conversation_id AS "conversationId" FROM mira_tasks WHERE id = ${input.id} AND owner = ${context.owner} AND deleted_at IS NULL FOR UPDATE`;
+        >`SELECT id, task_number AS number, title, description, completion_criteria AS "completionCriteria", assignee, status, version, conversation_id AS "conversationId" FROM mira_tasks WHERE id = ${input.id} AND owner = ${context.owner} AND deleted_at IS NULL FOR UPDATE`;
         if (
             !task ||
             task.version !== input.version ||
@@ -142,11 +143,9 @@ export async function runMiraTask(
             );
         const conversationId = link.conversationId ?? Bun.randomUUIDv7();
         if (!link.conversationId)
-            await query`INSERT INTO mira_conversations (id, owner, title) VALUES (${conversationId}, ${context.owner}, ${`Task ${task.id.slice(0, 8)}`})`;
-        if (input.executionTarget)
-            await query`UPDATE mira_conversations SET settings=settings || ${JSON.stringify({ executionTarget: input.executionTarget })}::text::jsonb WHERE id=${conversationId} AND owner=${context.owner}`;
+            await query`INSERT INTO mira_conversations (id, owner, title) VALUES (${conversationId}, ${context.owner}, ${`Task #${task.number}`})`;
         const text = [
-            `Task reference: ${task.id}`,
+            `Task #${task.number}`,
             "Read this saved task with mira_task_read before working. Use its current title, description and completion criteria; do not rely on stale copies from earlier turns.",
             input.instructions ? `Additional instructions:\n${input.instructions}` : "",
             input.reviewedRunId
@@ -160,7 +159,12 @@ export async function runMiraTask(
             query,
             context,
             { conversationId, requestId: input.requestId, text, attachmentIds: [] },
-            { taskId: task.id, manual: true, requestHash: fingerprint }
+            {
+                taskId: task.id,
+                manual: true,
+                requestHash: fingerprint,
+                daytonaRequested: operatorRequestedDaytona(input.instructions),
+            }
         );
         if (input.reviewedRunId)
             await query`UPDATE mira_runs SET reviewed_run_id=${input.reviewedRunId} WHERE id=${run.id}`;

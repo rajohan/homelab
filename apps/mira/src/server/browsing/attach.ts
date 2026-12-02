@@ -15,13 +15,57 @@ export function attachBrowserContainer(
 ): Promise<Duplex> {
     signal.throwIfAborted();
     if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Invalid browser container ID.");
+    return upgrade(
+        socketPath,
+        `/containers/${id}/attach?stream=1&stdin=1&stdout=1&stderr=0`,
+        signal
+    );
+}
+
+/**
+ * Start an already scoped Docker exec and take its private non-TTY stdin/stdout socket.
+ * @param socketPath - Trusted local engine socket.
+ * @param id - Immutable exec ID from a command created inside the owned container.
+ * @param signal - Cancels the bounded HTTP upgrade.
+ * @returns The Docker multiplexed stream, owned and released by the caller.
+ */
+export function attachWorkspaceExec(
+    socketPath: string,
+    id: string,
+    signal: AbortSignal
+): Promise<Duplex> {
+    signal.throwIfAborted();
+    if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Invalid workspace exec ID.");
+    return upgrade(
+        socketPath,
+        `/exec/${id}/start`,
+        signal,
+        JSON.stringify({ Detach: false, Tty: false })
+    );
+}
+
+function upgrade(
+    socketPath: string,
+    route: string,
+    signal: AbortSignal,
+    body?: string
+): Promise<Duplex> {
     return new Promise((resolve, reject) => {
         let settled = false;
         const outgoing = request({
             socketPath,
             method: "POST",
-            path: `/v1.45/containers/${id}/attach?stream=1&stdin=1&stdout=1&stderr=0`,
-            headers: { Connection: "Upgrade", Upgrade: "tcp" },
+            path: `/v1.45${route}`,
+            headers: {
+                Connection: "Upgrade",
+                Upgrade: "tcp",
+                ...(body
+                    ? {
+                          "content-type": "application/json",
+                          "content-length": Buffer.byteLength(body),
+                      }
+                    : {}),
+            },
         });
         const finish = () => {
             settled = true;
@@ -58,7 +102,7 @@ export function attachBrowserContainer(
         });
         signal.addEventListener("abort", fail, { once: true });
         if (signal.aborted) fail();
-        else outgoing.end();
+        else outgoing.end(body);
     });
 }
 

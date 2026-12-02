@@ -11,6 +11,7 @@ import { resolveMiraChatSettings } from "../data/chatSettings";
 import { acknowledgeChatSteering, claimChatSteering } from "../data/chatSteering";
 import { readMiraComputerReadiness } from "../data/computerWait";
 import { MiraFailure } from "../data/context";
+import { daytonaPermission } from "../data/daytona";
 import { readLiveAssistanceGuidance } from "../data/liveAssistance";
 import {
     deferMiraRun,
@@ -45,7 +46,8 @@ import { readGeneratedImage } from "../runtime/generatedImage";
 import { providerFailureMessage, ProviderRequestError } from "../runtime/providerFailure";
 import { RuntimeResponseError } from "../runtime/responseError";
 import { createMiraToolRouter } from "../runtime/toolRouter";
-import type { LocalCodeBinding } from "../sandbox/localBinding";
+import { type LocalCodeBinding, localCodePermission } from "../sandbox/localBinding";
+import { openWorkspaceBridge, type WorkspaceBridge } from "../sandbox/workspaceBridge";
 import { miraSkillCatalogHash } from "../skills/catalog";
 import { prepareMiraAttachments } from "./attachments";
 import { readMiraTurnInput } from "./context";
@@ -102,6 +104,19 @@ export async function executeMiraTurn(
             : setTimeout(() => deadline.abort(), Math.max(0, deadlineAt - Date.now()));
     const signal = AbortSignal.any([stopping, controller.signal, deadline.signal]);
     let runtime: CodexRuntime | undefined;
+    let workspace: WorkspaceBridge | undefined;
+    let workspaceRequested = false;
+    let workspaceActive = false;
+    let cleanup: Promise<void> | undefined;
+    const finishWorkspace = () =>
+        (cleanup ??= (async () => {
+            workspace?.close();
+            try {
+                await runtime?.close();
+            } finally {
+                await workspace?.release();
+            }
+        })());
     let providerThread: string | undefined;
     let providerTurn: string | undefined;
     let steeringFailed = false;
@@ -120,6 +135,13 @@ export async function executeMiraTurn(
     if (signal.aborted) stopTransport();
     let attachments: Awaited<ReturnType<typeof prepareMiraAttachments>> | undefined;
     let activity: MiraActivity = { phase: "preparing", tool: null };
+    const completedNotes: MiraActivity[] = [];
+    async function flushActivity(current: MiraActivity) {
+        for (const note of completedNotes.splice(0)) {
+            if (!(await saveMiraActivity(client, run, note))) return false;
+        }
+        return saveMiraActivity(client, run, current);
+    }
     let savedActivity = "";
     let text = "";
     const parts: MiraMessagePart[] = [];
@@ -197,7 +219,7 @@ export async function executeMiraTurn(
         const currentParts = parts.map((part) => ({ ...part }));
         update = Promise.all([
             saveMiraDelta(client, run, snapshot, currentParts),
-            saveMiraActivity(client, run, currentActivity),
+            flushActivity(currentActivity),
         ])
             .then(([textAccepted, activityAccepted]) => {
                 if (textAccepted && activityAccepted) {
@@ -216,9 +238,14 @@ export async function executeMiraTurn(
         signal.throwIfAborted();
         let record = await readMiraTurnInput(client, run, false);
         const automaticModel = config.model;
-        const chatSearch = run.manual && !run.automationId && !run.taskId;
-        const nativeImages = chatSearch && Boolean(filesDirectory);
-        const webSearch = chatSearch || isMiraReportRun(run);
+        const operatorWork =
+            run.manual &&
+            !run.automationId &&
+            !run.calendarEventId &&
+            !run.taskAssessment;
+        const interactiveChat = operatorWork && !run.taskId;
+        const nativeImages = interactiveChat && Boolean(filesDirectory);
+        const webSearch = operatorWork || isMiraReportRun(run);
         const skillContext = {
             client,
             owner: run.owner,
@@ -240,10 +267,11 @@ export async function executeMiraTurn(
                 env: runtimeEnvironment(config),
                 signal: transport.signal,
             },
-            chatSearch,
+            interactiveChat,
             nativeSkills,
             nativeImages,
-            webSearch
+            webSearch,
+            operatorWork
         );
         const verified = await inspectChatgpt(runtime, false);
         if (verified.status.state !== "connected") {
@@ -278,21 +306,28 @@ export async function executeMiraTurn(
                       .update(miraInstructionsHash)
                       .update(JSON.stringify(recall))
                       .digest("hex");
-        const executionPolicyHash =
-            run.executionTarget === "main"
-                ? new Bun.CryptoHasher("sha256")
-                      .update(`${recallHash}:code:main`)
-                      .digest("hex")
-                : recallHash;
+        const cloud =
+            daytona?.owner === run.owner &&
+            (await daytonaPermission(client, daytona)) !== null
+                ? daytona
+                : undefined;
+        if (
+            operatorWork &&
+            localCode?.owner === run.owner &&
+            (await localCodePermission(client, localCode)) !== null
+        )
+            workspace = await openWorkspaceBridge(run, signal);
+        const turnWorkspace = workspace;
         const turnInstructions = instructions;
-        const permissionPolicyHash = executionPolicyHash;
 
         const policyHash = new Bun.CryptoHasher("sha256")
-            .update(permissionPolicyHash)
+            .update(recallHash)
+            .update(`code-jobs:main:daytona:${Boolean(cloud)}`)
+            .update("native-main-workspace-v1:" + Boolean(turnWorkspace))
             .update(miraSkillCatalogHash)
             .update(JSON.stringify(nativeSkills))
             .update(
-                `native-images:${nativeImages}:web-search:${webSearch}:sleep:${chatSearch}:child-workspace:1`
+                `native-images:${nativeImages}:web-search:${webSearch}:sleep:${interactiveChat}:child-workspace:1`
             )
             .digest("hex");
 
@@ -323,7 +358,7 @@ export async function executeMiraTurn(
                 agentMail,
                 moltbook,
                 hereNow,
-                daytona,
+                cloud,
                 github,
                 localCode,
                 operations,
@@ -331,6 +366,17 @@ export async function executeMiraTurn(
                 computerAssistance
                     ? () => {
                           assistanceFinished = true;
+                      }
+                    : undefined,
+                turnWorkspace
+                    ? {
+                          prepare: async (toolSignal) => {
+                              const prepared = await turnWorkspace.prepare(toolSignal);
+                              workspaceRequested = true;
+                              return { ...prepared, requiresNextTurn: !workspaceActive };
+                          },
+                          snapshot: (commit, toolSignal) =>
+                              turnWorkspace.snapshot(commit, toolSignal),
                       }
                     : undefined
             )
@@ -471,8 +517,10 @@ export async function executeMiraTurn(
                     timeoutMs:
                         deadlineAt === null ? null : Math.max(1, deadlineAt - Date.now()),
                     onReviewerStarted: async (childId) => {
-                        if (!chatSearch)
-                            throw new Error("Reviewers require a manual Chat run.");
+                        if (!operatorWork || (!interactiveChat && !workspaceActive))
+                            throw new Error(
+                                "Delegation requires operator chat or an active task workspace."
+                            );
                         const rows = await client<
                             { id: string }[]
                         >`UPDATE mira_conversations SET provider_retired_threads=CASE WHEN provider_retired_threads @> ${JSON.stringify([childId])}::text::jsonb THEN provider_retired_threads ELSE provider_retired_threads || ${JSON.stringify([childId])}::text::jsonb END,provider_purge_retry_at=NULL WHERE id=${run.conversationId} AND owner=${run.owner} AND provider_thread=${threadId} AND EXISTS (SELECT 1 FROM mira_runs WHERE id=${run.id} AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken} AND lease_expires_at>clock_timestamp()) RETURNING id`;
@@ -521,13 +569,21 @@ export async function executeMiraTurn(
                             signal
                         );
                     },
-                    ...(chatSearch
+                    ...(operatorWork
                         ? {
                               onProviderActivity: (turnId, item) =>
                                   recordProviderActivity(client, run, turnId, item),
                           }
                         : {}),
                     onActivity: (next) => {
+                        // Several summary sections can finish between two display updates.
+                        if (
+                            next.thinkingId &&
+                            activity.thinkingId &&
+                            next.thinkingId !== activity.thinkingId
+                        ) {
+                            completedNotes.push(activity);
+                        }
                         const thinking = next.thinking ?? activity.thinking;
                         activity = {
                             ...activity,
@@ -597,6 +653,23 @@ export async function executeMiraTurn(
             if (steeringFailed)
                 throw new Error("Message delivery could not be confirmed.");
             if (
+                turnWorkspace &&
+                workspaceRequested &&
+                !workspaceActive &&
+                result.status === "completed"
+            ) {
+                await runtime.enableWorkspace(
+                    threadId,
+                    turnWorkspace.environment,
+                    signal
+                );
+                workspaceActive = true;
+                nextPrompt =
+                    "Continue the same operator task. Native Codex terminal, Git and file editing are now connected to /workspace/repo on Main. Read its AGENTS.md and inspect the checkout before editing. When delegating, give each native Codex subagent its own files and task in the shared checkout and inspect the combined diff. To publish a verified change, capture it with mira_code_workspace_snapshot, run mira_code_edit and use the existing GitHub workflow.";
+                continuation = true;
+                continue;
+            }
+            if (
                 result.contextMaintenance &&
                 result.status === "completed" &&
                 !assistanceFinished
@@ -626,13 +699,14 @@ export async function executeMiraTurn(
             nextPrompt = reminder;
             continuation = true;
         }
+        await finishWorkspace();
         clearInterval(interval);
         await renewal;
         if (steeringFailed) throw new Error("Message delivery could not be confirmed.");
         clearInterval(flush);
         await update;
         // A short provider reply may finish between flush ticks; persist its last summary too.
-        await saveMiraActivity(client, run, activity);
+        await flushActivity(activity);
         if (assistanceIdle) {
             const [current] = await client<
                 { cancelled: boolean }[]
@@ -650,6 +724,7 @@ export async function executeMiraTurn(
             providerTurn: result.id,
         });
     } catch (error) {
+        await finishWorkspace().catch(() => {});
         clearInterval(flush);
         await update;
         let message =
@@ -684,7 +759,6 @@ export async function executeMiraTurn(
         clearInterval(flush);
         clearInterval(interval);
         await Promise.allSettled([update, renewal]);
-        await runtime?.close();
-        await attachments?.cleanup();
+        await Promise.allSettled([finishWorkspace(), attachments?.cleanup()]);
     }
 }

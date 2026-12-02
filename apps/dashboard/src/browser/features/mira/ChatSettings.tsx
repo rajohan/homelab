@@ -13,7 +13,6 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import type { ChatDisplaySettings } from "./chatDisplay";
-import { CodeTargetSettings } from "./CodeTargetSettings";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
 import type { MiraVoiceConnection } from "./voiceConnection";
@@ -106,13 +105,6 @@ export function ChatSettings({
             {!options.modelOnly && (
                 <>
                     <VoiceSettings voice={options.voice} />
-                    <CodeTargetSettings
-                        value={draft.executionTarget}
-                        disabled={save.isPending}
-                        onChange={(executionTarget) =>
-                            setDraft({ ...draft, executionTarget })
-                        }
-                    />
                     <RecallSettings
                         hideLegend
                         settings={draft}

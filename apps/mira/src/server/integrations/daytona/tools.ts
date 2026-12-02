@@ -1,4 +1,6 @@
 import {
+    miraCloudReasonSchema,
+    type MiraDaytonaContent,
     miraDaytonaContentSchema,
     miraDaytonaFilterSchema,
     miraDaytonaSaveSchema,
@@ -11,8 +13,8 @@ import { MiraFailure } from "../../data/context";
 import { listMiraDaytona, readMiraDaytona, saveMiraDaytona } from "../../data/daytona";
 import type { MiraClaim } from "../../data/queue";
 import { isMiraReportRun } from "../../data/reportAccess";
-import type { MiraToolDefinition } from "../../executor/toolDefinition";
-import type { CodeJobBinding } from "../../sandbox/localBinding";
+import type { MiraToolContext, MiraToolDefinition } from "../../executor/toolDefinition";
+import type { CodeJobBindings } from "../../sandbox/localBinding";
 import {
     daytonaCheckContent,
     daytonaCheckSchema,
@@ -25,16 +27,59 @@ import {
  * Expose recorded code proposals and owned results without granting model execution or spending authority.
  * @param client - Product database.
  * @param run - Current fenced conversation claim.
- * @param configuration - Nonsecret fixed execution mapping.
+ * @param bindings - Nonsecret account mappings for individual code jobs.
  * @returns Receipt-wrapped tools; approval and provider mutation remain human/dispatcher operations.
  */
 export function createDaytonaTools(
     client: SQL,
     run: MiraClaim,
-    configuration?: CodeJobBinding
+    bindings: CodeJobBindings
 ): MiraToolDefinition[] {
     const context = { client, owner: run.owner, actor: "mira" };
-    const target = run.executionTarget ?? "daytona";
+    const hasDaytona = bindings.daytona?.owner === run.owner;
+    const cloud = v.strictObject({ reason: miraCloudReasonSchema });
+    const cloudParameter = {
+        type: "object",
+        additionalProperties: false,
+        required: ["reason"],
+        properties: {
+            reason: {
+                type: "string",
+                minLength: 1,
+                maxLength: 1000,
+                description:
+                    "Explain why this job needs cloud isolation. The operator sees this reason before approval.",
+            },
+        },
+    };
+    const optionalCloud = hasDaytona ? { daytona: cloudParameter } : {};
+    function saveJob(
+        owned: MiraToolContext,
+        id: string,
+        version: number,
+        content: MiraDaytonaContent,
+        daytona?: { reason: string }
+    ) {
+        if (!owned.transaction)
+            throw new MiraFailure(
+                "FORBIDDEN",
+                "Code drafts require the owned tool transaction."
+            );
+        const target = daytona ? "daytona" : "main";
+        return saveMiraDaytona(
+            owned,
+            {
+                id,
+                version,
+                executionTarget: target,
+                conversationId: run.conversationId,
+                taskId: run.taskId,
+                content: daytona ? { ...content, cloudReason: daytona.reason } : content,
+            },
+            bindings[target],
+            owned.receiptId
+        );
+    }
     const inputFile = v.strictObject({
         id: idSchema,
         name: v.pipe(v.string(), v.maxLength(160)),
@@ -126,16 +171,25 @@ export function createDaytonaTools(
             automatic: false,
             transactional: true,
             description:
-                "Run the requested code operation on the selected execution target. Supply a stable UUID and version 0 for a new request. Inputs must already be attached; fixed paths are /tmp/homelab-mira/<id>/inputs/<name> and outputs/<name>. At most four inputs and outputs, each up to 1 MiB. Results are passive text, PDF or images. Do not include host credentials or assume host files are available.",
+                "Request one isolated Daytona cloud command when the task requires it. Give the reason in daytona.reason. Cloud usage may be billed and a proposed job awaits the operator's approval unless they explicitly requested Daytona for this job. Never use it to retry an unavailable Main job. Supply a stable UUID and version 0 for a new request. Inputs must already be attached; fixed paths are /tmp/homelab-mira/<id>/inputs/<name> and outputs/<name>. At most four inputs and outputs, each up to 1 MiB. Results are passive text, PDF or images. Do not include host credentials or assume host files are available.",
             inputSchema: {
                 type: "object",
                 additionalProperties: false,
-                required: ["id", "version", "title", "command", "inputs", "outputs"],
+                required: [
+                    "id",
+                    "version",
+                    "title",
+                    "command",
+                    "inputs",
+                    "outputs",
+                    "daytona",
+                ],
                 properties: {
                     id: { type: "string" },
                     version: { type: "integer", minimum: 0 },
                     title: { type: "string", maxLength: 160 },
                     command: { type: "string", maxLength: 16_384 },
+                    daytona: cloudParameter,
                     inputs: {
                         type: "array",
                         maxItems: 4,
@@ -167,6 +221,7 @@ export function createDaytonaTools(
                         command: miraDaytonaContentSchema.entries.command,
                         inputs: v.pipe(v.array(inputFile), v.maxLength(4)),
                         outputs: miraDaytonaContentSchema.entries.outputs,
+                        daytona: cloud,
                     }),
                     input
                 );
@@ -182,28 +237,21 @@ export function createDaytonaTools(
                         );
                     inputs.push({ ...selected, sha256: file.sha256 });
                 }
-                return saveMiraDaytona(
+                return saveJob(
                     owned,
+                    parsed.id,
+                    parsed.version,
                     {
-                        id: parsed.id,
-                        executionTarget: target,
-                        version: parsed.version,
-                        conversationId: run.conversationId,
-                        taskId: run.taskId ?? null,
-                        content: {
-                            title: parsed.title,
-                            command: parsed.command,
-                            inputs,
-                            outputs: parsed.outputs,
-                        },
+                        title: parsed.title,
+                        command: parsed.command,
+                        inputs,
+                        outputs: parsed.outputs,
                     },
-                    configuration,
-                    owned.receiptId
+                    parsed.daytona
                 );
             },
         },
     ];
-    const draft = tools.find((tool) => tool.name === "mira_code_run")!;
     for (const editing of [false, true]) {
         const fileKey = editing ? "editsId" : "patchId";
         tools.push({
@@ -211,8 +259,8 @@ export function createDaytonaTools(
             automatic: false,
             transactional: true,
             description: editing
-                ? 'Prepare reviewed Homelab file edits and full checks in the qualified version 2 snapshot. First use mira_file_create to attach a JSON plan: {"version":1,"commit":"<40-character public SHA>","files":[{"path":"apps/example.ts","beforeSha256":"<SHA-256 of exact original UTF-8 bytes>","content":"complete replacement text"}]}. At most 20 regular text files, 256 KiB each, one MiB total; use beforeSha256:null only for a new file, content:null to delete. Original fingerprints and base must match exactly; no path traversal, symlinks, binary or unchanged files. The sandbox generates changes.txt and runs all fixed checks. Pass the attached plan ID as editsId. This applies the requested edits and runs the fixed checks. It does not publish, merge or deploy.'
-                : "Prepare the fixed Homelab verification profile for one exact public commit and an optional attached unified patch text file. The qualified snapshot runs the repository-pinned Bun revision, frozen install, formatting, lint, types, migration metadata and builds. Results are recorded in Chat activity. No arbitrary repository, credentials, GitHub writes, approval or spending. Use the selected execution target and read the recorded result. This profile requires the Homelab check snapshot; do not assume an ordinary Bun image contains it.",
+                ? 'Prepare reviewed Homelab file edits and full checks in the qualified version 2 snapshot. First use mira_file_create to attach a JSON plan: {"version":1,"commit":"<40-character public SHA>","files":[{"path":"apps/example.ts","beforeSha256":"<SHA-256 of exact original UTF-8 bytes>","content":"complete replacement text"}]}. For small edits to existing files up to 16 MiB, replace content with splices:[{start,deleteCount,insert}]. Offsets are zero-based UTF-16 positions in the exact original, sorted and non-overlapping. Read large sources using mira_github_file with offset:0 and nextOffset. At most 20 files, 256 KiB per full replacement, one MiB per plan and generated diff. Use beforeSha256:null only for a new file, content:null to delete. Original fingerprints and base must match exactly; no path traversal, symlinks, binary or unchanged files. The sandbox generates changes.txt and runs all fixed checks. Pass the attached plan ID as editsId. This applies the requested edits and runs the fixed checks. It does not publish, merge or deploy.'
+                : "Prepare the fixed Homelab verification profile for one exact public commit and an optional attached unified patch text file. The qualified snapshot runs the repository-pinned Bun revision, frozen install, formatting, lint, types, migration metadata and builds. Results are recorded in Chat activity. Read the recorded result. This profile uses the chosen public commit and cannot publish to GitHub. This profile requires the Homelab check snapshot; do not assume an ordinary Bun image contains it.",
             inputSchema: {
                 type: "object",
                 additionalProperties: false,
@@ -222,6 +270,7 @@ export function createDaytonaTools(
                     version: { type: "integer", minimum: 0 },
                     commit: { type: "string", pattern: "^[a-f0-9]{40}$" },
                     [fileKey]: { type: editing ? "string" : ["string", "null"] },
+                    ...optionalCloud,
                 },
             },
             action: async (input, signal, owned) => {
@@ -235,6 +284,7 @@ export function createDaytonaTools(
                     id: idSchema,
                     version: miraDaytonaSaveSchema.entries.version,
                     commit: daytonaCheckSchema.entries.commit,
+                    daytona: v.optional(cloud),
                 };
                 const parsed = v.parse(
                     editing
@@ -272,16 +322,7 @@ export function createDaytonaTools(
                           },
                           patch
                       );
-                return draft.action(
-                    {
-                        id: parsed.id,
-                        version: parsed.version,
-                        ...content,
-                        inputs: content.inputs.map(({ id, name }) => ({ id, name })),
-                    },
-                    signal,
-                    owned
-                );
+                return saveJob(owned, parsed.id, parsed.version, content, parsed.daytona);
             },
         });
     }
@@ -299,6 +340,7 @@ export function createDaytonaTools(
                 id: { type: "string" },
                 version: { type: "integer", minimum: 0 },
                 commit: { type: "string", pattern: "^[a-f0-9]{40}$" },
+                ...optionalCloud,
                 paths: {
                     type: "array",
                     maxItems: 20,
@@ -312,6 +354,7 @@ export function createDaytonaTools(
                 v.strictObject({
                     ...daytonaSourceSchema.entries,
                     version: miraDaytonaSaveSchema.entries.version,
+                    daytona: v.optional(cloud),
                 }),
                 input
             );
@@ -320,17 +363,17 @@ export function createDaytonaTools(
                 commit: parsed.commit,
                 paths: parsed.paths,
             });
-            return draft.action(
-                { id: parsed.id, version: parsed.version, ...content },
-                signal,
-                owned
-            );
+            return saveJob(owned, parsed.id, parsed.version, content, parsed.daytona);
         },
     });
-    const supported =
-        target === "main" ? tools.filter((tool) => tool.name !== "mira_code_run") : tools;
-    return supported.map((tool) => ({
-        ...tool,
-        description: `This run's code execution target is ${target === "main" ? "Main (local isolated container)" : "Daytona (cloud sandbox)"}. It cannot be changed by a tool or fall back to another target. ${target === "main" ? "Only the fixed Homelab source/check/edit profile is supported; no arbitrary commands. " : ""}${tool.description}`,
-    }));
+    const supported = hasDaytona
+        ? tools
+        : tools.filter((tool) => tool.name !== "mira_code_run");
+    return supported.map((tool) => {
+        if (tool.name === "mira_code_run" || tool.automatic) return tool;
+        const location = hasDaytona
+            ? "Use the isolated local profile on Main for ordinary jobs. Only provide daytona.reason when the task genuinely requires cloud isolation or the operator requested Daytona. Cloud jobs may incur charges and require operator approval unless explicitly requested. Never switch targets to retry a Main failure."
+            : "Use the isolated local profile on Main.";
+        return { ...tool, description: `${location} ${tool.description}` };
+    });
 }

@@ -85,13 +85,13 @@ export function ChatWelcome({
     return (
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
             <ChatHeader title="New chat" historyControl={historyControl}>
+                {connectionControl}
                 <IconButton
                     icon={PanelsTopLeft}
                     label="Show browser tabs"
                     busy={open.isPending}
                     onClick={() => open.mutate(undefined)}
                 />
-                {connectionControl}
                 <IconButton
                     icon={Brain}
                     label="Memory"

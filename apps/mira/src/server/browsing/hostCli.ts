@@ -16,7 +16,7 @@ import { runMiraLocalCodeHost } from "../sandbox/localService";
  * @returns Completion after owned sessions stop; only content-free failures reach stderr.
  */
 export async function main(): Promise<void> {
-    const { file, databaseUrl, port, filesDirectory, localCode } =
+    const { file, databaseUrl, port, filesDirectory, localCode, nativeWorkspace } =
         browserHostEnvironment();
     const configuration = v.parse(
         browserHostConfigurationSchema,
@@ -120,6 +120,7 @@ export async function main(): Promise<void> {
                                       runMiraLocalCodeHost({
                                           client,
                                           binding: localCode,
+                                          nativeWorkspace,
                                           socketPath: configuration.socketPath,
                                           filesDirectory,
                                           signal: controller.signal,

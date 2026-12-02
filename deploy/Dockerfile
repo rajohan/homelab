@@ -14,6 +14,7 @@ RUN mkdir /output && if [ "$APP" = auth ]; then cp -a apps/auth/dist/. /output/;
 RUN mkdir -p /browser /tools && if [ "$APP" = homelab ]; then \
     bun --no-env-file scripts/buildBrowser.ts /browser && \
     bun build --target=bun apps/mira/src/server/sandbox/harness.ts --outfile=/tools/daytona-check.js && \
+    bun build --target=bun apps/mira/src/server/sandbox/workspaceSnapshot.ts --outfile=/tools/workspace-snapshot.js && \
     bun build --target=bun apps/mira/src/server/sandbox/localHarness.ts --outfile=/tools/local-check.js && \
     bun --no-env-file -e 'import {daytonaCheckProfile} from "./apps/mira/src/server/sandbox/profile.ts"; await Bun.write("/tools/profile.json", JSON.stringify(daytonaCheckProfile));'; fi
 
@@ -30,6 +31,7 @@ ENV NODE_ENV=production HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v2
 COPY --from=build --chown=bun:bun /output/ ./
 COPY --from=build /browser/ /opt/mira-browser/
 COPY --from=build /tools/ /opt/homelab/
+COPY deploy/workspace/checkpoint.py /opt/homelab/workspace-checkpoint.py
 COPY deploy/browser/start.sh deploy/browser/resize.sh deploy/browser/vnc.py deploy/browser/capture.py deploy/browser/proxy-policy.json /opt/mira-browser/
 COPY deploy/browser/worker.sh /usr/local/bin/mira-browser
 COPY deploy/start.sh /usr/local/bin/homelab
@@ -38,6 +40,7 @@ RUN chmod 0755 /usr/local/bin/mira-browser /usr/local/bin/homelab && \
     mkdir -p /var/lib/mira/codex /var/lib/mira/files /var/empty/mira /var/lib/mira-browser-profile /tmp/homelab-mira && \
     chown -R bun:bun /var/lib/mira /var/empty/mira /var/lib/mira-browser-profile /tmp/homelab-mira && \
     chmod 700 /var/lib/mira/codex /var/lib/mira/files /var/empty/mira /var/lib/mira-browser-profile
+RUN install -d -o bun -g bun -m 0700 /run/mira-workspace /var/lib/mira/workspaces
 USER bun
 ENTRYPOINT ["/usr/local/bin/homelab"]
 CMD ["bun", "--no-env-file", "index.js"]

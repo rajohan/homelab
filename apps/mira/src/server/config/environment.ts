@@ -124,6 +124,9 @@ export function browserHostEnvironment(
         port,
         filesDirectory,
         localCode: localCodeEnvironment(environment),
+        nativeWorkspace:
+            environment.HOMELAB_MIRA_WORKSPACE_SOCKET ===
+            "/run/mira-workspace/broker.sock",
     };
 }
 

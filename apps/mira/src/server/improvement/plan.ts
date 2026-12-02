@@ -23,7 +23,9 @@ export function parseImprovement(input: unknown) {
     const plan = parseSandboxEditPlan(Buffer.from(text), parsed.commit);
     if (plan.files.length > miraImprovementPolicy.maximumFiles)
         throw new Error("Choose at most ten repository files.");
-    for (const file of plan.files) {
+    const files = plan.files.map((file) => {
+        if (!("content" in file))
+            throw new Error("Automatic improvements require complete file replacements.");
         if (file.beforeSha256 === null && file.content === null)
             throw new Error("A missing file cannot be deleted.");
         if (
@@ -31,6 +33,7 @@ export function parseImprovement(input: unknown) {
             Buffer.byteLength(file.content) > miraImprovementPolicy.maximumFileBytes
         )
             throw new Error("Each replacement must fit within 64 KiB.");
-    }
-    return { ...parsed, plan, text: JSON.stringify(plan) };
+        return file;
+    });
+    return { ...parsed, plan: { ...plan, files }, text: JSON.stringify(plan) };
 }

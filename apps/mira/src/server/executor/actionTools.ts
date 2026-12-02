@@ -17,7 +17,7 @@ import type { AgentMailBinding } from "../integrations/agentmail/configuration";
 import type { GitHubBinding } from "../integrations/github/configuration";
 import type { HereNowBinding } from "../integrations/herenow/configuration";
 import type { MoltbookBinding } from "../integrations/moltbook/configuration";
-import type { CodeJobBinding } from "../sandbox/localBinding";
+import type { CodeJobBindings } from "../sandbox/localBinding";
 import type { MiraToolDefinition } from "./toolDefinition";
 
 const executeSchema = v.strictObject({
@@ -39,7 +39,7 @@ function createActionExecutor(
         publication?: HereNowBinding | undefined;
         social?: MoltbookBinding | undefined;
         code?: GitHubBinding | undefined;
-        job?: CodeJobBinding | undefined;
+        jobs: CodeJobBindings;
         directory?: string | undefined;
     }
 ): MiraToolDefinition["action"] {
@@ -124,6 +124,22 @@ function createActionExecutor(
             case "job": {
                 const draft = await readMiraDaytona(query, context.owner, id);
                 validate(draft);
+                if (draft.executionTarget === "daytona") {
+                    // Consume explicit operator intent and queue the job in the same transaction.
+                    const [authorized] = await query<{ id: string }[]>`
+                        UPDATE mira_runs SET daytona_requested=false
+                        WHERE id=${run.id} AND owner=${context.owner} AND daytona_requested
+                            AND state='running' AND NOT cancel_requested AND lease_token=${run.leaseToken}
+                        RETURNING id`;
+                    if (!authorized)
+                        return {
+                            ...draft,
+                            state: "awaiting_approval",
+                            approvalRequired: true,
+                            message:
+                                "Review this Daytona job in the chat to approve cloud usage.",
+                        };
+                }
                 return approveMiraDaytona(
                     context,
                     {
@@ -131,7 +147,7 @@ function createActionExecutor(
                         reviewedContent: draft.content,
                         executionTarget: draft.executionTarget,
                     },
-                    bindings.job
+                    bindings.jobs[draft.executionTarget]
                 );
             }
         }
@@ -170,7 +186,7 @@ export function directMiraActionTools(
             ...definition,
             transactional: false,
             commitsIndependently: true,
-            description: `${definition.description} This directly queues the action explicitly requested by the operator. Do not use sending or publishing tools for a draft-only request. Queued means accepted, not completed. Inspect the normal result tool; never repeat an uncertain action.`,
+            description: `${definition.description} ${kind === "job" ? "If the job awaits approval, direct the operator to its existing request in Chat." : "This directly queues the action explicitly requested by the operator. Do not use sending or publishing tools for a draft-only request."} Inspect the recorded result after a queued action. Never repeat an uncertain action.`,
             action: async (input, signal, context) => {
                 const saved = await context.client.begin(async (query) => {
                     await query`SELECT pg_advisory_xact_lock(hashtextextended(${`mira:controls:${context.owner}`},0))`;

@@ -8,9 +8,11 @@ import { Badge } from "@homelab/ui";
 export function UpdateStatus({
     item,
     stale,
+    manualReview,
 }: {
     readonly item: UpdateItem;
     readonly stale: boolean;
+    readonly manualReview?: boolean;
 }) {
     if (stale) return <Badge tone="warning">Stale check</Badge>;
     if (item.held)
@@ -22,7 +24,10 @@ export function UpdateStatus({
     if (item.status === "available")
         return (
             <Badge tone={item.security ? "danger" : "warning"}>
-                {item.security ? "Security update" : "Update available"}
+                {item.security && "Security update"}
+                {item.security && manualReview && " · "}
+                {manualReview && "Manual review required"}
+                {!item.security && !manualReview && "Update available"}
             </Badge>
         );
     return (

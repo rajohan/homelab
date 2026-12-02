@@ -35,20 +35,16 @@ internal sealed class DesktopUpdateArtifact : IDisposable
         }
         return line.ToString();
     }
-    internal static DesktopUpdateArtifact Receive(Stream input, string parent)
+    internal static DesktopUpdateArtifact Receive(Stream input, string parent, string offeredVersion)
     {
         string header = ReadHeader(input);
         // The receipt follows the completed network download. Its remaining lifetime starts here.
         var clock = Stopwatch.StartNew();
-        if (header == "{\"status\":\"current\"}") {
-            if (input.ReadByte() != -1) throw new InvalidDataException();
-            return null;
-        }
         var data = ConsentProtocol.Object(header);
         ConsentProtocol.Keys(data, "repository", "version", "revision", "size", "sha256", "validForMs");
         string version = ConsentProtocol.Text(data, "version", 14);
         string hash = ConsentProtocol.Text(data, "sha256", 64);
-        if (!Regex.IsMatch(version, @"\A\d{1,4}\.\d{1,4}\.\d{1,4}\z") || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z") ||
+        if (version != offeredVersion || !Regex.IsMatch(hash, @"\A[a-f0-9]{64}\z") ||
             !Regex.IsMatch(ConsentProtocol.Text(data, "repository", 201), @"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\z") ||
             !Regex.IsMatch(ConsentProtocol.Text(data, "revision", 40), @"\A[a-f0-9]{40}\z")) throw new InvalidDataException();
         int size = Number(data, "size", 512 * 1024 * 1024), validity = Number(data, "validForMs", 300000);

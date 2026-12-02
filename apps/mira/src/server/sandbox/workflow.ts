@@ -183,6 +183,7 @@ export async function executeDaytonaChecks(
                 await readSandboxSources(repo, input.commit, input.paths, signal)
             );
         } else {
+            let compact = false;
             if (inputHash) {
                 const inputs = path.join(attempt, "inputs");
                 if ((await realpath(inputs)) !== inputs)
@@ -191,32 +192,47 @@ export async function executeDaytonaChecks(
                     path.join(inputs, editHash ? "edits.json" : "changes.txt"),
                     inputHash
                 );
-                await writeSandboxArtifact(
-                    work,
-                    "selected-patch.txt",
-                    editHash
-                        ? await buildSandboxEdits(repo, input.commit, bytes, signal)
-                        : new TextDecoder("utf-8", {
+                const selected = editHash
+                    ? await buildSandboxEdits(
+                          repo,
+                          input.commit,
+                          bytes,
+                          signal,
+                          env,
+                          execute
+                      )
+                    : {
+                          compact: false,
+                          patch: new TextDecoder("utf-8", {
                               fatal: true,
                               ignoreBOM: true,
-                          }).decode(bytes)
-                );
+                          }).decode(bytes),
+                      };
+                compact = selected.compact;
+                await writeSandboxArtifact(work, "selected-patch.txt", selected.patch);
+                const apply = [
+                    "apply",
+                    "--index",
+                    ...(compact ? ["--unidiff-zero"] : []),
+                ];
                 await command(
                     "Validate selected patch",
-                    git(
-                        "apply",
-                        "--check",
-                        "--index",
-                        path.join(work, "selected-patch.txt")
-                    )
+                    git(...apply, "--check", path.join(work, "selected-patch.txt"))
                 );
                 await command(
                     "Apply selected patch",
-                    git("apply", "--index", path.join(work, "selected-patch.txt"))
+                    git(...apply, path.join(work, "selected-patch.txt"))
                 );
             }
             const diff = await execute(
-                git("diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv"),
+                git(
+                    "diff",
+                    "--cached",
+                    "--binary",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    ...(compact ? ["--unified=0"] : [])
+                ),
                 { cwd: repo, env, signal, timeoutMs: 30_000, maxBytes: 1_048_576 }
             );
             if (diff.exitCode !== 0 || diff.timedOut || diff.truncated)

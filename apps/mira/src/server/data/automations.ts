@@ -86,7 +86,7 @@ export async function listMiraSwitches(context: MiraContext): Promise<MiraSwitch
 export async function listMiraAutomations(context: MiraContext, before?: string) {
     const rows = await context.client<
         MiraAutomation[]
-    >`SELECT id, title, prompt, kind, delivery, schedule, settings, budget_seconds AS "budgetSeconds", version, next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner = ${context.owner} AND deleted_at IS NULL AND (${before ?? null}::uuid IS NULL OR id < ${before ?? null}::uuid) ORDER BY id DESC LIMIT 30`;
+    >`SELECT id, title, prompt, kind, delivery, schedule, settings-'executionTarget' AS settings, budget_seconds AS "budgetSeconds", version, next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner = ${context.owner} AND deleted_at IS NULL AND (${before ?? null}::uuid IS NULL OR id < ${before ?? null}::uuid) ORDER BY id DESC LIMIT 30`;
     return { rows, nextCursor: rows.length === 30 ? rows.at(-1)!.id : null };
 }
 

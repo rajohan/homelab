@@ -26,15 +26,14 @@ internal sealed class DesktopUpdateSession : IDisposable
         package = directory; origin = DesktopSettings.Origin(server); staging = temporaryParent;
     }
     internal void Stop() { stop.Set(); }
-    internal Task<DesktopUpdateResult> Run(bool checkOnly = false)
+    internal Task<DesktopUpdateResult> Run(bool checkOnly = false, Action<string> onDownload = null)
     {
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException();
-        return Task.Run(delegate { return Execute(checkOnly); });
+        return Task.Run(delegate { return Execute(checkOnly, onDownload); });
     }
     private static string ReadVersion(Stream input)
     {
         string header = DesktopUpdateArtifact.ReadHeader(input);
-        if (input.ReadByte() != -1) throw new InvalidDataException();
         if (header == "{\"status\":\"current\"}") return null;
         var data = ConsentProtocol.Object(header);
         ConsentProtocol.Keys(data, "version");
@@ -42,7 +41,7 @@ internal sealed class DesktopUpdateSession : IDisposable
         if (!Regex.IsMatch(version, @"\A[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z")) throw new InvalidDataException();
         return version;
     }
-    private DesktopUpdateResult Execute(bool checkOnly)
+    private DesktopUpdateResult Execute(bool checkOnly, Action<string> onDownload)
     {
         WorkerJob child = null;
         Thread output = null, error = null;
@@ -62,11 +61,16 @@ internal sealed class DesktopUpdateSession : IDisposable
             Stream stdout = child.Output, stderr = child.Error;
             output = new Thread(delegate() {
                 try {
-                    if (checkOnly) { availableVersion = ReadVersion(stdout); return; }
-                    var received = DesktopUpdateArtifact.Receive(stdout, staging);
+                    availableVersion = ReadVersion(stdout);
+                    if (checkOnly || availableVersion == null) {
+                        if (stdout.ReadByte() != -1) throw new InvalidDataException();
+                        return;
+                    }
+                    if (onDownload != null) onDownload(availableVersion);
+                    var received = DesktopUpdateArtifact.Receive(stdout, staging, availableVersion);
                     lock (receipt) {
                         if (accepting) offered = received;
-                        else if (received != null) received.Dispose();
+                        else received.Dispose();
                     }
                 }
                 catch { Interlocked.Exchange(ref failed, 1); }

@@ -18,9 +18,20 @@ services:
         environment:
             HOMELAB_MIRA_LOCAL_CODE: ""
             HOMELAB_MIRA_LOCAL_CODE_FILE: /etc/homelab-mira/code.json
-        volumes: [*local-code]
+            HOMELAB_MIRA_WORKSPACE_SOCKET: /run/mira-workspace/broker.sock
+        volumes:
+            - *local-code
+            - mira-workspace-socket:/run/mira-workspace:ro
     mira-browser-host:
         environment:
             HOMELAB_MIRA_LOCAL_CODE: ""
             HOMELAB_MIRA_LOCAL_CODE_FILE: /etc/homelab-mira/code.json
-        volumes: [*local-code]
+            HOMELAB_MIRA_WORKSPACE_SOCKET: /run/mira-workspace/broker.sock
+        volumes:
+            - *local-code
+            - mira-workspace-socket:/run/mira-workspace
+            - mira-workspace-checkpoints:/var/lib/mira/workspaces
+
+volumes:
+    mira-workspace-socket:
+    mira-workspace-checkpoints:

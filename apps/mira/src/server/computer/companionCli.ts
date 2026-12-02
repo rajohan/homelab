@@ -158,6 +158,7 @@ export async function main(args: string[] = process.argv.slice(2)): Promise<void
                         installedVersion: version,
                         getUpdate,
                         signal: stopped.signal,
+                        onDownload: (version) => print(JSON.stringify({ version })),
                     },
                     (file, update, signal) =>
                         writeComputerUpdate(file, update, process.stdout, signal)

@@ -3,7 +3,7 @@ import type { SQL } from "bun";
 import * as v from "valibot";
 
 import { enqueueJob, lockQueue } from "../../jobs/queue";
-import type { JobHandler } from "../../jobs/types";
+import { type JobHandler, manualApprovalMessage } from "../../jobs/types";
 import { OperationFailure } from "../../operations/errors";
 import type { ApplicationTarget } from "../applications/configuration";
 import { applyUpdate, updateTimeoutMs } from "./apply";
@@ -77,7 +77,8 @@ export function updateActionJobs(
             await refresh.execute({ source, purpose: "prepare" }, context);
             const [prior] = await client<{ target: string; version: number }[]>`
                 SELECT payload->>'target' AS target, (payload->>'policyVersion')::int AS version
-                FROM job_runs WHERE id=${parent} AND state='succeeded' AND NOT cancel_requested
+                FROM job_runs WHERE id=${parent} AND NOT cancel_requested
+                AND (state='succeeded' OR (state='cancelled' AND message=${manualApprovalMessage}))
                 AND requested_by='system:automatic-updates' AND payload->>'automatic'='true'
                 AND action='updates.install.' || (payload->>'target')`;
             const target = targets.find(

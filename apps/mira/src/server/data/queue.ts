@@ -49,7 +49,6 @@ export interface MiraClaim {
     /** Zero means direct Chat runs until completion or explicit cancellation. */
     budgetSeconds: number;
     manual: boolean;
-    executionTarget?: "main" | "daytona";
     deadlineAt?: number | null;
     taskAssessment?: boolean;
     taskResumed?: boolean;
@@ -121,7 +120,7 @@ export async function claimMiraRun(
         for (let skipped = 0; skipped < 20; skipped++) {
             const [run] = await query<
                 Omit<MiraClaim, "leaseToken">[]
-            >`SELECT id,owner,conversation_id AS "conversationId", user_message_id AS "userMessageId", assistant_message_id AS "assistantMessageId", automation_id AS "automationId", automation_kind AS "automationKind", task_id AS "taskId", budget_seconds AS "budgetSeconds", manual, coalesce(settings->>'executionTarget','daytona') AS "executionTarget", task_resumed AS "taskResumed",
+            >`SELECT id,owner,conversation_id AS "conversationId", user_message_id AS "userMessageId", assistant_message_id AS "assistantMessageId", automation_id AS "automationId", automation_kind AS "automationKind", task_id AS "taskId", budget_seconds AS "budgetSeconds", manual, task_resumed AS "taskResumed",
                 (SELECT id FROM mira_calendar_events e WHERE e.mira_reminder_run_id=mira_runs.id AND e.owner=mira_runs.owner) AS "calendarEventId"
                 FROM mira_runs WHERE state = 'queued' AND NOT cancel_requested AND (${includeManual} OR NOT manual OR task_resumed) AND (${lane === "general"} OR (manual AND NOT task_resumed))
                 AND ((manual AND NOT task_resumed) OR NOT EXISTS (SELECT 1 FROM mira_switches WHERE owner=mira_runs.owner AND key='autonomy' AND NOT enabled))
@@ -163,12 +162,22 @@ export async function claimMiraRun(
                     WHERE t.id=${run.taskId} AND t.owner=${run.owner} AND t.deleted_at IS NULL
                         AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
                         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
-                        AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at))) FOR SHARE OF t`;
+                        AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at))) FOR UPDATE OF t`;
                 if (!task) {
                     await query`UPDATE mira_runs SET state='interrupted',cancel_requested=true,message='Task work was paused or stopped before execution.',finished_at=now() WHERE id=${run.id}`;
                     await query`UPDATE mira_messages SET state='interrupted' WHERE id=${run.assistantMessageId}`;
                     continue;
                 }
+                const started = await query<{ id: string }[]>`
+                    UPDATE mira_tasks SET status='in_progress',version=version+1,updated_at=clock_timestamp()
+                    WHERE id=${run.taskId} AND owner=${run.owner} AND status='todo' RETURNING id`;
+                if (started.length > 0)
+                    await auditMira(
+                        query,
+                        { owner: run.owner, actor: `mira:${run.id}` },
+                        "task.started",
+                        run.taskId
+                    );
                 await query`UPDATE mira_runs SET task_change_id=${await latestTaskEdit(query, run.owner, run.taskId)} WHERE id=${run.id}`;
             }
             if (run.taskId && !run.manual) {

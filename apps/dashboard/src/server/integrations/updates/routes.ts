@@ -13,6 +13,7 @@ import * as v from "valibot";
 import { runOperation, trpc } from "../../api/trpc";
 import { requireCapability } from "../../automation/authentication";
 import { enqueueJob, lockQueue } from "../../jobs/queue";
+import { manualApprovalMessage } from "../../jobs/types";
 import { authorizedOperations } from "../../operations/authorization";
 import type { OperationsContext } from "../../operations/context";
 import { OperationFailure } from "../../operations/errors";
@@ -27,7 +28,7 @@ import {
     writeUpdatePolicyGroup,
 } from "./policies";
 import { recordRestartObservation } from "./restartObservation";
-import { matchesUpdateTarget, updateControl } from "./selection";
+import { automaticUpdateKeys, matchesUpdateTarget, updateControl } from "./selection";
 
 async function verifyOperator(context: OperationsContext, capability: Capability) {
     const { principal } = authorizedOperations(context, capability);
@@ -315,21 +316,39 @@ export const updatesRouter = trpc.router({
                 matches
                     .toSorted((left, right) => (left.id < right.id ? -1 : 1))
                     .slice(0, input.limit);
+            const reviewKeys = new Map<string, string>();
+            const rows = items.map((item) => {
+                const targets = (operations.updateTargets ?? []).filter(
+                    (target) =>
+                        target.source === input.source &&
+                        matchesUpdateTarget(target, item)
+                );
+                if (
+                    item.status === "available" &&
+                    targets.length === 1 &&
+                    targets[0]?.driver.kind === "apt"
+                )
+                    reviewKeys.set(item.id, automaticUpdateKeys(targets[0], item).key);
+                return {
+                    ...item,
+                    control:
+                        report && targets.length === 1 && targets[0]
+                            ? updateControl(targets[0], report, item)
+                            : null,
+                };
+            });
+            const reviewJobs =
+                reviewKeys.size > 0
+                    ? await operations.client<{ key: string }[]>`
+                SELECT idempotency_key AS key FROM job_runs WHERE state='cancelled'
+                AND message=${manualApprovalMessage} AND idempotency_key=ANY(${operations.client.array([...reviewKeys.values()], "TEXT")})`
+                    : [];
+            const needsReview = new Set(reviewJobs.map((run) => run.key));
             return {
-                items: items.map((item) => {
-                    const targets = (operations.updateTargets ?? []).filter(
-                        (target) =>
-                            target.source === input.source &&
-                            matchesUpdateTarget(target, item)
-                    );
-                    return {
-                        ...item,
-                        control:
-                            report && targets.length === 1 && targets[0]
-                                ? updateControl(targets[0], report, item)
-                                : null,
-                    };
-                }),
+                items: rows.map((item) => ({
+                    ...item,
+                    manualReview: needsReview.has(reviewKeys.get(item.id) ?? ""),
+                })),
                 stale,
                 nextSortCursor: sorted?.nextSortCursor ?? null,
                 nextCursor:

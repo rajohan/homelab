@@ -184,7 +184,13 @@ export const miraChatSettingsSchema = v.strictObject({
     serviceTier: v.nullable(modelIdentifier),
     useMemory: v.optional(v.boolean()),
     useHistory: v.optional(v.boolean()),
-    executionTarget: v.optional(miraCodeTargetSchema),
+    // Accept older clients' saved preferences while keeping new turns local by default.
+    executionTarget: v.optional(
+        v.pipe(
+            miraCodeTargetSchema,
+            v.transform(() => miraDefaultCodeTarget)
+        )
+    ),
 });
 export const miraDefaultChatSettings = {
     model: null,
@@ -279,7 +285,7 @@ export interface MiraActivity {
     tool: string | null;
     /** Provider-supplied display summary; never raw hidden reasoning. */
     thinking?: string;
-    /** Stable provider turn and Unicode offset of its bounded visible tail. */
+    /** Stable provider summary section and Unicode offset of its bounded visible tail. */
     thinkingId?: string;
     thinkingOffset?: number;
 }

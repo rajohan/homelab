@@ -1,6 +1,12 @@
 import type { Capability, ResourceClass } from "@homelab/contracts/operations";
 import type { TransactionSQL } from "bun";
 
+export const manualApprovalMessage =
+    "Manual approval required. The automatic installation was cancelled before making changes.";
+
+/** A code-owned preflight decision. Handlers may only raise this before dispatching a change. */
+export class JobNeedsManualReview extends Error {}
+
 export interface JobDefinition {
     readonly admission?: "integration";
     readonly key: string;

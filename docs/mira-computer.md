@@ -597,8 +597,9 @@ ends local computer access, waits for the companion and its controllers to exit,
 then installs the verified release. Stopping the connection, closing Homelab or
 locking the PC during download cancels the update.
 
-The companion transfers a bounded metadata line and exact installer bytes over
-its private launcher pipe, never a credential, URL or local path. The launcher
+The companion reports the verified version as soon as the download begins. When the
+download finishes it transfers a separate bounded metadata line and the exact installer
+bytes over its private launcher pipe, never a credential, URL or local path. The launcher
 verifies its own copy and keeps a native read handle that denies modification
 and deletion. It requires clean download-process exit and unexpired evidence
 before releasing its installation lease. Other running Mira command-line clients

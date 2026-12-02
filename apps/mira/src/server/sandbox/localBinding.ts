@@ -30,6 +30,10 @@ export const localCodeBindingSchema = v.pipe(
 );
 export type LocalCodeBinding = v.InferOutput<typeof localCodeBindingSchema>;
 export type CodeJobBinding = DaytonaBinding | LocalCodeBinding;
+export type CodeJobBindings = {
+    main?: LocalCodeBinding | undefined;
+    daytona?: DaytonaBinding | undefined;
+};
 
 /**
  * Read the same nonsecret local target in the dashboard, executor and trusted host.

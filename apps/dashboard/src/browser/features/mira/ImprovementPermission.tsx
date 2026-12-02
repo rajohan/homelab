@@ -1,4 +1,4 @@
-import { type MiraAutomation, miraDefaultCodeTarget } from "@homelab/contracts/mira";
+import type { MiraAutomation } from "@homelab/contracts/mira";
 import { miraImprovementPolicy } from "@homelab/contracts/miraImprovement";
 import {
     ActionGroup,
@@ -28,9 +28,6 @@ export function ImprovementPermission({
     readonly automation: MiraAutomation;
     readonly onClose: () => void;
 }) {
-    const main =
-        (automation.settings?.executionTarget ?? miraDefaultCodeTarget) === "main";
-    const target = main ? "Main" : "Daytona";
     const [reason, setReason] = useState("");
     const query = useQuery({
         queryKey: ["operations", "mira", "improvement-grant", automation.id],
@@ -91,14 +88,13 @@ export function ImprovementPermission({
                             total.
                         </li>
                         <li>
-                            One fixed {target} check per run, up to ten minutes. At most
-                            two attempts per rolling 24 hours and one workflow at a time.
+                            One fixed Main check per run, up to ten minutes. At most two
+                            attempts per rolling 24 hours and one workflow at a time.
                         </li>
                         <li>
-                            {main
-                                ? "Uses an isolated container on Main with 4 CPU and 8 GiB RAM, without access to production files or credentials."
-                                : "Uses your qualified Daytona account and its credits or billing."}{" "}
-                            No automatic retry of a failed check or uncertain provider
+                            Uses an isolated container on Main with 4 CPU and 8 GiB RAM,
+                            without access to production files or credentials. No
+                            automatic retry of a failed check or uncertain provider
                             action.
                         </li>
                         <li>
@@ -109,15 +105,14 @@ export function ImprovementPermission({
                     </ul>
                 </Fieldset>
                 <p className="text-sm leading-6 text-primary-400">
-                    Pausing this automation, automatic work, {target} or GitHub stops
-                    further steps. Sandbox cleanup continues. Editing the automation or
-                    changing its execution target or configuration requires renewed
-                    permission.
+                    Pausing this automation, automatic work, Main code execution or GitHub
+                    stops further steps. Sandbox cleanup continues. Changes to the
+                    automation or its integration settings require renewed permission.
                 </p>
                 {query.isPending && <LoadingState label="Loading coding permission…" />}
                 {grant && !grant.available && (
                     <p className="text-sm text-primary-300">
-                        Qualified {target} and GitHub integrations must be enabled before
+                        Qualified Main and GitHub integrations must be enabled before
                         allowing code changes.
                     </p>
                 )}
