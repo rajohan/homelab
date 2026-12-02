@@ -3,8 +3,8 @@ import type {
     miraBrowserHumanCommandSchema,
     MiraBrowserPreview,
 } from "@homelab/contracts/miraBrowser";
-import { Button, FormField, Modal, Select } from "@homelab/ui";
-import { Download, RefreshCw, Upload } from "lucide-react";
+import { FormField, Modal, RefreshButton, Select } from "@homelab/ui";
+import { Download, Upload } from "lucide-react";
 import { useState } from "react";
 import type * as v from "valibot";
 
@@ -30,6 +30,7 @@ export function BrowserFileDialog({
     preview,
     now,
     disabled,
+    refreshing,
     onCommand,
     onClose,
 }: {
@@ -40,6 +41,7 @@ export function BrowserFileDialog({
     readonly preview: MiraBrowserPreview | null;
     readonly now: number;
     readonly disabled: boolean;
+    readonly refreshing: boolean;
     readonly onCommand: BrowserFileCommand;
     readonly onClose: () => void;
 }) {
@@ -145,15 +147,14 @@ export function BrowserFileDialog({
                                         ? "Refresh the page controls to select a current target."
                                         : emptyTargets}
                                 </p>
-                                <Button
-                                    variant="secondary"
+                                <RefreshButton
+                                    pending={refreshing}
                                     size="sm"
                                     disabled={disabled}
                                     onClick={refresh}
                                 >
-                                    <RefreshCw size={14} aria-hidden="true" />
                                     Refresh page controls
-                                </Button>
+                                </RefreshButton>
                             </div>
                         )}
                     </>

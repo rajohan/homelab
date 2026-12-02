@@ -8,6 +8,7 @@ import {
     ErrorNotice,
     LoadingState,
     Modal,
+    RefreshButton,
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +17,6 @@ import {
     Download,
     ExternalLink,
     GitPullRequest,
-    RefreshCw,
 } from "lucide-react";
 
 import { api } from "../../api/client";
@@ -141,16 +141,15 @@ export function CodeReview({
                         Edit plan
                     </a>
                     {["published", "needs_attention"].includes(draft.state) && (
-                        <Button
-                            variant="secondary"
-                            busy={inspect.isPending || draft.inspectionRequested}
+                        <RefreshButton
+                            pendingLabel="Inspecting"
+                            pending={inspect.isPending || draft.inspectionRequested}
                             onClick={() =>
                                 void inspect.mutateAsync(undefined).catch(() => {})
                             }
                         >
-                            <RefreshCw size={16} />
                             Inspect GitHub
-                        </Button>
+                        </RefreshButton>
                     )}
                     {number && (
                         <a

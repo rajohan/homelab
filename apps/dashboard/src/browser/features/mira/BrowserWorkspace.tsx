@@ -553,6 +553,7 @@ export function BrowserWorkspace({
                         request={fileRequest ?? null}
                         preview={preview ?? null}
                         now={now}
+                        refreshing={command.pendingMethod === "observe"}
                         disabled={Boolean(busy)}
                         onCommand={send}
                         onClose={() => {

@@ -6,6 +6,7 @@ import {
     FormField,
     Input,
     LoadingState,
+    RefreshButton,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
@@ -88,12 +89,14 @@ export function BrowserDownloadControls({
                         Close
                     </Button>
                     {!file && (timedOut || files.error) && (
-                        <Button
-                            busy={files.isFetching}
+                        <RefreshButton
+                            variant="primary"
+                            pendingLabel="Checking"
+                            pending={files.isFetching}
                             onClick={() => void files.refetch()}
                         >
                             Check file status
-                        </Button>
+                        </RefreshButton>
                     )}
                 </ActionGroup>
             </div>
