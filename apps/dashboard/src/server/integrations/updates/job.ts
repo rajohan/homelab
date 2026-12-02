@@ -322,6 +322,8 @@ export function updatesJob(
                                 id: item.id,
                                 name: item.name,
                                 kind: item.kind,
+                                security: false,
+                                held: item.held,
                                 installed: "Not reported",
                                 available: null,
                                 status: "unknown",
