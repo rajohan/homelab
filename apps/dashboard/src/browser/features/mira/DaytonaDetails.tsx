@@ -121,6 +121,11 @@ export function DaytonaDetails({
                             <dd>{formatDateTime(job.createdAt)}</dd>
                         </div>
                     </dl>
+                    {job.content.cloudReason && (
+                        <p className="text-sm wrap-anywhere text-primary-300">
+                            {job.content.cloudReason}
+                        </p>
+                    )}
                     {job.cancelRequested && job.cleanup === "pending" && (
                         <p className="text-sm text-primary-300">
                             Cancellation requested. Waiting for sandbox cleanup.

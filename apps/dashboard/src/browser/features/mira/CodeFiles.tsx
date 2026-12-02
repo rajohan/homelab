@@ -1,24 +1,23 @@
 import { describeFile } from "@homelab/contracts/files";
 import { Badge, CopyTextButton, fileTypeIcon, SyntaxSource } from "@homelab/ui";
 
-function fileStatus(file: { content: string | null; beforeSha256: string | null }) {
+import type { api } from "../../api/client";
+
+type FileEdit = Awaited<
+    ReturnType<typeof api.mira.code.source.query>
+>["plan"]["files"][number];
+
+function fileStatus(file: FileEdit) {
+    if ("splices" in file) return "Edit";
     if (file.content === null) return "Delete";
     return file.beforeSha256 === null ? "New file" : "Replace";
 }
 
 /**
- * Render complete tested replacements without interpreting source as HTML or Markdown.
+ * Render checked edits and replacements as passive source text.
  * @returns Bounded themed code surfaces with explicit file operations.
  */
-export function CodeFiles({
-    files,
-}: {
-    readonly files: readonly {
-        path: string;
-        beforeSha256: string | null;
-        content: string | null;
-    }[];
-}) {
+export function CodeFiles({ files }: { readonly files: readonly FileEdit[] }) {
     return (
         <div className="space-y-3">
             {files.map((file) => {
@@ -38,10 +37,16 @@ export function CodeFiles({
                             <p className="w-full min-w-0 font-mono text-xs wrap-anywhere text-primary-200 sm:w-auto sm:flex-1">
                                 {file.path}
                             </p>
-                            <Badge tone={file.content === null ? "warning" : "neutral"}>
+                            <Badge
+                                tone={
+                                    "content" in file && file.content === null
+                                        ? "warning"
+                                        : "neutral"
+                                }
+                            >
                                 {fileStatus(file)}
                             </Badge>
-                            {file.content !== null && (
+                            {"content" in file && file.content !== null && (
                                 <CopyTextButton
                                     text={file.content}
                                     label={`Copy ${file.path}`}
@@ -49,18 +54,44 @@ export function CodeFiles({
                                 />
                             )}
                         </div>
-                        {file.content === null ? (
-                            <p className="p-4 text-sm text-primary-300">
-                                This file will be deleted.
-                            </p>
-                        ) : (
+                        {"splices" in file && (
                             <div className="max-h-96 overflow-auto overscroll-contain">
-                                <SyntaxSource
-                                    source={file.content}
-                                    language={describeFile({ name: file.path }).language}
-                                />
+                                {file.splices.map(({ start, deleteCount, insert }) => (
+                                    <div key={start}>
+                                        <p className="px-3 py-2 font-mono text-xs text-primary-300">
+                                            Offset {start} ·{" "}
+                                            {deleteCount
+                                                ? `Remove ${deleteCount} UTF-16 units`
+                                                : "Insert"}
+                                        </p>
+                                        {insert && (
+                                            <SyntaxSource
+                                                source={insert}
+                                                language={
+                                                    describeFile({ name: file.path })
+                                                        .language
+                                                }
+                                            />
+                                        )}
+                                    </div>
+                                ))}
                             </div>
                         )}
+                        {"content" in file &&
+                            (file.content === null ? (
+                                <p className="p-4 text-sm text-primary-300">
+                                    This file will be deleted.
+                                </p>
+                            ) : (
+                                <div className="max-h-96 overflow-auto overscroll-contain">
+                                    <SyntaxSource
+                                        source={file.content}
+                                        language={
+                                            describeFile({ name: file.path }).language
+                                        }
+                                    />
+                                </div>
+                            ))}
                     </section>
                 );
             })}

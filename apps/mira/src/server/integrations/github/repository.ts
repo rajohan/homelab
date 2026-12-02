@@ -1,6 +1,12 @@
 import * as v from "valibot";
 
-import { decodeSandboxText, type SandboxEditPlan } from "../../sandbox/edits";
+import {
+    decodeSandboxText,
+    resolveSandboxEdit,
+    type SandboxEditPlan,
+    sandboxEditTreeLimit,
+    sandboxSpliceFileLimit,
+} from "../../sandbox/edits";
 import { integrationJson } from "../http";
 import {
     type GitHubConfiguration,
@@ -58,7 +64,8 @@ export class GitHubClient {
         route: string,
         signal: AbortSignal,
         body?: unknown,
-        missing = false
+        missing = false,
+        maximum = 4 * 1024 * 1024
     ): Promise<unknown> {
         signal.throwIfAborted();
         if (
@@ -88,7 +95,7 @@ export class GitHubClient {
             await response.body?.cancel();
             throw new Error("GitHub did not confirm the expected response.");
         }
-        return integrationJson(response, 4 * 1024 * 1024);
+        return integrationJson(response, maximum);
     }
     protected async verifyBinding(signal: AbortSignal): Promise<void> {
         v.parse(
@@ -172,17 +179,23 @@ export class GitHubClient {
             entry.size > limit
         )
             throw new Error("Choose a bounded regular text file.");
+        // GitHub wraps base64 lines. Budget both escaped CRLF and a bounded metadata envelope.
+        const encodedLength = 4 * Math.ceil(entry.size / 3);
+        const maximum = encodedLength + 4 * Math.ceil(encodedLength / 60) + 16_384;
         const blob = v.parse(
             v.object({
                 sha: gitShaSchema,
                 encoding: v.literal("base64"),
                 size: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(limit)),
-                content: v.pipe(v.string(), v.maxLength(400_000)),
+                content: v.pipe(v.string(), v.maxLength(maximum)),
             }),
             await this.json(
                 "GET",
                 `${githubRepositoryPath}/git/blobs/${entry.sha}`,
-                signal
+                signal,
+                undefined,
+                false,
+                maximum
             )
         );
         const encoded = blob.content.replaceAll("\n", "").replaceAll("\r", "");
@@ -224,6 +237,7 @@ export class GitHubClient {
             content?: string;
             sha?: null;
         }[] = [];
+        let totalBytes = 0;
         for (const file of plan.files) {
             signal.throwIfAborted();
             const parts = file.path.split("/");
@@ -236,37 +250,37 @@ export class GitHubClient {
             }
             const previous = indexed.get(file.path);
             let mode: "100644" | "100755" = "100644";
-            if (file.beforeSha256 === null) {
-                if (previous || file.content === null)
-                    throw new GitHubPublicationConflict(
-                        "A new file already exists or has no content."
-                    );
-            } else {
-                if (
-                    !previous ||
-                    previous.type !== "blob" ||
-                    !["100644", "100755"].includes(previous.mode) ||
+            const limit = sandboxSpliceFileLimit;
+            if (
+                previous &&
+                (previous.type !== "blob" ||
+                    (previous.mode !== "100644" && previous.mode !== "100755") ||
                     previous.size === undefined ||
-                    previous.size > 262_144
-                )
-                    throw new GitHubPublicationConflict(
-                        "The original is missing, special or exceeds the text limit."
-                    );
+                    previous.size > limit)
+            )
+                throw new GitHubPublicationConflict(
+                    "The original is special or exceeds the text limit."
+                );
+            let original: string | null = null;
+            if (previous) {
                 mode = previous.mode as "100644" | "100755";
-                const { bytes, text: original } = await this.blob(previous, signal);
-                if (
-                    new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !==
-                    file.beforeSha256
-                )
-                    throw new GitHubPublicationConflict(
-                        "The original file fingerprint changed."
-                    );
-                if (file.content === original)
-                    throw new GitHubPublicationConflict(
-                        "The selected file has no content change."
-                    );
+                const blob = await this.blob(previous, signal, limit);
+                original = blob.text;
             }
-            if (file.content === null) {
+            let content;
+            try {
+                content = resolveSandboxEdit(file, original);
+            } catch {
+                throw new GitHubPublicationConflict(
+                    "The edit does not match the exact original source."
+                );
+            }
+            totalBytes += Math.max(previous?.size ?? 0, Buffer.byteLength(content ?? ""));
+            if (totalBytes > sandboxEditTreeLimit)
+                throw new GitHubPublicationConflict(
+                    "Selected sources exceed the publication limit."
+                );
+            if (content === null) {
                 changes.push({ path: file.path, mode, type: "blob", sha: null });
                 expected.delete(file.path);
             } else {
@@ -274,14 +288,14 @@ export class GitHubClient {
                     path: file.path,
                     mode,
                     type: "blob",
-                    content: file.content,
+                    content,
                 });
                 expected.set(file.path, {
                     path: file.path,
                     mode,
                     type: "blob",
-                    sha: githubBlobHash(Buffer.from(file.content)),
-                    size: Buffer.byteLength(file.content),
+                    sha: githubBlobHash(Buffer.from(content)),
+                    size: Buffer.byteLength(content),
                 });
             }
         }

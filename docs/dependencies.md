@@ -76,6 +76,12 @@ source links are generated from the same root revision instead of carrying anoth
 pin in the bundled catalog. Internal Homelab guidance follows this repository, while
 Codex's system skills follow the root Codex dependency and generated build manifest.
 
+For a task opened from Updates, `mira_skill_update_plan` resolves the selected
+official release tag, verifies the original file contents against its Git tree,
+and prepares a compact edit plan against the selected Homelab commit. The same
+plan feeds the code checks and PR publication. A mixed batch can include the
+other dependencies’ edit plan in this step.
+
 An available source update still needs the appropriate code/content/checksum change,
 review and Homelab release. For skills, `bun run skills:sync` imports the complete original source trees at the
 root pins and updates their content fingerprint. Normal checks reject metadata-only

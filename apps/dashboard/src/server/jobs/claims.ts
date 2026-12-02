@@ -6,7 +6,7 @@ import { notifyJobOutcome } from "../notifications/jobOutcome";
 import { auditOperation } from "../operations/audit";
 import { fitsControlSlot } from "./capacity";
 import { lockQueue } from "./queue";
-import type { ClaimedJob } from "./types";
+import { type ClaimedJob, manualApprovalMessage } from "./types";
 
 export const claimLeaseSeconds = 30;
 
@@ -165,7 +165,7 @@ export async function commitClaim(
 export async function settleClaim(
     client: SQL,
     run: ClaimedJob,
-    outcome: "succeeded" | "failed" | "interrupted" | "timed_out"
+    outcome: "succeeded" | "failed" | "interrupted" | "timed_out" | "manual_review"
 ): Promise<void> {
     await client.begin(async (transaction) => {
         await lockQueue(transaction);
@@ -181,12 +181,14 @@ export async function settleClaim(
                 ? "queued"
                 : terminalState;
         if (outcome === "succeeded") state = "succeeded";
-        if (current[0].cancel_requested) state = "cancelled";
+        if (current[0].cancel_requested || outcome === "manual_review")
+            state = "cancelled";
         const messages = {
             succeeded: null,
             interrupted: "Execution was interrupted.",
             timed_out: "Execution exceeded its time limit.",
             failed: "Execution failed; inspect the integration's health and configuration.",
+            manual_review: manualApprovalMessage,
         } as const;
         const message = messages[outcome];
         await transaction`UPDATE job_runs SET state = ${state}, lease_token = NULL, lease_expires_at = NULL, worker_id = NULL, finished_at = CASE WHEN ${state} = 'queued' THEN NULL ELSE now() END, available_at = now() + ${Math.min(60, 2 ** run.attempt)} * interval '1 second', message = ${message} WHERE id = ${run.id}`;

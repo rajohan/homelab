@@ -19,7 +19,7 @@ import {
     miraQueueAvailable,
     miraRunConcurrencyPerLane,
 } from "./capacity";
-import { auditMira, type MiraContext } from "./context";
+import { auditMira, type MiraContext, type MiraQuery } from "./context";
 import { enqueueTurn } from "./conversations";
 import { scheduleMiraEvents } from "./events";
 import { miraObservationFingerprint, notifyMiraRun } from "./notifications";
@@ -49,7 +49,6 @@ export interface MiraClaim {
     /** Zero means direct Chat runs until completion or explicit cancellation. */
     budgetSeconds: number;
     manual: boolean;
-    executionTarget?: "main" | "daytona";
     deadlineAt?: number | null;
     taskAssessment?: boolean;
     taskResumed?: boolean;
@@ -121,7 +120,7 @@ export async function claimMiraRun(
         for (let skipped = 0; skipped < 20; skipped++) {
             const [run] = await query<
                 Omit<MiraClaim, "leaseToken">[]
-            >`SELECT id,owner,conversation_id AS "conversationId", user_message_id AS "userMessageId", assistant_message_id AS "assistantMessageId", automation_id AS "automationId", automation_kind AS "automationKind", task_id AS "taskId", budget_seconds AS "budgetSeconds", manual, coalesce(settings->>'executionTarget','daytona') AS "executionTarget", task_resumed AS "taskResumed",
+            >`SELECT id,owner,conversation_id AS "conversationId", user_message_id AS "userMessageId", assistant_message_id AS "assistantMessageId", automation_id AS "automationId", automation_kind AS "automationKind", task_id AS "taskId", budget_seconds AS "budgetSeconds", manual, task_resumed AS "taskResumed",
                 (SELECT id FROM mira_calendar_events e WHERE e.mira_reminder_run_id=mira_runs.id AND e.owner=mira_runs.owner) AS "calendarEventId"
                 FROM mira_runs WHERE state = 'queued' AND NOT cancel_requested AND (${includeManual} OR NOT manual OR task_resumed) AND (${lane === "general"} OR (manual AND NOT task_resumed))
                 AND ((manual AND NOT task_resumed) OR NOT EXISTS (SELECT 1 FROM mira_switches WHERE owner=mira_runs.owner AND key='autonomy' AND NOT enabled))
@@ -163,12 +162,22 @@ export async function claimMiraRun(
                     WHERE t.id=${run.taskId} AND t.owner=${run.owner} AND t.deleted_at IS NULL
                         AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
                         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
-                        AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at))) FOR SHARE OF t`;
+                        AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at))) FOR UPDATE OF t`;
                 if (!task) {
                     await query`UPDATE mira_runs SET state='interrupted',cancel_requested=true,message='Task work was paused or stopped before execution.',finished_at=now() WHERE id=${run.id}`;
                     await query`UPDATE mira_messages SET state='interrupted' WHERE id=${run.assistantMessageId}`;
                     continue;
                 }
+                const started = await query<{ id: string }[]>`
+                    UPDATE mira_tasks SET status='in_progress',version=version+1,updated_at=clock_timestamp()
+                    WHERE id=${run.taskId} AND owner=${run.owner} AND status='todo' RETURNING id`;
+                if (started.length > 0)
+                    await auditMira(
+                        query,
+                        { owner: run.owner, actor: `mira:${run.id}` },
+                        "task.started",
+                        run.taskId
+                    );
                 await query`UPDATE mira_runs SET task_change_id=${await latestTaskEdit(query, run.owner, run.taskId)} WHERE id=${run.id}`;
             }
             if (run.taskId && !run.manual) {
@@ -452,17 +461,29 @@ export async function listMiraRuns(
  * @param client - Executor-owned database pool.
  * @param run - Current fenced lease.
  * @param activity - Observed provider stage or host-tool execution.
+ * @param completed - Summary sections the provider finished since the last write, in order.
  * @returns Whether the current run accepted the update.
  */
 export async function saveMiraActivity(
     client: SQL,
     run: MiraClaim,
-    activity: MiraActivity
+    activity: MiraActivity,
+    completed: readonly MiraActivity[] = []
 ): Promise<boolean> {
-    const rows = await client<
-        { id: string }[]
-    >`UPDATE mira_runs SET activity = ${JSON.stringify(activity)}::text::jsonb WHERE id = ${run.id} AND state = 'running' AND NOT cancel_requested AND lease_token = ${run.leaseToken} AND lease_expires_at > now() RETURNING id`;
-    return rows.length === 1;
+    const write = async (query: MiraQuery, section: MiraActivity) => {
+        const rows = await query<
+            { id: string }[]
+        >`UPDATE mira_runs SET activity = ${JSON.stringify(section)}::text::jsonb WHERE id = ${run.id} AND state = 'running' AND NOT cancel_requested AND lease_token = ${run.leaseToken} AND lease_expires_at > now() RETURNING id`;
+        return rows.length === 1;
+    };
+    if (completed.length === 0) return write(client, activity);
+    // Each UPDATE fires mira_work_note_changed, journaling sections in their arrival order.
+    return client.begin(async (query) => {
+        for (const section of completed) {
+            if (!(await write(query, section))) return false;
+        }
+        return write(query, activity);
+    });
 }
 
 /** Return a claimed message to its existing queue entry before submitting anything to the provider.

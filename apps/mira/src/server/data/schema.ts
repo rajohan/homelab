@@ -310,6 +310,7 @@ export const miraRuns = pgTable(
         requestKey: text("request_key").notNull().unique(),
         requestHash: text("request_hash").notNull(),
         approvalRevokedAt: time("approval_revoked_at"),
+        daytonaRequested: boolean("daytona_requested").notNull().default(false),
         sourceComputer: text("source_computer"),
         reviewedRunId: uuid("reviewed_run_id").references((): AnyPgColumn => miraRuns.id),
         followupResolution: jsonb("followup_resolution").$type<MiraRunResolution>(),
@@ -378,6 +379,7 @@ export const miraChatInputs = pgTable(
     "mira_chat_inputs",
     {
         sourceComputer: text("source_computer"),
+        daytonaRequested: boolean("daytona_requested").notNull().default(false),
         id: uuid()
             .primaryKey()
             .references(() => miraMessages.id),

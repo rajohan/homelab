@@ -10,6 +10,31 @@ export type MiraApprovalScope = "task" | "local_code" | "check" | "code" | "exte
 export type MiraActionKind = "mail" | "publication" | "social" | "code" | "job";
 
 /**
+ * Recognize an operator's explicit instruction for one cloud job at chat admission.
+ * @param text - The human's own chat message or task-run instructions.
+ * @returns Whether to skip a redundant prompt for the next Daytona proposal.
+ */
+export function operatorRequestedDaytona(text: string): boolean {
+    const request = text.trim();
+    if (/^\/daytona(?:\s|$)/iu.test(request)) return true;
+    const sentence = request.toLowerCase().replace(/[.!?]$/u, "");
+    return (
+        /^(?:kan du bruke|bruk) daytona(?: (?:for|til) denne (?:jobben|oppgaven))?$/u.test(
+            sentence
+        ) ||
+        /^(?:(?:please|can you) )?use daytona(?: for this (?:job|task))?$/u.test(
+            sentence
+        ) ||
+        /^(?:kan du kjøre|kjør) (?:denne jobben|denne oppgaven|dette|sjekken|testen|testene) (?:i|på) daytona$/u.test(
+            sentence
+        ) ||
+        /^(?:(?:please|can you) )?run (?:this|this job|this task|the check|the tests?) (?:in|on) daytona$/u.test(
+            sentence
+        )
+    );
+}
+
+/**
  * Classify a saved job by its exact fixed profile, never by a model-supplied label.
  * @param id - Persisted job identity.
  * @param content - Immutable approved command and files.

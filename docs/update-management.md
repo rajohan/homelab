@@ -25,6 +25,16 @@ selects the release at execution time, which may include a newly published major
 The dashboard reports the installed version and excludes these updates from group
 installations and automatic policies.
 
+Bubble Card appears under Home Assistant when Lovelace registers the local module
+`/local/hjem/vendor/card-loader.js?card=bubble-card`. Install the loader from
+`deploy/home-assistant/cardLoader.js` as `/config/www/hjem/vendor/card-loader.js`. It reads the
+active filename from the same directory's `manifest.json` on each dashboard reload.
+The worker verifies the installed file and GitHub's official SHA-256 release digest
+before offering or installing a specific version. Its separate automatic policy
+covers minor and patch releases. Activating a card swaps the manifest atomically
+and retains the previous file for pages that are still loading. Reload Home
+Assistant in the browser to use the new version. Card updates require no Core restart.
+
 Install an OS update from its individual software entry and confirm **Update and
 restart VM**. The worker verifies the active OS boot slot and checks Supervisor
 and Core after the VM returns. Group updates and automation do not authorize
@@ -313,7 +323,18 @@ Automatic plans require review for new dependencies, unknown version changes and
 major upgrades. An installed Proxmox kernel series can pull its next signed image
 from the same trusted Proxmox repository when the metapackage depends on that
 exact image and the previous signed image is installed. APT keeps the new image
-marked as a dependency. Exact planned versions are passed to APT, existing
+marked as a dependency. Raspberry Pi kernel updates can replace installed
+versioned base, image, header and build packages within the same kernel major.
+Each replacement must match its installed predecessor's architecture and come
+from the same Linux build in the trusted Raspberry Pi archive. The planner and
+installer both exclude optional recommendations. Date-based package releases
+within a year and numeric packaging revisions of a stable release can update
+automatically. A change of calendar year or distribution series requires review.
+An automatic APT plan that discovers an unapproved dependency before installation
+is cancelled with a manual-review reason. Software inventory marks that candidate
+for review, and remaining candidates can proceed. The same candidate is not retried
+on every scan. Failures after installation starts are still reported as failures.
+Exact planned versions are passed to APT, existing
 conffiles are retained and no autoremove,
 distribution upgrade or reboot is performed. A reboot-required flag produces a
 notification, not a host restart. Docker/native updates retain the host's observed

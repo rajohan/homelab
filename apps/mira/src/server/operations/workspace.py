@@ -1,15 +1,19 @@
 """Fixed file operations for the development checkout assigned by the parent chat."""
 import fcntl
-import difflib
 import hashlib
 import json
 import os
+import re
 import secrets
 import stat
 import subprocess
 import sys
+import tempfile
 
-LIMIT = 262144
+FILE_LIMIT = 16 * 1024 * 1024
+REPLACEMENT_LIMIT = 256 * 1024
+PATCH_LIMIT = 24000
+ASTRAL = re.compile(r"[\U00010000-\U0010ffff]")
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
@@ -45,44 +49,97 @@ def snapshot(directory, name):
         return None, None, None
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > LIMIT:
-            raise ValueError("Only regular text files up to 256 KiB can be edited.")
-        data = source.read(LIMIT + 1)
-        if len(data) > LIMIT or b"\0" in data:
-            raise ValueError("File exceeds the limit or contains binary data.")
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > FILE_LIMIT:
+            raise ValueError("Choose a regular UTF-8 file up to 16 MiB without hard links.")
+        data = source.read(info.st_size + 1)
+        if len(data) != info.st_size or os.fstat(fd).st_ctime_ns != info.st_ctime_ns:
+            raise ValueError("The file changed while being read. Read it again.")
+        if b"\0" in data:
+            raise ValueError("Binary files cannot be edited.")
         return data.decode("utf-8"), hashlib.sha256(data).hexdigest(), info
 
 
-def describe_change(path, before, after, executable=False):
-    def git_lines(text):
-        parts = (text or "").split("\n")
-        return [part + "\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+def splice_text(text, splices):
+    if text is None:
+        raise ValueError("Splices require an existing file.")
+    # Python indexes Unicode code points. Walk only the astral characters to translate
+    # ordered JavaScript UTF-16 positions in one pass without a second 16-MiB encoding.
+    astral = ASTRAL.finditer(text)
+    next_pair = next(astral, None)
+    extra = 0
 
-    old, new = git_lines(before), git_lines(after)
+    def codepoint(offset):
+        nonlocal next_pair, extra
+        while next_pair is not None and next_pair.start() + extra < offset:
+            if next_pair.start() + extra + 1 == offset:
+                raise ValueError("A splice would split a UTF-16 surrogate pair.")
+            extra += 1
+            next_pair = next(astral, None)
+        index = offset - extra
+        if index > len(text):
+            raise ValueError("A splice extends beyond the original file.")
+        return index
+
+    parts = []
+    cursor = 0
+    previous_start = -1
+    previous_end = 0
+    for edit in splices:
+        start, count, insert = edit["start"], edit["deleteCount"], edit["insert"]
+        if start <= previous_start or start < previous_end or count < 0 or not (count or insert):
+            raise ValueError("Splices must be ordered, non-overlapping changes to the original.")
+        parts.extend((text[cursor:codepoint(start)], insert))
+        previous_start, previous_end = start, start + count
+        cursor = codepoint(previous_end)
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def describe_change(path, before, after, executable=False):
     change = {"additions": None, "deletions": None, "patch": None}
-    if not old or not new:
-        change.update(additions=len(new), deletions=len(old))
-    if len(old) + len(new) > 4000:
-        return change
-    lines = difflib.unified_diff(old, new, fromfile="/dev/null" if before is None else "a/" + path,
-                                 tofile="/dev/null" if after is None else "b/" + path, n=3)
-    patch = ["diff --git a/" + path + " b/" + path + "\n"]
-    if before is None:
-        patch.append("new file mode 100644\n")
-    elif after is None:
-        patch.append("deleted file mode " + ("100755" if executable else "100644") + "\n")
-    added = deleted = 0
-    for i, line in enumerate(lines):
-        if i >= 2:
-            added += line.startswith("+")
-            deleted += line.startswith("-")
-        patch.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
-    text = "".join(patch)
-    # The SSH report is bounded. Keep accurate counts even when the diff is too large.
-    change.update(additions=added, deletions=deleted)
-    if len(json.dumps(text, ensure_ascii=False).encode("utf-8")) <= 24000:
-        change["patch"] = text
+    try:
+        # Use immutable copies of the verified text, never reopen a path in the shared
+        # worktree for Git. Bound its output before decoding or storing a chat attachment.
+        with tempfile.TemporaryDirectory(prefix="mira-workspace-diff-") as tmp:
+            for side, text in (("a", before), ("b", after)):
+                base = os.path.join(tmp, side)
+                os.mkdir(base)
+                if text is not None:
+                    target = os.path.join(base, path)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with open(target, "x", encoding="utf-8", newline="") as out:
+                        out.write(text)
+                        os.fchmod(out.fileno(), 0o700 if executable else 0o600)
+            for context in ("--unified=3", "--unified=0"):
+                args = ["/usr/bin/git", "-c", "core.autocrlf=false", "diff", "--no-index", "--no-prefix",
+                        "--no-renames", "--no-ext-diff", "--no-textconv", "--text", "--numstat", "--patch",
+                        context, "--", "a", "b"]
+                with subprocess.Popen(args, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, env={"LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+                                                                     "GIT_CONFIG_GLOBAL": "/dev/null"}) as child:
+                    output = child.stdout.read(PATCH_LIMIT + 1)
+                    if len(output) > PATCH_LIMIT:
+                        child.kill()
+                    status = child.wait()
+                counts, _, patch = output.partition(b"\n\n")
+                fields = counts.split(b"\t", 2)
+                if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
+                    change.update(additions=int(fields[0]), deletions=int(fields[1]))
+                if status == 1 and len(output) <= PATCH_LIMIT and patch:
+                    text = patch.decode("utf-8")
+                    if len(json.dumps(text, ensure_ascii=False).encode("utf-8")) <= PATCH_LIMIT:
+                        change["patch"] = text
+                        break
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # A preview failure cannot reverse a completed atomic edit.
+        pass
     return change
+
+
+def ensure_original(directory, name, original):
+    latest = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if (latest.st_dev, latest.st_ino, latest.st_ctime_ns) != (original.st_dev, original.st_ino, original.st_ctime_ns):
+        raise ValueError("File changed while preparing the edit.")
 
 
 def operate(req):
@@ -121,31 +178,39 @@ def operate(req):
             raise ValueError("Only tracked source and explicitly assigned files are available.")
         edit = req["operation"] == "edit"
         try:
-            directory = open_parent(root_fd, parts[:-1], create=edit and req["beforeSha256"] is None and req["content"] is not None)
+            directory = open_parent(root_fd, parts[:-1], create=edit and req["beforeSha256"] is None and req.get("content") is not None)
         except FileNotFoundError:
             if edit:
                 raise ValueError("The original file is missing. Read it again.")
-            return {"content": None, "sha256": None, "nextOffset": None}
+            return {"content": None, "sha256": None, "nextOffset": None, "spliceOffset": None}
         try:
             name = parts[-1]
             text, digest, original = snapshot(directory, name)
             if not edit:
                 start = req["offset"]
                 if text is None:
-                    return {"content": None, "sha256": None, "nextOffset": None}
+                    return {"content": None, "sha256": None, "nextOffset": None, "spliceOffset": None}
+                if start > len(text):
+                    raise ValueError("The read offset exceeds the file length.")
                 end = min(len(text), start + 4000)
-                return {"content": text[start:end], "sha256": digest, "nextOffset": end if end < len(text) else None}
+                utf16_start = start + sum(1 for _ in ASTRAL.finditer(text, 0, start))
+                return {"content": text[start:end], "sha256": digest, "nextOffset": end if end < len(text) else None,
+                        "spliceOffset": utf16_start}
             if digest != req["beforeSha256"]:
                 raise ValueError("File changed since it was read. Read it again before editing.")
-            replacement = req["content"]
+            splicing = "splices" in req
+            replacement = splice_text(text, req["splices"]) if splicing else req["content"]
             if replacement is None:
                 if original is None:
                     raise ValueError("File does not exist.")
+                ensure_original(directory, name, original)
                 os.unlink(name, dir_fd=directory)
                 return {"sha256": None, "deleted": True, "change": describe_change(path, text, None, original.st_mode & stat.S_IXUSR)}
             data = replacement.encode("utf-8")
-            if len(data) > LIMIT or b"\0" in data:
-                raise ValueError("New content exceeds the limit or contains binary data.")
+            if b"\0" in data:
+                raise ValueError("New content contains binary data.")
+            if len(data) > FILE_LIMIT or (not splicing and len(data) > REPLACEMENT_LIMIT):
+                raise ValueError("Use splices above 256 KiB. The resulting file must fit within 16 MiB.")
             updated = hashlib.sha256(data).hexdigest()
             if updated == digest:
                 return {"sha256": digest, "changed": False}
@@ -159,16 +224,14 @@ def operate(req):
                     # Atomically refuse replacement if another editor created this file.
                     os.link(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
                 else:
-                    latest = os.stat(name, dir_fd=directory, follow_symlinks=False)
-                    if (latest.st_ino, latest.st_ctime_ns) != (original.st_ino, original.st_ctime_ns):
-                        raise ValueError("File changed while preparing the edit.")
+                    ensure_original(directory, name, original)
                     os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
             finally:
                 try:
                     os.unlink(temporary, dir_fd=directory)
                 except FileNotFoundError:
                     pass
-            return {"sha256": updated, "changed": True, "change": describe_change(path, text, replacement)}
+            return {"sha256": updated, "changed": True, "change": describe_change(path, text, replacement, original and original.st_mode & stat.S_IXUSR)}
         finally:
             os.close(directory)
     finally:
@@ -179,4 +242,6 @@ try:
     result = operate(json.load(sys.stdin))
 except (ValueError, subprocess.CalledProcessError) as error:
     result = {"error": str(error)}
+except OSError:
+    result = {"error": "The workspace path could not be accessed safely."}
 print(json.dumps(result, ensure_ascii=False))

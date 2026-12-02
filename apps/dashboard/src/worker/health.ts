@@ -4,7 +4,10 @@ export interface WorkerState {
     paused: boolean;
     schedules: { action: string; enabled: boolean; overdue: boolean }[];
     active: number;
-    completed: Record<"succeeded" | "failed" | "interrupted" | "timed_out", number>;
+    completed: Record<
+        "succeeded" | "failed" | "interrupted" | "timed_out" | "manual_review",
+        number
+    >;
 }
 
 /**
@@ -18,7 +21,13 @@ export function createWorkerState(): WorkerState {
         paused: false,
         schedules: [],
         active: 0,
-        completed: { succeeded: 0, failed: 0, interrupted: 0, timed_out: 0 },
+        completed: {
+            succeeded: 0,
+            failed: 0,
+            interrupted: 0,
+            timed_out: 0,
+            manual_review: 0,
+        },
     };
 }
 

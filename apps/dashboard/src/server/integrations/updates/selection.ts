@@ -10,6 +10,37 @@ import { updateTargetRevision } from "./configuration";
 import { staleUpdateReport } from "./inventory";
 
 /**
+ * Identify one automatic candidate across inventory refreshes and software views.
+ * @param target - Deployment-owned installation recipe.
+ * @param item - Observed package or artifact with its exact candidate identity.
+ * @returns Current attempt key and its predecessor for safely reconsidered kernel plans.
+ */
+export function automaticUpdateKeys(target: UpdateTarget, item: UpdateItem) {
+    const hash = new Bun.CryptoHasher("sha256")
+        .update(
+            JSON.stringify([
+                updateTargetRevision(target),
+                item.id,
+                item.available,
+                item.availableImage,
+                ...(item.availableChecksum ? [item.availableChecksum] : []),
+            ])
+        )
+        .digest("hex");
+    const originalKey = `automatic-update:${target.id}:${hash}`;
+    const rpiKernelPlan =
+        target.driver.kind === "apt" &&
+        /^apt:linux-(?:(?:base|headers|image)-rpi-(?:2712|v8)|libc-dev):arm64$/.test(
+            item.id
+        ) &&
+        /\+rpt\d+$/.test(item.available ?? "");
+    return {
+        originalKey,
+        key: rpiKernelPlan ? `${originalKey}:rpi-kernel-v1` : originalKey,
+    };
+}
+
+/**
  * Identify production Supervisor endpoints that always install the current channel release.
  * @param target - Configured update adapter.
  * @returns Whether the operator must explicitly choose Install latest.
@@ -94,6 +125,12 @@ export function updateControl(
     else if (item.status !== "available" || !item.available)
         reason = "No verified update is available.";
     else if (
+        target.driver.kind === "home-assistant" &&
+        target.driver.item.startsWith("ha:card:") &&
+        !item.availableChecksum
+    )
+        reason = "Refresh Home Assistant to verify the official dashboard card checksum.";
+    else if (
         item.kind === "container" &&
         !/@sha256:[a-f0-9]{64}$/.test(item.availableImage ?? "")
     )
@@ -120,6 +157,7 @@ export function updateControl(
                 item.platform?.os,
                 item.platform?.architecture,
                 item.platform?.variant,
+                ...(item.availableChecksum ? [item.availableChecksum] : []),
                 ...(item.digestOnly ? ["digest-only"] : []),
             ])
         )

@@ -36,6 +36,7 @@ import type { MiraClaim } from "../data/queue";
 import { readMiraRecallPolicy } from "../data/recall";
 import { isMiraReportRun, miraReportRunAllowed } from "../data/reportAccess";
 import { miraRunNeedsFollowup } from "../data/runResolution";
+import { reviewedSourceUpdates } from "../data/sourceUpdates";
 import {
     addTaskProgress,
     listTasks,
@@ -58,18 +59,21 @@ import type {
     GitHubBinding,
     GitHubConfiguration,
 } from "../integrations/github/configuration";
+import { githubTarget } from "../integrations/github/configuration";
 import { createGitHubReadTools } from "../integrations/github/readTools";
 import { createGitHubTools } from "../integrations/github/tools";
 import type { HereNowReadConfiguration } from "../integrations/herenow/configuration";
 import { createHereNowTools } from "../integrations/herenow/tools";
 import type { MoltbookReadConfiguration } from "../integrations/moltbook/configuration";
 import { createMoltbookTools } from "../integrations/moltbook/tools";
+import { prepareSkillUpdatePlan } from "../integrations/skillUpdatePlan";
 import type { MiraOperationsConfiguration } from "../operations/configuration";
 import { MiraHostCommandFailure } from "../operations/ssh";
 import { createMiraOperationsTools } from "../operations/tools";
 import { canCallFromChild, type RuntimeTool } from "../runtime/protocol";
 import { runtimeContentItems, type RuntimeToolResult } from "../runtime/toolResult";
 import type { LocalCodeBinding } from "../sandbox/localBinding";
+import type { WorkspaceBridge } from "../sandbox/workspaceBridge";
 import { createMiraSkillTools } from "../skills/tools";
 import { directMiraActionTools } from "./actionTools";
 import { createMiraBrowserTools } from "./browserTools";
@@ -141,8 +145,9 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
  * @param github - Optional GitHub mapping and dedicated read credential, retained only in the service closure.
  * @param operations - Explicit host administration, separate from sandbox execution.
  * @param dashboard - Scoped dashboard machine credential, retained only in the executor.
- * @param localCode - Optional Main mapping; the run freezes its target before inference.
- * @param daytona - Nonsecret cloud job mapping; model tools cannot execute or approve.
+ * @param localCode - Optional Main mapping for ordinary isolated checks.
+ * @param daytona - Optional qualified cloud mapping for individually authorized jobs.
+ * @param workspace - Private on-demand workspace for this operator's fenced run.
  * @param finishAssistance - Ends continued computer assistance for this turn after the current reply.
  * @returns The fixed tool declarations for this conversation and their checked handlers.
  */
@@ -158,7 +163,13 @@ export function createMiraTools(
     localCode?: LocalCodeBinding,
     operations?: MiraOperationsConfiguration,
     dashboard?: MiraDashboardConfiguration,
-    finishAssistance?: () => void
+    finishAssistance?: () => void,
+    workspace?: {
+        prepare: (
+            signal: AbortSignal
+        ) => Promise<{ commit: string; requiresNextTurn: boolean }>;
+        snapshot: WorkspaceBridge["snapshot"];
+    }
 ): RuntimeTool<RuntimeToolResult>[] {
     const context: MiraContext = {
         client,
@@ -167,9 +178,9 @@ export function createMiraTools(
         run: { id: run.id, leaseToken: run.leaseToken },
     };
     const report = isMiraReportRun(run);
-    const operationalRead =
-        report ||
-        (run.manual && !run.automationId && !run.calendarEventId && !run.taskAssessment);
+    const manualWork =
+        run.manual && !run.automationId && !run.calendarEventId && !run.taskAssessment;
+    const operationalRead = report || manualWork;
     let uncertain = false;
     const hostTools = createMiraOperationsTools(
         client,
@@ -204,11 +215,121 @@ export function createMiraTools(
             hostTools.find((tool) => tool.name === "mira_homelab_command")
         ),
         ...createMiraQuestionTools(run),
+        ...(manualWork && workspace
+            ? [
+                  {
+                      name: "mira_code_workspace_open",
+                      automatic: false,
+                      commitsIndependently: true,
+                      description:
+                          "Open this conversation's isolated Homelab checkout on Main for native Codex terminal, Git and file editing. Call when repository work is needed. If the result says a new model turn is required, finish this turn briefly; the host continues the same task automatically.",
+                      inputSchema: object({}),
+                      action: async (input: unknown, signal: AbortSignal) => {
+                          v.parse(v.strictObject({}), input);
+                          return workspace.prepare(signal);
+                      },
+                  },
+                  {
+                      name: "mira_code_workspace_snapshot",
+                      automatic: false,
+                      commitsIndependently: true,
+                      description:
+                          "Capture current workspace changes relative to an exact 40-character Homelab base commit for checks and publication. Returns the immutable editsId for mira_code_edit and a list of included paths.",
+                      inputSchema: object({ commit: string }, ["commit"]),
+                      action: async (input: unknown, signal: AbortSignal) => {
+                          const { commit } = v.parse(
+                              v.strictObject({
+                                  commit: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)),
+                              }),
+                              input
+                          );
+                          const { document, paths } = await workspace.snapshot(
+                              commit,
+                              signal
+                          );
+                          const { file } = await saveGeneratedMiraFile(
+                              client,
+                              run,
+                              filesDirectory,
+                              { name: "edits.json", content: document },
+                              signal
+                          );
+                          return { commit, editsId: file.id, paths };
+                      },
+                  },
+              ]
+            : []),
         ...createMiraRecallTools(client, run),
         ...createMiraComputerTools(),
         ...createMiraBrowserTools(),
-        ...(run.taskId && !run.automationId
+        ...(manualWork
             ? [
+                  {
+                      name: "mira_skill_update_plan",
+                      description:
+                          "Prepare exact bundled skill updates for Homelab. Supply the current Homelab main commit and the selected skill names and old/new versions. Reads official release tags and verifies each source blob. For a mixed batch, optionally include the conversation attachment ID of a structured plan for the other pins. Pass the returned editsId directly to mira_code_edit, then publish the successful check with mira_github_create_pr.",
+                      inputSchema: object(
+                          {
+                              commit: { type: "string", pattern: "^[a-f0-9]{40}$" },
+                              skills: {
+                                  type: "array",
+                                  items: object(
+                                      { skill: string, pinned: string, version: string },
+                                      ["skill", "pinned", "version"]
+                                  ),
+                              },
+                              editsId: uuid,
+                          },
+                          ["commit", "skills"]
+                      ),
+                      automatic: false,
+                      commitsIndependently: true,
+                      action: async (input: unknown, signal: AbortSignal) => {
+                          const { editsId, ...selected } = v.parse(
+                              v.strictObject({
+                                  commit: v.string(),
+                                  skills: v.array(v.unknown()),
+                                  editsId: v.optional(idSchema),
+                              }),
+                              input
+                          );
+                          let initial: Uint8Array | undefined;
+                          if (editsId) {
+                              const [owned] = await client<
+                                  { id: string }[]
+                              >`SELECT a.id FROM mira_attachments a WHERE a.id=${editsId} AND a.owner=${run.owner} AND a.ready_at IS NOT NULL AND a.deleted_at IS NULL AND a.bytes BETWEEN 1 AND 1048576 AND EXISTS (SELECT 1 FROM mira_messages m WHERE m.conversation_id=${run.conversationId} AND m.attachment_ids @> ${JSON.stringify([editsId])}::text::jsonb)`;
+                              if (!owned)
+                                  throw new MiraFailure(
+                                      "NOT_FOUND",
+                                      "Choose an edit plan attached to this conversation."
+                                  );
+                              const attachment = await readMiraFile(
+                                  context,
+                                  filesDirectory,
+                                  editsId
+                              );
+                              initial = attachment.bytes;
+                          }
+                          const result = await prepareSkillUpdatePlan(
+                              selected,
+                              await reviewedSourceUpdates(
+                                  client,
+                                  run,
+                                  githubTarget.repository
+                              ),
+                              AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+                              initial
+                          );
+                          const { file } = await saveGeneratedMiraFile(
+                              client,
+                              run,
+                              filesDirectory,
+                              { name: "edits.json", content: result.document },
+                              signal
+                          );
+                          return { editsId: file.id, releases: result.releases };
+                      },
+                  },
                   {
                       name: "mira_dependency_package",
                       description:
@@ -319,12 +440,21 @@ export function createMiraTools(
         {
             name: "mira_task_read",
             readOnly: true,
-            description:
-                "Read one owned task by its exact ID, including the task referenced by a due event.",
-            inputSchema: object({ id: uuid }, ["id"]),
+            description: run.taskId
+                ? "Read the task linked to this run with no arguments, or another owned task by exact ID."
+                : "Read one owned task by its exact ID.",
+            inputSchema: object({ id: uuid }, run.taskId ? [] : ["id"]),
             automatic: true,
             action: (input) =>
-                readTask(context, v.parse(v.strictObject({ id: idSchema }), input).id),
+                readTask(
+                    context,
+                    v.parse(
+                        v.strictObject({
+                            id: run.taskId ? v.optional(idSchema, run.taskId) : idSchema,
+                        }),
+                        input
+                    ).id
+                ),
         },
         {
             name: "mira_task_progress_list",
@@ -630,11 +760,7 @@ export function createMiraTools(
         ...createMiraSkillTools(client, run),
         ...createAgentMailTools(client, run, agentMail, fetch, filesDirectory),
         ...createMoltbookTools(client, run, moltbook),
-        ...createDaytonaTools(
-            client,
-            run,
-            run.executionTarget === "main" ? localCode : daytona
-        ),
+        ...createDaytonaTools(client, run, { main: localCode, daytona }),
         ...createHereNowTools(client, run, hereNow),
         ...createGitHubTools(client, run, github),
         ...createImprovementTools(client, run, {
@@ -653,7 +779,7 @@ export function createMiraTools(
         publication: hereNow,
         social: moltbook,
         code: github,
-        job: run.executionTarget === "main" ? localCode : daytona,
+        jobs: { main: localCode, daytona },
         directory: filesDirectory,
     });
     let available = direct;

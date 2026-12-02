@@ -2,6 +2,7 @@ import type { MiraChatSettings, miraMessageInputSchema } from "@homelab/contract
 import type { SQL, TransactionSQL } from "bun";
 import type * as v from "valibot";
 
+import { operatorRequestedDaytona } from "./approvalPolicy";
 import { validateMiraModelSelection } from "./chatSettings";
 import { auditMira, type MiraContext, MiraFailure } from "./context";
 import { enqueueTurn, miraMessageHash } from "./conversations";
@@ -20,7 +21,15 @@ export async function sendMiraMessage(
     initialSettings?: MiraChatSettings
 ) {
     return context.client.begin((query) =>
-        sendMiraMessageInTransaction(query, context, input, initialSettings)
+        sendMiraMessageInTransaction(
+            query,
+            context,
+            input,
+            initialSettings,
+            !context.run &&
+                context.actor === `human:${context.owner}` &&
+                operatorRequestedDaytona(input.text)
+        )
     );
 }
 
@@ -30,13 +39,15 @@ export async function sendMiraMessage(
  * @param context - Verified human account, never a model-selected actor.
  * @param input - Human text and stable request identity.
  * @param initialSettings - Preferences submitted with the first message, including for a browser-created draft.
+ * @param daytonaRequested - One cloud job requested directly by the operator. Generated approval/question replies leave this false.
  * @returns The active or newly queued run receiving the reply.
  */
 export async function sendMiraMessageInTransaction(
     query: TransactionSQL,
     context: MiraContext,
     input: v.InferOutput<typeof miraMessageInputSchema>,
-    initialSettings?: MiraChatSettings
+    initialSettings?: MiraChatSettings,
+    daytonaRequested = false
 ) {
     const key = `${context.owner}:${input.requestId}`;
     const hash = miraMessageHash(input);
@@ -75,7 +86,7 @@ export async function sendMiraMessageInTransaction(
                     "This chat already exists. Open it from history."
                 );
         }
-        return enqueueTurn(query, context, input);
+        return enqueueTurn(query, context, input, { daytonaRequested });
     }
     const [chat] = await query<
         { id: string }[]
@@ -117,7 +128,7 @@ export async function sendMiraMessageInTransaction(
                 break;
             }
         }
-        if (!run) return enqueueTurn(query, context, input);
+        if (!run) return enqueueTurn(query, context, input, { daytonaRequested });
     }
     if (!run.manual || run.automationId || run.cancelled)
         throw new MiraFailure(
@@ -142,7 +153,8 @@ export async function sendMiraMessageInTransaction(
     }
     const id = Bun.randomUUIDv7();
     await query`INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids) VALUES (${id},${chat.id},'user',${input.text},'queued',${JSON.stringify(input.attachmentIds)}::text::jsonb)`;
-    await query`INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer) VALUES (${id},${context.owner},${chat.id},${run.id},${key},${hash},${input.sourceComputer ?? null})`;
+    await query`INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer,daytona_requested) VALUES (${id},${context.owner},${chat.id},${run.id},${key},${hash},${input.sourceComputer ?? null},${daytonaRequested})`;
+    await query`UPDATE mira_runs SET daytona_requested=false WHERE id=${run.id} AND daytona_requested`;
     await query`UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=${chat.id}`;
     await auditMira(query, context, "chat.guidance_queued", id);
     return { id: run.id };
@@ -192,14 +204,17 @@ export async function acknowledgeChatSteering(
             AND lease_expires_at>clock_timestamp() FOR UPDATE`;
         if (!live) return false;
         const [input] = await query<
-            { sourceComputer: string | null }[]
+            { sourceComputer: string | null; daytonaRequested: boolean }[]
         >`UPDATE mira_chat_inputs
             SET state=${accepted ? "delivered" : "pending"},lease_token=NULL
             WHERE id=${id} AND owner=${run.owner} AND run_id=${run.id} AND state='sending' AND lease_token=${run.leaseToken}
-            RETURNING source_computer AS "sourceComputer"`;
+            RETURNING source_computer AS "sourceComputer",daytona_requested AS "daytonaRequested"`;
         if (!input) return false;
         if (accepted) {
-            await query`UPDATE mira_runs SET source_computer=${input.sourceComputer} WHERE id=${run.id}`;
+            await query`UPDATE mira_runs SET source_computer=${input.sourceComputer},
+                daytona_requested=${input.daytonaRequested} AND NOT EXISTS(
+                    SELECT 1 FROM mira_chat_inputs WHERE conversation_id=${run.conversationId}
+                    AND id>${id} AND state IN ('pending','sending')) WHERE id=${run.id}`;
             await query`UPDATE mira_messages SET state='completed' WHERE id=${id} AND conversation_id=${run.conversationId}`;
         }
         return true;
@@ -248,13 +263,26 @@ async function continueChatFollowup(
         {
             content: string;
             sourceComputer: string | null;
+            daytonaRequested: boolean;
             attachmentIds: string[];
             state: string;
             runState: string;
             cancelled: boolean;
             available: boolean;
         }[]
-    >`SELECT m.content,i.source_computer AS "sourceComputer",m.attachment_ids AS "attachmentIds",i.state,r.state AS "runState",r.cancel_requested AS cancelled,(c.deleted_at IS NULL AND c.archived_at IS NULL) AS available FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=${candidate.id} AND i.owner=${candidate.owner} AND i.state IN ('pending','sending') AND i.id=(SELECT older.id FROM mira_chat_inputs older WHERE older.owner=i.owner AND older.conversation_id=i.conversation_id AND older.state IN ('pending','sending') ORDER BY older.id LIMIT 1) FOR UPDATE OF i`;
+    >`SELECT m.content,i.source_computer AS "sourceComputer",
+        (i.daytona_requested AND NOT EXISTS(
+            SELECT 1 FROM mira_chat_inputs newer WHERE newer.conversation_id=i.conversation_id
+                AND newer.id>i.id AND newer.state IN ('pending','sending'))) AS "daytonaRequested",
+        m.attachment_ids AS "attachmentIds",i.state,r.state AS "runState",r.cancel_requested AS cancelled,
+        (c.deleted_at IS NULL AND c.archived_at IS NULL) AS available
+        FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id
+        JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
+        JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner
+        WHERE i.id=${candidate.id} AND i.owner=${candidate.owner} AND i.state IN ('pending','sending')
+        AND i.id=(SELECT older.id FROM mira_chat_inputs older WHERE older.owner=i.owner
+            AND older.conversation_id=i.conversation_id AND older.state IN ('pending','sending') ORDER BY older.id LIMIT 1)
+        FOR UPDATE OF i`;
     if (!input || ["queued", "running"].includes(input.runState)) return null;
     if (
         !input.available ||
@@ -280,7 +308,7 @@ async function continueChatFollowup(
                         : {}),
                     attachmentIds: input.attachmentIds,
                 },
-                { userMessageId: candidate.id }
+                { userMessageId: candidate.id, daytonaRequested: input.daytonaRequested }
             );
             await nested`UPDATE mira_chat_inputs SET state='continued',run_id=${next.id} WHERE id=${candidate.id}`;
             return next;

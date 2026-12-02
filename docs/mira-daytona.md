@@ -3,14 +3,13 @@
 Mira exposes direct code operations and recorded results through the existing
 isolated executor. Use `mira_code_read_sources`, `mira_code_edit` and
 `mira_code_check`, then inspect `mira_code_result`. Fixed local work needs no extra
-human approval in manual Chat. Cloud work retains its current permission and
-resource requirements. Automatic improvements use their separate explicit policy.
+human approval in manual Chat. Ordinary work uses Main. A cloud job includes a reason and requires an enabled, qualified Daytona account. Automatic improvements use their own Main grant.
 
 ## Operator workflow
 
 Request the code work in Chat. The same call validates inputs, records the exact
 operation and queues it when permitted. If cloud execution needs a human decision,
-a concrete request appears above the composer. No separate draft workspace or
+the existing chat approval card shows the reason, command, selected files and cloud resource use. To request one cloud job directly, start the message with `/daytona` or send a standalone instruction such as `Bruk Daytona.` or `Use Daytona for this job`. That instruction authorizes one job in the current turn. Quoted text, generated messages and previous conversations carry no spending authority. No separate draft workspace or
 manual start step is needed for covered work. Durable execution records, logs,
 artifacts, cancellation and cleanup remain in the existing dispatcher. A queued
 operation is not a completed check; inspect the actual outcome.
@@ -23,7 +22,7 @@ A job's command outcome, exit code and sandbox cleanup are separate. Cancellatio
 
 ## Daytona v2 setup
 
-New jobs that select Daytona use its v2 Linux sandbox API. Main remains the default for new chats. Settings → Integrations distinguishes an absent owner binding, a provisioned integration that needs setup, and a qualified executor. Existing v0 jobs retain their original IDs and cleanup path.
+Approved Daytona jobs use its v2 Linux sandbox API. Settings → Integrations distinguishes an absent owner binding, a provisioned integration that needs setup, and a qualified executor. Existing v0 jobs retain their original IDs and cleanup path.
 
 Use a dedicated personal Daytona organization and its default project. The v2 project API key can prove single-user ownership through the read-only migration summary. Collaborative organizations require an interactive token to list members, so this integration cannot establish the same sole-owner condition there. The executor never receives an interactive sign-in token.
 
@@ -137,15 +136,23 @@ pause, resource limits, deadline and cleanup path.
 Use `beforeSha256: null` only to create a file that does not exist, and
 `content: null` to delete an existing file with its matching fingerprint. Empty
 files are supported. Each plan must match the selected commit and contains up to
-20 text files of at most 256 KiB each; both the plan and generated patch are capped
-at 1 MiB. Paths are relative ASCII repository paths without whitespace, traversal,
+20 text files. Full replacements are limited to 256 KiB per file. For an existing
+file up to 16 MiB, supply `splices: [{start, deleteCount, insert}]` in place of
+`content`. Positions count UTF-16 code units in the verified original text. Changes
+must be sorted, non-overlapping and must not split a surrogate pair. The plan
+and generated patch are each capped at 1 MiB and selected sources at 32 MiB.
+`mira_github_file` accepts `offset: 0` and returns slices, the full SHA-256 and
+the next offset for locating edits in large files. Paths are relative ASCII repository paths without whitespace, traversal,
 `.git` segments, symlinks or special files. Existing executable modes, BOMs and
 line endings are preserved; new files use mode 100644. Binary files, unchanged
 replacements, duplicate/overlapping paths and stale original fingerprints fail
 before application or repository scripts run. Split changes beyond these bounds.
 
 The harness builds a patch without writing originals, then validates and applies
-it through `git apply --check --index` / `git apply --index`. It runs the same
+it through `git apply --check --index` / `git apply --index`. If unchanged context
+would exceed the patch budget, Git emits only changed lines for this verified edit
+plan. The downloaded diff can then be applied to the same base with
+`git apply --unidiff-zero --index`. It runs the same
 required repository checks and returns the normalized `changes.txt`, log and
 report, including `inputEditsSha256`. These remain untrusted sandbox artifacts.
 This prepares code changes for review; it does not publish a branch/PR, merge,

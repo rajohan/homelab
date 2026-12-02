@@ -139,7 +139,7 @@ export async function readConversation(
 ) {
     const [conversation] = await context.client<
         (MiraConversation & { settings: MiraChatSettings })[]
-    >`SELECT id, title, version, settings, archived_at::text AS "archivedAt", created_at::text AS "createdAt", updated_at::text AS "updatedAt" FROM mira_conversations WHERE id = ${id} AND owner = ${context.owner} AND deleted_at IS NULL`;
+    >`SELECT id, title, version, settings-'executionTarget' AS settings, archived_at::text AS "archivedAt", created_at::text AS "createdAt", updated_at::text AS "updatedAt" FROM mira_conversations WHERE id = ${id} AND owner = ${context.owner} AND deleted_at IS NULL`;
     if (!conversation) throw new MiraFailure("NOT_FOUND", "Conversation not found.");
     const parts = await readMessageParts(context.client, context.owner, id, {
         limit: 50,
@@ -236,6 +236,7 @@ export async function enqueueTurn(
         manual?: boolean;
         requestHash?: string;
         userMessageId?: string;
+        daytonaRequested?: boolean;
     } = {}
 ) {
     if (source.taskId)
@@ -312,7 +313,7 @@ export async function enqueueTurn(
     const manual = source.manual ?? !source.automationId;
     const settings = {
         ...conversation.settings,
-        executionTarget: conversation.settings.executionTarget ?? miraDefaultCodeTarget,
+        executionTarget: miraDefaultCodeTarget,
     };
     const defaultBudget = manual && !taskId && !source.automationId ? 0 : 300;
     const budgetSeconds = source.budgetSeconds ?? defaultBudget;
@@ -333,7 +334,7 @@ export async function enqueueTurn(
     } else
         await query`INSERT INTO mira_messages (id,conversation_id,role,content,state,attachment_ids) VALUES (${userMessage},${input.conversationId},'user',${input.text},'completed',${JSON.stringify(input.attachmentIds)}::text::jsonb)`;
     await query`INSERT INTO mira_messages (id,conversation_id,role,content,state,attachment_ids) VALUES (${assistantMessage},${input.conversationId},'assistant','','queued','[]'::jsonb)`;
-    await query`INSERT INTO mira_runs (id, owner, request_key, request_hash, conversation_id, user_message_id, assistant_message_id, automation_id, automation_kind, task_id, state, priority, budget_seconds, manual, settings, source_computer) VALUES (${id}, ${context.owner}, ${requestKey}, ${hash}, ${input.conversationId}, ${userMessage}, ${assistantMessage}, ${source.automationId ?? null}, (SELECT kind FROM mira_automations WHERE id=${source.automationId ?? null} AND owner=${context.owner}), ${taskId ?? null}, 'queued', ${manual ? 100 : 0}, ${budgetSeconds}, ${manual}, ${JSON.stringify(settings)}::text::jsonb, ${manual ? (input.sourceComputer ?? null) : null})`;
+    await query`INSERT INTO mira_runs (id, owner, request_key, request_hash, conversation_id, user_message_id, assistant_message_id, automation_id, automation_kind, task_id, state, priority, budget_seconds, manual, settings, source_computer, daytona_requested) VALUES (${id}, ${context.owner}, ${requestKey}, ${hash}, ${input.conversationId}, ${userMessage}, ${assistantMessage}, ${source.automationId ?? null}, (SELECT kind FROM mira_automations WHERE id=${source.automationId ?? null} AND owner=${context.owner}), ${taskId ?? null}, 'queued', ${manual ? 100 : 0}, ${budgetSeconds}, ${manual}, ${JSON.stringify(settings)}::text::jsonb, ${manual ? (input.sourceComputer ?? null) : null}, ${manual && !source.automationId && context.actor === `human:${context.owner}` && source.daytonaRequested === true})`;
     await query`UPDATE mira_conversations SET version = version + 1, updated_at = now() WHERE id = ${input.conversationId}`;
     await auditMira(query, context, "run.queued", id);
     return { id };

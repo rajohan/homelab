@@ -5,11 +5,16 @@ by the separate Mira executor. The product core adds authenticated dashboard API
 durable state, scheduling and explicit product tools; see [Mira](mira.md). The runtime's stdio connection is private, and auth and dashboard builds remain
 independent. This document describes the runtime and its qualification procedure.
 
+## Operator workspaces on Main
+
+Chat and operator-initiated tasks use Codex's native web search. When repository work needs a terminal or file edits, Mira opens the conversation's isolated checkout with `mira_code_workspace_open`. The same provider thread continues with its native tools bound exclusively to the workspace on Main. A delegated coding agent uses the same isolated checkout and Codex terminal as its parent. File assignments coordinate edits within that checkout. The parent checks the combined result and keeps the credentials and publication tools. Ordinary messages and read-only reports leave the workspace asleep. The host prepares the repository and its dependencies before disconnecting the guest from the network. Official-source readers can supply additional upstream release material.
+
+The Main host verifies the run lease and owner. The app-server receives a per-run loopback connection. Dashboard credentials, the Docker socket and the run lease stay outside the workspace. On completion the host saves the conversation's changes and removes its container. Publication uses `mira_code_workspace_snapshot` and the existing check and GitHub integration. Daytona requires an operator request or approval for that individual job.
+
 ## ChatGPT model selection
 
 Chat and Automations share the native Codex model catalog and capability controls.
-Settings stay editable during work; model, thinking and code target
-changes apply to the next run while existing runs keep their frozen settings.
+Changes to model, thinking level and speed apply to the next run. Existing runs keep their frozen model settings. Code jobs record their own execution target.
 Display preferences apply immediately. Permission changes revoke delegated approvals
 and apply to new actions in the current run. Recall restrictions prevent further
 retrieval but cannot withdraw context already sent to the model.
@@ -364,7 +369,7 @@ History records allow the bounded image frame plus its envelope; recovery expire
 the copied pixels into an explicit text marker before importing context, preserving
 the original provider file and any saved attachment.
 
-Other native capabilities remain intentionally disabled: shell/exec, browser,
+Outside the dedicated Main workspace native shell and exec are disabled. Other restricted capabilities include browser,
 computer, remote control, connectors/plugins, hooks, workspace installation,
 memory and delegation. Mira already owns the relevant permission and execution
 paths. Native `view_image` would expose local service files outside the attachment

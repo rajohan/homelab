@@ -108,7 +108,13 @@ const driverSchema = v.union([
         vmid: v.literal(105),
         guest: v.literal("homeassistant"),
         tlsServerName: v.optional(v.pipe(v.string(), v.domain())),
-        item: v.picklist(["ha:core", "ha:os", "ha:supervisor", "ha:addon:*"]),
+        item: v.picklist([
+            "ha:core",
+            "ha:os",
+            "ha:supervisor",
+            "ha:addon:*",
+            "ha:card:bubble-card",
+        ]),
     }),
     v.strictObject({ kind: v.literal("apt") }),
     v.strictObject({

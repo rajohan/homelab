@@ -64,7 +64,34 @@ def bus_connections():
         return [row for row in json.loads(output) if row.get("pid") is not None and row["pid"] != child.pid]
 
 
-def bus_endpoints(rows, operator_uid, login_pid, strict=True):
+def bus_user_units(operator_uid, main):
+    """Only headless SSH sessions qualify for Main's in-place user-manager recovery."""
+    sessions = json.loads(bus_cmd(["/usr/bin/loginctl", "--json=short", "list-sessions"]))
+    if not isinstance(sessions, list):
+        raise BusUnavailable("sessions")
+    allowed = {"user@" + str(operator_uid) + ".service"} if operator_uid < 1000 else set()
+    for row in sessions:
+        uid = row.get("uid")
+        if row.get("tty") or row.get("seat"):
+            raise BusUnavailable("sessions")
+        if uid == operator_uid and operator_uid < 1000:
+            continue
+        if not main or type(uid) is not int or not 1000 <= uid < 60000:
+            raise BusUnavailable("sessions")
+        if row.get("class") != "manager":
+            session = row.get("session")
+            if row.get("class") != "user" or not isinstance(session, str) or not re.fullmatch(r"[0-9]+", session):
+                raise BusUnavailable("sessions")
+            output = bus_cmd(["/usr/bin/loginctl", "show-session", "--all", "-p", "User", "-p", "Remote",
+                              "-p", "Service", "-p", "Type", "-p", "TTY", "-p", "Seat", "--", session])
+            fields = dict(line.split("=", 1) for line in output.splitlines())
+            if fields != {"User": str(uid), "Remote": "yes", "Service": "sshd", "Type": "tty", "TTY": "", "Seat": ""}:
+                raise BusUnavailable("sessions")
+        allowed.add(f"user@{uid}.service")
+    return allowed
+
+
+def bus_endpoints(rows, user_units, login_pid, strict=True):
     owners = set()
     users = {}
     for row in rows:
@@ -78,7 +105,7 @@ def bus_endpoints(rows, operator_uid, login_pid, strict=True):
             continue
         if (pid == 1 and unit == "init.scope") or (pid == login_pid and unit == LOGIN_UNIT):
             continue
-        if unit == "user@" + str(operator_uid) + ".service" and row.get("process") == "systemd" and operator_uid < 1000:
+        if unit in user_units and row.get("process") == "systemd":
             users[unit] = pid
         elif strict:
             raise BusUnavailable("clients")
@@ -124,7 +151,7 @@ def bus_preflight(operator_uid, profile=None):
         rows, connected, pids = sentinel_clients(rows, True)
         extra["sentinel"] = sentinel_baseline(connected, pids)
         allowed_names = BUS_NAMES | {SENTINEL_CLIENTS[u] for u in connected if SENTINEL_CLIENTS[u]}
-    owners, users = bus_endpoints(rows, operator_uid, int(login["MainPID"]))
+    owners, users = bus_endpoints(rows, bus_user_units(operator_uid, main), int(login["MainPID"]))
     if owners != BUS_NAMES:
         raise BusUnavailable("login")
     # A previously disconnected Type=dbus service would be invisible in ListNames.
@@ -144,9 +171,6 @@ def bus_preflight(operator_uid, profile=None):
                               "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "ListInhibitors"])
         if inhibitors != "a(ssssuu) 0":
             raise BusUnavailable("inhibitors")
-    sessions = json.loads(bus_cmd(["/usr/bin/loginctl", "--json=short", "list-sessions"]))
-    if not isinstance(sessions,list) or any(row.get("uid") != operator_uid or row.get("tty") for row in sessions):
-        raise BusUnavailable("sessions")
     bus_login()
     return {"bus": bus_id(), "invocation": props["InvocationID"], "login": login["InvocationID"], "users": users, **extra}
 
@@ -182,12 +206,12 @@ def bus_active_users(snapshot):
     return {unit:pid for unit,pid in snapshot["users"].items() if bus_fields(unit,"ActiveState","MainPID").get("MainPID") == str(pid)}
 
 
-def bus_restored(snapshot, uid, confirmed=False):
+def bus_restored(snapshot, confirmed=False):
     if bus_id() == snapshot["bus"]:
         return False
     login = bus_fields(LOGIN_UNIT, "MainPID")
     rows = bus_connections()
-    owners, users = bus_endpoints(rows, uid, int(login["MainPID"]), strict=False)
+    owners, users = bus_endpoints(rows, snapshot["users"], int(login["MainPID"]), strict=False)
     if not BUS_NAMES.issubset(owners):
         return False
     for unit, original in snapshot["users"].items():
@@ -209,7 +233,7 @@ def bus_restored(snapshot, uid, confirmed=False):
     return "main" not in snapshot or main_verified(snapshot["main"], rows)
 
 
-def bus_recover(snapshot, uid):
+def bus_recover(snapshot):
     # Reconnect PID 1 using its documented signal only if its well-known name did not recover.
     rows = bus_connections()
     names = {row["name"] for row in rows}
@@ -218,8 +242,8 @@ def bus_recover(snapshot, uid):
     login = bus_fields(LOGIN_UNIT, "InvocationID", "MainPID")
     if "org.freedesktop.login1" not in names and login.get("InvocationID") == snapshot["login"]:
         bus_cmd(["/usr/bin/systemctl", "try-restart", "--", LOGIN_UNIT], timeout=25)
-    # A disconnected automation-account manager can re-exec in place. Keep its original PID and its units.
-    _, connected = bus_endpoints(bus_connections(), uid, int(bus_fields(LOGIN_UNIT,"MainPID")["MainPID"]), strict=False)
+    # A disconnected user manager can re-exec in place. Keep its original PID and its units.
+    _, connected = bus_endpoints(bus_connections(), snapshot["users"], int(bus_fields(LOGIN_UNIT,"MainPID")["MainPID"]), strict=False)
     for unit, pid in bus_active_users(snapshot).items():
         if connected.get(unit) == pid:
             continue
@@ -274,7 +298,7 @@ def bus_execute(directory):
                 time.sleep(0.5)
             else:
                 raise RuntimeError("New system bus not confirmed")
-            bus_recover(snapshot, uid)
+            bus_recover(snapshot)
             if "main" in snapshot:
                 restore_profile_clients(snapshot["main"], MAIN_BUS_UNITS, main_clients, main_inhibitors)
             if "sentinel" in snapshot:
@@ -285,7 +309,7 @@ def bus_execute(directory):
             until = time.monotonic() + 25
             while time.monotonic() < until:
                 try:
-                    if bus_restored(snapshot, uid):
+                    if bus_restored(snapshot):
                         confirmed = {"bus":bus_id(), "invocation":bus_fields(BUS_UNIT, "InvocationID")["InvocationID"]}
                         if confirmed["bus"] == snapshot["bus"] or confirmed["invocation"] == expected["invocationId"]:
                             break
@@ -334,7 +358,7 @@ def bus_status(operation, expected):
         confirmed = json.loads((directory / "confirmed").read_text())
         if (Path("/proc/sys/kernel/random/boot_id").read_text().strip() != expected["bootId"] or
                 bus_id() != confirmed["bus"] or bus_fields(BUS_UNIT, "InvocationID").get("InvocationID") != confirmed["invocation"] or
-                not bus_restored(json.loads((directory/"baseline").read_text()), request["uid"], confirmed=True)):
+                not bus_restored(json.loads((directory/"baseline").read_text()), confirmed=True)):
             return "unverified"
     return state
 

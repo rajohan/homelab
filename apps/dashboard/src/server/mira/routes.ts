@@ -173,6 +173,7 @@ import {
     saveMiraSocial,
     verifyMiraSocial,
 } from "@homelab/mira/data/social";
+import { sourcePreparationKey } from "@homelab/mira/data/sourceUpdates";
 import { readTaskExecution, runMiraTask } from "@homelab/mira/data/taskExecution";
 import { reviewTaskRun } from "@homelab/mira/data/taskRecovery";
 import {
@@ -771,25 +772,16 @@ export const miraRouter = trpc.router({
                                 `- ${item.name}: ${item.pinned} to ${item.available}`
                         )
                         .join("\n");
-                    const digest = new Bun.CryptoHasher("sha256")
-                        .update(
-                            JSON.stringify([
-                                mira.owner,
-                                repository,
-                                ...updates.flatMap((item) => [
-                                    item.dependency,
-                                    item.pinned,
-                                    item.available,
-                                ]),
-                            ])
-                        )
-                        .digest("hex");
-                    const preparationKey = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+                    const preparationKey = sourcePreparationKey(
+                        mira.owner,
+                        repository,
+                        updates
+                    );
                     return saveTask(
                         mira,
                         {
                             title,
-                            description: `In an isolated checkout of ${repository}, prepare these source dependency updates together:\n${changes}\nVerify each upstream release and update its pins. For NuGet packages, use mira_dependency_package to read the official artifact SHA-256. Run the structured edits through mira_code_edit on the selected target. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator. Record its URL on the task. Leave merge, release and deployment to the operator.`,
+                            description: `In an isolated checkout of ${repository}, prepare these source dependency updates together:\n${changes}\nVerify each upstream release and update its pins. For NuGet packages, use mira_dependency_package to read the official artifact SHA-256. For bundled skills, use mira_skill_update_plan with the selected versions and the current main commit; include the edit plan for other pins when preparing a mixed batch. For other code changes use the native Main workspace and capture them with mira_code_workspace_snapshot. Check the resulting edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator. Record its URL on the task. Leave merge, release and deployment to the operator.`,
                             completionCriteria:
                                 "Record the open pull request URL, changed pins and verification results.",
                             assignee: "mira",

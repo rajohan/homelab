@@ -48,6 +48,20 @@ def ha_install_update(driver, item, automatic, install_latest=False):
     if (driver.get("vmid") != 105 or driver.get("guest") != "homeassistant"
             or not isinstance(wanted, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_~-]{0,99}", wanted)):
         raise UpdateRefusal("ha_candidate_changed")
+    if component.startswith("ha:card:"):
+        if (driver.get("item") != component or install_latest or type(automatic) is not bool
+                or not re.fullmatch(r"[0-9a-f]{64}", item.get("availableChecksum", ""))):
+            raise UpdateRefusal("ha_candidate_changed")
+        ha_validate_guest(driver, deadline)
+        progress("installing")
+        try:
+            verified = ha_cards(driver, [component[8:], item["installed"], wanted, item["availableChecksum"],
+                                         "automatic" if automatic else "manual"], time.monotonic() + 45)
+        except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise UpdateRefusal("ha_card_unverified") from exc
+        if verified != wanted:
+            raise UpdateRefusal("ha_card_unverified")
+        return verified, {"health": "passed"}
     addon = re.fullmatch(r"ha:addon:([a-z0-9][a-z0-9_-]{0,99})", component)
     if addon:
         section, slug = "apps", [addon[1]]

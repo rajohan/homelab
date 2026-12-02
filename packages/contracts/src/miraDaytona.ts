@@ -9,6 +9,12 @@ const name = v.pipe(
     v.regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/)
 );
 const hash = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
+export const miraCloudReasonSchema = v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1),
+    v.maxLength(1000)
+);
 export const miraDaytonaContentSchema = v.strictObject({
     title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(160)),
     command: v.pipe(
@@ -37,6 +43,7 @@ export const miraDaytonaContentSchema = v.strictObject({
         v.maxLength(4),
         v.check((values) => new Set(values).size === values.length)
     ),
+    cloudReason: v.exactOptional(miraCloudReasonSchema),
 });
 export const miraDaytonaSaveSchema = v.strictObject({
     executionTarget: v.optional(v.picklist(["daytona", "main"])),

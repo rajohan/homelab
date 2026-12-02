@@ -1,0 +1,2 @@
+ALTER TABLE "mira_chat_inputs" ADD COLUMN "daytona_requested" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "mira_runs" ADD COLUMN "daytona_requested" boolean DEFAULT false NOT NULL;

@@ -1,6 +1,7 @@
 import { miraModelSchema } from "@homelab/contracts/mira";
 import * as v from "valibot";
 
+import { environmentBindingSchema } from "./nativeEnvironment";
 import type { ProviderFailure } from "./providerFailure";
 import type { RuntimeToolResult } from "./toolResult";
 
@@ -43,7 +44,7 @@ export const modelsSchema = v.object({
 });
 export const initializeSchema = v.object({ codexHome: v.string() });
 export const threadSchema = v.object({
-    thread: v.object({ id: v.string() }),
+    thread: v.object({ id: v.string(), environments: v.array(environmentBindingSchema) }),
     modelProvider: v.literal("openai"),
     cwd: v.string(),
     instructionSources: v.pipe(v.array(v.string()), v.maxLength(0)),
@@ -51,6 +52,16 @@ export const threadSchema = v.object({
     sandbox: v.object({
         type: v.literal("readOnly"),
         networkAccess: v.optional(v.literal(false), false),
+    }),
+});
+// A running native child inherits the active turn's isolated external workspace.
+// Ordinary threads and reviewers must still satisfy the stricter read-only schema.
+export const nativeChildThreadSchema = v.object({
+    ...threadSchema.entries,
+    approvalPolicy: v.literal("never"),
+    sandbox: v.object({
+        type: v.literal("externalSandbox"),
+        networkAccess: v.literal("restricted"),
     }),
 });
 export const turnSchema = v.object({ turn: v.object({ id: v.string() }) });

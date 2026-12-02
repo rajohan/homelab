@@ -7,7 +7,11 @@ import { claimJob, commitClaim, renewClaim, settleClaim } from "../server/jobs/c
 import { readWorkerControl } from "../server/jobs/control";
 import { reportJobProgress } from "../server/jobs/progress";
 import { listSchedules, scheduleDueJobs } from "../server/jobs/queue";
-import type { ClaimedJob, JobHandler } from "../server/jobs/types";
+import {
+    type ClaimedJob,
+    type JobHandler,
+    JobNeedsManualReview,
+} from "../server/jobs/types";
 import { publishCalendarReminders } from "../server/notifications/calendar";
 import { createWorkerState, type WorkerState } from "./health";
 
@@ -73,8 +77,8 @@ async function execute(
                     : commitClaim(client, run, write, queueAdmission),
         });
         outcome = "succeeded";
-    } catch {
-        outcome = "failed";
+    } catch (error) {
+        outcome = error instanceof JobNeedsManualReview ? "manual_review" : "failed";
     } finally {
         if (executionSignal.aborted)
             outcome =

@@ -1,6 +1,7 @@
 import type { UpdateItem } from "@homelab/contracts/updates";
 import * as v from "valibot";
 
+import { JobNeedsManualReview } from "../../jobs/types";
 import homeAssistantMaintenance from "../maintenance/home_assistant.py" with { type: "text" };
 import serviceReport from "../maintenance/service_report.py" with { type: "text" };
 import binaryProgram from "./binary.py" with { type: "text" };
@@ -8,6 +9,7 @@ import type { UpdateTarget } from "./configuration";
 import dockerDependenciesProgram from "./docker_dependencies.py" with { type: "text" };
 import homeAssistantProgram from "./home_assistant.py" with { type: "text" };
 import homeAssistantUpdate from "./home_assistant_update.py" with { type: "text" };
+import { homeAssistantCards } from "./homeAssistantCards";
 import nativeProgram from "./native.py" with { type: "text" };
 import remoteProgram from "./remote.py" with { type: "text" };
 import { requiresLatestConsent } from "./selection";
@@ -32,6 +34,7 @@ const program =
 
 const haProgram = [
     homeAssistantProgram,
+    homeAssistantCards,
     homeAssistantMaintenance,
     homeAssistantUpdate,
     remoteProgram,
@@ -51,7 +54,12 @@ const phases = {
     rebinding_dependents:
         "Recreating dependent services against the new namespace, preserving their images and data.",
 } as const;
+export const aptDependencyReviewMessage =
+    "The APT plan includes a dependency that needs manual approval. Review the package changes before starting this update manually.";
+
 const refusals = {
+    ha_card_unverified:
+        "The dashboard card release or its installed checksum could not be verified. Refresh Home Assistant before retrying.",
     ha_candidate_changed:
         "The Home Assistant guest, component or candidate changed. Refresh the source and review the available version.",
     ha_update_rejected:
@@ -68,8 +76,7 @@ const refusals = {
         "The installed package, hold or repository candidate changed. Refresh this host's software report and approve the current version; no installation was started.",
     apt_removal_required:
         "This package update requires removing or replacing another installed package. Review the APT plan on the host before updating; no installation was started.",
-    apt_dependency_review:
-        "The APT plan includes a dependency that needs manual approval. Review the package changes before starting this update manually.",
+    apt_dependency_review: aptDependencyReviewMessage,
     loki_readiness_failed:
         "The approved Loki version was installed, but readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying.",
     openclaw_readiness_failed:
@@ -258,6 +265,7 @@ export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
         let recreatedContainers: UpdateReceipt["recreatedContainers"];
         let bytes = 0;
         let pending = "";
+        let stage: "waiting" | "checking" | "dispatched" = "waiting";
         try {
             const decoder = new TextDecoder("utf-8", { fatal: true });
             for await (const chunk of process.stdout) {
@@ -282,6 +290,11 @@ export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
                     if (phase.success) {
                         if (receipt)
                             throw new Error("Unexpected update event after completion");
+                        if (stage !== "dispatched")
+                            stage =
+                                phase.output.phase === "checking"
+                                    ? "checking"
+                                    : "dispatched";
                         await report(phases[phase.output.phase]);
                     } else {
                         const event = v.parse(eventSchema, value);
@@ -290,6 +303,15 @@ export function createUpdateExecutor(githubToken?: string): UpdateExecutor {
                                 ? refusals[event.reason]
                                 : "Update execution did not complete";
                             if (event.reason) await report(message);
+                            if (
+                                event.reason === "apt_dependency_review" &&
+                                target.driver.kind === "apt" &&
+                                mode === "automatic" &&
+                                stage === "checking" &&
+                                !receipt &&
+                                !recreatedContainers
+                            )
+                                throw new JobNeedsManualReview();
                             throw new Error(message);
                         }
                         if (receipt) throw new Error("Update execution did not complete");

@@ -19,7 +19,9 @@ function policyHost(target: UpdateTarget): string {
 function policyTargets(targets: readonly UpdateTarget[]): UpdateTarget[] {
     return targets.filter(
         (target) =>
-            target.driver.kind !== "home-assistant" || target.driver.item === "ha:core"
+            target.driver.kind !== "home-assistant" ||
+            target.driver.item === "ha:core" ||
+            target.driver.item.startsWith("ha:card:")
     );
 }
 

@@ -30,12 +30,69 @@ const commandSchema = v.object({
     exitCode: v.nullable(v.pipe(v.number(), v.integer())),
     aggregatedOutput: v.nullable(v.string()),
 });
+const fileChangeSchema = v.object({
+    type: v.literal("fileChange"),
+    id: itemId,
+    status: v.picklist(["completed", "failed", "declined"]),
+    changes: v.array(
+        v.object({
+            path: v.string(),
+            kind: v.object({
+                type: v.picklist(["add", "update", "delete"]),
+                movePath: v.nullish(v.string()),
+            }),
+            diff: v.string(),
+        })
+    ),
+});
 
 export interface ProviderActivity {
     id: string;
-    tool: "web_search" | "command_execution";
+    tool: "web_search" | "command_execution" | "apply_patch";
     state: "succeeded" | "failed" | "rejected";
     record: CommandRecord;
+}
+
+function workspacePath(path: string) {
+    return path.replace(/^\/workspace\/repo\//u, "");
+}
+
+function fileChangeActivity(
+    item: v.InferOutput<typeof fileChangeSchema>
+): ProviderActivity {
+    const changes = item.changes.slice(0, 16).map(({ path, kind, diff }) => {
+        const title = kind.movePath
+            ? `${workspacePath(path)} → ${workspacePath(kind.movePath)}`
+            : workspacePath(path);
+        const record = chatCommandRecord("Main workspace", `${kind.type} ${title}`, {
+            exitCode: null,
+            log: diff,
+        });
+        return { ...record, title: record.withheld ? "Sensitive file" : title };
+    });
+    const title =
+        changes.length === 1 ? changes[0]!.title : `${item.changes.length} file changes`;
+    return {
+        id: item.id,
+        tool: "apply_patch",
+        state: (
+            { declined: "rejected", completed: "succeeded", failed: "failed" } as const
+        )[item.status],
+        record: chatToolRecord(
+            "tool",
+            title,
+            "Main workspace",
+            changes
+                .map((change) =>
+                    change.withheld
+                        ? "Sensitive file content withheld."
+                        : `${change.text}\n${change.log}`
+                )
+                .join("\n\n"),
+            item.changes.length > changes.length ||
+                changes.some((change) => change.truncated)
+        ),
+    };
 }
 
 function publicUrl(raw: string | undefined | null) {
@@ -87,12 +144,16 @@ function searchResults(results: readonly unknown[]) {
 
 /** Project a completed provider item into owner-visible evidence. Dynamic tools keep their own receipts.
  * @param raw - One thread- and turn-scoped item from the pinned app-server.
- * @returns A bounded search or actual command transcript when the provider supplied one.
+ * @returns A bounded search, command transcript or file change when the provider supplied one.
  */
 export function completedProviderActivity(raw: unknown): ProviderActivity | null {
-    const parsed = v.safeParse(v.variant("type", [searchSchema, commandSchema]), raw);
+    const parsed = v.safeParse(
+        v.variant("type", [searchSchema, commandSchema, fileChangeSchema]),
+        raw
+    );
     if (!parsed.success) return null;
     const item = parsed.output;
+    if (item.type === "fileChange") return fileChangeActivity(item);
     if (item.type === "commandExecution") {
         const failure =
             item.status === "failed" || (item.exitCode !== null && item.exitCode !== 0);

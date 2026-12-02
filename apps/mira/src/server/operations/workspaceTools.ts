@@ -5,7 +5,11 @@ import * as v from "valibot";
 import { MiraFailure } from "../data/context";
 import { saveMiraFile } from "../data/files";
 import type { MiraToolContext, MiraToolDefinition } from "../executor/toolDefinition";
-import { sandboxPathSchema } from "../sandbox/edits";
+import {
+    sandboxFileEditSchema,
+    sandboxPathSchema,
+    sandboxSpliceFileLimit,
+} from "../sandbox/edits";
 import program from "./workspace.py" with { type: "text" };
 
 const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
@@ -32,14 +36,14 @@ const read = v.strictObject({
     path: v.optional(sandboxPathSchema),
     search: v.optional(v.pipe(v.string(), v.maxLength(240))),
     offset: v.optional(
-        v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(fileLimit)),
+        v.pipe(
+            v.number(),
+            v.integer(),
+            v.minValue(0),
+            v.maxValue(sandboxSpliceFileLimit)
+        ),
         0
     ),
-});
-const edit = v.strictObject({
-    path: sandboxPathSchema,
-    beforeSha256: v.nullable(digest),
-    content: v.nullable(v.pipe(v.string(), v.maxLength(fileLimit))),
 });
 const filePath = {
     type: "string",
@@ -183,7 +187,7 @@ export function createWorkspaceTools(
             automatic: false,
             readOnly: true,
             description:
-                "Call with {} for your verified child thread ID and assigned paths. Tell the parent your ID if needed. With search, list matching tracked source paths (empty string lists all). With path, read a tracked or explicitly assigned UTF-8 file from the shared checkout. Follow nextOffset until null. Use the current sha256 when editing an assigned file.",
+                "Call with {} for your child thread ID and assigned paths. With search, list tracked paths. With path, read a tracked or assigned UTF-8 file up to 16 MiB. For more content pass nextOffset as offset (Unicode code points). Each slice also reports its spliceOffset in UTF-16 units and the SHA-256 of the complete original for mira_workspace_edit.",
             inputSchema: {
                 type: "object",
                 additionalProperties: false,
@@ -228,20 +232,41 @@ export function createWorkspaceTools(
             automatic: false,
             commitsIndependently: true,
             description:
-                "Edit one assigned text file directly in the parent chat's working tree. Supply the entire new content and the sha256 you read. Use a null hash to create a new file and null content to delete an existing file. A stale hash requires a fresh read. Report the changed paths to the parent.",
+                "Edit one assigned file in the shared working tree using its full beforeSha256. Supply either complete content (up to 256 KiB) or sorted, non-overlapping splices for targeted changes in UTF-8 files up to 16 MiB. Each splice uses a zero-based start and deleteCount in UTF-16 units of the original file, plus insert text. Use spliceOffset from mira_workspace_read to locate a slice, not its code-point nextOffset. Use a null hash to create and null content to delete. Read again if the fingerprint has changed.",
             inputSchema: {
                 type: "object",
                 additionalProperties: false,
-                required: ["path", "content", "beforeSha256"],
+                required: ["path", "beforeSha256"],
+                oneOf: [{ required: ["content"] }, { required: ["splices"] }],
                 properties: {
                     path: filePath,
                     content: { type: ["string", "null"], maxLength: fileLimit },
+                    splices: {
+                        type: "array",
+                        minItems: 1,
+                        maxItems: 4096,
+                        items: {
+                            type: "object",
+                            additionalProperties: false,
+                            required: ["start", "deleteCount", "insert"],
+                            properties: {
+                                start: { type: "integer", minimum: 0 },
+                                deleteCount: { type: "integer", minimum: 0 },
+                                insert: { type: "string" },
+                            },
+                        },
+                    },
                     beforeSha256: { type: ["string", "null"], pattern: "^[a-f0-9]{64}$" },
                 },
             },
             action: async (input, signal, context) => {
-                const value = v.parse(edit, input);
+                const value = v.parse(sandboxFileEditSchema, input);
                 const grant = grantFor(context, value.path);
+                if (Buffer.byteLength(JSON.stringify(value)) > 1_048_576)
+                    throw new MiraFailure(
+                        "BAD_REQUEST",
+                        "A workspace edit request must fit in one MiB."
+                    );
                 const { change, ...result } = v.parse(
                     receipt,
                     await invoke(
@@ -259,7 +284,10 @@ export function createWorkspaceTools(
                 const writeOperation = value.beforeSha256 === null ? "added" : "modified";
                 const record: MiraChatFileChange = {
                     path: value.path,
-                    operation: value.content === null ? "deleted" : writeOperation,
+                    operation:
+                        "content" in value && value.content === null
+                            ? "deleted"
+                            : writeOperation,
                     additions: change.additions,
                     deletions: change.deletions,
                 };

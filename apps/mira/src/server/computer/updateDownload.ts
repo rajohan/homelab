@@ -46,7 +46,9 @@ export async function availableComputerUpdate(
 ) {
     signal.throwIfAborted();
     const started = performance.now();
-    const candidate = await getUpdate(signal);
+    const candidate = await getUpdate(
+        AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+    );
     signal.throwIfAborted();
     if (!candidate) throw new Error("No fresh verified Windows update is available.");
     const update = v.parse(miraComputerUpdateSchema, candidate);
@@ -182,6 +184,7 @@ export async function withComputerUpdate<T>(
         signal: AbortSignal;
         request?: ComputerFetch;
         temporaryDirectory?: string;
+        onDownload?: (version: string) => void;
     },
     consume: (file: string, update: MiraComputerUpdate, signal: AbortSignal) => Promise<T>
 ): Promise<T | null> {
@@ -198,6 +201,7 @@ export async function withComputerUpdate<T>(
             signal
         );
         if (!update) return null;
+        options.onDownload?.(update.version);
         clearTimeout(timer);
         timer = setTimeout(() => deadline.abort(), update.validForMs);
         const parent = options.temporaryDirectory ?? tmpdir();

@@ -158,6 +158,7 @@ export function SoftwareUpdates({
                             render: (item) => (
                                 <UpdateStatus
                                     item={item}
+                                    manualReview={item.manualReview}
                                     stale={
                                         query.isError ||
                                         (query.data?.pages[0]?.stale ?? true)

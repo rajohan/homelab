@@ -93,7 +93,7 @@ export function CodeReview({
                         <SectionHeader
                             title="Checked files"
                             icon={CheckCheckIcon}
-                            description="Review the complete file replacements and deletions below."
+                            description="Review the checked changes before publication."
                         />
                         {source.isPending && <LoadingState label="Verifying edits…" />}
                         {source.error && <ErrorNotice error={source.error} />}{" "}

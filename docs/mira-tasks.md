@@ -1,6 +1,8 @@
 # Mira task execution
 
-Tasks keep their requirements and human-managed status separately from each run.
+A task moves from **To do** to **In progress** when a worker starts its first
+manual or automatic task run. A queued run, reminder or assessment leaves its
+status unchanged. Task links in the conversation use the board number, such as #5.
 New tasks default to **Run manually**. Choose **Start automatically** in a task's
 editor to start it when you enable that option on a ready task, assign a ready
 task to Mira, or move it from Blocked/Done to To do/In progress. Saving ordinary
@@ -63,8 +65,7 @@ cannot start through this action. Stop or finish an active run before deleting
 its task. Deleting a conversation detaches the task link so a later explicit start
 can create a new conversation.
 
-Automatic starts reuse the same task admission, conversation, saved model/provider
-and code target as Run. A new task conversation uses the normal Chat defaults.
+Automatic starts reuse the same task admission, conversation and saved model as Run. Ordinary code work uses Main, including in older task conversations.
 They use general worker capacity and leave the foreground worker and reserved
 queue slots available to direct user requests. Global automatic-work pause defers
 starts; stale requests expire after one day. Blocked, completed, operator-assigned,

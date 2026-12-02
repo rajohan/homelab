@@ -93,6 +93,7 @@ export async function pendingTaskContinuations(query: MiraQuery, now: Date) {
             id: string;
             owner: string;
             taskId: string;
+            taskNumber: number;
             runId: string | null;
             conversationId: string | null;
             action: string;
@@ -107,7 +108,7 @@ export async function pendingTaskContinuations(query: MiraQuery, now: Date) {
                 AND a.created_at>${new Date(now.getTime() - 86_400_000)} AND a.created_at<${new Date(now.getTime() + 1)}
             ORDER BY a.owner,a.target,CASE WHEN a.action IN ('task.resume_requested','task.auto_start_requested') THEN a.action ELSE 'edit' END,a.id DESC
         )
-        SELECT a.id,a.owner,t.id AS "taskId",r.id AS "runId",t.conversation_id AS "conversationId",a.action,COALESCE(r.budget_seconds,300) AS budget
+        SELECT a.id,a.owner,t.id AS "taskId",t.task_number AS "taskNumber",r.id AS "runId",t.conversation_id AS "conversationId",a.action,COALESCE(r.budget_seconds,300) AS budget
         FROM edits a JOIN mira_tasks t ON t.id::text=a.target AND t.owner=a.owner
         LEFT JOIN LATERAL (
             SELECT * FROM mira_runs WHERE owner=t.owner AND task_id=t.id AND manual
@@ -188,7 +189,7 @@ export async function scheduleTaskContinuations(
         const automaticStart = input.action === "task.auto_start_requested";
         const conversationId = input.conversationId ?? Bun.randomUUIDv7();
         if (!input.conversationId) {
-            await query`INSERT INTO mira_conversations (id,owner,title) VALUES (${conversationId},${input.owner},${`Task ${input.taskId.slice(0, 8)}`})`;
+            await query`INSERT INTO mira_conversations (id,owner,title) VALUES (${conversationId},${input.owner},${`Task #${input.taskNumber}`})`;
             await query`UPDATE mira_tasks SET conversation_id=${conversationId},version=version+1,updated_at=now() WHERE id=${input.taskId} AND owner=${input.owner}`;
         }
         const run = await enqueueTurn(
@@ -199,8 +200,8 @@ export async function scheduleTaskContinuations(
                 requestId: input.id,
                 attachmentIds: [],
                 text: automaticStart
-                    ? `Start or continue task ${input.taskId} using the automatic start selected by the operator. Read the current saved task and its progress before working. Reconcile existing results instead of replaying actions. Record verified progress and blockers. Keep task status separate from run outcome. This grants no new external, computer, browser, spending, publication or deployment permissions.`
-                    : `Continue the already started task ${input.taskId}. ${input.action === "task.resume_requested" ? "The operator moved it from Blocked to In progress." : "The operator changed the task while your previous turn was ending."} Read the current saved task and its latest progress before continuing. Preserve the existing work and reconcile verified results; do not restart or replay completed actions. This update grants no new external, computer, browser, spending, publication or deployment permissions.`,
+                    ? `Start or continue task #${input.taskNumber} using the automatic start selected by the operator. Read the current saved task and its progress before working. Reconcile existing results instead of replaying actions. Record verified progress and blockers. Keep task status separate from run outcome. This grants no new external, computer, browser, spending, publication or deployment permissions.`
+                    : `Continue the already started task #${input.taskNumber}. ${input.action === "task.resume_requested" ? "The operator moved it from Blocked to In progress." : "The operator changed the task while your previous turn was ending."} Read the current saved task and its latest progress before continuing. Preserve the existing work and reconcile verified results; do not restart or replay completed actions. This update grants no new external, computer, browser, spending, publication or deployment permissions.`,
             },
             { taskId: input.taskId, manual: true, budgetSeconds: input.budget }
         );

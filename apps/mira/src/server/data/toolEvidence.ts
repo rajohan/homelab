@@ -136,6 +136,19 @@ function describe(tool: string, result: unknown) {
     else {
         const root = object(result);
         metadata(root);
+        if (tool === "mira_skill_update_plan" && Array.isArray(root.releases))
+            for (const release of root.releases) {
+                const data = object(release);
+                lines.push(
+                    ...fieldLines(data, [
+                        "skill",
+                        "tag",
+                        "revision",
+                        "contentHash",
+                        "files",
+                    ])
+                );
+            }
         for (const key of [
             "file",
             "change",

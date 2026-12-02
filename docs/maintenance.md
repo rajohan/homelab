@@ -164,7 +164,10 @@ The Homelab profile also selects a classic D-Bus 1.16 recipe for Main on Ubuntu
 checks the gateway and an uncached DNS lookup for the dashboard, and identifies
 the connected services and their normal sleep or shutdown inhibitors. Unknown
 clients, active package installations, interactive sessions and unreviewed stop
-dependencies prevent admission. The host reconnects its managers and recovers
+dependencies prevent admission. Headless SSH sessions without an allocated
+terminal may remain connected on Main. The preflight identifies their systemd
+user managers by unit, executable and PID and checks each manager after recovery.
+The host reconnects its managers and recovers
 the previously active client services as needed. It verifies the original uplink,
 gateway, DNS, login interface, inhibitors, and Docker daemon identity and API.
 The worker then checks dashboard readiness from a fresh SSH login and requires

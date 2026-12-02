@@ -43,6 +43,7 @@ export const updateItemSchema = v.strictObject({
     availableVersion: v.optional(text(100)),
     digestOnly: v.optional(v.boolean()),
     candidateVerified: v.optional(v.boolean()),
+    availableChecksum: v.optional(v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))),
     imageTag: v.optional(
         v.pipe(v.string(), v.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/))
     ),
@@ -223,7 +224,21 @@ function tzRelease(version: string) {
 // Compare the final numeric build only within the same epoch, numeric upstream
 // version and packaging series. A ~bpo suffix is a Debian backport series.
 const aptRevisionSeries =
-    /^((?:\d+:)?\d+(?:\.\d+)*-(?=\d)(?:[A-Za-z0-9.+]|~bpo)*?)(\d+)$/;
+    /^((?:\d+:)?\d+(?:\.\d+)*(?:-stable)?-(?=\d)(?:[A-Za-z0-9.+]|~bpo)*?)(\d+)$/;
+
+function aptCalendarRelease(version: string) {
+    // Preserve the packaging family, including Ubuntu's distribution series.
+    const match =
+        /^(?:\d+:)?((?:19|20)\d{2})(\d{2})(\d{2})(-|ubuntu\d+\.\d{2}\.\d{2}\.)(\d+)$/.exec(
+            version
+        );
+    if (!match) return null;
+    const date = `${match[1]}-${match[2]}-${match[3]}`;
+    const value = Date.parse(`${date}T00:00:00Z`);
+    if (!Number.isFinite(value) || new Date(value).toISOString().slice(0, 10) !== date)
+        return null;
+    return { date, year: match[1], series: match[4], revision: BigInt(match[5]!) };
+}
 
 const aptDottedUpstream = /^(?:\d+:)?(\d+(?:\.\d+)+)(?:-(?=\d)(?:[A-Za-z0-9.+]|~bpo)+)?$/;
 
@@ -248,6 +263,16 @@ function numericChange(
 }
 
 function aptPackagingChange(installed: string, available: string): UpdateChange {
+    const currentDate = aptCalendarRelease(installed);
+    const nextDate = aptCalendarRelease(available);
+    if (currentDate || nextDate) {
+        if (!currentDate || !nextDate || currentDate.series !== nextDate.series)
+            return "unknown";
+        if (nextDate.date === currentDate.date)
+            return nextDate.revision > currentDate.revision ? "patch" : "unknown";
+        if (nextDate.date < currentDate.date) return "unknown";
+        return currentDate.year === nextDate.year ? "patch" : "major";
+    }
     const from = aptRevisionSeries.exec(installed);
     const to = aptRevisionSeries.exec(available);
     if (from && to && from[1] === to[1] && BigInt(to[2]!) > BigInt(from[2]!))

@@ -315,6 +315,7 @@ export function ChatPanel({
                         </>
                     }
                 >
+                    {connectionControl}
                     {!archived && (
                         <IconButton
                             icon={PanelsTopLeft}
@@ -338,7 +339,6 @@ export function ChatPanel({
                             }}
                         />
                     )}
-                    {connectionControl}
                     <DropdownMenu
                         label="Conversation actions"
                         disabled={change.isPending || rename.isPending}

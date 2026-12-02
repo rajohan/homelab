@@ -1,6 +1,10 @@
 import * as v from "valibot";
 
-import { sandboxPathSchema } from "../../sandbox/edits";
+import {
+    sandboxPathSchema,
+    sandboxSpliceFileLimit,
+    sandboxTextBoundary,
+} from "../../sandbox/edits";
 import { githubTarget } from "./configuration";
 import { gitShaSchema, sourceCommitSchema } from "./protocol";
 import { GitHubClient, githubRepositoryPath } from "./repository";
@@ -45,6 +49,9 @@ export const githubSourceTreeSchema = v.strictObject({
 export const githubSourceFileSchema = v.strictObject({
     commit: gitShaSchema,
     path: sandboxPathSchema,
+    offset: v.optional(
+        v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(sandboxSpliceFileLimit))
+    ),
 });
 
 function summary(raw: v.InferOutput<typeof pull>) {
@@ -71,6 +78,38 @@ function summary(raw: v.InferOutput<typeof pull>) {
         updatedAt: raw.updated_at,
     };
 }
+interface VerifiedSourceFile {
+    commit: string;
+    path: string;
+    guidance: string[];
+    mode: string;
+    bytes: number;
+    gitSha: string;
+    sha256: string;
+    text: string;
+}
+
+/** At most one previously verified file, held only for the owning run's GitHub tools. */
+export interface GitHubSliceCache {
+    file?: VerifiedSourceFile;
+}
+
+function sourcePage(source: VerifiedSourceFile, offset: number) {
+    const { text, ...metadata } = source;
+    if (!sandboxTextBoundary(text, offset))
+        throw new Error("Choose a valid UTF-16 character boundary within the file.");
+    let end = Math.min(text.length, offset + 8192);
+    if (!sandboxTextBoundary(text, end)) end--;
+    return {
+        ...metadata,
+        status: "slice" as const,
+        content: text.slice(offset, end),
+        offset,
+        nextOffset: end < text.length ? end : null,
+        length: text.length,
+    };
+}
+
 /** Fixed-repository passive context for planning; no write method or merge/CI authority is exposed. */
 export class GitHubReader extends GitHubClient {
     /**
@@ -226,16 +265,24 @@ export class GitHubReader extends GitHubClient {
         };
     }
     /**
-     * Read a complete verified regular UTF-8 source file up to 64 KiB from current main.
-     * @param input - Exact main commit and validated repository-relative path.
+     * Read a verified regular UTF-8 file or a bounded slice at an exact current main commit.
+     * @param input - Exact main commit, validated path and optional UTF-16 start offset for a slice.
      * @param signal - Deadline and cancellation.
+     * @param cache - Run-local verified source reused across paged calls.
      * @returns Exact text, mode and fingerprints, or an explicit missing/unsupported/too-large result.
      */
     async sourceFile(
         input: v.InferInput<typeof githubSourceFileSchema>,
-        signal: AbortSignal
+        signal: AbortSignal,
+        cache?: GitHubSliceCache
     ) {
-        const { commit, path } = v.parse(githubSourceFileSchema, input);
+        const { commit, path, offset } = v.parse(githubSourceFileSchema, input);
+        const cached = cache?.file;
+        if (offset !== undefined && cached?.commit === commit && cached.path === path) {
+            await this.verifyBinding(signal);
+            await this.requireBase(commit, signal);
+            return sourcePage(cached, offset);
+        }
         const tree = await this.source(commit, signal),
             entry = tree.find((item) => item.path === path);
         const parents = path.split("/").slice(0, -1);
@@ -250,19 +297,40 @@ export class GitHubReader extends GitHubClient {
         if (!entry) result = { ...common, status: "missing" as const };
         else if (entry.type !== "blob" || !["100644", "100755"].includes(entry.mode))
             result = { ...common, status: "unsupported" as const };
-        else if (entry.size === undefined || entry.size > 65_536)
-            result = { ...common, status: "too_large" as const };
-        else {
-            const { bytes, text: content } = await this.blob(entry, signal, 65_536);
+        else if (entry.size === undefined || entry.size > sandboxSpliceFileLimit)
             result = {
                 ...common,
-                status: "ready" as const,
-                content,
+                status: "too_large" as const,
+                bytes: entry.size,
+                nextOffset: null,
+            };
+        else if (entry.size > 65_536 && offset === undefined)
+            result = {
+                ...common,
+                status: "too_large" as const,
+                bytes: entry.size,
+                nextOffset: 0,
+            };
+        else {
+            const { bytes, text } = await this.blob(
+                entry,
+                signal,
+                sandboxSpliceFileLimit
+            );
+            const metadata = {
+                ...common,
                 mode: entry.mode,
                 bytes: bytes.length,
                 gitSha: entry.sha,
                 sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
             };
+            if (offset === undefined)
+                result = { ...metadata, status: "ready" as const, content: text };
+            else {
+                const file = { ...metadata, text };
+                result = sourcePage(file, offset);
+                if (cache) cache.file = file;
+            }
         }
         await this.requireBase(commit, signal);
         return result;

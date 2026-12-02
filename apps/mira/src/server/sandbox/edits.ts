@@ -1,10 +1,39 @@
 import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
+import {
+    chmod,
+    lstat,
+    mkdir,
+    mkdtemp,
+    open,
+    realpath,
+    rm,
+    writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import * as v from "valibot";
 
+import { runSandboxProcess } from "./process";
+
 const fileLimit = 262_144;
+export const sandboxSpliceFileLimit = 16 * 1024 * 1024;
+export const sandboxEditTreeLimit = 32 * 1024 * 1024;
+const textFileErrors = {
+    binary: "Edit plans support valid UTF-8 text files without binary control bytes only.",
+    type: "Edit paths must be regular files and cannot traverse symlinks or special files.",
+    size: "The source file exceeds the selected read limit.",
+} as const;
+export class SandboxTextFileError extends Error {
+    readonly reason: keyof typeof textFileErrors;
+
+    /** Classify a text read rejected by the edit protocol.
+     * @param reason - Validated kind of read failure.
+     */
+    constructor(reason: keyof typeof textFileErrors) {
+        super(textFileErrors[reason]);
+        this.reason = reason;
+    }
+}
 const digest = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/));
 export const sandboxPathSchema = v.pipe(
     v.string(),
@@ -20,15 +49,39 @@ export const sandboxPathSchema = v.pipe(
             )
     )
 );
-const editSchema = v.strictObject({
+const replacement = v.strictObject({
     path: sandboxPathSchema,
     beforeSha256: v.nullable(digest),
     content: v.nullable(v.pipe(v.string(), v.maxLength(fileLimit))),
 });
+const position = v.pipe(
+    v.number(),
+    v.integer(),
+    v.minValue(0),
+    v.maxValue(sandboxSpliceFileLimit)
+);
+export const sandboxFileEditSchema = v.union([
+    replacement,
+    v.strictObject({
+        path: sandboxPathSchema,
+        beforeSha256: digest,
+        splices: v.pipe(
+            v.array(
+                v.strictObject({
+                    start: position,
+                    deleteCount: position,
+                    insert: v.string(),
+                })
+            ),
+            v.minLength(1),
+            v.maxLength(4096)
+        ),
+    }),
+]);
 const planSchema = v.strictObject({
     version: v.literal(1),
     commit: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)),
-    files: v.pipe(v.array(editSchema), v.minLength(1), v.maxLength(20)),
+    files: v.pipe(v.array(sandboxFileEditSchema), v.minLength(1), v.maxLength(20)),
 });
 
 function validText(text: string): boolean {
@@ -45,55 +98,80 @@ function validText(text: string): boolean {
  * @returns Lossless decoded text; invalid UTF-8 and non-text controls fail.
  */
 export function decodeSandboxText(bytes: Uint8Array): string {
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    if (!validText(text)) throw new Error("Edit plans support text files only.");
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+        throw new SandboxTextFileError("binary");
+    }
+    if (!validText(text)) throw new SandboxTextFileError("binary");
     return text;
 }
-function blob(text: string): string {
-    const bytes = Buffer.from(text);
-    return new Bun.CryptoHasher("sha1")
-        .update(`blob ${bytes.length}\0`)
-        .update(bytes)
-        .digest("hex");
+/** Resolve a fingerprint-bound edit identically during checks and publication.
+ * @param file - A validated replacement or ordered set of UTF-16 splices.
+ * @param original - Complete decoded file at the exact selected commit, or null if missing.
+ * @returns Exact resulting UTF-8 text, or null for an authorized deletion.
+ */
+export function resolveSandboxEdit(
+    file: SandboxEditPlan["files"][number],
+    original: string | null
+): string | null {
+    const fingerprint =
+        original === null
+            ? null
+            : new Bun.CryptoHasher("sha256").update(original).digest("hex");
+    if (fingerprint !== file.beforeSha256)
+        throw new Error(`Original fingerprint differs for ${file.path}.`);
+    let content: string | null;
+    if ("splices" in file) {
+        if (original === null) throw new Error("Splices require an existing file.");
+        const parts: string[] = [];
+        let offset = 0;
+        for (const { start, deleteCount, insert } of file.splices) {
+            const end = start + deleteCount;
+            if (
+                !sandboxTextBoundary(original, start) ||
+                !sandboxTextBoundary(original, end)
+            )
+                throw new Error(
+                    "Splice positions must be valid UTF-16 character boundaries in the original file."
+                );
+            parts.push(original.slice(offset, start), insert);
+            offset = end;
+        }
+        parts.push(original.slice(offset));
+        content = parts.join("");
+        if (Buffer.byteLength(content) > sandboxSpliceFileLimit)
+            throw new Error("The resulting text exceeds 16 MiB.");
+    } else content = file.content;
+    if (content === original) throw new Error(`No content change for ${file.path}.`);
+    return content;
 }
-function lines(text: string): string[] {
-    if (!text) return [];
-    const parts = text.split("\n");
-    if (text.endsWith("\n")) parts.pop();
-    return parts;
-}
-function hunk(text: string, prefix: string): string {
-    if (!text) return "";
+/** Check a UTF-16 index used to read or edit exact UTF-8 source.
+ * @param text - Well-formed decoded source.
+ * @param offset - Zero-based UTF-16 index, including the end of the file.
+ * @returns Whether the offset is in range and falls between whole characters.
+ */
+export function sandboxTextBoundary(text: string, offset: number) {
+    const code = text.codePointAt(offset) ?? 0;
     return (
-        lines(text)
-            .map((line) => `${prefix}${line}\n`)
-            .join("") + (text.endsWith("\n") ? "" : "\\ No newline at end of file\n")
+        Number.isInteger(offset) &&
+        offset >= 0 &&
+        offset <= text.length &&
+        (code < 0xdc_00 || code > 0xdf_ff)
     );
 }
-function patch(
-    name: string,
-    before: string | null,
-    after: string | null,
-    mode: string
-): string {
-    const oldLines = lines(before ?? "").length,
-        newLines = lines(after ?? "").length;
-    let result = `diff --git a/${name} b/${name}\n`;
-    if (before === null) result += "new file mode 100644\n";
-    if (after === null) result += `deleted file mode ${mode}\n`;
-    result += `index ${before === null ? "0".repeat(40) : blob(before)}..${after === null ? "0".repeat(40) : blob(after)}${before !== null && after !== null ? ` ${mode}` : ""}\n`;
-    if (oldLines || newLines) {
-        result += `--- ${before === null ? "/dev/null" : `a/${name}`}\n`;
-        result += `+++ ${after === null ? "/dev/null" : `b/${name}`}\n`;
-        result += `@@ -${oldLines ? 1 : 0},${oldLines} +${newLines ? 1 : 0},${newLines} @@\n`;
-        result += hunk(before ?? "", "-") + hunk(after ?? "", "+");
-    }
-    return result;
-}
 
-async function original(
+/** Read a regular UTF-8 file without traversing links.
+ * @param root - Isolated checkout root.
+ * @param name - Validated repository-relative path.
+ * @param limit - Maximum number of bytes to read.
+ * @returns File contents and Git mode, or null for an absent path.
+ */
+export async function readSandboxTextFile(
     root: string,
-    name: string
+    name: string,
+    limit = fileLimit
 ): Promise<{ text: string; mode: string } | null> {
     const parts = name.split("/");
     let parent = root;
@@ -101,8 +179,7 @@ async function original(
         for (const part of parts.slice(0, -1)) {
             parent = path.join(parent, part);
             const stat = await lstat(parent);
-            if (!stat.isDirectory())
-                throw new Error("Edit paths cannot traverse symlinks or special files.");
+            if (!stat.isDirectory()) throw new SandboxTextFileError("type");
         }
         const handle = await open(
             path.join(root, name),
@@ -110,9 +187,9 @@ async function original(
         );
         try {
             const stat = await handle.stat();
-            if (!stat.isFile() || stat.size > fileLimit)
-                throw new Error("Original must be a regular text file up to 256 KiB.");
-            const bytes = Buffer.alloc(fileLimit + 1);
+            if (!stat.isFile()) throw new SandboxTextFileError("type");
+            if (stat.size > limit) throw new SandboxTextFileError("size");
+            const bytes = Buffer.alloc(stat.size + 1);
             let length = 0;
             while (length < bytes.length) {
                 const { bytesRead } = await handle.read(
@@ -124,18 +201,21 @@ async function original(
                 if (!bytesRead) break;
                 length += bytesRead;
             }
-            if (length !== stat.size || length > fileLimit)
+            if (length !== stat.size || length > limit)
                 throw new Error("Original file changed while reading.");
             return {
                 text: decodeSandboxText(bytes.subarray(0, length)),
-                mode: stat.mode & 0o111 ? "100755" : "100644",
+                mode: stat.mode & 0o100 ? "100755" : "100644",
             };
         } finally {
             await handle.close();
         }
     } catch (error) {
-        if (error instanceof Error && "code" in error && error.code === "ENOENT")
-            return null;
+        if (error instanceof Error && "code" in error) {
+            if (error.code === "ENOENT") return null;
+            if (error.code === "ELOOP" || error.code === "ENOTDIR")
+                throw new SandboxTextFileError("type");
+        }
         throw error;
     }
 }
@@ -146,52 +226,87 @@ async function original(
  * @param commit - Exact public base commit already verified by the harness.
  * @param bytes - Digest-verified selected JSON, bounded to one MiB.
  * @param signal - Cancellation checked before reading each selected original.
- * @returns Complete patch for subsequent git apply --check --index and full verification.
+ * @param env - Isolated sandbox environment for the fixed Git diff command.
+ * @param execute - Bounded command runner used for the current sandbox attempt.
+ * @returns Complete patch and whether Git must allow context-free hunks on this fingerprint-verified base.
  */
 export async function buildSandboxEdits(
     repository: string,
     commit: string,
     bytes: Uint8Array,
-    signal: AbortSignal
-): Promise<string> {
+    signal: AbortSignal,
+    env: Record<string, string>,
+    execute = runSandboxProcess
+): Promise<{ patch: string; compact: boolean }> {
     signal.throwIfAborted();
-    if (
-        bytes.length === 0 ||
-        bytes.length > 1_048_576 ||
-        (await realpath(repository)) !== repository
-    )
-        throw new Error("Invalid edit plan size or checkout directory.");
+    if ((await realpath(repository)) !== repository)
+        throw new Error("Invalid edit checkout directory.");
     const plan = parseSandboxEditPlan(bytes, commit);
-    let result = "";
-    for (const file of plan.files) {
-        signal.throwIfAborted();
-        const previous = await original(repository, file.path);
-        const actual =
-            previous === null
-                ? null
-                : new Bun.CryptoHasher("sha256").update(previous.text).digest("hex");
-        if (actual !== file.beforeSha256)
-            throw new Error(`Original fingerprint differs for ${file.path}.`);
-        if (file.content === null && previous === null)
-            throw new Error("Cannot delete a missing file.");
-        if (
-            file.content !== null &&
-            (!validText(file.content) || Buffer.byteLength(file.content) > fileLimit)
-        )
-            throw new Error("Replacement must be valid UTF-8 text up to 256 KiB.");
-        if (file.content === previous?.text)
-            throw new Error(`No content change for ${file.path}.`);
-        result += patch(
-            file.path,
-            previous?.text ?? null,
-            file.content,
-            previous?.mode ?? "100644"
-        );
-        if (Buffer.byteLength(result) > 1_048_576)
-            throw new Error("Generated patch exceeds one MiB; split the change.");
+    // Diff two private trees so Git handles line ranges, modes, empty files and missing final newlines.
+    const scratch = await mkdtemp(path.join(path.dirname(repository), "edit-diff-"));
+    try {
+        for (const side of ["a", "b"]) await mkdir(path.join(scratch, side));
+        let totalBytes = 0;
+        for (const file of plan.files) {
+            signal.throwIfAborted();
+            const previous = await readSandboxTextFile(
+                repository,
+                file.path,
+                sandboxSpliceFileLimit
+            );
+            const content = resolveSandboxEdit(file, previous?.text ?? null);
+            totalBytes += Math.max(
+                Buffer.byteLength(previous?.text ?? ""),
+                Buffer.byteLength(content ?? "")
+            );
+            if (totalBytes > sandboxEditTreeLimit)
+                throw new Error("Selected sources exceed 32 MiB; split the change.");
+            const mode = previous?.mode === "100755" ? 0o700 : 0o600;
+            for (const [side, text] of [
+                ["a", previous?.text ?? null],
+                ["b", content],
+            ] as const) {
+                if (text === null) continue;
+                const target = path.join(scratch, side, file.path);
+                await mkdir(path.dirname(target), { recursive: true });
+                await writeFile(target, text, { flag: "wx", mode });
+                if (mode === 0o700) await chmod(target, mode);
+            }
+        }
+        const diffCommand = [
+            "git",
+            "-c",
+            "core.autocrlf=false",
+            "diff",
+            "--no-index",
+            "--no-prefix",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--text",
+            "--full-index",
+        ];
+        const options = {
+            cwd: scratch,
+            env,
+            signal,
+            timeoutMs: 30_000,
+            maxBytes: 1_048_576,
+        };
+        const paths = ["--", "a", "b"];
+        let diff = await execute([...diffCommand, ...paths], options);
+        // A neighboring line in generated source can exceed the entire patch budget.
+        const compact = diff.exitCode === 1 && !diff.timedOut && diff.truncated;
+        if (compact)
+            diff = await execute([...diffCommand, "--unified=0", ...paths], options);
+        if (diff.truncated || diff.timedOut || diff.exitCode !== 1 || !diff.stdout)
+            throw new Error(
+                "Could not generate a complete Git patch within one MiB; split the change."
+            );
+        return { patch: diff.stdout, compact };
+    } finally {
+        await rm(scratch, { recursive: true, force: true });
     }
-    signal.throwIfAborted();
-    return result;
 }
 
 /**
@@ -214,7 +329,7 @@ export async function readSandboxSources(
     const files = [];
     for (const name of new Set(selected)) {
         signal.throwIfAborted();
-        const file = await original(repository, name);
+        const file = await readSandboxTextFile(repository, name);
         files.push({
             path: name,
             content: file?.text ?? null,
@@ -255,7 +370,23 @@ export function parseSandboxEditPlan(bytes: Uint8Array, commit: string): Sandbox
         )
             throw new Error("Edit paths must be unique and cannot overlap.");
         selected.add(file.path);
-        if (
+        if ("splices" in file) {
+            let end = 0,
+                previousStart = -1;
+            for (const splice of file.splices) {
+                if (
+                    splice.start <= previousStart ||
+                    splice.start < end ||
+                    (!splice.deleteCount && !splice.insert)
+                )
+                    throw new Error(
+                        "Splices must be ordered, non-overlapping changes to the original."
+                    );
+                if (!validText(splice.insert)) throw new Error("Invalid text in splice.");
+                previousStart = splice.start;
+                end = splice.start + splice.deleteCount;
+            }
+        } else if (
             file.content !== null &&
             (!validText(file.content) || Buffer.byteLength(file.content) > fileLimit)
         )
