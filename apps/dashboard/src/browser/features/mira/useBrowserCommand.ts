@@ -4,6 +4,7 @@ import {
 } from "@homelab/contracts/miraBrowser";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { TRPCClientError } from "@trpc/client";
 import { useEffect, useRef, useState } from "react";
 import type * as v from "valibot";
 
