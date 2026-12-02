@@ -201,6 +201,7 @@ export function ChatPanel({
             lastPresentation.current = workspaceRequest?.id ?? null;
             return;
         }
+        // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- A server request can arrive while a dialog or hidden tab defers presentation.
         if (last === workspaceRequest.id || !canPresent) return;
         present(workspaceRequest);
         lastPresentation.current = workspaceRequest.id;
