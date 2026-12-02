@@ -1,5 +1,5 @@
 import { Badge, Button, CatalogRow, formatDateTime, RefreshButton } from "@homelab/ui";
-import { Cog, Server } from "lucide-react";
+import { Cog, RotateCw, Server } from "lucide-react";
 
 import {
     incompleteRestart,
@@ -105,6 +105,7 @@ export function RestartTargetCard({
                     </RefreshButton>
                     {!plan.external && (
                         <Button
+                            icon={RotateCw}
                             size="sm"
                             variant="secondary"
                             disabled={!plan.allowed || stale || previous}

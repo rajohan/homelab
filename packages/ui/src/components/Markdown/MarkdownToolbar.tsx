@@ -50,6 +50,7 @@ import {
     ImagePlus,
     Italic,
     Link as LinkIcon,
+    Link2,
     List,
     ListOrdered,
     ListTodo,
@@ -64,6 +65,8 @@ import {
     TextSelect,
     Underline,
     Undo2,
+    Unlink,
+    X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -401,6 +404,7 @@ export function MarkdownToolbar({
                 <output className="flex items-center gap-2 px-2 text-xs text-primary-300">
                     {clipboardHint}
                     <Button
+                        icon={X}
                         variant="ghost"
                         size="sm"
                         onClick={() => setClipboardHint("")}
@@ -517,6 +521,7 @@ export function MarkdownToolbar({
                                 </label>
                                 <div className="flex justify-end gap-2">
                                     <Button
+                                        icon={Unlink}
                                         variant="secondary"
                                         size="sm"
                                         onClick={() => {
@@ -533,6 +538,7 @@ export function MarkdownToolbar({
                                         Remove link
                                     </Button>
                                     <Button
+                                        icon={Link2}
                                         size="sm"
                                         disabled={!validUrl}
                                         onClick={() => insertLink(close)}

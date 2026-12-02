@@ -19,6 +19,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
     CalendarClock,
+    CalendarPlus,
     Clock,
     Code2,
     Pause,
@@ -169,6 +170,7 @@ export function MiraAutomations() {
                                             </p>
                                         </div>
                                         <Button
+                                            icon={CalendarPlus}
                                             variant="secondary"
                                             busy={presets.isPending}
                                             onClick={() => presets.mutate(undefined)}

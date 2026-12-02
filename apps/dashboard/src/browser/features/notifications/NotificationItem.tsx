@@ -20,11 +20,13 @@ const tones = {
 export function NotificationItem({
     notification,
     pending,
+    pendingAction,
     onAction,
     onNavigate,
 }: {
     readonly notification: NotificationRecord;
     readonly pending: boolean;
+    readonly pendingAction: "read" | "unread" | "dismiss" | undefined;
     readonly onAction: (id: string, action: "read" | "unread" | "dismiss") => void;
     readonly onNavigate: () => void;
 }) {
@@ -80,6 +82,7 @@ export function NotificationItem({
                 </div>
                 <div className="flex shrink-0">
                     <IconButton
+                        busy={pendingAction === (unread ? "read" : "unread")}
                         icon={unread ? CheckCheck : Mail}
                         label={`${unread ? "Mark read" : "Mark unread"}: ${notification.title}`}
                         disabled={pending}
@@ -88,6 +91,7 @@ export function NotificationItem({
                         }
                     />
                     <IconButton
+                        busy={pendingAction === "dismiss"}
                         icon={Trash2}
                         label={`Delete notification: ${notification.title}`}
                         disabled={pending}

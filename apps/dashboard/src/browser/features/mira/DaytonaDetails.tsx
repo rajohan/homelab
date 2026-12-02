@@ -10,7 +10,15 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Cloud, File, ScrollText, Server } from "lucide-react";
+import {
+    ClipboardCheck,
+    Cloud,
+    File,
+    Play,
+    ScrollText,
+    Server,
+    Square,
+} from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -211,6 +219,7 @@ export function DaytonaDetails({
                     <ActionGroup>
                         {canCancel && (
                             <Button
+                                icon={Square}
                                 variant="danger"
                                 busy={cancel.isPending}
                                 disabled={busy}
@@ -221,6 +230,7 @@ export function DaytonaDetails({
                         )}
                         {canRecover && (
                             <Button
+                                icon={ClipboardCheck}
                                 variant="secondary"
                                 disabled={busy}
                                 onClick={() => setRecovering(true)}
@@ -232,6 +242,7 @@ export function DaytonaDetails({
                         )}
                         {job.state === "draft" && (
                             <Button
+                                icon={Play}
                                 busy={approve.isPending}
                                 disabled={busy || changed}
                                 onClick={() =>

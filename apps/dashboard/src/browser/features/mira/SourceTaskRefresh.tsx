@@ -1,5 +1,6 @@
 import { Button, ErrorNotice, queryRefresh } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { ArrowRight } from "lucide-react";
 import { useRef } from "react";
 
 import { api } from "../../api/client";
@@ -56,6 +57,7 @@ export function SourceTaskRefresh({ id }: { readonly id: string }) {
             </ul>
             {accept.error && <ErrorNotice error={accept.error} />}
             <Button
+                icon={ArrowRight}
                 className="justify-self-start"
                 busy={accept.isPending}
                 onClick={() => continueWith(review.version, review.key)}

@@ -12,6 +12,7 @@ import {
     Textarea,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { Check, ShieldCheck, ShieldMinus } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -135,6 +136,7 @@ export function ImprovementPermission({
                         </FormField>
                         <ActionGroup>
                             <Button
+                                icon={Check}
                                 variant="secondary"
                                 disabled={
                                     !blocked.canClose ||
@@ -160,6 +162,7 @@ export function ImprovementPermission({
                 <ActionGroup>
                     {grant?.enabled && (
                         <Button
+                            icon={ShieldMinus}
                             variant="danger"
                             busy={save.isPending && save.variables === false}
                             disabled={save.isPending || resolve.isPending}
@@ -170,6 +173,7 @@ export function ImprovementPermission({
                     )}
                     {!active && (
                         <Button
+                            icon={ShieldCheck}
                             busy={save.isPending && save.variables === true}
                             disabled={
                                 !grant?.available || save.isPending || resolve.isPending

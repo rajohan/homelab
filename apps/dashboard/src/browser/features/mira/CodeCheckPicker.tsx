@@ -8,7 +8,7 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { CheckCheck } from "lucide-react";
+import { CheckCheck, ListChecks } from "lucide-react";
 
 import { api } from "../../api/client";
 
@@ -58,7 +58,10 @@ export function CodeCheckPicker({
                             icon={CheckCheck}
                             description={`Base ${commit.slice(0, 12)}`}
                             actions={
-                                <Button onClick={() => onSelect(job, commit)}>
+                                <Button
+                                    icon={ListChecks}
+                                    onClick={() => onSelect(job, commit)}
+                                >
                                     Choose check
                                 </Button>
                             }

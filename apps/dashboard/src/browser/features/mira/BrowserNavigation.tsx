@@ -16,6 +16,7 @@ export function BrowserNavigation({
     tabs,
     control,
     busy,
+    pendingAction,
     onCommand,
     windowControls,
     hostLabel,
@@ -31,6 +32,7 @@ export function BrowserNavigation({
     readonly tabs: MiraBrowserTabs;
     readonly control: boolean;
     readonly busy: boolean;
+    readonly pendingAction?: string | undefined;
     readonly onCommand: (
         input: v.InferOutput<typeof miraBrowserWorkspaceCommandSchema>
     ) => void;
@@ -121,6 +123,7 @@ export function BrowserNavigation({
                                         size="sm"
                                         icon={X}
                                         label={`Close tab: ${title}`}
+                                        busy={pendingAction === "close"}
                                         disabled={busy}
                                         className="mr-0.5 size-8 min-h-8 [&_svg]:size-3.5"
                                         onClick={() =>
@@ -135,6 +138,7 @@ export function BrowserNavigation({
                 <IconButton
                     icon={Plus}
                     label="New browser tab"
+                    busy={pendingAction === "open"}
                     size="sm"
                     disabled={disabled || tabs.items.length >= 8}
                     className="size-9 min-h-9 [&_svg]:size-4"
@@ -150,6 +154,7 @@ export function BrowserNavigation({
                 <IconButton
                     icon={ArrowLeft}
                     label="Go back"
+                    busy={pendingAction === "back"}
                     size="sm"
                     className="size-9 min-h-9 [&_svg]:size-4"
                     disabled={disabled || !tabs.canGoBack}
@@ -158,6 +163,7 @@ export function BrowserNavigation({
                 <IconButton
                     icon={ArrowRight}
                     label="Go forward"
+                    busy={pendingAction === "forward"}
                     size="sm"
                     className="size-9 min-h-9 [&_svg]:size-4"
                     disabled={disabled || !tabs.canGoForward}
@@ -166,6 +172,7 @@ export function BrowserNavigation({
                 <IconButton
                     icon={RotateCw}
                     label="Reload page"
+                    busy={pendingAction === "reload"}
                     size="sm"
                     className="size-9 min-h-9 [&_svg]:size-4"
                     disabled={disabled || !active.url}

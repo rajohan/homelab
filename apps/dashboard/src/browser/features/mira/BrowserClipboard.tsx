@@ -3,6 +3,7 @@ import {
     browserClipboardResultSchema,
 } from "@homelab/contracts/miraBrowserClipboard";
 import { ActionGroup, Button, FormField, Textarea } from "@homelab/ui";
+import { ClipboardPaste, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import * as v from "valibot";
 
@@ -239,11 +240,12 @@ export function BrowserClipboard({
                 </FormField>
             )}
             <ActionGroup>
-                <Button size="sm" variant="secondary" onClick={close}>
+                <Button icon={X} size="sm" variant="secondary" onClick={close}>
                     Close
                 </Button>
                 {fallback === "paste" && (
                     <Button
+                        icon={ClipboardPaste}
                         size="sm"
                         disabled={!text}
                         onClick={() => sendText.current?.(text)}

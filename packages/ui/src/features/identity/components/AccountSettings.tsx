@@ -1,4 +1,4 @@
-import { Settings } from "lucide-react";
+import { RotateCw, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -54,7 +54,13 @@ export function AccountSettings({
                         Sign in to continue
                     </a>
                 ) : (
-                    <Button onClick={() => void account.refetch()}>Try again</Button>
+                    <Button
+                        icon={RotateCw}
+                        busy={account.isFetching}
+                        onClick={() => void account.refetch()}
+                    >
+                        Try again
+                    </Button>
                 )}
             </Card>
         );

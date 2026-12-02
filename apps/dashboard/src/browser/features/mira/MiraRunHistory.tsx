@@ -1,7 +1,7 @@
 import type { TableCursor, TableSort } from "@homelab/contracts/tableSort";
 import { Button, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { History } from "lucide-react";
+import { History, ListChecks } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -41,6 +41,7 @@ export function MiraRunHistory({
             description="Agent work and outcomes across chat and automations."
             actions={
                 <Button
+                    icon={ListChecks}
                     size="sm"
                     variant={needsReview ? "primary" : "secondary"}
                     aria-pressed={needsReview}

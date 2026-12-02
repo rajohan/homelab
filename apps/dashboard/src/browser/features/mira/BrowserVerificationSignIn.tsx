@@ -1,4 +1,5 @@
 import { AuthFrame, Button } from "@homelab/ui";
+import { LogIn, X } from "lucide-react";
 import { useState } from "react";
 
 import { closeVerificationWindow } from "./desktopClient";
@@ -17,10 +18,11 @@ export function BrowserVerificationSignIn({
     return (
         <AuthFrame title="Browser verification">
             <p>Sign in to review this browser action.</p>
-            <Button fullWidth onClick={() => location.assign(login)}>
+            <Button icon={LogIn} fullWidth onClick={() => location.assign(login)}>
                 Sign in
             </Button>
             <Button
+                icon={X}
                 fullWidth
                 variant="secondary"
                 onClick={() => {

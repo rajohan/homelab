@@ -10,7 +10,7 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Monitor, Plus, Unplug } from "lucide-react";
+import { Download, Monitor, Plus, RotateCw, Unplug } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -102,7 +102,11 @@ export function MiraComputers() {
             {query.error && (
                 <div className="space-y-3">
                     <ErrorNotice error={query.error} />
-                    <Button variant="secondary" onClick={() => void query.refetch()}>
+                    <Button
+                        icon={RotateCw}
+                        variant="secondary"
+                        onClick={() => void query.refetch()}
+                    >
                         Try again
                     </Button>
                 </div>

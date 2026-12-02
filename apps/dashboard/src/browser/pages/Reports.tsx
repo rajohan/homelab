@@ -16,7 +16,7 @@ import {
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { ArrowUpRight, FileText, History } from "lucide-react";
+import { ArrowUpRight, FileText, FilterX, History } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../api/client";
@@ -226,6 +226,7 @@ export function Reports() {
                         action={
                             (search || activeFilters > 0) && (
                                 <Button
+                                    icon={FilterX}
                                     variant="secondary"
                                     size="sm"
                                     onClick={clearFilters}

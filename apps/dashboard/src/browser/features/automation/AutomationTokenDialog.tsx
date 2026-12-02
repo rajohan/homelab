@@ -1,4 +1,5 @@
 import { ActionGroup, Button, CopyTextButton, Modal } from "@homelab/ui";
+import { Check } from "lucide-react";
 
 /**
  * Display newly issued bearer material only in the creating browser's transient state.
@@ -23,7 +24,9 @@ export function AutomationTokenDialog({
                     <CopyTextButton text={token} label="Copy access token" />
                 </div>
                 <ActionGroup>
-                    <Button onClick={onClose}>Done</Button>
+                    <Button icon={Check} onClick={onClose}>
+                        Done
+                    </Button>
                 </ActionGroup>
             </div>
         </Modal>

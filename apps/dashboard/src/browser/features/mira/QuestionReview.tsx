@@ -1,5 +1,6 @@
 import { type MiraProposal, miraQuestionRequestSchema } from "@homelab/contracts/mira";
 import { Button, ErrorNotice, Textarea } from "@homelab/ui";
+import { ChevronLeft, ChevronRight, Send } from "lucide-react";
 import { useRef, useState } from "react";
 import * as v from "valibot";
 
@@ -34,6 +35,9 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
         );
     const questions = request.output.questions;
     const question = questions[index]!;
+    const hasNext = questions.some(
+        (entry) => entry.id !== question.id && !answers[entry.id]?.trim()
+    );
     const value = answers[question.id] ?? "";
     const advance = async (value: string) => {
         if (!value.trim() || submitting.current) return;
@@ -116,6 +120,7 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
             <div className="mt-2 flex items-center justify-end gap-2">
                 {questions.length > 1 && index > 0 && (
                     <Button
+                        icon={ChevronLeft}
                         size="sm"
                         variant="secondary"
                         className="mr-auto"
@@ -126,16 +131,13 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                     </Button>
                 )}
                 <Button
+                    icon={hasNext ? ChevronRight : Send}
                     size="sm"
                     busy={answer.isPending}
                     disabled={!value.trim()}
                     onClick={() => void advance(value)}
                 >
-                    {questions.some(
-                        (entry) => entry.id !== question.id && !answers[entry.id]?.trim()
-                    )
-                        ? "Next"
-                        : "Send"}
+                    {hasNext ? "Next" : "Send"}
                 </Button>
             </div>
         </section>

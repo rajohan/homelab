@@ -8,7 +8,7 @@ import { OverviewLink } from "./OverviewLink";
 import type { OverviewReadings } from "./useOverviewReadings";
 
 /** Browse all observed applications by their reported project and inspect a real application in place.
- * @returns Project groups with source freshness and access to the full infrastructure inventory.
+ * @returns Project groups with source freshness and application details.
  */
 export function MonitoredDirectory({
     readings: r,
@@ -21,15 +21,7 @@ export function MonitoredDirectory({
     const unknownApps = r.apps.filter((a) => a.state === "unknown").length;
     const failedChecks = r.probes.filter((p) => p.state === "unhealthy").length;
     return (
-        <SectionPanel
-            icon={Boxes}
-            title="Monitored applications"
-            actions={
-                <OverviewLink to="/infrastructure" hash="applications">
-                    View inventory
-                </OverviewLink>
-            }
-        >
+        <SectionPanel icon={Boxes} title="Monitored applications">
             {!r.inventory && (
                 <p className="text-sm text-primary-400">
                     Current application health unavailable

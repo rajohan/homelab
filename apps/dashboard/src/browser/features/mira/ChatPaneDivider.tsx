@@ -83,7 +83,7 @@ export function ChatPaneDivider({
             aria-valuemax={limits.max}
             aria-valuetext={actual + "% chat width"}
             title="Resize chat · Double-click to reset"
-            className="chat-split:flex relative m-0 hidden h-auto w-2.5 shrink-0 cursor-col-resize touch-none items-center justify-center self-stretch border-0 bg-surface-panel outline-none select-none before:absolute before:inset-y-0 before:w-px before:bg-primary-700 after:relative after:h-8 after:w-1 after:rounded-full after:bg-primary-500 hover:before:bg-accent-400 hover:after:bg-accent-300 focus-visible:before:bg-accent-400 focus-visible:after:bg-accent-300"
+            className="chat-split:flex relative z-10 m-0 hidden h-auto w-px shrink-0 cursor-col-resize touch-none items-center justify-center self-stretch border-0 bg-primary-700 outline-none select-none before:absolute before:-inset-x-1.5 before:inset-y-0 hover:bg-accent-400 focus-visible:bg-accent-400"
             onPointerDown={(event) => {
                 if (event.button !== 0 || !event.isPrimary) return;
                 const bar = event.currentTarget;

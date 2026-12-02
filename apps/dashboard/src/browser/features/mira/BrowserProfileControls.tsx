@@ -4,6 +4,7 @@ import {
 } from "@homelab/contracts/miraBrowser";
 import { Button, ConfirmDialog, ErrorNotice } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -53,6 +54,7 @@ export function BrowserProfileControls() {
                         <p className="text-primary-400">{profileDescription(profile)}</p>
                     </div>
                     <Button
+                        icon={Trash2}
                         variant="secondary"
                         size="sm"
                         disabled={

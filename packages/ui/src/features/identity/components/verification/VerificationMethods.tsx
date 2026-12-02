@@ -1,5 +1,6 @@
 import { passwordPolicy } from "@homelab/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { KeyRound, RotateCw, Smartphone } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -45,7 +46,12 @@ export function VerificationMethods({
         return frame(
             <div className="space-y-3">
                 <ErrorNotice error={methods.error} />
-                <Button fullWidth onClick={() => void methods.refetch()}>
+                <Button
+                    icon={RotateCw}
+                    fullWidth
+                    busy={methods.isFetching}
+                    onClick={() => void methods.refetch()}
+                >
                     Try again
                 </Button>
             </div>
@@ -118,6 +124,7 @@ export function VerificationMethods({
             <ActionGroup stacked>
                 {available.includes("webauthn") && (
                     <Button
+                        icon={KeyRound}
                         disabled={busy}
                         onClick={() => {
                             setBusy(true);
@@ -134,6 +141,7 @@ export function VerificationMethods({
                 )}
                 {available.includes("totp") && (
                     <Button
+                        icon={Smartphone}
                         variant={available.includes("webauthn") ? "secondary" : "primary"}
                         disabled={busy}
                         onClick={() => setCodeMethod("totp")}
@@ -143,6 +151,7 @@ export function VerificationMethods({
                 )}
                 {methods.data.recoveryAvailable && (
                     <Button
+                        icon={KeyRound}
                         variant="ghost"
                         disabled={busy}
                         onClick={() => setCodeMethod("recovery")}

@@ -61,7 +61,12 @@ export function ComputerAccessPanel({
                     description={description}
                 />
                 <div className="flex flex-col gap-2 @min-[36rem]/computer-access:flex-row">
-                    <Button variant="secondary" size="sm" onClick={onManage}>
+                    <Button
+                        icon={Monitor}
+                        variant="secondary"
+                        size="sm"
+                        onClick={onManage}
+                    >
                         {stoppable ? "Manage access" : "Share computer"}
                     </Button>
                     {stoppable && (

@@ -1,3 +1,4 @@
+import { RotateCw } from "lucide-react";
 import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
 
 import { ErrorNotice } from "../Alert/ErrorNotice";
@@ -60,7 +61,12 @@ export function InfiniteScrollTrigger({
             {!loading && error !== undefined && (
                 <>
                     <ErrorNotice error={error} />
-                    <Button size="sm" variant="secondary" onClick={onLoadMore}>
+                    <Button
+                        icon={RotateCw}
+                        size="sm"
+                        variant="secondary"
+                        onClick={onLoadMore}
+                    >
                         {retryLabel}
                     </Button>
                 </>

@@ -7,7 +7,14 @@ import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
-import { ExternalLink, Globe, Monitor, PanelRightClose, Server } from "lucide-react";
+import {
+    ExternalLink,
+    Globe,
+    Monitor,
+    MousePointer2,
+    PanelRightClose,
+    Server,
+} from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import type * as v from "valibot";
 
@@ -378,6 +385,7 @@ export function BrowserWorkspace({
             )}
             {access.state !== "held" && (
                 <Button
+                    icon={MousePointer2}
                     size="sm"
                     variant={human ? "secondary" : "primary"}
                     className="min-h-8 px-2.5 py-1 text-xs pointer-coarse:min-h-10"
@@ -454,6 +462,7 @@ export function BrowserWorkspace({
                     }}
                     control={control}
                     busy={Boolean(busy)}
+                    pendingAction={command.pendingAction}
                     onCommand={(input) => {
                         openingFrom.current =
                             input.action === "open" ? tabs.selectedId : undefined;
@@ -553,7 +562,7 @@ export function BrowserWorkspace({
                         request={fileRequest ?? null}
                         preview={preview ?? null}
                         now={now}
-                        refreshing={command.pendingMethod === "observe"}
+                        refreshing={command.pendingAction === "observe"}
                         disabled={Boolean(busy)}
                         onCommand={send}
                         onClose={() => {

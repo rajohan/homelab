@@ -20,10 +20,10 @@ export function useBrowserCommand() {
     const queries = useQueryClient();
     const pending = useRef(false);
     const lifetime = useRef<AbortController | null>(null);
-    const [pendingMethod, setPendingMethod] =
-        useState<
-            v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"]["method"]
-        >();
+    type Operation = v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"];
+    const [pendingAction, setPendingAction] = useState<
+        Operation["method"] | Extract<Operation, { method: "tabs" }>["input"]["action"]
+    >();
     const [error, setError] = useState<Error | null>(null);
     useEffect(
         () => () => {
@@ -34,7 +34,11 @@ export function useBrowserCommand() {
     const mutate = (input: v.InferOutput<typeof miraBrowserHumanCommandSchema>) => {
         if (pending.current) return false;
         pending.current = true;
-        setPendingMethod(input.operation.method);
+        setPendingAction(
+            input.operation.method === "tabs"
+                ? input.operation.input.action
+                : input.operation.method
+        );
         setError(null);
         const controller = new AbortController();
         lifetime.current = controller;
@@ -72,10 +76,10 @@ export function useBrowserCommand() {
             )
             .finally(() => {
                 pending.current = false;
-                setPendingMethod(undefined);
+                setPendingAction(undefined);
                 lifetime.current = null;
             });
         return true;
     };
-    return { mutate, isPending: pendingMethod !== undefined, pendingMethod, error };
+    return { mutate, isPending: pendingAction !== undefined, pendingAction, error };
 }

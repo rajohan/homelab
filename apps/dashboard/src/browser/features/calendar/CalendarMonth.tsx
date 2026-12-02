@@ -41,6 +41,7 @@ export function CalendarMonth({
                         onClick={() => onMonth(addMonths(month, -1))}
                     />
                     <Button
+                        icon={CalendarDays}
                         size="sm"
                         variant="secondary"
                         onClick={() => onSelect(new Date())}

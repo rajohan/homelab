@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { RotateCw, TriangleAlert } from "lucide-react";
 
 import { Button } from "../Button/Button";
 import { Card } from "../Card/Card";
@@ -26,7 +26,9 @@ export function ErrorState({
                 Something prevented this view from rendering. Try again, or reload the
                 page if the problem continues.
             </p>
-            <Button onClick={onRetry}>Try again</Button>
+            <Button icon={RotateCw} onClick={onRetry}>
+                Try again
+            </Button>
         </Card>
     );
 }

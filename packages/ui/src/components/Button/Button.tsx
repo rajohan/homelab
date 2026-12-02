@@ -1,8 +1,9 @@
 import { Button as HeadlessButton } from "@headlessui/react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, type LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { cn } from "../../lib/classNames";
+import { LoadingDots } from "../Loading/LoadingDots";
 import { type ButtonSize, buttonStyles, type ButtonVariant } from "./buttonStyles";
 
 /**
@@ -15,6 +16,8 @@ export function Button({
     ref = null,
     type = "button",
     children,
+    icon: Icon,
+    iconOnly = false,
     busy = false,
     busyLabel = "Please wait…",
     fullWidth = false,
@@ -22,12 +25,20 @@ export function Button({
     size = "md",
     ...props
 }: Omit<ComponentProps<"button">, "autoFocus"> & {
+    readonly iconOnly?: boolean;
+    readonly icon?: LucideIcon;
     readonly busy?: boolean;
     readonly busyLabel?: string;
     readonly fullWidth?: boolean;
     readonly variant?: ButtonVariant;
     readonly size?: ButtonSize;
 }) {
+    const content = (
+        <>
+            {Icon && <Icon size={16} aria-hidden="true" className="shrink-0" />}
+            {children}
+        </>
+    );
     return (
         <HeadlessButton
             {...props}
@@ -46,18 +57,19 @@ export function Button({
             {busy ? (
                 <>
                     <span className="invisible contents" aria-hidden="true">
-                        {children}
+                        {content}
                     </span>
-                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1">
                         <LoaderCircle
                             aria-hidden="true"
                             size={16}
                             className="animate-spin motion-reduce:animate-none"
                         />
+                        {!iconOnly && <LoadingDots label="" />}
                     </span>
                 </>
             ) : (
-                children
+                content
             )}
         </HeadlessButton>
     );

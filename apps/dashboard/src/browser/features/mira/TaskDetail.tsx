@@ -26,6 +26,7 @@ import {
     ListTodo,
     MessageSquare,
     Pencil,
+    Plus,
     Trash2,
     UserRound,
 } from "lucide-react";
@@ -288,6 +289,7 @@ export function TaskDetail({
                         {add.error && <ErrorNotice error={add.error} />}
                         <ActionGroup stretch={false}>
                             <Button
+                                icon={Plus}
                                 type="submit"
                                 disabled={!canAddProgress}
                                 busy={add.isPending}

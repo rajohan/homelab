@@ -1,5 +1,6 @@
 import type { SystemStatus } from "@homelab/contracts";
 import { Badge, Button, Card, LoadingState } from "@homelab/ui";
+import { RotateCw } from "lucide-react";
 
 /**
  * Display the dashboard API connection state with an explicit retry action.
@@ -38,7 +39,7 @@ export function ConnectionStatus({
                             The dashboard API could not be reached. No infrastructure
                             status can be inferred from this check.
                         </p>
-                        <Button className="mt-3.75" onClick={onRetry}>
+                        <Button icon={RotateCw} className="mt-3.75" onClick={onRetry}>
                             Try again
                         </Button>
                     </>

@@ -1,4 +1,5 @@
 import { Button, ConfirmDialog, ErrorNotice, MarkdownField, Switch } from "@homelab/ui";
+import { CheckCheck } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -48,6 +49,7 @@ export function TaskRunDialog({
                 onClose={onClose}
                 actions={
                     <Button
+                        icon={CheckCheck}
                         disabled={!reviewed}
                         busy={review.isPending}
                         onClick={() => review.mutate(undefined)}

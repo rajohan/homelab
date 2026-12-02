@@ -11,7 +11,7 @@ import {
     TextFilePreview,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, ExternalLink } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -91,6 +91,7 @@ export function SkillDetails({
                         {(offset > 0 || query.data.nextOffset !== null) && (
                             <ActionGroup>
                                 <Button
+                                    icon={ChevronLeft}
                                     variant="secondary"
                                     disabled={offsets.length <= 1}
                                     onClick={() =>
@@ -105,6 +106,7 @@ export function SkillDetails({
                                     {query.data.totalCharacters}
                                 </span>
                                 <Button
+                                    icon={ChevronRight}
                                     variant="primary"
                                     disabled={query.data.nextOffset === null}
                                     onClick={() => {

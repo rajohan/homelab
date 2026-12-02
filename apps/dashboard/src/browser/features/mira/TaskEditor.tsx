@@ -14,6 +14,7 @@ import {
     Select,
     Switch,
 } from "@homelab/ui";
+import { Save, X } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -194,6 +195,7 @@ export function TaskEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
+                        icon={X}
                         variant="secondary"
                         onClick={onClose}
                         disabled={save.isPending}
@@ -201,6 +203,7 @@ export function TaskEditor({
                         Cancel
                     </Button>
                     <Button
+                        icon={Save}
                         type="submit"
                         busy={save.isPending}
                         disabled={

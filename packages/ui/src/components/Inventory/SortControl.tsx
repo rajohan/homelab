@@ -35,11 +35,12 @@ export function SortControl({
                 onChange={(id) => onChange({ ...sort, id })}
             />
             <IconButton
+                variant="secondary"
                 icon={ascending ? ArrowUp : ArrowDown}
                 size="sm"
                 label={`Sorted ${sort.direction}. Sort ${label} ${next}`}
                 onClick={() => onChange({ ...sort, direction: next })}
-                className="border border-primary-700 sm:size-9"
+                className="border border-primary-600 sm:size-9"
             />
         </fieldset>
     );

@@ -9,6 +9,7 @@ import {
     LoadingState,
     Modal,
     queryRefresh,
+    SortControl,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Archive, Layers } from "lucide-react";
@@ -72,7 +73,37 @@ export function SnapshotDetails({
                         ]}
                     />
                 </DetailSection>
-                <DetailSection icon={Layers} title="Snapshots">
+                <DetailSection
+                    icon={Layers}
+                    title="Snapshots"
+                    actions={
+                        group.snapshotCount > 12 &&
+                        rows.length > 0 && (
+                            <div className="ms-auto max-w-full">
+                                <SortControl
+                                    label="snapshots"
+                                    sort={
+                                        sort ?? { id: "created", direction: "descending" }
+                                    }
+                                    onChange={(next) =>
+                                        setSort(
+                                            next.id === "created" &&
+                                                next.direction === "descending"
+                                                ? null
+                                                : next
+                                        )
+                                    }
+                                    options={[
+                                        { value: "created", label: "Created" },
+                                        { value: "size", label: "Logical size" },
+                                        { value: "verification", label: "Verification" },
+                                        { value: "protected", label: "Protected" },
+                                    ]}
+                                />
+                            </div>
+                        )
+                    }
+                >
                     {query.isPending && <LoadingState label="Loading snapshots…" />}
                     {query.isError && <ErrorNotice error={query.error} />}
                     {unavailable && (
@@ -81,9 +112,6 @@ export function SnapshotDetails({
                     {rows.length > 0 ? (
                         <SnapshotList
                             snapshots={rows}
-                            total={group.snapshotCount}
-                            sort={sort}
-                            onSortChange={setSort}
                             unavailable={unavailable}
                             continuation={{
                                 hasMore: query.hasNextPage,

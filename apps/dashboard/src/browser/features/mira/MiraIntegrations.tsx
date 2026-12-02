@@ -16,6 +16,8 @@ import {
     type LucideIcon,
     Mail,
     MessagesSquare,
+    Pause,
+    Play,
     Plug,
     Send,
     Terminal,
@@ -109,6 +111,7 @@ export function MiraIntegrations() {
                                 control &&
                                 (control.enabled || integration.configured) && (
                                     <Button
+                                        icon={control.enabled ? Pause : Play}
                                         variant="secondary"
                                         size="sm"
                                         disabled={!control.enabled && !integration.ready}

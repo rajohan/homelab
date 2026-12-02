@@ -67,10 +67,10 @@ export function Select<T extends string>({
                 className={cn(
                     compact
                         ? buttonStyles({
-                              variant: "ghost",
+                              variant: "secondary",
                               size: "sm",
                               className:
-                                  "min-w-0 max-w-full border border-primary-700 bg-primary-900 px-2.5 text-xs data-open:border-accent-400",
+                                  "min-w-0 max-w-full border border-primary-600 px-2.5 text-xs data-open:border-accent-400",
                           })
                         : inputStyles,
                     "group flex items-center justify-between gap-3 text-left",

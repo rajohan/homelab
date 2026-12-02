@@ -1,5 +1,5 @@
 import { ActionGroup, Button, Modal } from "@homelab/ui";
-import { Download, Info } from "lucide-react";
+import { Check, Download, Info, X } from "lucide-react";
 
 export interface DesktopDialogState {
     readonly session: number;
@@ -28,11 +28,15 @@ export function DesktopDialog({
             onClose={dismiss}
             footer={
                 <ActionGroup>
-                    <Button variant={offer ? "secondary" : "primary"} onClick={dismiss}>
+                    <Button
+                        icon={state.kind === "notice" ? Check : X}
+                        variant={offer ? "secondary" : "primary"}
+                        onClick={dismiss}
+                    >
                         {{ offer: "Later", progress: "Hide", notice: "Done" }[state.kind]}
                     </Button>
                     {offer && (
-                        <Button onClick={() => onAction("accept")}>
+                        <Button icon={Download} onClick={() => onAction("accept")}>
                             Update and reopen
                         </Button>
                     )}

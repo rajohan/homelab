@@ -127,11 +127,6 @@ export function UpdatesPanel({ compact = false }: { readonly compact?: boolean }
                 {query.isPending && <LoadingState label="Loading update inventory…" />}
                 {query.isError && <ErrorNotice error={query.error} />}
                 {check.isError && <ErrorNotice error={check.error} />}
-                {check.isSuccess && (
-                    <output className="text-sm text-primary-400">
-                        Update check finished.
-                    </output>
-                )}
                 {query.data && (
                     <>
                         <SummaryStrip
