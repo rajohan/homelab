@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.37.1](https://github.com/rajohan/homelab/compare/v0.37.0...v0.37.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **mira:** continue source updates in the original task ([#337](https://github.com/rajohan/homelab/issues/337)) ([a4f2f23](https://github.com/rajohan/homelab/commit/a4f2f232c076675d224d3288bf18ac7de08e9695))
+
+
+### Dependencies
+
+* **deps:** update Impeccable to 4.13.0 ([#335](https://github.com/rajohan/homelab/issues/335)) ([25732a3](https://github.com/rajohan/homelab/commit/25732a34f63dba9a250d72b9cee7857d357fa2c8))
+
 ## [0.37.0](https://github.com/rajohan/homelab/compare/v0.36.1...v0.37.0) (2026-12-02)
 
 
