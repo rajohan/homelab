@@ -173,6 +173,12 @@ import {
     saveMiraSocial,
     verifyMiraSocial,
 } from "@homelab/mira/data/social";
+import {
+    acceptSourceTaskRefresh,
+    readSourceTaskRefresh,
+    sourceTaskPins,
+    sourceTaskTitle,
+} from "@homelab/mira/data/sourceTaskRefresh";
 import { sourcePreparationKey } from "@homelab/mira/data/sourceUpdates";
 import { readTaskExecution, runMiraTask } from "@homelab/mira/data/taskExecution";
 import { reviewTaskRun } from "@homelab/mira/data/taskRecovery";
@@ -761,17 +767,8 @@ export const miraRouter = trpc.router({
                     const updates = selected.toSorted((a, b) =>
                         a.dependency.localeCompare(b.dependency)
                     );
-                    const first = updates[0]!;
-                    const title =
-                        updates.length === 1
-                            ? `Prepare ${first.name} ${first.available} for review`
-                            : `Prepare ${updates.length} source dependency updates for review`;
-                    const changes = updates
-                        .map(
-                            (item) =>
-                                `- ${item.name}: ${item.pinned} to ${item.available}`
-                        )
-                        .join("\n");
+                    const title = sourceTaskTitle(updates);
+                    const changes = sourceTaskPins(updates);
                     const preparationKey = sourcePreparationKey(
                         mira.owner,
                         repository,
@@ -792,11 +789,51 @@ export const miraRouter = trpc.router({
                             conversationId: null,
                             dueAt: null,
                         },
-                        preparationKey
+                        { key: preparationKey, updates }
                     );
                 })
             ),
 
+        sourceRefresh: trpc.procedure.input(record).query(({ ctx, input }) =>
+            execute(ctx, async (mira) => {
+                const { operations, principal } = authorizedOperations(ctx, "jobs:read");
+                if (
+                    !principal.capabilities.includes("updates:read") ||
+                    !principal.capabilities.includes("jobs:run")
+                )
+                    return null;
+                return operations.releaseRepository
+                    ? readSourceTaskRefresh(mira, input.id, operations.releaseRepository)
+                    : null;
+            })
+        ),
+        acceptSourceRefresh: trpc.procedure
+            .input(
+                v.strictObject({
+                    ...versionedIdSchema.entries,
+                    key: idSchema,
+                    requestId: idSchema,
+                })
+            )
+            .mutation(({ ctx, input }) =>
+                execute(ctx, async (mira) => {
+                    const { operations, principal } = authorizedOperations(
+                        ctx,
+                        "updates:read"
+                    );
+                    requireCapability(principal, "jobs:run");
+                    if (!operations.releaseRepository)
+                        throw new OperationFailure(
+                            "CONFLICT",
+                            "The release repository is not configured."
+                        );
+                    return acceptSourceTaskRefresh(
+                        mira,
+                        input,
+                        operations.releaseRepository
+                    );
+                })
+            ),
         read: trpc.procedure
             .input(record)
             .query(({ ctx, input }) => execute(ctx, (mira) => readTask(mira, input.id))),

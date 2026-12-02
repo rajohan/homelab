@@ -2,7 +2,13 @@ import type { MiraTask, miraTaskRunInputSchema } from "@homelab/contracts/mira";
 import type * as v from "valibot";
 
 import { operatorRequestedDaytona } from "./approvalPolicy";
-import { auditMira, type MiraContext, MiraFailure, requireTask } from "./context";
+import {
+    auditMira,
+    type MiraContext,
+    MiraFailure,
+    miraTransaction,
+    requireTask,
+} from "./context";
 import { enqueueTurn } from "./conversations";
 import { listMiraRuns } from "./queue";
 import { unreviewedTaskRun } from "./taskRecovery";
@@ -36,11 +42,13 @@ export async function readTaskExecution(
  * Start an explicitly requested task turn or continue its existing conversation.
  * @param context - Human owner; model calls cannot start additional agent runs.
  * @param input - Expected task version, stable request identity and reviewed recovery intent.
+ * @param sourceSelection - Server-verified selection included in retry identity when continuing a source update.
  * @returns The durable run and conversation; a lost response can safely retry the same request.
  */
 export async function runMiraTask(
     context: MiraContext,
-    input: v.InferOutput<typeof miraTaskRunInputSchema>
+    input: v.InferOutput<typeof miraTaskRunInputSchema>,
+    sourceSelection?: string
 ) {
     if (context.run)
         throw new MiraFailure(
@@ -48,9 +56,9 @@ export async function runMiraTask(
             "Task execution must be started by the operator."
         );
     const fingerprint = new Bun.CryptoHasher("sha256")
-        .update(JSON.stringify(input))
+        .update(JSON.stringify(sourceSelection ? [input, sourceSelection] : input))
         .digest("hex");
-    return context.client.begin(async (query) => {
+    return miraTransaction(context, async (query) => {
         await query`SELECT pg_advisory_xact_lock(hashtextextended(${`mira:task:${context.owner}:${input.id}`}, 0))`;
         const [existing] = await query<
             {

@@ -5,6 +5,7 @@ import type {
     miraTaskFilterSchema,
     MiraTaskInput,
 } from "@homelab/contracts/mira";
+import type { AvailableSourceUpdate } from "@homelab/contracts/sourceDependencies";
 import type * as v from "valibot";
 
 import {
@@ -131,27 +132,31 @@ export async function listBoardTasks(
  * Create or update a task under optimistic concurrency and an attributed audit.
  * @param context - Authenticated product context.
  * @param input - Validated task fields and optional expected version.
- * @param preparationKey - Stable key for the selected repository and dependency versions.
+ * @param preparation - Stable repository selection key and exact reviewed source versions.
  * @returns The affected task ID.
  */
 export async function saveTask(
     context: MiraContext,
     input: MiraTaskInput & { id?: string; version?: number },
-    preparationKey?: string
+    preparation?: {
+        key: string;
+        updates: AvailableSourceUpdate[];
+    }
 ) {
     return miraTransaction(context, async (query) => {
+        const preparationKey = preparation?.key;
         let id = input.id ?? preparationKey ?? Bun.randomUUIDv7();
         const lockKey = `mira:task:${context.owner}:${id}`;
         if (preparationKey) {
             // Prepare is an operator entry point. Serialize repeated clicks on the selection.
             await query`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey},0))`;
             const [existing] = await query<
-                { id: string; deleted: boolean }[]
-            >`SELECT id, deleted_at IS NOT NULL AS deleted FROM mira_tasks
+                { id: string; matches: boolean }[]
+            >`SELECT id, deleted_at IS NULL AND coalesce(preparation_key,id)=${preparationKey} AS matches FROM mira_tasks
               WHERE owner=${context.owner} AND (id=${preparationKey} OR (preparation_key=${preparationKey} AND deleted_at IS NULL))
-              ORDER BY deleted_at NULLS FIRST LIMIT 1 FOR SHARE`;
-            if (existing && !existing.deleted) return { id: existing.id };
-            // Original tasks used the selection key as their ID. Keep that tombstone and its run history.
+              ORDER BY matches DESC LIMIT 1 FOR SHARE`;
+            if (existing?.matches) return { id: existing.id };
+            // An existing task can have been deleted or approved for newer versions.
             if (existing) id = Bun.randomUUIDv7();
         } else {
             // Proposal approval may already hold the conversation row: never wait in the opposite order.
@@ -260,7 +265,7 @@ export async function saveTask(
                     "The task changed. Refresh before saving."
                 );
         } else {
-            await query`INSERT INTO mira_tasks (id, owner, preparation_key, title, description, status, assignee, priority, labels, due_at, completion_criteria, conversation_id, auto_start) VALUES (${id}, ${context.owner}, ${preparationKey ?? null}, ${input.title}, ${input.description}, ${input.status}, ${input.assignee}, ${input.priority}, ${JSON.stringify(input.labels)}::text::jsonb, ${due}, ${input.completionCriteria}, ${input.conversationId}, ${autoStart})`;
+            await query`INSERT INTO mira_tasks (id, owner, preparation_key, preparation_updates, title, description, status, assignee, priority, labels, due_at, completion_criteria, conversation_id, auto_start) VALUES (${id}, ${context.owner}, ${preparationKey ?? null}, ${preparation ? JSON.stringify(preparation.updates) : null}::text::jsonb, ${input.title}, ${input.description}, ${input.status}, ${input.assignee}, ${input.priority}, ${JSON.stringify(input.labels)}::text::jsonb, ${due}, ${input.completionCriteria}, ${input.conversationId}, ${autoStart})`;
         }
         if (input.conversationId)
             await query`UPDATE mira_runs SET task_id=${id} WHERE owner=${context.owner} AND conversation_id=${input.conversationId} AND task_id IS NULL`;

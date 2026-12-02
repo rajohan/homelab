@@ -36,6 +36,7 @@ import type { MiraClaim } from "../data/queue";
 import { readMiraRecallPolicy } from "../data/recall";
 import { isMiraReportRun, miraReportRunAllowed } from "../data/reportAccess";
 import { miraRunNeedsFollowup } from "../data/runResolution";
+import { readSourceTaskRefresh } from "../data/sourceTaskRefresh";
 import { reviewedSourceUpdates } from "../data/sourceUpdates";
 import {
     addTaskProgress,
@@ -445,16 +446,34 @@ export function createMiraTools(
                 : "Read one owned task by its exact ID.",
             inputSchema: object({ id: uuid }, run.taskId ? [] : ["id"]),
             automatic: true,
-            action: (input) =>
-                readTask(
-                    context,
-                    v.parse(
-                        v.strictObject({
-                            id: run.taskId ? v.optional(idSchema, run.taskId) : idSchema,
-                        }),
-                        input
-                    ).id
-                ),
+            action: async (input) => {
+                const { id } = v.parse(
+                    v.strictObject({
+                        id: run.taskId ? v.optional(idSchema, run.taskId) : idSchema,
+                    }),
+                    input
+                );
+                const task = await readTask(context, id);
+                const offer =
+                    manualWork && run.taskId === id
+                        ? await readSourceTaskRefresh(
+                              context,
+                              id,
+                              githubTarget.repository
+                          )
+                        : null;
+                return offer
+                    ? {
+                          ...task,
+                          sourceVersionReview: {
+                              previous: offer.previous,
+                              available: offer.next,
+                              message:
+                                  "The operator can approve these versions with Use versions and continue in this same task or its chat after your reply. Ask them to do so. Keep this task open.",
+                          },
+                      }
+                    : task;
+            },
         },
         {
             name: "mira_task_progress_list",
