@@ -181,7 +181,6 @@ export function ChatPanel({
     }
     const lastPresentation = useRef<string | null | undefined>(undefined);
     const present = useEffectEvent((request: MiraWorkspaceRequest) => {
-        if (document.hidden || archived || dialog) return;
         setPresented(true);
         if (request.tab === "browser") {
             setViewingBrowser(request.accessId);
@@ -197,10 +196,14 @@ export function ChatPanel({
     useEffect(() => {
         if (!loaded) return;
         const last = lastPresentation.current;
-        lastPresentation.current = workspaceRequest?.id ?? null;
-        if (last !== undefined && workspaceRequest && last !== workspaceRequest.id)
-            present(workspaceRequest);
-    }, [loaded, workspaceRequest]);
+        if (last === undefined || !workspaceRequest) {
+            lastPresentation.current = workspaceRequest?.id ?? null;
+            return;
+        }
+        if (last === workspaceRequest.id || !visible || archived || dialog) return;
+        present(workspaceRequest);
+        lastPresentation.current = workspaceRequest.id;
+    }, [loaded, workspaceRequest, visible, archived, dialog]);
     function hideTabs() {
         setPresented(false);
         setSelectedTab(undefined);

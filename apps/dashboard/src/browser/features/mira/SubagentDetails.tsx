@@ -33,7 +33,8 @@ export function SubagentDetails({
                 { signal }
             ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
-        refetchInterval: active ? 1500 : false,
+        refetchInterval: (current) =>
+            active || current.state.data?.pages[0]?.state === "running" ? 1500 : false,
     });
     if (query.isError && !query.data) return <ErrorNotice error={query.error} />;
     const item = query.data?.pages[0];
