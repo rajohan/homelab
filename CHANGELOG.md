@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/rajohan/homelab/compare/v0.37.1...v0.38.0) (2026-12-02)
+
+
+### Features
+
+* **mira:** show subagents and improve software update checks ([#338](https://github.com/rajohan/homelab/issues/338)) ([7de9e9b](https://github.com/rajohan/homelab/commit/7de9e9ba465bbae264c1c087ceb97eef6da0c31f))
+
 ## [0.37.1](https://github.com/rajohan/homelab/compare/v0.37.0...v0.37.1) (2026-12-02)
 
 
