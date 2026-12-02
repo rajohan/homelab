@@ -247,14 +247,18 @@ export async function startWorkspaceBroker(
         // this same host process before allocating the deterministic slot.
         await recoverWorkspaceContainer(engine);
         const checkpoint = await workspaceCheckpoint(current.owner, current.conversation);
-        const commit = await current.guest.prepare(checkpoint.revision, deadline);
-        if (checkpoint.input) await current.guest.restore(checkpoint.input(), deadline);
-        deadline.throwIfAborted();
-        const grant = await authority(options, current.id, current.lease);
-        if (grant?.control !== current.control)
-            throw new Error("Workspace authorization changed.");
-        current.checkpoint = checkpoint.name;
-        current.revision = commit;
+        try {
+            const commit = await current.guest.prepare(checkpoint.revision, deadline);
+            if (checkpoint.input) await current.guest.restore(checkpoint.input, deadline);
+            deadline.throwIfAborted();
+            const grant = await authority(options, current.id, current.lease);
+            if (grant?.control !== current.control)
+                throw new Error("Workspace authorization changed.");
+            current.checkpoint = checkpoint.name;
+            current.revision = commit;
+        } finally {
+            checkpoint.input?.destroy();
+        }
     }
     // @ts-expect-error Bun 1.4.5 supports idleTimeout on Unix listeners, although its UnixServeOptions type omits it.
     const server = Bun.serve({

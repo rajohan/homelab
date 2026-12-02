@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
+import { constants } from "node:fs";
 import { lstat, open, readdir, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
@@ -42,27 +42,30 @@ export async function sweepWorkspaceCheckpoints() {
 /** Resolve only the authenticated conversation's retained checkout; enforce a hard total capacity before creating a new one.
  * @param owner - Owner derived from the current database lease.
  * @param conversation - Conversation derived from the same lease.
- * @returns A fixed path and its trusted original Git commit, or the main ref on first use.
+ * @returns The base revision and an optional archive stream owned by the caller.
  */
 export async function workspaceCheckpoint(owner: string, conversation: string) {
     const name = path.join(store, key(owner, conversation) + ".tar.gz");
     const count = await sweepWorkspaceCheckpoints();
-    const stats = await lstat(name).catch((error: NodeJS.ErrnoException) => {
+    const file = await open(
+        name,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    ).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") throw error;
         return null;
     });
-    if (!stats) {
+    if (!file) {
         if (count >= maxCount) throw new Error("Retained workspaces are at capacity.");
         return { name, revision: "refs/heads/main", input: null };
     }
-    if (
-        !stats.isFile() ||
-        stats.size <= revisionSize ||
-        stats.size > maxArchive + revisionSize
-    )
-        throw new Error("Invalid retained workspace.");
-    const file = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
+        const stats = await file.stat();
+        if (
+            !stats.isFile() ||
+            stats.size <= revisionSize ||
+            stats.size > maxArchive + revisionSize
+        )
+            throw new Error("Invalid retained workspace.");
         const bytes = Buffer.alloc(revisionSize);
         const header = await file.read(bytes, 0, revisionSize, 0);
         if (
@@ -73,10 +76,11 @@ export async function workspaceCheckpoint(owner: string, conversation: string) {
         return {
             name,
             revision: bytes.subarray(0, 40).toString("ascii"),
-            input: () => createReadStream(name, { start: revisionSize }),
+            input: file.createReadStream({ start: revisionSize, end: stats.size - 1 }),
         };
-    } finally {
+    } catch (error) {
         await file.close();
+        throw error;
     }
 }
 
