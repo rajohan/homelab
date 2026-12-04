@@ -90,10 +90,15 @@ impl Page {
                 })),
                 &mut t,
             )?;
-            let generation = doc.clone();
+            let (generation, loading) = (doc.clone(), loaded.clone());
             core.add_SourceChanged(
-                &SourceChangedEventHandler::create(Box::new(move |_, _| {
+                &SourceChangedEventHandler::create(Box::new(move |_, e| {
                     generation.set(Uuid::new_v4());
+                    let mut new_document = Default::default();
+                    e.ok_or(E_POINTER)?.IsNewDocument(&mut new_document)?;
+                    if !new_document.as_bool() {
+                        loading.set(true);
+                    }
                     Ok(())
                 })),
                 &mut t,
@@ -257,10 +262,13 @@ impl Page {
         })
     }
     pub fn go_to(&self, url: &url::Url) -> ComResult<()> {
-        unsafe { self.view.core.Navigate(&wide(url.as_str())) }?;
         self.document.set(Uuid::new_v4());
-        self.loaded.set(false);
-        Ok(())
+        let was_loaded = self.loaded.replace(false);
+        let started = unsafe { self.view.core.Navigate(&wide(url.as_str())) };
+        if started.is_err() {
+            self.loaded.set(was_loaded);
+        }
+        started
     }
     pub fn source(&self) -> ComResult<String> {
         string(|p| unsafe { self.view.core.Source(p) })

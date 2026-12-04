@@ -37,7 +37,7 @@ export function CodeCheckPicker({
     });
     const rows = (query.data?.pages.flatMap((page) => page.rows) ?? []).flatMap((job) => {
         const match =
-            /^\/opt\/homelab\/check ([a-f0-9-]+) ([a-f0-9]{40}) --edits ([a-f0-9]{64})$/.exec(
+            /^(?:\/opt\/homelab\/check|bun --no-env-file \/opt\/homelab\/daytona-check\.js) ([a-f0-9-]+) ([a-f0-9]{40}) --edits ([a-f0-9]{64})$/.exec(
                 job.content.command
             );
         return job.state === "completed" &&

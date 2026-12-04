@@ -242,7 +242,7 @@ fn payload(b: &Build, base: &Path) -> Result<PathBuf> {
     std::thread::scope(|s| -> Result {
         let sdk = s.spawn(|| -> Result {
             sdk::webview(b, &dir)?;
-            sdk::runtime(b, &dir, tempfile::tempdir()?.path())
+            sdk::runtime(b, &dir)
         });
         let built = compiler::compile(b, &dir, compiler::SHELL, compiler::ALL);
         sdk.join().map_err(|_| "Windows SDK unpacking panicked")??;
@@ -277,7 +277,7 @@ fn execute(args: &[String]) -> Result {
         if matches!(name, "desktop" | "consent" | "browser") {
             sdk::webview(&b, dir)?;
             if name == "browser" {
-                sdk::runtime(&b, dir, tempfile::tempdir()?.path())?;
+                sdk::runtime(&b, dir)?;
             }
         }
         Ok(())

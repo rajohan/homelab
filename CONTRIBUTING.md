@@ -18,6 +18,8 @@ own file. Use the shared Rust MCP operations for dashboard data and actions.
 
 ## Verify
 
+After a frozen install, run `bun run setup` in your development checkout to install Lefthook. Before commit it checks staged frontend files with Bun. Changes to Rust sources or their configuration trigger the same rustfmt and Clippy commands as CI.
+
 ```sh
 bun run check
 cargo fmt --all -- --check

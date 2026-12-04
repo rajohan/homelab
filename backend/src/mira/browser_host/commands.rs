@@ -185,6 +185,14 @@ pub(super) async fn step(
         let bytes;
         let mut delivery = None;
         let started = Instant::now();
+        let windows_model = !c.human && matches!(channel, Channel::Windows { .. });
+        if windows_model
+            && l.mode != "control"
+            && (method == "navigate"
+                || method == "tabs" && input != &json!({"action":"list"}))
+        {
+            return Err(lost());
+        }
         if !matches!(method, "upload" | "download" | "save_attachment") {
             files.clear();
         }
@@ -223,10 +231,8 @@ pub(super) async fn step(
                     };
                 let result =
                     channel.request(method, params).await.map_err(unavailable)?;
-                let allow_text = !c.human
-                    && matches!(channel, Channel::Windows { .. })
-                    && (method == "observe" || input == &json!({"action":"list"}) || l.mode == "control");
-                let (result, frame) = observation::validate(result, &l.scope, allow_text)?;
+                let (result, frame) =
+                    observation::validate(result, &l.scope, windows_model)?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
                 // Only an interactive image observation can authorize later input or file transfers.
                 if let Some(frame) = frame {

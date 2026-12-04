@@ -7,3 +7,15 @@ pre-commit:
         lint:
             glob: "*.{ts,tsx,js,jsx}"
             run: bun run lint {staged_files}
+        rustfmt:
+            glob: &rust_inputs
+                - "**/*.rs"
+                - "**/Cargo.toml"
+                - Cargo.lock
+                - rust-toolchain.toml
+                - rustfmt.toml
+                - .cargo/config.toml
+            run: cargo fmt --all -- --check
+        clippy:
+            glob: *rust_inputs
+            run: cargo clippy --workspace --all-targets --locked -- -D warnings

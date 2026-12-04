@@ -398,14 +398,22 @@ impl Session {
         Ok(result)
     }
     fn select_or_close(&mut self, id: Uuid, close: bool) -> Result<()> {
-        let index = self.pages.iter().position(|p| p.id == id).ok_or(UNAVAILABLE)?;
+        let index = self
+            .pages
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or(UNAVAILABLE)?;
         if !close {
             return self.select(index);
         }
         if self.pages.len() > 1 {
             let previous = self.selected()?.id;
             self.pages.remove(index);
-            let next = self.pages.iter().position(|p| p.id == previous).unwrap_or(self.pages.len() - 1);
+            let next = self
+                .pages
+                .iter()
+                .position(|p| p.id == previous)
+                .unwrap_or(self.pages.len() - 1);
             self.select(next)?;
         }
         Ok(())
@@ -419,7 +427,9 @@ impl Session {
         self.operator.cancel()?;
         match cmd["action"].as_str().ok_or(UNAVAILABLE)? {
             "open" => self.add(cmd["url"].as_str().unwrap_or("about:blank")),
-            "select" | "close" => self.select_or_close(guid(&cmd["tabId"])?, cmd["action"] == "close"),
+            "select" | "close" => {
+                self.select_or_close(guid(&cmd["tabId"])?, cmd["action"] == "close")
+            }
             action => {
                 let core = &self.selected()?.view.core;
                 unsafe {
@@ -570,9 +580,15 @@ impl Session {
     // The model receives the connected-network scope, not an operator approval for
     // a new destination. It may revisit an address already present in this workspace.
     fn existing_address(&self, value: &Value) -> Result<url::Url> {
-        let raw = value.as_str().filter(|s| runtime::website(s)).ok_or(UNAVAILABLE)?;
+        let raw = value
+            .as_str()
+            .filter(|s| runtime::website(s))
+            .ok_or(UNAVAILABLE)?;
         let target = url::Url::parse(raw)?;
         for page in &self.pages {
+            if !page.loaded.get() {
+                continue;
+            }
             let source = page.source()?;
             if runtime::website(&source) && url::Url::parse(&source)? == target {
                 return Ok(target);
@@ -580,7 +596,12 @@ impl Session {
         }
         Err(UNAVAILABLE.into())
     }
-    fn model_navigate(&mut self, data: &Value, queued: Instant, version: u64) -> Result<Value> {
+    fn model_navigate(
+        &mut self,
+        data: &Value,
+        queued: Instant,
+        version: u64,
+    ) -> Result<Value> {
         if data != &json!({"url":data["url"]}) {
             return Err(UNAVAILABLE.into());
         }
@@ -590,14 +611,22 @@ impl Session {
         let page = self.selected()?;
         page.go_to(&target)?;
         self.preview = Preview::default();
+        self.model_control(queued, version)?;
         Ok(json!({"url":target.as_str()}))
     }
-    fn model_tabs(&mut self, data: &Value, queued: Instant, version: u64) -> Result<Value> {
+    fn model_tabs(
+        &mut self,
+        data: &Value,
+        queued: Instant,
+        version: u64,
+    ) -> Result<Value> {
         let input = &data["input"];
         if input == &json!({"action":"list"}) {
             return self.read_page("tabs", data, queued, version);
         }
-        if data != &json!({"operator":false,"input":input}) && data != &json!({"input":input}) {
+        if data != &json!({"operator":false,"input":input})
+            && data != &json!({"input":input})
+        {
             return Err(UNAVAILABLE.into());
         }
         self.model_control(queued, version)?;
@@ -612,16 +641,24 @@ impl Session {
             page.go_to(&target)?;
             self.pages.push(page);
             self.select(self.pages.len() - 1)?;
-        } else if matches!(action, "select" | "close") && input == &json!({"action":action,"tabId":input["tabId"]}) {
+        } else if matches!(action, "select" | "close")
+            && input == &json!({"action":action,"tabId":input["tabId"]})
+        {
             self.select_or_close(guid(&input["tabId"])?, action == "close")?;
         } else {
             return Err(UNAVAILABLE.into());
         }
         // The document can still be loading after a tab change. Only return text
         // if the same document and lease survive the read.
-        self.read_page("observe", &json!({}), queued, version).or_else(|_| {
-            self.read_page("tabs", &json!({"input":{"action":"list"}}), queued, version)
-        })
+        self.read_page("observe", &json!({}), queued, version)
+            .or_else(|_| {
+                self.read_page(
+                    "tabs",
+                    &json!({"input":{"action":"list"}}),
+                    queued,
+                    version,
+                )
+            })
     }
     pub fn dispatch(
         &mut self,

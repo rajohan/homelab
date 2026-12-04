@@ -15,6 +15,7 @@ dev = [
     "dep:base64",
     "dep:getrandom",
     "dep:libc",
+    "dep:nix",
     "dep:sqlx",
     "dep:totp-rs",
     "dep:url",
@@ -66,3 +67,4 @@ windows-sys = { workspace = true, optional = true, features = [
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true, optional = true }
+nix = { workspace = true, optional = true, features = ["net"] }

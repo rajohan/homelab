@@ -188,7 +188,7 @@ pub(super) fn webview(b: &Build, dir: &Path) -> Result {
     }
     Ok(())
 }
-pub(super) fn runtime(b: &Build, dir: &Path, scratch: &Path) -> Result {
+pub(super) fn runtime(b: &Build, dir: &Path) -> Result {
     let settings = &b.metadata["config"]["windows"];
     let pin = &settings["browserRuntime"];
     let version = string(&pin["version"])?;
@@ -207,6 +207,9 @@ pub(super) fn runtime(b: &Build, dir: &Path, scratch: &Path) -> Result {
     if !numeric_version(version, 4) || !valid {
         return Err("Invalid fixed browser runtime pin.".into());
     }
+    // Windows can only rename an unpacked directory on the destination volume.
+    let staging = tempfile::tempdir_in(dir)?;
+    let scratch = staging.path();
     let file = scratch.join("fixed-webview2.cab");
     obtain(url, string(&pin["sha256"])?, &file)?;
     authenticate(&file, string(&settings["webview2"]["publisher"])?)?;

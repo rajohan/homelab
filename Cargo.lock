@@ -1815,6 +1815,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "libc",
+ "nix",
  "png",
  "reqwest 0.12.28",
  "roxmltree",
@@ -2796,6 +2797,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

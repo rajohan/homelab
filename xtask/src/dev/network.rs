@@ -52,43 +52,13 @@ pub(super) async fn mail(listeners: &mut Listeners) -> Result<String> {
 
 #[cfg(unix)]
 fn interfaces() -> Result<Vec<(String, Ipv4Addr, Ipv4Addr)>> {
-    use std::{ffi::CStr, ptr};
-    let mut head = ptr::null_mut();
-    // The OS owns this list until freeifaddrs. Copy only AF_INET addresses and
-    // names before freeing it; null address/netmask entries are legal.
-    if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return Err(io::Error::last_os_error().into());
-    }
-    let mut rows = Vec::new();
-    let mut cursor = head;
-    while let Some(item) = unsafe { cursor.as_ref() } {
-        let ipv4 = |raw: *const libc::sockaddr| {
-            let addr = unsafe { raw.as_ref() }?;
-            if i32::from(addr.sa_family) != libc::AF_INET {
-                return None;
-            }
-            Some(Ipv4Addr::from(
-                unsafe { (*raw.cast::<libc::sockaddr_in>()).sin_addr.s_addr }
-                    .to_ne_bytes(),
-            ))
-        };
-        if !item.ifa_name.is_null()
-            && let (Some(ip), Some(mask)) = (ipv4(item.ifa_addr), ipv4(item.ifa_netmask))
-        {
-            rows.push((
-                unsafe { CStr::from_ptr(item.ifa_name) }
-                    .to_string_lossy()
-                    .into_owned(),
-                ip,
-                mask,
-            ));
-        }
-        cursor = item.ifa_next;
-    }
-    unsafe {
-        libc::freeifaddrs(head);
-    }
-    Ok(rows)
+    Ok(nix::ifaddrs::getifaddrs()?
+        .filter_map(|interface| {
+            let address = interface.address?.as_sockaddr_in()?.ip();
+            let mask = interface.netmask?.as_sockaddr_in()?.ip();
+            Some((interface.interface_name, address, mask))
+        })
+        .collect())
 }
 
 #[cfg(windows)]

@@ -54,14 +54,12 @@ fn capture(layout: &Layout, limit: i32) -> Result<(Vec<u8>, (i32, i32))> {
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
     let n = frame.0 as usize * frame.1 as usize * 4;
-    let mut ptr = null_mut();
     unsafe {
         let dc = CreateCompatibleDC(source.0);
         if dc.is_null() {
             return Err("No compatible context".into());
         }
-        let bitmap =
-            CreateDIBSection(source.0, &info, DIB_RGB_COLORS, &mut ptr, null_mut(), 0);
+        let bitmap = CreateCompatibleBitmap(source.0, frame.0, frame.1);
         if bitmap.is_null() {
             DeleteDC(dc);
             return Err("No frame bitmap".into());
@@ -77,12 +75,9 @@ fn capture(layout: &Layout, limit: i32) -> Result<(Vec<u8>, (i32, i32))> {
             bitmap,
             previous,
         };
-        if ptr.is_null() {
-            return Err("Missing pixel storage".into());
-        }
         // Every gap in the virtual layout is explicitly black.
-        std::ptr::write_bytes(ptr.cast::<u8>(), 0, n);
-        if SetStretchBltMode(dc, HALFTONE) == 0
+        if PatBlt(dc, 0, 0, frame.0, frame.1, BLACKNESS) == 0
+            || SetStretchBltMode(dc, HALFTONE) == 0
             || SetBrushOrgEx(dc, 0, 0, null_mut()) == 0
         {
             return Err("Could not scale display".into());
@@ -108,13 +103,26 @@ fn capture(layout: &Layout, limit: i32) -> Result<(Vec<u8>, (i32, i32))> {
                 return Err("Display frame unavailable".into());
             }
         }
-        if GdiFlush() == 0 {
+        // GetDIBits requires an unselected bitmap. Copy its top-down rows into Rust-owned storage.
+        if SelectObject(dc, previous) != bitmap || GdiFlush() == 0 {
             return Err("Display frame unavailable".into());
         }
-        let pixels = std::slice::from_raw_parts(ptr.cast::<u8>(), n);
+        let mut pixels = vec![0u8; n];
+        if GetDIBits(
+            dc,
+            bitmap,
+            0,
+            frame.1 as u32,
+            pixels.as_mut_ptr().cast(),
+            &mut info,
+            DIB_RGB_COLORS,
+        ) != frame.1
+        {
+            return Err("Incomplete display frame".into());
+        }
         Ok((
             crate::capture::image::encode(
-                pixels,
+                &pixels,
                 frame.0 as _,
                 frame.1 as _,
                 true,
