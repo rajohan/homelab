@@ -33,7 +33,7 @@ useTabs = false
 
 [fmt.sortTailwindcss]
 functions = ["clsx", "cn", "twMerge"]
-stylesheet = "scripts/format.css"
+stylesheet = "packages/ui/src/styles/index.css"
 config = "tailwind.config.ts"
 
 [lint]
@@ -68,7 +68,7 @@ plugins = [
     "react-perf",
     "typescript",
     "unicorn",
-    { name = "documentation", specifier = "./scripts/lint/documentation.ts" },
+    { name = "documentation", specifier = "./packages/lint/documentation.ts" },
     { name = "jsdoc-js", specifier = "eslint-plugin-jsdoc" },
     "eslint-plugin-react-you-might-not-need-an-effect",
     "oxlint-tailwindcss",
@@ -444,7 +444,7 @@ tailwindcss = { entryPoint = "apps/dashboard/src/styles.css" }
 files = [
     "apps/auth/src/**/*.{ts,tsx}",
     "apps/dashboard/src/**/*.{ts,tsx}",
-    "scripts/**/*.ts",
+    "packages/lint/**/*.ts",
     "*.config.ts",
     "**/*.test.{ts,tsx}",
     "tests/**/*.ts",
@@ -518,7 +518,7 @@ no-restricted-imports = [
             "@simplewebauthn/server/*",
             "drizzle-orm",
             "drizzle-orm/*",
-            "**/scripts/**",
+            "**/packages/lint/**",
             "**/server/**",
             "!**/server/api/router",
             "**/http",
@@ -704,7 +704,7 @@ no-restricted-imports = [
     ], patterns = [
         { group = [
             "**/browser/**",
-            "**/scripts/**",
+            "**/packages/lint/**",
             "@homelab/ui",
             "**/app",
             "**/app.tsx",
@@ -753,7 +753,7 @@ no-restricted-imports = [
         { group = [
             "@homelab/dashboard",
             "**/dashboard/**",
-            "**/scripts/**",
+            "**/packages/lint/**",
             "**/openclaw/**",
             "@homelab/mira",
             "**/mira/**",
@@ -766,7 +766,7 @@ no-restricted-imports = [
 ]
 
 [[lint.overrides]]
-files = ["scripts/**/*.ts", "*.config.ts"]
+files = ["packages/lint/**/*.ts", "*.config.ts"]
 
 [lint.overrides.rules]
 no-restricted-imports = [

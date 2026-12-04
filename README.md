@@ -65,11 +65,12 @@ backend/auth/       Rust identity API, OIDC issuer and ForwardAuth
 backend/database/   Native database initialization and conversion
 apps/dashboard/     Dashboard frontend and typed MCP client
 backend/src/        Dashboard MCP, events, workers and Mira executor
-backend/computer/   Native PC pairing, presence and update client
-apps/mira/          Windows presentation, local device adapter and bundled skills
-packages/           Shared UI, types and browser contracts
-scripts/            Setup, development, checks, build and publication
-deploy/            Container definitions and deployment configuration
+backend/computer/   PC pairing, presence and update client
+backend/windows/    Windows app, WebView2 host and screen access
+apps/mira/          Mira runtime configuration and bundled skills
+packages/           Shared UI, types, browser contracts and frontend lint rules
+xtask/              Rust commands for development, checks, builds and packaging
+deploy/             Container definitions and deployment configuration
 ```
 
 ## Release and deployment
