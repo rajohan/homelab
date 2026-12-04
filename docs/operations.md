@@ -1,13 +1,13 @@
 # Dashboard operations
 
-The dashboard web server and Bun worker are independent processes sharing a dedicated
+The Rust dashboard and worker are independent processes sharing a dedicated
 PostgreSQL database. Auth keeps its own database and remains independent of both.
 No Docker socket, root SSH access, arbitrary shell command or client-provided URL is
 exposed by this foundation.
 
 ## Job progress
 
-Every handler receives `context.reportProgress(message)`. Await it before meaningful
+Job handlers await `claim.progress(pool, message)` before meaningful
 steps and readiness waits, using short, code-owned text rather than raw errors, secrets,
 commands or provider responses. This is shared by maintenance, telemetry and application
 jobs; no Docker-specific progress protocol is required. Handlers remain responsible for

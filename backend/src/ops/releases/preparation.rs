@@ -9,7 +9,10 @@ use crate::ops::{
 };
 use serde::Serialize;
 
-pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
+pub(in crate::ops) fn register(
+    registry: &mut Registry,
+    has_repository: bool,
+) -> Result<(), Error> {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Job {
@@ -27,6 +30,13 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
     let cfg = Deployment::load()?;
     let mut automatic_keys = vec!["homelab:deployment-policy".to_owned()];
     for target in &cfg.targets {
+        if target.executor().is_some() {
+            let (def, raw) = repair::definition(&cfg, target)?;
+            registry.insert(def.key.clone(), (def, raw));
+        }
+        if !has_repository {
+            continue;
+        }
         let mut keys = Vec::new();
         for host in target.auth.as_deref().into_iter().chain([target]) {
             for key in cfg.resource_keys(host)? {
@@ -52,12 +62,8 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
         })?;
         let def: Definition = serde_json::from_str(&raw)?;
         registry.insert(def.key.clone(), (def, raw));
-        if target.executor().is_some() {
-            let (def, raw) = repair::definition(&cfg, target)?;
-            registry.insert(def.key.clone(), (def, raw));
-        }
     }
-    if !cfg.targets.is_empty() {
+    if has_repository && !cfg.targets.is_empty() {
         let raw = serde_json::to_string(&Job {
             key: "homelab.automatic".into(),
             label: "Check automatic Homelab deployment".into(),

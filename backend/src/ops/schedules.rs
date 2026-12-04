@@ -180,7 +180,7 @@ async fn current(
     if version < 1 {
         return Err(Error::bad("Invalid schedule version."));
     }
-    sqlx::query_scalar("SELECT s.schedule FROM job_schedules s JOIN operation_snapshots m ON m.key='worker.catalog' AND m.value ? s.action WHERE s.id=$1 AND s.version=$2 FOR UPDATE OF s")
+    sqlx::query_scalar(with_worker_catalog!("SELECT s.schedule FROM job_schedules s WHERE s.id=$1 AND s.version=$2 AND EXISTS (SELECT FROM catalogs WHERE value ? s.action) FOR UPDATE OF s"))
         .bind(id).bind(version).fetch_optional(&mut **tx).await?.ok_or_else(||Error::conflict("The schedule changed. Refresh before trying again."))
 }
 
@@ -193,13 +193,14 @@ pub(super) async fn call(
     match op {
         "ops_schedules_list" => {
             super::empty(&input)?;
-            let rows:Vec<Value>=sqlx::query_scalar(r#"SELECT to_jsonb(r) FROM (SELECT s.id,s.action,s.enabled,s.schedule,
+            let rows:Vec<Value>=sqlx::query_scalar(with_worker_catalog!(r#"SELECT to_jsonb(r) FROM (SELECT s.id,s.action,s.enabled,s.schedule,
                 s.disable_reason AS "disableReason",s.disabled_until::text AS "disabledUntil",s.next_run_at::text AS "nextRunAt",s.version,
                 (SELECT jsonb_build_object('id',j.id,'state',j.state) FROM job_runs j WHERE j.action=s.action AND j.state IN ('queued','running') ORDER BY j.id LIMIT 1) AS "activeRun",
                 d->>'label' AS label,d->>'description' AS description,d->>'resourceClass' AS "resourceClass",
                 (d->>'attemptLimit')::int AS "attemptLimit",(d->>'timeoutMs')::int AS "timeoutMs",true AS "manualRunAvailable"
-                FROM operation_snapshots m JOIN job_schedules s ON m.value ? s.action CROSS JOIN LATERAL (SELECT (m.value->>s.action)::jsonb AS d) def
-                WHERE m.key='worker.catalog' AND d->>'intervalSeconds' IS NOT NULL ORDER BY s.action LIMIT 100) r ORDER BY r.action"#).fetch_all(pool).await?;
+                FROM job_schedules s JOIN LATERAL (SELECT (value->>s.action)::jsonb AS d FROM catalogs
+                    WHERE value ? s.action ORDER BY started_at DESC,id DESC LIMIT 1) def ON true
+                WHERE d->>'intervalSeconds' IS NOT NULL ORDER BY s.action LIMIT 100) r ORDER BY r.action"#)).fetch_all(pool).await?;
             Ok(json!(rows))
         }
         "ops_schedules_preview" => {

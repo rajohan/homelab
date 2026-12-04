@@ -36,7 +36,7 @@ pub(super) async fn definition(
     tx: &mut Transaction<'_, Postgres>,
     action: &str,
 ) -> Result<(Definition, String), Error> {
-    let source:String=sqlx::query_scalar("SELECT value->>$1 FROM operation_snapshots WHERE key='worker.catalog' AND value ? $1")
+    let source:String=sqlx::query_scalar(with_worker_catalog!("SELECT value->>$1 FROM catalogs WHERE value ? $1 ORDER BY started_at DESC,id DESC LIMIT 1"))
         .bind(action).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("This job is not registered."))?;
     let job: Definition = serde_json::from_str(&source)?;
     if job.key != action {

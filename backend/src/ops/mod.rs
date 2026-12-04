@@ -1,3 +1,16 @@
+// Keep admission and schedule visibility on the same snapshot of worker registrations.
+macro_rules! with_worker_catalog {
+    ($query:literal) => {
+        concat!(
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/src/ops/worker_catalog.sql"
+            )),
+            $query
+        )
+    };
+}
+
 mod activity;
 mod alerts;
 mod applications;

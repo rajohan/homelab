@@ -189,7 +189,13 @@ async fn plan(
     if scope.is_some_and(|id| !conf.sources.iter().any(|s| s.id == id)) {
         return Err(Error::missing("This update source is not configured."));
     }
-    let registered:HashSet<String>=sqlx::query_scalar("SELECT jsonb_object_keys(value) FROM operation_snapshots WHERE key='worker.catalog'").fetch_all(&mut *db).await?.into_iter().collect();
+    let registered: HashSet<String> = sqlx::query_scalar(with_worker_catalog!(
+        "SELECT DISTINCT jsonb_object_keys(value) FROM catalogs"
+    ))
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
     let mut entries = Vec::new();
     let mut by_host = HashMap::new();
     for s in conf

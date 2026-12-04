@@ -35,12 +35,13 @@ fn registry() -> Result<Registry, Error> {
         entries.insert(def.key.clone(), (def, raw.to_owned()));
     }
     collectors::register(&mut entries)?;
-    if super::releases::inventory::repository()?.is_some() {
+    let has_repository = super::releases::inventory::repository()?.is_some();
+    if has_repository {
         let raw = super::releases::published::DEFINITION;
         let def: Definition = serde_json::from_str(raw)?;
         entries.insert(def.key.clone(), (def, raw.into()));
-        super::releases::preparation::register(&mut entries)?;
     }
+    super::releases::preparation::register(&mut entries, has_repository)?;
     super::applications::worker::register(&mut entries)?;
     super::updates::checker::register(&mut entries)?;
     super::updates::worker::register(&mut entries)?;
@@ -331,6 +332,22 @@ async fn lanes(
     result
 }
 
+/// Retain the last registered actions for queue admission during a complete worker outage.
+async fn remember_catalog(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), Error> {
+    sqlx::query(with_worker_catalog!(
+        "INSERT INTO operation_snapshots(key,value,captured_at)
+         SELECT 'worker.catalog',jsonb_object_agg(d.key,d.value ORDER BY w.started_at,w.id),now()
+         FROM live_catalogs w CROSS JOIN LATERAL jsonb_each(w.value) d
+         HAVING count(*)>0
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at"
+    ))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Run the registered handlers and scheduling clock until shutdown. A single cycle also waits for its claims.
 pub(crate) async fn run(
     pool: PgPool,
@@ -348,10 +365,11 @@ pub(crate) async fn run(
     let id = Uuid::now_v7();
     let mut tx = pool.begin().await?;
     lock_queue(&mut tx).await?;
-    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES('worker.catalog',$1,now()) ON CONFLICT(key) DO UPDATE SET value=operation_snapshots.value || excluded.value,captured_at=excluded.captured_at")
-        .bind(catalog).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES('worker.catalog:' || $1,$2,now())")
+        .bind(id.to_string()).bind(catalog).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO workers(id,version,heartbeat_at,capacity,reserved_capacity,deployment_protocol) VALUES($1,$2,now(),$3,$4,1)")
         .bind(id).bind(env!("CARGO_PKG_VERSION")).bind(capacity).bind(i32::from(capacity>1)).execute(&mut *tx).await?;
+    remember_catalog(&mut tx).await?;
     tx.commit().await?;
     let settings = WorkerSettings {
         capacity,
@@ -362,10 +380,15 @@ pub(crate) async fn run(
         super::maintenance::coordinator::run(&pool, shutdown.clone(), once, &entries);
     let lanes = lanes(&pool, id, &entries, settings, shutdown, once, &health);
     let result = tokio::try_join!(lanes, deploy, maintenance).map(|_| ());
+    let mut tx = pool.begin().await?;
+    lock_queue(&mut tx).await?;
     sqlx::query("UPDATE workers SET draining=true,heartbeat_at=now() WHERE id=$1")
         .bind(id)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM workers w WHERE id=$1 AND draining AND NOT EXISTS(SELECT 1 FROM job_runs WHERE worker_id=w.id AND state='running')").bind(id).execute(&pool).await?;
+    sqlx::query("WITH retired AS (DELETE FROM workers w WHERE id=$1 AND draining AND NOT EXISTS(SELECT FROM job_runs WHERE worker_id=w.id AND state='running') RETURNING id)
+        DELETE FROM operation_snapshots WHERE key IN (SELECT 'worker.catalog:' || id::text FROM retired)").bind(id).execute(&mut *tx).await?;
+    remember_catalog(&mut tx).await?;
+    tx.commit().await?;
     result
 }

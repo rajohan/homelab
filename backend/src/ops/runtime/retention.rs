@@ -21,7 +21,8 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
     let mut tx = claim.transaction(pool).await?;
     let retired:Vec<Uuid>=sqlx::query_scalar("SELECT id FROM workers WHERE draining OR heartbeat_at<now()-interval '5 minutes' ORDER BY heartbeat_at LIMIT 1000 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
     if !retired.is_empty() {
-        sqlx::query("DELETE FROM workers w WHERE id=ANY($1) AND (draining OR heartbeat_at<now()-interval '5 minutes') AND NOT EXISTS(SELECT 1 FROM job_runs WHERE worker_id=w.id AND state='running')")
+        sqlx::query("WITH retired AS (DELETE FROM workers w WHERE id=ANY($1) AND (draining OR heartbeat_at<now()-interval '5 minutes') AND NOT EXISTS(SELECT FROM job_runs WHERE worker_id=w.id AND state='running') RETURNING id)
+            DELETE FROM operation_snapshots WHERE key IN (SELECT 'worker.catalog:' || id::text FROM retired)")
             .bind(&retired).execute(&mut *tx).await?;
     }
     sqlx::query(

@@ -282,7 +282,7 @@ pub(super) async fn queue_check(
     tx: &mut Transaction<'_, Postgres>,
     key: &str,
 ) -> Result<(), Error> {
-    let enqueue=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='worker.catalog' AND value ? 'updates.releases') AND NOT EXISTS(SELECT 1 FROM job_schedules WHERE action='updates.releases' AND NOT enabled) AND NOT EXISTS(SELECT 1 FROM job_runs WHERE action='updates.releases' AND state='queued' AND NOT cancel_requested AND payload->>'source' IS NULL)").fetch_one(&mut **tx).await?;
+    let enqueue=sqlx::query_scalar::<_,bool>(with_worker_catalog!("SELECT EXISTS(SELECT FROM catalogs WHERE value ? 'updates.releases') AND NOT EXISTS(SELECT 1 FROM job_schedules WHERE action='updates.releases' AND NOT enabled) AND NOT EXISTS(SELECT 1 FROM job_runs WHERE action='updates.releases' AND state='queued' AND NOT cancel_requested AND payload->>'source' IS NULL)")).fetch_one(&mut **tx).await?;
     if enqueue {
         let (def, raw) = registry::definition(tx, "updates.releases").await?;
         registry::enqueue(tx, &def, &raw, "system:updates", key, json!({})).await?;
