@@ -1,7 +1,8 @@
-name: CI
+name: CI builds and checks
 
 on:
     pull_request:
+        types: [opened, edited, synchronize, reopened]
     push:
         branches: [main]
     workflow_dispatch:
@@ -20,6 +21,7 @@ concurrency:
 
 jobs:
     rust:
+        name: Check Rust services and database setup
         runs-on: ubuntu-latest
         timeout-minutes: 25
         steps:
@@ -55,7 +57,8 @@ jobs:
                       target/debug/homelab-db "$component" inspect
                   done
 
-    verify:
+    frontend:
+        name: Check and build the frontend
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
@@ -71,3 +74,82 @@ jobs:
             - name: Build applications
               if: github.event_name != 'release' || inputs.build
               run: cargo xtask-build build
+
+    windows:
+        name: Build and validate the Windows installer
+        if: github.event_name == 'pull_request'
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - name: Compare Windows package inputs with the PR base
+              id: inputs
+              shell: bash
+              env:
+                  PR_BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  # Everything outside these independent server, deployment and documentation paths
+                  # rebuilds the package. Keep the merge revision and both sides of renames in the diff.
+                  if [[ "$PR_BASE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$PR_BASE" ]] &&
+                      git diff --quiet --no-ext-diff --no-renames "$PR_BASE" HEAD -- . \
+                          ':(exclude)docs' ':(top,exclude,glob)*.md' \
+                          ':(exclude).github/ISSUE_TEMPLATE' ':(exclude).github/dependabot.yml' \
+                          ':(exclude)apps/auth/src' ':(exclude)apps/mira/src/server' \
+                          ':(exclude)backend/src' ':(exclude)backend/sql' \
+                          ':(exclude)backend/auth/src' \
+                          ':(exclude)backend/database/src' ':(exclude)backend/host/src' \
+                          ':(exclude)backend/mcp-client/src' ':(exclude)backend/proxy/src' \
+                          ':(exclude)backend/release/src' ':(exclude)backend/versions/src' \
+                          ':(exclude)backend/workspace/src' ':(exclude)deploy/compose*.yaml' \
+                          ':(exclude)deploy/monitoring' ':(exclude)deploy/nginx'; then
+                      echo "changed=false" >> "$GITHUB_OUTPUT"
+                      echo "Windows package inputs match the PR base." >> "$GITHUB_STEP_SUMMARY"
+                  else
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                  fi
+            - if: steps.inputs.outputs.changed != 'false'
+              uses: ./.github/actions/setup-bun
+            - if: steps.inputs.outputs.changed != 'false'
+              uses: ./.github/actions/windows-downloads
+            - if: steps.inputs.outputs.changed != 'false'
+              uses: ./.github/actions/windows-xtask
+            - if: steps.inputs.outputs.changed != 'false'
+              run: cargo xtask-windows setup-inno "${{ runner.temp }}/mira-inno"
+            - name: Compile and qualify the Windows package, native worker and PE versions
+              if: steps.inputs.outputs.changed != 'false'
+              run: cargo xtask-windows release "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
+
+    verify:
+        name: Verify builds and PR title
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        needs: [frontend, rust, windows]
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            pull-requests: read
+        steps:
+            - name: Require all builds and checks
+              env:
+                  PASSED: ${{ needs.frontend.result == 'success' && needs.rust.result == 'success' && needs.windows.result == 'success' }}
+              run: test "$PASSED" = true
+            # Read PR metadata only. Never check out or execute the PR's code here.
+            - name: Validate the Conventional Commit title
+              uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+              with:
+                  requireScope: true
+                  types: |
+                      build
+                      chore
+                      ci
+                      docs
+                      feat
+                      fix
+                      perf
+                      refactor
+                      revert
+                      test

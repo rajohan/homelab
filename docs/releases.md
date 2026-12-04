@@ -11,7 +11,7 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
    inspects fresh identity and dashboard databases in PostgreSQL.
 2. After review, squash merge with a Conventional Commit title.
 3. Release Please proposes the next version. Merge its reviewed release PR when ready.
-4. **Container images** runs CI on the release commit and publishes the images,
+4. **Publish release packages** runs CI on the release commit and publishes the images,
    Windows package and Linux host archives.
 5. For the first production switch to 1.0, follow the operator-approved write pause,
    database adoption and recovery procedure. [First production switch](rust-backend.md#first-production-switch)

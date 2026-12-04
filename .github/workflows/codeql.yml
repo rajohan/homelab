@@ -1,4 +1,4 @@
-name: CodeQL
+name: CodeQL security scans
 
 on:
     push:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
     scope:
-        name: Select native analyses
+        name: Choose Linux and Windows scans
         if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         timeout-minutes: 3
@@ -60,7 +60,7 @@ jobs:
                   printf 'Native CodeQL selected: Linux=%s, Windows=%s\n' "$linux" "$windows"
 
     analyze:
-        name: Analyze JavaScript and TypeScript
+        name: Scan JavaScript and TypeScript
         runs-on: ubuntu-latest
         timeout-minutes: 20
         permissions:
@@ -85,7 +85,7 @@ jobs:
                   category: /language:javascript-typescript
 
     analyze-rust:
-        name: Analyze Rust services
+        name: Scan Rust services on Linux
         needs: scope
         if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.linux != 'false') }}
         runs-on: ubuntu-latest
@@ -116,7 +116,7 @@ jobs:
                   category: /language:rust
 
     analyze-windows:
-        name: Analyze Windows consent host
+        name: Scan Windows app and screen capture
         needs: scope
         if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.windows != 'false') }}
         runs-on: windows-latest
@@ -125,8 +125,6 @@ jobs:
             contents: read
             actions: read
             security-events: write
-        outputs:
-            covered-revision: ${{ steps.coverage.outputs.revision }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -148,21 +146,32 @@ jobs:
               with:
                   category: /language:rust-platform:windows
             - name: Verify the extracted Windows shell and capture sources
-              id: coverage
               shell: bash
               run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
                   cargo xtask-windows codeql-coverage "$RUNNER_TEMP/windows-codeql/rust/src.zip"
-                  echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-    analyze-window-capture:
-        name: Analyze Windows window capture
-        needs: analyze-windows
-        if: ${{ !cancelled() && needs.analyze-windows.result != 'skipped' }}
+    scan:
+        name: Verify security scans
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        needs: [scope, analyze, analyze-rust, analyze-windows]
         runs-on: ubuntu-latest
         timeout-minutes: 2
+        permissions: {}
         steps:
-            - name: Verify capture coverage at this revision
+            - name: Require every selected analysis
               env:
-                  ANALYSIS: ${{ needs.analyze-windows.result }}
-                  COVERED: ${{ needs.analyze-windows.outputs.covered-revision }}
-              run: test "$ANALYSIS" = success && test "$COVERED" = "$GITHUB_SHA"
+                  SCOPE: ${{ needs.scope.result }}
+                  JAVASCRIPT: ${{ needs.analyze.result }}
+                  LINUX: ${{ needs.analyze-rust.result }}
+                  WINDOWS: ${{ needs.analyze-windows.result }}
+                  RUN_LINUX: ${{ needs.scope.outputs.linux }}
+                  RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
+              shell: bash
+              run: |
+                  passed() {
+                      [[ "$1" == success || ( "$1" == skipped && "$SCOPE" == success && "$2" == false ) ]]
+                  }
+                  [[ "$JAVASCRIPT" == success ]]
+                  passed "$LINUX" "$RUN_LINUX"
+                  passed "$WINDOWS" "$RUN_WINDOWS"

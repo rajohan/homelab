@@ -36,7 +36,9 @@ coverage jobs or repeated full verification runs to a small change.
 
 Use a focused branch and a Conventional Commit PR title. Describe the behavior,
 validation and relevant rollout implications. Resolve CI and review findings;
-never bypass branch protection. Every PR runs JavaScript/TypeScript CodeQL.
+never bypass branch protection. The two required Actions checks are `Verify builds and PR title`
+(frontend, Rust, Windows package and PR title) and `Verify security scans`. GitHub also
+enforces its code-scanning findings policy. Every PR runs JavaScript/TypeScript CodeQL.
 PRs run native CodeQL for the affected products. Documentation and frontend-only
 changes can skip both native jobs. Shared code, build inputs and unclassified
 paths select both. Pushes to `main`, weekly scans and manual runs analyze all platforms.

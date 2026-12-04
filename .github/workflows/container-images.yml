@@ -1,4 +1,4 @@
-name: Container images
+name: Publish release packages
 
 on:
     release:
@@ -13,16 +13,22 @@ concurrency:
 
 jobs:
     verify:
+        name: Check release source
         if: "!github.event.release.prerelease"
+        permissions:
+            contents: read
+            pull-requests: read
         uses: ./.github/workflows/ci.yml
         with:
             build: false
 
     binaries:
+        name: Build Linux services
         if: "!github.event.release.prerelease"
         uses: ./.github/workflows/linux-binaries.yml
 
     images:
+        name: Publish container images
         needs: [verify, binaries]
         if: "!github.event.release.prerelease"
         runs-on: ubuntu-latest
@@ -114,12 +120,14 @@ jobs:
                   if-no-files-found: error
 
     arm-host-binaries:
+        name: Build the ARM64 host agent
         if: "!github.event.release.prerelease"
         uses: ./.github/workflows/linux-binaries.yml
         with:
             arm-host: true
 
     linux-host:
+        name: Publish Linux host archives
         needs: [verify, binaries, arm-host-binaries]
         if: "!github.event.release.prerelease"
         runs-on: ubuntu-24.04
@@ -159,6 +167,7 @@ jobs:
                   for arch in amd64 arm64; do "$publisher" linux-host "$arch" "$RUNNER_TEMP/$arch"; done
 
     computer:
+        name: Publish the Windows installer
         needs: verify
         if: "!github.event.release.prerelease"
         runs-on: windows-latest

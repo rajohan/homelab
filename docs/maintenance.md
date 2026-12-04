@@ -214,7 +214,7 @@ optional GitHub read credential is used only on `api.github.com`. Asset redirect
 are limited to official release storage and never carry that credential.
 
 The published manifest must contain both immutable Auth and dashboard images for
-the exact version and tag commit. The matching release-triggered Container images
+the exact version and tag commit. The matching release-triggered Publish release packages
 workflow must have completed successfully before publication is labelled verified.
 The exact manifest bytes must also match the SHA-256 digest of the unarchived
 `release-manifest-<attempt>.json` Actions artifact from that successful workflow run

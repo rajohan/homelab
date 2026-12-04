@@ -1,4 +1,4 @@
-name: Linux release binaries
+name: Build Linux release binaries
 
 on:
     push:
@@ -28,6 +28,7 @@ permissions:
 
 jobs:
     compile:
+        name: Compile Linux binaries (${{ inputs.arm-host && 'ARM64' || 'AMD64' }})
         runs-on: ${{ inputs.arm-host && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
         env:
             TARGET_ARCH: ${{ inputs.arm-host && 'arm64' || 'amd64' }}

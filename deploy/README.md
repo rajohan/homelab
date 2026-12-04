@@ -138,7 +138,7 @@ monitoring and the explicit production cutover gate.
 
 ## Published images
 
-For production, wait for the release's **Container images** workflow and download its
+For production, wait for the release's **Publish release packages** workflow and download its
 `container-images.json`, `browser-image.json` and `code-check-image.json`. The `dashboard` image contains the dashboard, worker, Mira and the browser host. Their Compose commands select the process. The `auth` and `mira-browser-proxy` packages supply the identity service and network proxy. The `code-check` package supplies the isolated code environment with Cargo, Bun and Codex on Main.
 Use the complete tag-and-digest reference from the verified manifest:
 
