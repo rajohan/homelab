@@ -95,6 +95,7 @@
         "otpauth": "9.6.0",
         "oxfmt": "0.81.0",
         "oxlint": "1.96.0",
+        "oxlint-config-presets": "0.1.34",
         "oxlint-tailwindcss": "1.17.2",
         "oxlint-tsgolint": "7.0.2009",
         "postcss": "8.5.34",

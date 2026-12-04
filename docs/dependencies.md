@@ -8,7 +8,7 @@ Dependabot checks root npm dependencies at 06:00 on Monday. It opens up to five 
 
 The Homelab source updater discovers Node LTS releases from the official distribution index. When updating Node, keep `.node-version`, the package manifest's Node/npm pins and the build and check images aligned. Qualify the new checkout and images before changing the Main check image binding. Retained jobs keep their recorded historical policy.
 
-Oxfmt uses the repository's four-space printing style, import ordering and Tailwind sort configuration. Oxlint and its type-aware companion enforce the reviewed rules in `.oxlintrc.json`, including the Tailwind, JSDoc and React effect plugins. Browser and Node sources have separate TypeScript environments.
+Oxfmt uses the repository's four-space printing style, import ordering and Tailwind sort configuration. Oxlint and its type-aware companion enforce the reviewed rules in `oxlint.config.ts`, including the Tailwind, JSDoc and React effect plugins. Browser and Node sources have separate TypeScript environments.
 
 Use `npm outdated` to review pinned packages. On a feature branch, run `npm install --save-exact <package>@<version>` for the selected update. Keep related React, Lexical and type packages aligned. Verify a clean `npm ci`, run `npm audit`, `npm run check` and `npm run build`, and review the lockfile diff.
 

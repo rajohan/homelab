@@ -8,7 +8,7 @@ source discovery includes shared UI and identity UI, excluding test files. The s
 helper combines clsx and tailwind-merge. There is no second CSS reset framework.
 
 Oxfmt reads `.oxfmtrc.json`. Oxlint reads the type-aware rules, JSDoc requirements
-and import restrictions in `.oxlintrc.json`. TypeScript checks browser and Node
+and import restrictions in `oxlint.config.ts`. TypeScript checks browser and Node
 sources with separate global types. Rspack resolves shared packages from the root
 TypeScript aliases and compiles each application's Tailwind entry point.
 
