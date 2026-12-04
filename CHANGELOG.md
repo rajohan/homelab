@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.0](https://github.com/rajohan/homelab/compare/v0.38.1...v1.0.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **backend:** migrate Homelab and Mira to Rust 1.0 ([#342](https://github.com/rajohan/homelab/issues/342))
+
+### Features
+
+* **backend:** migrate Homelab and Mira to Rust 1.0 ([#342](https://github.com/rajohan/homelab/issues/342)) ([a073ab4](https://github.com/rajohan/homelab/commit/a073ab4d96c17d728bff4af30ff1b50e38f57b44))
+
+
+### Dependencies
+
+* **deps:** update dependencies for the Rust 1.0 release ([#350](https://github.com/rajohan/homelab/issues/350)) ([1b7cb07](https://github.com/rajohan/homelab/commit/1b7cb07938d8f1795c229e8c6b1c0a56a2776277))
+
 ## [0.38.1](https://github.com/rajohan/homelab/compare/v0.38.0...v0.38.1) (2026-12-02)
 
 
