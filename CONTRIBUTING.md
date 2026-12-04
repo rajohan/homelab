@@ -14,14 +14,15 @@ documentation and UI are English. Use the pinned Bun runtime and root lockfile.
 
 Exported functions and public methods need meaningful JSDoc. TypeScript owns types;
 document behavior, parameters and return semantics. Each React component has its
-own file. Effect, Valibot and private tRPC/SuperJSON retain their existing roles.
+own file. Use the shared Rust MCP operations for dashboard data and actions.
 
 ## Verify
 
 ```sh
 bun run check
-bun run db:check:auth
-bun run db:check:dashboard
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
 bun run build
 ```
 

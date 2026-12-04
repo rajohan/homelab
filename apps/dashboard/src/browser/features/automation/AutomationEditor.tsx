@@ -13,10 +13,12 @@ import { TokenLifetime } from "./TokenLifetime";
  */
 export function AutomationEditor({
     account,
+    available,
     onClose,
     onToken,
 }: {
     readonly account?: AutomationAccount;
+    readonly available: readonly Capability[];
     readonly onClose: () => void;
     readonly onToken: (token: string) => void;
 }) {
@@ -83,7 +85,11 @@ export function AutomationEditor({
                 }}
             >
                 <div className="flex flex-col gap-6">
-                    <CapabilityPicker value={permissions} onChange={setPermissions} />
+                    <CapabilityPicker
+                        available={available}
+                        value={permissions}
+                        onChange={setPermissions}
+                    />
                     {!account && (
                         <TokenLifetime value={lifetime} onChange={setLifetime} />
                     )}

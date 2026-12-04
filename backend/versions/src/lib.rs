@@ -1,0 +1,198 @@
+//! Shared package versions and release identities for dashboard and host verification.
+use chrono::NaiveDate;
+use serde_json::Value;
+use std::cmp::Ordering;
+macro_rules! regex {
+    ($literal:literal) => {{
+        static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        RE.get_or_init(|| regex::Regex::new($literal).expect("static expression"))
+    }};
+}
+fn number(s: &str) -> &str {
+    let n = s.trim_start_matches('0');
+    if n.is_empty() { "0" } else { n }
+}
+fn compare(a: &str, b: &str) -> Ordering {
+    let (a, b) = (number(a), number(b));
+    a.len().cmp(&b.len()).then(a.cmp(b))
+}
+fn numeric(before: &[&str], after: &[&str]) -> Option<&'static str> {
+    for n in 0..before.len().max(after.len()) {
+        match compare(before.get(n).unwrap_or(&"0"), after.get(n).unwrap_or(&"0")) {
+            Ordering::Less => {
+                return Some(match n {
+                    0 => "major",
+                    1 => "minor",
+                    _ => "patch",
+                });
+            }
+            Ordering::Greater => return Some("unknown"),
+            _ => {}
+        }
+    }
+    None
+}
+fn epoch(s: &str) -> (&str, &str) {
+    s.split_once(':')
+        .filter(|(p, _)| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
+        .unwrap_or(("0", s))
+}
+fn stable(s: &str, apt: bool) -> Option<Vec<&str>> {
+    let mut s = if apt { epoch(s).1 } else { s };
+    if apt
+        && let Some((base, rev)) = s.rsplit_once('-')
+        && rev.starts_with(|c: char| c.is_ascii_digit())
+    {
+        s = base;
+    }
+    let caps = regex!(r"^v?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?(?:\+[a-zA-Z0-9.]+)?$")
+        .captures(s)?;
+    let parts = vec![
+        caps.get(1)?.as_str(),
+        caps.get(2)?.as_str(),
+        caps.get(3).map_or("0", |v| v.as_str()),
+    ];
+    parts
+        .iter()
+        .all(|v| compare(v, "9007199254740991") != Ordering::Greater)
+        .then_some(parts)
+}
+fn image(reference: &str) -> &str {
+    let base = reference.split('@').next().unwrap_or("");
+    let s = base.rsplit(':').next().unwrap_or("");
+    regex!(r"-(?:alpine|bookworm|bullseye|trixie|slim)[0-9.-]*$")
+        .find(s)
+        .map_or(s, |m| &s[..m.start()])
+}
+fn calendar(s: &str) -> Option<(NaiveDate, &str, &str)> {
+    let c=regex!(r"^(?:[0-9]+:)?((?:19|20)[0-9]{2})([0-9]{2})([0-9]{2})(-|ubuntu[0-9]+\.[0-9]{2}\.[0-9]{2}\.)([0-9]+)$").captures(s)?;
+    let d = NaiveDate::from_ymd_opt(
+        c[1].parse().ok()?,
+        c[2].parse().ok()?,
+        c[3].parse().ok()?,
+    )?;
+    Some((d, c.get(4)?.as_str(), c.get(5)?.as_str()))
+}
+fn revision(s: &str) -> Option<(&str, &str)> {
+    let (base, rev) = s.rsplit_once('-')?;
+    if !regex!(r"^(?:[0-9]+:)?[0-9]+(?:\.[0-9]+)*(?:-stable)?$").is_match(base)
+        || !rev.starts_with(|c: char| c.is_ascii_digit())
+        || !regex!(r"^(?:[A-Za-z0-9.+]|~bpo)+$").is_match(rev)
+    {
+        return None;
+    }
+    let tail = s.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    (tail < s.len()).then_some(s.split_at(tail))
+}
+fn dotted(s: &str) -> Option<Vec<&str>> {
+    let s = epoch(s).1;
+    let base = if let Some((base, rev)) = s.split_once('-') {
+        if !rev.starts_with(|c: char| c.is_ascii_digit())
+            || !regex!(r"^(?:[A-Za-z0-9.+]|~bpo)+$").is_match(rev)
+        {
+            return None;
+        }
+        base
+    } else {
+        s
+    };
+    regex!(r"^[0-9]+(?:\.[0-9]+)+$")
+        .is_match(base)
+        .then(|| base.split('.').collect())
+}
+fn packaging(before: &str, after: &str) -> &'static str {
+    use chrono::Datelike;
+    match (calendar(before), calendar(after)) {
+        (Some((a, series, old)), Some((b, next, new))) if series == next => {
+            return match b.cmp(&a) {
+                Ordering::Greater if a.year() == b.year() => "patch",
+                Ordering::Greater => "major",
+                Ordering::Equal if compare(old, new) == Ordering::Less => "patch",
+                _ => "unknown",
+            };
+        }
+        (None, None) => {}
+        _ => return "unknown",
+    }
+    if let (Some((a, old)), Some((b, new))) = (revision(before), revision(after))
+        && a == b
+        && compare(old, new) == Ordering::Less
+    {
+        return "patch";
+    }
+    dotted(before)
+        .zip(dotted(after))
+        .and_then(|(a, b)| numeric(&a, &b))
+        .unwrap_or("unknown")
+}
+pub fn change(item: &Value) -> &'static str {
+    let apt = item["kind"] == "os";
+    let val = |k: &str| item[k].as_str().unwrap_or("");
+    let (before, after) = (val("installed"), val("available"));
+    if apt && compare(epoch(before).0, epoch(after).0) != Ordering::Equal {
+        return "unknown";
+    }
+    if apt && regex!(r"^apt:tzdata(?::[a-z0-9]+)?$").is_match(val("id")) {
+        let re = regex!(r"^(?:([0-9]+):)?([0-9]{4})(z*[a-z])(?:-[0-9][A-Za-z0-9.+]*)?$");
+        if let (Some(a), Some(b)) = (re.captures(before), re.captures(after))
+            && a.get(1).map(|m| m.as_str()) == b.get(1).map(|m| m.as_str())
+            && (&a[2], &a[3]) < (&b[2], &b[3])
+        {
+            return "patch";
+        }
+        return "unknown";
+    }
+    if item["kind"] == "container"
+        && item["digestOnly"] == true
+        && item["candidateVerified"] == true
+    {
+        return "digest";
+    }
+    let is_container = item["kind"] == "container";
+    let (old, new) = if is_container {
+        (
+            item["installedVersion"]
+                .as_str()
+                .unwrap_or_else(|| image(val("image"))),
+            item["availableVersion"]
+                .as_str()
+                .unwrap_or_else(|| image(val("availableImage"))),
+        )
+    } else {
+        (before, after)
+    };
+    let ls = regex!(r"-ls([0-9]+)$");
+    let trim = |s| ls.find(s).map_or(s, |m| &s[..m.start()]);
+    let (a, b) = if is_container {
+        (trim(old), trim(new))
+    } else {
+        (old, new)
+    };
+    if let Some((left, right)) = stable(a, apt).zip(stable(b, apt)) {
+        if let Some(change) = numeric(&left, &right) {
+            return change;
+        }
+        if is_container {
+            match (ls.captures(old), ls.captures(new)) {
+                (Some(a), Some(b)) if compare(&a[1], &b[1]) != Ordering::Greater => {}
+                (None, None) => {}
+                _ => return "unknown",
+            }
+        }
+        return "patch";
+    }
+    if apt && item["status"] == "available" && !after.is_empty() {
+        packaging(before, after)
+    } else {
+        "unknown"
+    }
+}
+
+/// The registry package that supplies a role in a qualified 1.0 release manifest.
+pub fn release_package(role: &str) -> &str {
+    match role {
+        "mira" | "mira-browser" => "dashboard",
+        "daytona-check" => "code-check",
+        other => other,
+    }
+}

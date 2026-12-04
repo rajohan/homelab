@@ -1,22 +1,15 @@
 import * as v from "valibot";
 
+import policy from "./miraImprovementPolicy.json";
 import { idSchema } from "./operations";
 
-export const miraImprovementPolicy = Object.freeze({
-    version: 2,
-    scope: "repository",
-    maximumFiles: 10,
-    maximumFileBytes: 65_536,
-    maximumPlanBytes: 262_144,
-    attemptsPerDay: 2,
-    minutesPerCheck: 10,
-});
+export const miraImprovementPolicy = Object.freeze(policy);
 export const miraImprovementGrantSchema = v.strictObject({
     automationId: idSchema,
     automationVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
     version: v.pipe(v.number(), v.integer(), v.minValue(0)),
     enabled: v.boolean(),
-    policyVersion: v.literal(2),
+    policyVersion: v.literal(miraImprovementPolicy.version),
 });
 export interface MiraImprovementGrant {
     automationId: string;

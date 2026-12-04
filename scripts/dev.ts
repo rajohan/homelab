@@ -1,5 +1,11 @@
+import { fileURLToPath } from "node:url";
+
+import { buildIdentityWeb } from "./buildIdentityWeb";
+import { buildWeb } from "./buildWeb";
+import { buildPreviewPrograms, previewProgram } from "./development/rustPreview";
+
 /**
- * Start the requested Bun development applications and forward shutdown signals.
+ * Start the requested development applications and forward shutdown signals.
  * @returns Completion after the child processes stop.
  */
 export async function main(): Promise<void> {
@@ -10,17 +16,24 @@ export async function main(): Promise<void> {
         throw new Error("Usage: bun run dev [auth|dashboard|mira|worker]");
     }
 
+    const identityUi = fileURLToPath(new URL("../.cache/auth-ui", import.meta.url));
+    await buildPreviewPrograms([
+        ...(apps.includes("auth") ? (["homelab-auth"] as const) : []),
+        ...(apps.some((app) => app !== "auth") ? (["homelab-backend"] as const) : []),
+    ]);
+    if (apps.includes("auth")) await buildIdentityWeb(identityUi);
+    if (apps.includes("dashboard")) await buildWeb();
     const children = apps.map((app) =>
         Bun.spawn(
-            [
-                process.execPath,
-                ...(app === "mira" || app === "worker" ? ["--no-env-file"] : ["--hot"]),
-                app === "worker"
-                    ? "apps/dashboard/src/worker/worker.ts"
-                    : `apps/${app}/src/server/index.ts`,
-            ],
+            app === "auth"
+                ? [previewProgram("homelab-auth"), "serve"]
+                : [previewProgram("homelab-backend"), app === "dashboard" ? "web" : app],
             {
-                env: { ...process.env, NODE_ENV: "development" },
+                env: {
+                    ...process.env,
+                    NODE_ENV: "development",
+                    ...(app === "auth" ? { HOMELAB_AUTH_UI_DIR: identityUi } : {}),
+                },
                 stdin: "inherit",
                 stdout: "inherit",
                 stderr: "inherit",

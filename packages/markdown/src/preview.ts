@@ -62,3 +62,23 @@ export function markdownPreview(markdown: string) {
         .replaceAll(/\s+/gu, " ")
         .trim();
 }
+
+/** Convert a page of Markdown reports to the text shown in the dashboard timeline.
+ * @param page - Report records and their original pagination cursor.
+ * @returns The same records with a single-line excerpt in place of each document.
+ */
+export function reportPreviews<T extends { markdown: string }, C>(page: {
+    rows: T[];
+    nextCursor: C;
+}) {
+    return {
+        nextCursor: page.nextCursor,
+        rows: page.rows.map(({ markdown, ...report }) => {
+            const text = markdownPreview(markdown);
+            return {
+                ...report,
+                preview: text.length > 360 ? text.slice(0, 359).trimEnd() + "…" : text,
+            };
+        }),
+    };
+}

@@ -38,14 +38,10 @@ remove the override when typography accepts a fixed parser. The application buil
 
 Audit packages already on alpha, beta or RC channels separately from `latest`. Compare the maintained upstream channel, release notes and publication dates; a commit-suffixed prerelease can sort above a newer official RC in SemVer. Do not move stable dependencies onto experimental channels just to maximize version numbers.
 
-Drizzle ORM and Kit use the same pinned release candidate (`1.0.0-rc.6`). Dependabot groups both packages because the CLI and schema format must be upgraded together. Use the installed `bun run --bun drizzle-kit` executable for schema operations. When changing the pair, run both migration metadata checks and generate against both schemas. RC6 requires the official `drizzle-kit up` snapshot conversion; existing SQL migrations keep their original checksums.
-
-- [Official Drizzle RC6 release](https://github.com/drizzle-team/drizzle-orm/releases/tag/v1.0.0-rc.6)
-
 ## Native and system dependencies
 
-The browser uses `puppeteer-core` and `@novnc/novnc` from the root manifest and lockfile; Dependabot covers their versions and the noVNC type declarations. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
-Chromium, x11vnc, Xvfb/Openbox, xdotool, scrot, xclip and Python come from Debian packages in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. Dependabot monitors both
+The Rust worker talks directly to Chromium. Dependabot covers the web viewer, `@novnc/novnc`, and its type declarations in the root manifest. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
+Chromium, x11vnc, Xvfb/Openbox, xdotool, scrot and xclip come from Debian packages in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. Dependabot monitors both
 application and proxy base images. Installed images update through Homelab releases.
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
 including their checksum, publisher and official update feed. Skill source versions,
@@ -80,7 +76,7 @@ For a task opened from Updates, `mira_skill_update_plan` resolves the selected
 official release tag, verifies the original file contents against its Git tree,
 and prepares a compact edit plan against the selected Homelab commit. The same
 plan feeds the code checks and PR publication. A mixed batch can include the
-other dependencies’ edit plan in this step.
+other dependenciesâ€™ edit plan in this step.
 
 An available source update still needs the appropriate code/content/checksum change,
 review and Homelab release. For skills, `bun run skills:sync` imports the complete original source trees at the

@@ -1,6 +1,15 @@
 version: 2
 
 updates:
+    - package-ecosystem: cargo
+      directory: /
+      schedule:
+          interval: weekly
+          day: monday
+          timezone: Europe/Oslo
+      commit-message:
+          prefix: chore(deps)
+
     - package-ecosystem: bun
       directory: /
       schedule:
@@ -14,10 +23,6 @@ updates:
       commit-message:
           prefix: chore(deps)
       groups:
-          drizzle:
-              patterns:
-                  - "drizzle-kit"
-                  - "drizzle-orm"
           application-major:
               patterns:
                   - "*"

@@ -1,0 +1,218 @@
+mod activity;
+mod children;
+mod history;
+mod input;
+mod maintenance;
+mod native_skills;
+mod visual;
+use native_skills::{Installed, Selections};
+mod progress;
+mod qualification;
+pub(crate) use qualification::qualify;
+mod reply;
+struct ClaimInput {
+    items: Vec<Value>,
+    _files: Option<tempfile::TempDir>,
+}
+mod report;
+mod steering;
+mod threads;
+pub(super) use reply::Reply;
+mod config;
+pub(in crate::mira) use config::read_regular;
+mod subscription;
+pub(super) use subscription::Inspection;
+mod transport;
+mod web_search;
+pub(in crate::mira) mod worktree;
+use crate::Error;
+use config::{Config, Manifest, invalid, invalid_skills};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::{io::AsyncReadExt, time::timeout};
+use transport::Connection;
+
+fn same_path(value: &Value, expected: &Path) -> bool {
+    value
+        .as_str()
+        .and_then(|p| Path::new(p).canonicalize().ok())
+        .as_deref()
+        == Some(expected)
+}
+
+async fn version(config: &Config, manifest: &Manifest) -> Result<(), Error> {
+    let mut child = config
+        .process()
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| invalid())?;
+    let mut pipe = child.stdout.take().ok_or_else(invalid)?.take(4097);
+    timeout(Duration::from_secs(5), async {
+        let mut buf = Vec::new();
+        pipe.read_to_end(&mut buf).await.map_err(|_| invalid())?;
+        if buf.len() > 4096
+            || !child.wait().await.map_err(|_| invalid())?.success()
+            || std::str::from_utf8(&buf).ok().map(str::trim)
+                != Some(&format!("codex-cli {}", manifest.version))
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| invalid())?
+}
+
+fn assert_skill_catalog(
+    value: &Value,
+    config: &Config,
+    manifest: &Manifest,
+    installed: &Installed,
+) -> Result<Selections, Error> {
+    let rows = value["data"].as_array().ok_or_else(invalid_skills)?;
+    let [row] = rows.as_slice() else {
+        return Err(invalid_skills());
+    };
+    if !same_path(&row["cwd"], &config.workspace)
+        || row["errors"].as_array().is_none_or(|e| !e.is_empty())
+    {
+        return Err(invalid_skills());
+    }
+    let mut expected = BTreeSet::new();
+    let root = config.codex_home.join("skills").join(".system");
+    for key in manifest.entries.keys().filter(|k| k.ends_with("/SKILL.md")) {
+        expected.insert((
+            root.join(key)
+                .canonicalize()
+                .map_err(|_| invalid_skills())?,
+            key.split('/').next().ok_or_else(invalid_skills)?.to_owned(),
+        ));
+    }
+    let mut unlisted = installed.entries.clone();
+    let mut selections = Selections::new();
+    for skill in row["skills"].as_array().ok_or_else(invalid_skills)? {
+        let key = (
+            Path::new(skill["path"].as_str().ok_or_else(invalid_skills)?)
+                .canonicalize()
+                .map_err(|_| invalid_skills())?,
+            skill["name"]
+                .as_str()
+                .ok_or_else(invalid_skills)?
+                .to_owned(),
+        );
+        if skill["enabled"] != true || !skill["pluginId"].is_null() {
+            return Err(invalid_skills());
+        }
+        match skill["scope"].as_str() {
+            Some("system") if expected.remove(&key) => (),
+            Some("user") if unlisted.remove(&key.0) => {
+                let (path, name) = key;
+                if name.is_empty()
+                    || !name.bytes().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b':')
+                    })
+                    || selections.insert(name, path).is_some()
+                {
+                    return Err(invalid_skills());
+                }
+            }
+            _ => return Err(invalid_skills()),
+        }
+    }
+    if !expected.is_empty() || !unlisted.is_empty() {
+        return Err(invalid_skills());
+    }
+    Ok(selections)
+}
+
+async fn initialize(
+    rpc: &mut Connection,
+    config: &Config,
+    manifest: &Manifest,
+    installed: &Installed,
+) -> Result<Selections, Error> {
+    let initial=rpc.request("initialize",json!({"clientInfo":{"name":"homelab_mira","title":"Homelab Mira","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
+    if !same_path(&initial["codexHome"], &config.codex_home) {
+        return Err(invalid());
+    }
+    config.verify_cache(manifest)?;
+    rpc.send(json!({"method":"initialized","params":{}}))
+        .await?;
+    config::safe_config(
+        &rpc.request(
+            "config/read",
+            json!({"includeLayers":false,"cwd":config.workspace}),
+        )
+        .await?,
+    )?;
+    rpc.request(
+        "skills/extraRoots/set",
+        json!({"extraRoots":installed.roots}),
+    )
+    .await?;
+    let selections = assert_skill_catalog(
+        &rpc.request(
+            "skills/list",
+            json!({"cwds":[config.workspace],"forceReload":true}),
+        )
+        .await?,
+        config,
+        manifest,
+        installed,
+    )?;
+    config.verify_cache(manifest)?;
+    Ok(selections)
+}
+
+pub(super) struct Runtime {
+    config: Config,
+    manifest: Manifest,
+}
+impl Runtime {
+    pub(super) async fn load(path: &Path) -> Result<Self, Error> {
+        let path = PathBuf::from(path);
+        let (config, manifest) = tokio::task::spawn_blocking(move || Config::load(&path))
+            .await
+            .map_err(|_| invalid())??;
+        version(&config, &manifest).await?;
+        Ok(Self { config, manifest })
+    }
+    async fn connect(&self) -> Result<Connection, Error> {
+        self.connect_with(&Installed::default())
+            .await
+            .map(|(rpc, _)| rpc)
+    }
+
+    async fn connect_with(
+        &self,
+        installed: &Installed,
+    ) -> Result<(Connection, Selections), Error> {
+        let mut rpc = Connection::open(&self.config)?;
+        match initialize(&mut rpc, &self.config, &self.manifest, installed).await {
+            Ok(skills) => Ok((rpc, skills)),
+            Err(error) => {
+                rpc.close().await?;
+                Err(error)
+            }
+        }
+    }
+}
+
+/// An operator-owned, private diagnostic. No thread, inference or account identifiers are exposed.
+pub(crate) async fn probe(path: &Path) -> Result<Value, Error> {
+    let runtime = Runtime::load(path).await?;
+    let mut rpc = runtime.connect().await?;
+    let result=async{
+        let (signed_in,plan)=subscription::account(&mut rpc,false).await?;
+        Ok(json!({"available":true,"authenticated":signed_in,"plan":plan,"version":runtime.manifest.version}))
+    }.await;
+    rpc.close().await?;
+    result
+}

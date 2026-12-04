@@ -40,6 +40,11 @@ import { TaskExecution } from "./TaskExecution";
 import { taskPriorityTone, taskStates } from "./taskPresentation";
 import { TaskRunDialog } from "./TaskRunDialog";
 
+function progressAuthor(actor: string) {
+    if (actor.startsWith("automation:")) return "Automation";
+    return actor.startsWith("mira:") ? "Mira" : "You";
+}
+
 /**
  * Inspect task requirements and attributed progress without inventing execution state.
  * @returns Task details, linked conversation and an append-only progress composer.
@@ -252,7 +257,7 @@ export function TaskDetail({
                                 className="space-y-2 border-b border-primary-700 pb-3"
                             >
                                 <p className="text-xs text-primary-400">
-                                    {entry.actor.startsWith("mira:") ? "Mira" : "You"} ·{" "}
+                                    {progressAuthor(entry.actor)} Â·{" "}
                                     {formatDateTime(entry.createdAt)}
                                 </p>
                                 <Markdown>{entry.content}</Markdown>

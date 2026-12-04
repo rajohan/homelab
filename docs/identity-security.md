@@ -60,10 +60,11 @@ including concurrent requests. Ten recovery codes are generated, shown once, sto
 and consumed transactionally. First-factor enrollment revokes other sessions. Removing the
 last factor clears recovery codes and requires recent proof first.
 
-SimpleWebAuthn verifies registration/assertion signatures, exact approved origins, RP ID,
-challenge, user/session binding, credential ownership, user presence and required user
-verification. Counters are stored as bigint-compatible numbers. Credentials retain advertised
-USB/NFC/hybrid transports; there is no desktop-only attachment requirement.
+The browser uses SimpleWebAuthn to talk to the authenticator. Homelab Auth uses
+`webauthn-rs` to verify registration and assertion signatures, the allowed origin, RP ID,
+challenge, credential ownership, user presence and required user verification. Each challenge
+belongs to one user and session. The database retains counters and the advertised transports.
+Both security-key buttons suggest an external key and support USB and NFC.
 
 Choose an RP ID covering **only domains you control**, before enrollment. With separate auth
 and dashboard origins, a common parent RP ID permits modal ceremonies from both. The backend
@@ -76,7 +77,7 @@ verification logic, not hardware/browser UX.
 
 ## OIDC
 
-The maintained oidc-provider engine owns authorization code, S256 PKCE, claims, discovery,
+The Rust issuer owns authorization code, S256 PKCE, claims, discovery,
 JWKS, userinfo, refresh rotation, token introspection/revocation and confirmed RP logout.
 Confidential clients and exact redirect/logout URIs are statically configured; no dynamic
 registration, implicit flow, wildcard callback or arbitrary OAuth origin is accepted.
@@ -181,5 +182,4 @@ Authorization, proxy credentials and sensitive callback query strings. TLS insid
 deployment network and firewall boundaries must be reviewed separately.
 
 Maintained libraries reduce protocol/crypto risk, but this custom integration is not an
-independently audited or OpenID-certified product. Bun compatibility is tested locally;
-oidc-provider still officially targets Node LTS. Do not hide that distinction.
+independently audited or OpenID-certified product. The Rust service has been exercised with independent OIDC clients in an isolated environment.

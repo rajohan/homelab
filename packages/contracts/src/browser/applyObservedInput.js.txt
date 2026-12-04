@@ -1,0 +1,21 @@
+function applyObservedInput(action) {
+    if (!(this instanceof HTMLElement) || !this.isConnected || !this.checkVisibility() || this.matches(":disabled,input[type=file]")) return false;
+    if (action.action === "click") { this.click(); return true; }
+    const nativeField = this instanceof HTMLTextAreaElement || this instanceof HTMLInputElement && (["text","url","search","tel","email"].includes(this.type) || this.type === "password");
+    if (!(nativeField || this.isContentEditable) || this.readOnly || this.matches("[aria-readonly=true],[aria-disabled=true]")) return false;
+    this.focus();
+    if (document.activeElement !== this) return false;
+    if (nativeField) {
+        if (action.replace) this.select();
+        else if (this.selectionEnd !== null) this.setSelectionRange(this.value.length,this.value.length);
+    } else {
+        const selection = document.getSelection();
+        if (!selection) return false;
+        const range = document.createRange();
+        range.selectNodeContents(this);
+        if (!action.replace) range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+    }
+    return document.execCommand("insertText",false,action.text);
+}

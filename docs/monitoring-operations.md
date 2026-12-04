@@ -65,16 +65,14 @@ body cannot select another host. Human sessions cannot publish reports. A Home A
 source is registered from its configured Supervisor update targets. The worker reads
 that source directly. It needs no publisher account and accepts no pushed reports.
 
-Reports use POST `/api/automation/updates.publish`, with a 950,000-byte body limit
-matching the native publisher, including the transport envelope. Ordinary API
-requests retain their 65,536-byte limit. Both declared and streamed bodies are
-bounded; the transport also has a 1 MiB ceiling. Authentication, source binding
-and item-count validation still apply to the larger report route.
+The host sends reports through the scoped `ops_updates_publish` tool at `/mcp`. The
+publisher and receiver both enforce a 950,000-byte report limit. Only this tool with
+the publisher grant can exceed the usual 128 KiB MCP request limit. The dashboard
+checks the token's source binding, item count and report structure before storing it.
 
-`deploy/monitoring/update_inventory.py` and its sibling `native_inventory.py` read APT's installed/candidate versions
-using python3-apt, explicitly configured runtime executables, an OpenClaw package
-manifest and optional allowlisted local Docker projects. It never runs
-`apt update`, installs packages, pulls image layers or controls containers.
+The installed `/usr/local/libexec/homelab-host inventory` command reads the configuration in
+`/etc/homelab-updates/inventory.json`. It observes APT versions, explicitly configured executables,
+an OpenClaw package manifest and allowlisted Docker projects.
 For Debian/Ubuntu/PVE/PBS use the host's normal repository refresh mechanism.
 Reports older than 26 hours, incomplete reports and APT indexes older than 48 hours
 are stale. Candidate versions reflect configured repositories, including package
@@ -83,7 +81,7 @@ holds; they are not a promise that upgrading has been tested.
 Run the collector daily using the host's existing scoped Doppler delivery:
 
 ```sh
-doppler run --no-fallback -- python3 /srv/homelab/monitoring/update_inventory.py --config /srv/homelab/monitoring/update-inventory.json
+doppler run --no-fallback -- /usr/local/libexec/homelab-host publish
 ```
 
 Its environment needs `HOMELAB_DASHBOARD_ORIGIN` and that source's own
@@ -109,7 +107,7 @@ local daemon access, which is security-sensitive even for read-only commands.
 Do not grant it merely to enable this collector; qualify host access separately.
 Non-APT appliances require a publisher implementing the same validated report
 contract. Unsupported sources remain absent/unknown, not falsely current.
-Deploy both Python files together. Native entries use explicit nonsecret installation
+Install the native binary from the reviewed release on each publisher host. Native entries use explicit nonsecret installation
 paths and fixed provider-owned version arguments, not arbitrary command arrays.
 Supported providers are AdGuard Home/Sync, Node/SMART/Blackbox exporters,
 Alertmanager, VictoriaMetrics (also vmalert/vmbackup using distinct `id` and `name`),

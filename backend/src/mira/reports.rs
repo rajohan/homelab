@@ -1,0 +1,174 @@
+use super::*;
+use chrono::{DateTime, Utc};
+
+const READ: &str = "mira:reports:read";
+const WRITE: &str = "mira:reports:write";
+pub(super) const OPS: &[Operation] = &[
+    Operation::new::<List>(
+        "mira_reports_list",
+        "Search the owner's reports by source, date, kind or outcome.",
+        READ,
+    ),
+    Operation::new::<Record>(
+        "mira_reports_read",
+        "Read a saved report or its deletion marker.",
+        READ,
+    ),
+    Operation::new::<Create>(
+        "mira_reports_create",
+        "Publish a report, optionally linked to an owned task.",
+        WRITE,
+    ),
+    Operation::new::<Change>(
+        "mira_reports_change",
+        "Archive, restore or delete a report at a known version.",
+        WRITE,
+    ),
+];
+
+macro_rules! filter_enum {
+    ($name:ident { $($variant:ident => $str:literal),+ }) => {
+        #[derive(Deserialize,JsonSchema)]
+        #[serde(rename_all="snake_case")]
+        enum $name { $($variant),+ }
+        impl $name {
+            fn value(&self)-> &'static str { match self { $(Self::$variant => $str),+ } }
+        }
+    }
+}
+filter_enum!(Kind { Brief => "brief", Summary => "summary", Improvement => "improvement", Task => "task", Other => "other" });
+filter_enum!(Source { Manual => "manual", Chat => "chat", Automation => "automation" });
+filter_enum!(Outcome { Queued => "queued", Running => "running", Completed => "completed", Interrupted => "interrupted", Failed => "failed", NeedsAttention => "needs_attention" });
+filter_enum!(Action { Archive => "archive", Restore => "restore", Delete => "delete" });
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct List {
+    before: Option<Uuid>,
+    #[serde(default)]
+    #[schemars(length(max = 160))]
+    search: String,
+    #[serde(default)]
+    archived: bool,
+    kind: Option<Kind>,
+    source: Option<Source>,
+    outcome: Option<Outcome>,
+    from: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Create {
+    #[schemars(length(min = 1, max = 160))]
+    title: String,
+    kind: Kind,
+    #[schemars(length(min = 1, max = 32000))]
+    markdown: String,
+    task_id: Option<Uuid>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Change {
+    id: Uuid,
+    #[schemars(range(min = 1))]
+    version: i32,
+    action: Action,
+}
+
+macro_rules! report_query {
+    ($extra:literal, $filter:literal) => { concat!(
+        r#"SELECT to_jsonb(reports) FROM (
+        SELECT p.id,p.title,p.kind,p.markdown,p.task_id AS "taskId",p.run_id AS "runId",
+            p.version,p.archived_at::text AS "archivedAt",p.created_at::text AS "createdAt",
+            r.automation_id AS "automationId",c.id AS "conversationId",r.state AS outcome,
+            CASE WHEN r.automation_id IS NOT NULL THEN 'automation'
+                WHEN r.id IS NOT NULL THEN 'chat' ELSE 'manual' END AS source "#,
+        $extra,
+        " FROM mira_reports p LEFT JOIN mira_runs r ON r.id=p.run_id AND r.owner=p.owner
+          LEFT JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=p.owner AND c.deleted_at IS NULL
+          WHERE p.owner=$1 ",$filter,") reports"
+    ) };
+}
+
+pub(super) async fn call(
+    pool: &PgPool,
+    owner: &str,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    match op {
+        "mira_reports_list" => {
+            let q: List = serde_json::from_value(input)?;
+            let rows=sqlx::query_scalar::<_,Value>(report_query!("","
+                AND p.deleted_at IS NULL AND (p.archived_at IS NOT NULL)=$2
+                AND ($3::uuid IS NULL OR p.id<$3) AND strpos(lower(p.title || ' ' || p.markdown || ' ' || p.kind),lower($4))>0
+                AND ($5::text IS NULL OR p.kind=$5) AND ($6::text IS NULL OR r.state=$6)
+                AND ($7::text IS NULL OR (CASE WHEN r.automation_id IS NOT NULL THEN 'automation' WHEN r.id IS NOT NULL THEN 'chat' ELSE 'manual' END)=$7)
+                AND ($8::timestamptz IS NULL OR p.created_at >= $8)
+                AND ($9::timestamptz IS NULL OR p.created_at < $9)
+                ORDER BY p.id DESC LIMIT 30"))
+                .bind(owner).bind(q.archived).bind(q.before).bind(bounded(&q.search,0,160)?)
+                .bind(q.kind.as_ref().map(Kind::value)).bind(q.outcome.as_ref().map(Outcome::value))
+                .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).fetch_all(pool).await?;
+            Ok(page(rows, 30))
+        }
+        "mira_reports_read" => {
+            let q: Record = serde_json::from_value(input)?;
+            sqlx::query_scalar(report_query!(
+                ",p.deleted_at IS NOT NULL AS deleted",
+                "AND p.id=$2"
+            ))
+            .bind(owner)
+            .bind(q.id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| Error::missing("Report not found."))
+        }
+        "mira_reports_create" => {
+            let mut tx = pool.begin().await?;
+            let result = create_in(&mut tx, owner, input, None).await?;
+            tx.commit().await?;
+            Ok(result)
+        }
+        "mira_reports_change" => {
+            let q: Change = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            let action = q.action.value();
+            let changed=sqlx::query("UPDATE mira_reports SET archived_at=CASE WHEN $4='archive' THEN now() END,
+                deleted_at=CASE WHEN $4='delete' THEN now() END,markdown=CASE WHEN $4='delete' THEN '' ELSE markdown END,
+                title=CASE WHEN $4='delete' THEN 'Deleted report' ELSE title END,version=version+1
+                WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL")
+                .bind(q.id).bind(owner).bind(q.version).bind(action).execute(&mut *tx).await?;
+            require_changed(changed.rows_affected())?;
+            crate::event(
+                &mut tx,
+                owner,
+                &format!("report.{action}"),
+                &q.id.to_string(),
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(Value::Null)
+        }
+        _ => Err(Error::missing("Unknown report operation.")),
+    }
+}
+
+pub(super) async fn create_in(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    input: Value,
+    run: Option<Uuid>,
+) -> Result<Value, Error> {
+    let q: Create = serde_json::from_value(input)?;
+    if let Some(task) = q.task_id {
+        sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR SHARE")
+            .bind(task).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(|| Error::missing("Task not found."))?;
+    }
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO mira_reports(id,owner,title,kind,markdown,task_id,run_id) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(id).bind(owner).bind(bounded(&q.title,1,160)?).bind(q.kind.value())
+        .bind(bounded(&q.markdown,1,32000)?).bind(q.task_id).bind(run).execute(&mut **tx).await?;
+    crate::event(tx, owner, "report.created", &id.to_string()).await?;
+    Ok(json!({ "id":id }))
+}

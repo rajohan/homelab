@@ -106,7 +106,7 @@ Upstream references: [SDK](https://cua.ai/docs/cua-driver/guides/use-the-sdk), [
 
 ## Companion and private network
 
-The main dashboard listener always returns 404 for machine computer endpoints. The separate listener is disabled by default. Explicit `HOMELAB_MIRA_COMPUTER_HOST` and `HOMELAB_MIRA_COMPUTER_PORT` opt in with an exact loopback, RFC1918 or Meshnet CGNAT IPv4 address; public addresses and wildcard binds are rejected. Identity and operations configuration are required. The private listener serves only the bounded machine protocol, never browser sessions or tRPC. It stops with the dashboard.
+The main dashboard listener always returns 404 for machine computer endpoints. The separate listener is disabled by default. Explicit `HOMELAB_MIRA_COMPUTER_HOST` and `HOMELAB_MIRA_COMPUTER_PORT` opt in with an exact loopback, RFC1918 or Meshnet CGNAT IPv4 address; public addresses and wildcard binds are rejected. Identity and operations configuration are required. The private listener serves only the bounded machine protocol for enrollment and paired devices. It stops with the dashboard.
 
 For Docker, the optional `deploy/compose.computer.yaml` overlay supplies a fixed
 private bridge address and loopback-only host port. The normal dashboard port never
@@ -118,9 +118,9 @@ For this homelab, computer traffic must use the existing NordVPN Meshnet route. 
 
 Settings > Computers creates a ten-minute, single-use pairing code and lists paired computers. An authenticated connection or heartbeat renews the pairing for 30 days. After 45 seconds without a heartbeat the computer shows as disconnected and may reconnect with its existing credential until the pairing expires. Revocation removes the computer from the list and invalidates its credential immediately. Historical access and audit records remain available. Closing the code dialog clears its transient UI state.
 
-Build the entrypoint with the pinned Bun revision on its native runner: `bun --no-env-file scripts/buildComputer.ts linux-x64` on Linux or `bun --no-env-file scripts/buildComputer.ts windows-x64` on Windows. Cross-compilation is refused because this Canary's default cross-target downloader selects a stable version; release CI builds the Windows distribution on a Windows runner. Artifacts are under `apps/mira/dist/computer/<platform>/`. The executable contains its verified Bun runtime and disables automatic dotenv, bunfig, package.json and tsconfig loading. Windows `run` requires the complete package built with `scripts/buildWindowsComputer.ts`, described below. Release publication and updater qualification remain separate work.
+Build the release on the target operating system with `bun --no-env-file scripts/buildComputer.ts linux-x64` or `bun --no-env-file scripts/buildWindowsComputer.ts <absolute-build-directory>`. The public `mira-computer` executable is Rust on both platforms. It owns enrollment, the OS credential store, connection lifetimes and updates. Linux reports presence. Windows starts the packaged `mira-device-work.exe` for local consent, input and browser features while the connection is active. The device worker includes the pinned Bun and device SDK runtime. It receives the generation ID through its parent's private input pipe and reads the paired device credential for the selected origin from Windows Credential Manager.
 
-On the PC, run `mira-computer pair https://computer.home.example.test`. Paste the ticket into the hidden prompt, never into command arguments, environment variables or a file. Enrollment is sent once; an uncertain response requires revoking the ticket and creating another. The credential is stored in the current user's OS vault using [Bun's credential API](https://bun.sh/docs/runtime/secrets), with Windows `persist: local`, no unrestricted keychain access and no plaintext fallback. A failed save requires revocation in Settings. The vault key is bound to the canonical origin, so another server cannot receive that credential.
+On the PC, run `mira-computer pair https://computer.home.example.test`. Paste the ticket into the hidden prompt, never into command arguments, environment variables or a file. Enrollment is sent once; an uncertain response requires revoking the ticket and creating another. The Rust companion stores the device credential in the current user's Windows Credential Manager with local-machine persistence, or in the current user's Linux Secret Service. Existing pairings keep their original lookup keys. A failed save requires revocation in Settings. The vault key is bound to the canonical origin, so another server cannot receive that credential.
 
 `mira-computer run <origin>` connects and reports presence until Ctrl+C. Temporary outages reconnect after thirty seconds; credential/generation rejection stops instead of fighting another companion. `mira-computer forget <origin>` deletes the local key only; revoke in Settings to end already running connections. Windows additionally waits for per-run requests and local approval before the bounded screen/input protocol can execute. No background installation or provider credentials are enabled by the CLI. Optional startup is configured by the installer below.
 
@@ -227,8 +227,8 @@ and private routing qualification remain required before production activation.
 
 `bun --no-env-file scripts/buildWindowsConsent.ts` builds the repository-owned Windows GUI
 helper using the operating system's .NET Framework compiler. It has no NuGet
-packages or provider credentials. Bun remains the companion runtime and owns the
-private child-process transport. The GUI helper is Windows x64, requires Windows
+packages or provider credentials. Rust owns the connection lifetime. The Windows device SDK adapter owns the
+private child-process transport to the consent helper. The GUI helper is Windows x64, requires Windows
 10 or newer and runs without elevation. It is a separate product executable,
 not a PowerShell command channel or a PC listener.
 
@@ -320,13 +320,7 @@ private routing or the live PC connection.
 
 ## Connection-owned consent lifecycle
 
-`runComputerPresence` can now own a local connection task alongside heartbeat
-renewal. A slow consent prompt does not block heartbeat. Each connection gets a
-new permanent stop signal; heartbeat failure, connection-work failure or local
-shutdown aborts that generation and waits for both tasks to finish. Only then may
-a temporary outage reconnect after the existing delay. Unexpected task completion
-or unconfirmed cleanup is terminal. Cleanup failures remain visible even during
-local shutdown, and a task that has not completed cleanup blocks replacement.
+Rust starts one Windows device worker per server connection. A parent stop, expired lease or rejected heartbeat closes its input. A new connection can start once the worker has confirmed local cleanup. Network failures retry after 30 seconds. A revoked pairing requires human action.
 
 `runComputerConsentLoop` supplies the sequential consent lifecycle for that task.
 It creates a local host, checks pending access, and invokes accepted-session work

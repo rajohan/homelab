@@ -1,0 +1,281 @@
+use super::{Active, Fetch, Result, active, archive, lock, version_output};
+use crate::command;
+use regex::Regex;
+#[cfg(unix)]
+use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::io::Read;
+use std::{fs::File, path::Path, time::Duration};
+
+pub(super) fn supported(s: &str) -> bool {
+    spec(s).is_some()
+}
+type Spec = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+);
+fn spec(s: &str) -> Option<Spec> {
+    Some(match s {
+        "adguard-home" => (
+            "AdguardTeam/AdGuardHome",
+            "AdGuardHome_linux_{arch}.tar.gz",
+            "AdGuardHome/AdGuardHome",
+            "--version",
+            Some("checksums.txt"),
+        ),
+        "adguardhome-sync" => (
+            "bakito/adguardhome-sync",
+            "adguardhome-sync_{v}_linux_{arch}.tar.gz",
+            "adguardhome-sync",
+            "--version",
+            Some("checksums.txt"),
+        ),
+        "node-exporter" => (
+            "prometheus/node_exporter",
+            "node_exporter-{v}.linux-{arch}.tar.gz",
+            "node_exporter-{v}.linux-{arch}/node_exporter",
+            "--version",
+            Some("sha256sums.txt"),
+        ),
+        "smartctl-exporter" => (
+            "prometheus-community/smartctl_exporter",
+            "smartctl_exporter-{v}.linux-{arch}.tar.gz",
+            "smartctl_exporter-{v}.linux-{arch}/smartctl_exporter",
+            "--version",
+            Some("sha256sums.txt"),
+        ),
+        "blackbox-exporter" => (
+            "prometheus/blackbox_exporter",
+            "blackbox_exporter-{v}.linux-{arch}.tar.gz",
+            "blackbox_exporter-{v}.linux-{arch}/blackbox_exporter",
+            "--version",
+            Some("sha256sums.txt"),
+        ),
+        "alertmanager" => (
+            "prometheus/alertmanager",
+            "alertmanager-{v}.linux-{arch}.tar.gz",
+            "alertmanager-{v}.linux-{arch}/alertmanager",
+            "--version",
+            Some("sha256sums.txt"),
+        ),
+        "victoriametrics" => (
+            "VictoriaMetrics/VictoriaMetrics",
+            "victoria-metrics-linux-{arch}-v{v}.tar.gz",
+            "victoria-metrics-prod",
+            "-version",
+            None,
+        ),
+        "vmalert" => (
+            "VictoriaMetrics/VictoriaMetrics",
+            "vmutils-linux-{arch}-v{v}.tar.gz",
+            "vmalert-prod",
+            "-version",
+            None,
+        ),
+        "vmbackup" => (
+            "VictoriaMetrics/VictoriaMetrics",
+            "vmutils-linux-{arch}-v{v}.tar.gz",
+            "vmbackup-prod",
+            "-version",
+            None,
+        ),
+        "alloy" => (
+            "grafana/alloy",
+            "alloy-linux-{arch}.zip",
+            "alloy-linux-{arch}",
+            "--version",
+            None,
+        ),
+        "loki" => (
+            "grafana/loki",
+            "loki-linux-{arch}.zip",
+            "loki-linux-{arch}",
+            "-version",
+            None,
+        ),
+        "traefik" => (
+            "traefik/traefik",
+            "traefik_v{v}_linux_{arch}.tar.gz",
+            "traefik",
+            "version",
+            Some("traefik_v{v}_checksums.txt"),
+        ),
+        _ => return None,
+    })
+}
+async fn version(path: &Path, argument: &str, component: &str) -> Result<String> {
+    let (status, text) = command::capture_with_timeout(
+        path.to_str().ok_or("invalid_native_binary")?,
+        [argument],
+        true,
+        Duration::from_secs(30),
+    )
+    .await?;
+    if !status.success() {
+        return Err("native_version_unavailable".into());
+    }
+    if component == "adguard-home" {
+        return version_output(&text);
+    }
+    let pattern = match component {
+        "victoriametrics" | "vmalert" | "vmbackup" => format!(
+            r"(?m)^{}-[0-9]{{8}}-[0-9]{{6}}-tags-v([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+-g[0-9a-f]+\r?$",
+            if component == "victoriametrics" {
+                "victoria-metrics"
+            } else {
+                component
+            }
+        ),
+        "traefik" => r"(?m)^Version:[ \t]+([0-9]+\.[0-9]+\.[0-9]+)[ \t]*\r?$".into(),
+        _ => format!(
+            r"(?m)^{},? version v?([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)",
+            component.replace("-exporter", "_exporter")
+        ),
+    };
+    let re = Regex::new(&pattern)?;
+    let mut hits = re.captures_iter(&text);
+    let hit = hits.next().ok_or("native_version_unavailable")?[1].to_owned();
+    if hits.next().is_some() {
+        return Err("ambiguous_native_version".into());
+    }
+    Ok(hit)
+}
+#[cfg(unix)]
+fn signature(path: &Path, limit: u64) -> Result<(File, [u64; 6], String)> {
+    use std::{
+        fs::OpenOptions,
+        os::{
+            fd::AsRawFd,
+            unix::fs::{MetadataExt, OpenOptionsExt},
+        },
+    };
+    if !path.is_absolute() || path.canonicalize()? != path {
+        return Err("native_path_changed".into());
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let m = file.metadata()?;
+    if !m.is_file() || m.mode() & 0o7000 != 0 || m.len() > limit {
+        return Err("invalid_native_binary".into());
+    }
+    #[cfg(target_os = "linux")]
+    if unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) } != 0 {
+        return Err("native_binary_attributes".into());
+    }
+    let mut hash = Sha256::new();
+    let mut read = (&file).take(limit + 1);
+    let mut buf = [0u8; 65536];
+    let mut count = 0;
+    loop {
+        let n = read.read(&mut buf)?;
+        if n == 0 {
+            break;
+        };
+        count += n;
+        hash.update(&buf[..n]);
+    }
+    if count as u64 != m.len() {
+        return Err("native_binary_changed".into());
+    }
+    Ok((
+        file,
+        [
+            m.dev(),
+            m.ino(),
+            m.ctime() as u64,
+            m.ctime_nsec() as u64,
+            m.mode().into(),
+            m.uid().into(),
+        ],
+        crate::digest::hex(&hash.finalize()),
+    ))
+}
+#[cfg(not(unix))]
+fn signature(_: &Path, _: u64) -> Result<(File, [u64; 6], String)> {
+    Err("native_install_requires_linux".into())
+}
+
+pub(super) async fn install(
+    component: &str,
+    path: &Path,
+    service: Option<&str>,
+    old: &str,
+    new: &str,
+    fetch: &Fetch<'_>,
+) -> Result<Active> {
+    let (repo, asset, member, arg, sums) =
+        spec(component).ok_or("unknown_native_provider")?;
+    let parent = path.parent().ok_or("invalid_native_path")?;
+    let _lock = lock(parent)?;
+    let adguard = component == "adguard-home";
+    let limit = if adguard { 100 << 20 } else { 1 << 30 };
+    let (original, identity, prior_hash) = signature(path, limit)?;
+    if version(path, arg, component).await? != old {
+        return Err("native_version_changed".into());
+    }
+    let was = active(service).await?;
+    let arch = super::architecture().await?;
+    let render = |s: &str| s.replace("{v}", new).replace("{arch}", &arch);
+    let asset = render(asset);
+    let member = render(member);
+    let sums = sums.map(render);
+    let tag = format!("v{new}");
+    let base = format!("https://github.com/{repo}/releases/download/{tag}/");
+    let (url, checksum) = if component == "adguard-home" {
+        (
+            format!("{base}{asset}"),
+            fetch.sums(&format!("{base}checksums.txt"), &asset).await?,
+        )
+    } else {
+        fetch.github(repo, &tag, &asset, sums.as_deref()).await?
+    };
+    let dir = tempfile::Builder::new()
+        .prefix(".homelab-update-")
+        .tempdir_in(parent)?;
+    let mut package = tempfile::tempfile_in(dir.path())?;
+    let download_limit = if adguard { 100 << 20 } else { 512 << 20 };
+    if fetch.copy(&url, download_limit, &mut package).await? != checksum {
+        return Err("release_integrity_failed".into());
+    }
+    let staged = dir.path().join("application");
+    archive::single(
+        package,
+        &asset,
+        &member,
+        &staged,
+        limit,
+        if adguard { 128 << 20 } else { 4 << 30 },
+    )?;
+    archive::linux_binary(&staged)?;
+    super::chmod(&staged, 0o700)?;
+    if version(&staged, arg, component).await? != new
+        || version(path, arg, component).await? != old
+        || active(service).await? != was
+    {
+        return Err("native_install_changed".into());
+    }
+    let (_file, identity_now, hash_now) = signature(path, limit)?;
+    if identity_now != identity || hash_now != prior_hash {
+        return Err("native_binary_changed".into());
+    }
+    let stage = File::open(&staged)?;
+    #[cfg(target_os = "linux")]
+    crate::files::copy_access(&stage, Some(&original))?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = original;
+    stage.sync_all()?;
+    std::fs::rename(&staged, path)?;
+    File::open(parent)?.sync_all()?;
+    if let Some(service) = service.filter(|_| was == Active::Running) {
+        crate::software::run("/usr/bin/systemctl", &["restart", service], 120).await?;
+    }
+    if version(path, arg, component).await? != new || active(service).await? != was {
+        return Err("native_activation_failed".into());
+    }
+    Ok(was)
+}

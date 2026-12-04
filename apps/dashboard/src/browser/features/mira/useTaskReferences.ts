@@ -21,7 +21,10 @@ export function useTaskReferences(key: string): ReadonlySet<number> {
             for (let i = 0; i < ids.length; i += taskReferenceBatchSize) {
                 const batch = ids.slice(i, i + taskReferenceBatchSize);
                 result.push(
-                    ...(await api.mira.tasks.references.query(batch, { signal }))
+                    ...(await api.mira.tasks.references.query(
+                        { numbers: batch },
+                        { signal }
+                    ))
                 );
             }
             return result;

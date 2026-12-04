@@ -51,7 +51,7 @@ export async function buildWindowsWorker(outputRoot: string) {
             "--compile-autoload-package-json",
             "--external=@trycua/cua-driver",
             `--outfile=${worker}`,
-            path.join(root, "apps/mira/src/server/computer/workerCli.ts"),
+            path.join(root, "apps/mira/native/windows/device/workerCli.ts"),
         ],
         {
             cwd: root,

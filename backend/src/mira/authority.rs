@@ -1,0 +1,280 @@
+use crate::{Error, access::Machine};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+/// Constructed by the local executor from its own live lease, never from HTTP headers or a model.
+#[derive(Clone)]
+pub(crate) struct RunPrincipal {
+    owner: String,
+    id: Uuid,
+    chat: Uuid,
+    lease: Uuid,
+    manual: bool,
+    browser: bool,
+    report: bool,
+    assessment: bool,
+    contextual: bool,
+    pub(in crate::mira) repository_skills_only: bool,
+    reminder: bool,
+    recall: bool,
+    history: bool,
+    memory: bool,
+    dashboard: Option<Machine>,
+    endpoint: Option<homelab_mcp_client::Dashboard>,
+}
+impl RunPrincipal {
+    pub(crate) fn chat(&self) -> Uuid {
+        self.chat
+    }
+    pub(crate) fn lease(&self) -> Uuid {
+        self.lease
+    }
+    pub(crate) fn id(&self) -> Uuid {
+        self.id
+    }
+    pub(crate) fn owner(&self) -> &str {
+        &self.owner
+    }
+    pub(in crate::mira) fn manual_activity(&self) -> bool {
+        self.manual
+    }
+    pub(in crate::mira) fn web_search(&self) -> bool {
+        self.manual || self.report
+    }
+    pub(crate) fn reminder_run(&self) -> Option<Uuid> {
+        self.reminder.then_some(self.id)
+    }
+    pub(crate) fn allows(&self, operation: &str) -> bool {
+        if self.reminder {
+            return operation == "calendar.get";
+        }
+        if super::dashboard::operation(operation) {
+            return (self.manual || self.report)
+                && self.dashboard.as_ref().is_some_and(|m| {
+                    super::dashboard::allows(m, operation, self.manual)
+                });
+        }
+        match operation {
+            super::operations::PUBLISH => {
+                self.manual
+                    && super::operations::for_owner(&self.owner)
+                    && self.dashboard.as_ref().is_some_and(|m| {
+                        m.has_grant("updates:publish") && m.has_grant("updates:read")
+                    })
+            }
+            op if super::operations::handles(op) => {
+                (self.manual || self.report) && super::operations::for_owner(&self.owner)
+            }
+            "mira_reports_create" => self.manual || self.report || self.assessment,
+            "mira_controls_list" => self.manual || self.report || self.assessment,
+            "mira_code_workspace_open" | "mira_code_workspace_snapshot" => {
+                self.manual && crate::mira::codex::worktree::offered(self.id)
+            }
+            "mira_moltbook_publish" => {
+                self.manual && super::integrations::moltbook::for_owner(&self.owner)
+            }
+            "mira_herenow_publish" => {
+                self.manual && super::integrations::herenow::for_owner(&self.owner)
+            }
+            op if super::integration_records::mail::chat::handles(op) => {
+                self.manual
+                    && super::integration_records::mail::inbox::for_owner(&self.owner)
+            }
+            op if super::product::change(op) => {
+                self.manual && (!op.starts_with("mira_memory_") || self.memory)
+            }
+            op if super::integration_records::conversation::handles(op) => {
+                self.contextual
+            }
+            op if super::integration_records::mail::inbox::handles(op) => {
+                self.contextual
+                    && super::integration_records::mail::inbox::for_owner(&self.owner)
+            }
+            op if super::integrations::moltbook::handles(op) => {
+                self.contextual && super::integrations::moltbook::for_owner(&self.owner)
+            }
+            op if super::integrations::herenow::handles(op) => {
+                self.contextual && super::integrations::herenow::for_owner(&self.owner)
+            }
+            op if super::github::handles(op) => {
+                self.contextual && super::github::for_owner(&self.owner)
+            }
+            "mira_attachment_read" => self.contextual,
+            "mira_request_user_input" | "mira_dependency_package" => self.manual,
+            "browser_request" | "browser_stop" => self.browser,
+            op if crate::browser::model::handles(op)
+                || crate::companion::model::handles(op) =>
+            {
+                self.browser
+            }
+            "mira_conversation_history" | "mira_history_read" => self.recall,
+            "mira_history_search" => self.history,
+            "mira_dashboard_state" => self.manual || self.report,
+            "tasks.list" | "tasks.read" | "tasks.progress" | "tasks.references"
+            | "mira_reports_list" | "mira_runs_list" => true,
+            "calendar.list" | "calendar.get" | "mira_reports_read"
+            | "mira_skills_read" | "mira_skills_list" => self.contextual,
+            "mira_memory_list" => self.memory,
+            // Publishing the produced report is a service action, not a grant to edit arbitrary reports.
+            _ => false,
+        }
+    }
+    pub(super) fn endpoint(&self) -> Result<&homelab_mcp_client::Dashboard, Error> {
+        self.endpoint
+            .as_ref()
+            .ok_or_else(|| Error::forbidden("The dashboard connection is unavailable."))
+    }
+    pub(crate) fn has_grant(&self, grant: &str) -> bool {
+        if self.reminder {
+            return grant == "calendar:read";
+        }
+        match grant {
+            "mira:observations:read" => self.manual || self.report,
+            "tasks:read" | "mira:runs:read" | "mira:reports:read" => true,
+            "mira:memory:read" => self.memory,
+            "mira:automations:read" => self.manual || self.report || self.assessment,
+            "calendar:read" | "mira:skills:read" => self.contextual,
+            _ => {
+                grant.ends_with(":read")
+                    && (self.manual || self.report)
+                    && self.dashboard.as_ref().is_some_and(|m| m.has_grant(grant))
+            }
+        }
+    }
+    pub(crate) async fn load(
+        pool: &PgPool,
+        id: Uuid,
+        lease: Uuid,
+    ) -> Result<Self, Error> {
+        Self::current(pool, id, lease, true).await
+    }
+    pub(super) async fn check_lease(
+        pool: &PgPool,
+        id: Uuid,
+        lease: Uuid,
+    ) -> Result<(), Error> {
+        Self::current(pool, id, lease, false).await.map(drop)
+    }
+    /// Check the original identity after reading a result without charging a second API request.
+    pub(crate) async fn refresh_for(
+        &self,
+        pool: &PgPool,
+        operation: &str,
+    ) -> Result<Self, Error> {
+        let mut now = Self::current(pool, self.id, self.lease, false).await?;
+        if (super::dashboard::operation(operation)
+            || operation == super::operations::PUBLISH)
+            && (now.manual || now.report)
+            && now.owner == self.owner
+            && let Some(account) = &self.dashboard
+        {
+            now.endpoint = self.endpoint.clone();
+            now.dashboard = crate::access::current(pool, account.id, account.credential)
+                .await?
+                .filter(|fresh| fresh.subject == account.subject);
+        }
+        Ok(now)
+    }
+    async fn current(
+        pool: &PgPool,
+        id: Uuid,
+        lease: Uuid,
+        inspect_dashboard: bool,
+    ) -> Result<Self, Error> {
+        let row=sqlx::query("SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+            EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
+            EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND e.kind='task_changed') AS assessment,
+            (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory,
+            (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history
+            FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+            WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
+            AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
+                SELECT 1 FROM mira_calendar_events wake WHERE wake.owner=r.owner
+                    AND wake.mira_reminder_run_id=r.id AND wake.mira_reminder_until>clock_timestamp()))
+            AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
+            AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
+            AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
+              AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
+              AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
+            .bind(id).bind(lease).fetch_optional(pool).await?.ok_or_else(||Error::forbidden("This Mira run no longer has an active lease or permission."))?;
+        let owner: String = row.get("owner");
+        let automated = row.get::<Option<Uuid>, _>("automation_id").is_some();
+        let kind = row.get::<Option<String>, _>("automation_kind");
+        let reminder: bool = row.get("reminder");
+        let assessment: bool = row.get("assessment");
+        let report = automated
+            && !assessment
+            && matches!(kind.as_deref(), Some("brief" | "summary"));
+        let manual =
+            row.get::<bool, _>("manual") && !automated && !reminder && !assessment;
+        let contextual = !assessment;
+        let recall = contextual && !reminder && kind.as_deref() != Some("improvement");
+        let memory = recall && row.get::<bool, _>("memory");
+        let mut endpoint = None;
+        let mut dashboard = None;
+        if inspect_dashboard
+            && (manual || report)
+            && std::env::var("HOMELAB_MIRA_DASHBOARD_OWNER")
+                .ok()
+                .as_deref()
+                == Some(owner.as_str())
+            && let (Ok(origin), Ok(token)) = (
+                std::env::var("HOMELAB_MIRA_DASHBOARD_ORIGIN"),
+                std::env::var("HOMELAB_MIRA_DASHBOARD_TOKEN"),
+            )
+            && let Ok(client) = homelab_mcp_client::Dashboard::new(&origin, token.clone())
+            && let Ok(machine) =
+                crate::access::authenticate(pool, &format!("Bearer {token}")).await
+        {
+            endpoint = Some(client);
+            dashboard = Some(machine);
+        }
+        Ok(Self {
+            chat: row.get("conversation_id"),
+            recall,
+            history: recall && row.get("history"),
+            browser: manual && row.get::<Option<Uuid>, _>("task_id").is_none(),
+            owner,
+            id,
+            lease,
+            manual,
+            report,
+            contextual,
+            repository_skills_only: automated
+                && (kind.is_none() || kind.as_deref() == Some("improvement")),
+            assessment,
+            reminder,
+            memory,
+            dashboard,
+            endpoint,
+        })
+    }
+}
+
+/// Parent authorization is checked separately. Only product reads can cross the delegation boundary.
+pub(in crate::mira) fn delegated_read(op: &str) -> bool {
+    if super::integration_records::mail::inbox::handles(op)
+        || super::integrations::moltbook::handles(op)
+        || super::integrations::herenow::handles(op)
+        || super::github::handles(op)
+        || super::integration_records::conversation::handles(op)
+    {
+        return true;
+    }
+    if crate::ops::grant(op).is_some() {
+        return crate::ops::read_only(op);
+    }
+    if let Some(grant) = super::grant(op) {
+        return grant.ends_with(":read");
+    }
+    matches!(
+        op,
+        "mira_attachment_read"
+            | "tasks.list"
+            | "tasks.read"
+            | "tasks.progress"
+            | "tasks.references"
+            | "calendar.list"
+            | "calendar.get"
+    )
+}

@@ -1,0 +1,876 @@
+use crate::{config::Configuration, crypto, factor, sessions};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use std::{net::SocketAddr, sync::Arc};
+use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+const AUTH_BODY_LIMIT: usize = 64 * 1024;
+
+#[derive(Debug)]
+pub struct Failure(pub u16, pub &'static str, pub &'static str);
+impl Failure {
+    pub fn invalid() -> Self {
+        Self(400, "INVALID_INPUT", "Check the submitted fields.")
+    }
+    pub fn unauthorized() -> Self {
+        Self(401, "UNAUTHORIZED", "Sign in to continue.")
+    }
+    pub fn unavailable() -> Self {
+        Self(
+            503,
+            "UNAVAILABLE",
+            "The request could not be completed. Try again.",
+        )
+    }
+    pub fn proof() -> Self {
+        Self(400, "INVALID_PROOF", "The verification failed or expired.")
+    }
+    pub fn mfa() -> Self {
+        Self(403, "MFA_REQUIRED", "Complete two-factor authentication.")
+    }
+}
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+impl std::error::Error for Failure {}
+impl From<sqlx::Error> for Failure {
+    fn from(e: sqlx::Error) -> Self {
+        if let Some(code) = e.as_database_error().and_then(|e| e.code()) {
+            eprintln!("Auth SQLSTATE {code}");
+        }
+        Self::unavailable()
+    }
+}
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (
+            StatusCode::from_u16(self.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            Json(json!({"code":self.1,"message":self.2})),
+        )
+            .into_response()
+    }
+}
+
+pub struct Auth {
+    pub(crate) logout: Option<crate::oidc::logout::Presentation>,
+    pub(crate) config: Configuration,
+    pub(crate) db: PgPool,
+    password_slots: Arc<Semaphore>,
+    pub(crate) maintenance_wake: tokio::sync::Notify,
+    dummy_hash: String,
+}
+impl Auth {
+    pub fn new(config: Configuration, db: PgPool) -> Result<Self, Failure> {
+        let logout = config
+            .ui_dir
+            .as_ref()
+            .map(|dir| crate::oidc::logout::Presentation::load(dir))
+            .transpose()?;
+        Ok(Self {
+            logout,
+            config,
+            db,
+            password_slots: Arc::new(Semaphore::new(4)),
+            maintenance_wake: tokio::sync::Notify::new(),
+            dummy_hash: crypto::hash(&crypto::token()?)?,
+        })
+    }
+
+    pub async fn maintenance(&self, client: &reqwest::Client) -> Result<(), Failure> {
+        let (mail, logout, cleanup) = tokio::join!(
+            crate::email::deliver(&self.db, &self.config, client),
+            crate::oidc::logout::deliver(self, client),
+            crate::maintenance::expire(&self.db, &self.config.policy)
+        );
+        mail.and(logout).and(cleanup)
+    }
+    async fn password_work<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
+    ) -> Result<T, Failure> {
+        let permit = self
+            .password_slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| {
+                Failure(503, "BUSY", "Authentication is busy. Try again shortly.")
+            })?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await
+        .map_err(|_| Failure::unavailable())?
+    }
+}
+
+pub fn router(auth: Arc<Auth>) -> Router {
+    let mut router = Router::new()
+        .route("/health/live", get(live))
+        .route("/health/ready", get(ready))
+        .route("/account", get(account_entry))
+        .route("/dashboard", get(dashboard_entry))
+        .route("/api/session", get(session))
+        .route("/api/account", get(account))
+        .route("/api/account/activity", get(activity))
+        .route(
+            "/api/authz/forward-auth",
+            axum::routing::any(crate::forward::authorize),
+        )
+        .route("/api/{*operation}", post(mutation))
+        .merge(crate::oidc::router());
+    if let Some(dir) = &auth.config.ui_dir {
+        let index = tower_http::services::ServeFile::new(dir.join("index.html"));
+        for path in [
+            "/",
+            "/sign-in",
+            "/sso",
+            "/verify-email",
+            "/forgot-password",
+            "/reset-password",
+        ] {
+            router = router.route_service(path, index.clone());
+        }
+        router = router.nest_service(
+            "/assets",
+            tower_http::services::ServeDir::new(dir.join("assets")),
+        );
+    }
+    router
+        .layer(DefaultBodyLimit::max(AUTH_BODY_LIMIT))
+        .layer(middleware::from_fn(headers))
+        .with_state(auth)
+}
+async fn headers(req: axum::extract::Request, next: Next) -> Response {
+    let mut r = next.run(req).await;
+    for (name, value) in [
+        ("cache-control", "no-store"),
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "no-referrer"),
+        (
+            "content-security-policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'",
+        ),
+    ] {
+        r.headers_mut()
+            .entry(name)
+            .or_insert(axum::http::HeaderValue::from_static(value));
+    }
+    r
+}
+async fn live() -> Json<Value> {
+    Json(json!({"service":"auth","status":"ok","authenticationImplemented":true}))
+}
+async fn ready(State(a): State<Arc<Auth>>) -> Result<Json<Value>, Failure> {
+    let tables:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM unnest(ARRAY['auth_users','auth_sessions','auth_factors','auth_challenges','auth_audit_events','auth_rate_buckets','auth_recovery_codes','auth_oidc_records','auth_grant_sessions','auth_logout_outbox','auth_mail_outbox','auth_oidc_approvals']) name WHERE to_regclass('public.'||name) IS NULL)").fetch_one(&a.db).await?;
+    if !tables {
+        return Err(Failure::unavailable());
+    }
+    Ok(live().await)
+}
+async fn account_entry(State(a): State<Arc<Auth>>) -> Response {
+    (
+        StatusCode::FOUND,
+        [(
+            header::LOCATION,
+            format!("{}/login?returnTo=%2Fsettings", a.config.dashboard),
+        )],
+    )
+        .into_response()
+}
+async fn dashboard_entry(State(a): State<Arc<Auth>>) -> Response {
+    (
+        StatusCode::FOUND,
+        [(
+            header::LOCATION,
+            format!("{}/login?returnTo=%2F", a.config.dashboard),
+        )],
+    )
+        .into_response()
+}
+
+async fn session(
+    State(a): State<Arc<Auth>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Failure> {
+    let result = async {
+        let token = sessions::credential(&headers, &a.config)?;
+        let mut db = a.db.acquire().await?;
+        let p=sessions::principal(&mut db, &token, &a.config, false).await?;
+        if matches!(token,sessions::Credential::Bearer(_)) && p.authenticated() && headers.get("x-homelab-session-activity").is_some_and(|v|v=="1"){
+            sqlx::query("UPDATE auth_sessions SET last_seen_at=now() WHERE id=$1 AND last_seen_at<=now()-interval '1 minute'")
+            .bind(p.session).execute(&mut *db).await?;
+        }
+        Ok::<_,Failure>(p)
+    }
+    .await;
+    match result {
+        Ok(p) => Ok(Json(p.summary())),
+        Err(e) if e.0 == 401 => Ok(Json(
+            json!({"authenticated":false,"mfaRequired":false,"methods":[]}),
+        )),
+        Err(e) => Err(e),
+    }
+}
+async fn account(
+    State(a): State<Arc<Auth>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Failure> {
+    let cookie = sessions::credential(&headers, &a.config)?;
+    let mut db = a.db.acquire().await?;
+    let p = sessions::principal(&mut db, &cookie, &a.config, false).await?;
+    Ok(Json(
+        sessions::snapshot(&mut db, &p, &a.config.policy).await?,
+    ))
+}
+
+async fn activity(
+    State(a): State<Arc<Auth>>,
+    headers: HeaderMap,
+    Query(params): Query<crate::activity::Query>,
+) -> Result<Json<Value>, Failure> {
+    let credential = sessions::credential(&headers, &a.config)?;
+    let mut db = a.db.acquire().await?;
+    let p = sessions::principal(&mut db, &credential, &a.config, false).await?;
+    Ok(Json(crate::activity::page(&mut db, &p, params).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    username: String,
+    password: String,
+    #[serde(default)]
+    remember: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Password {
+    password: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reset {
+    token: String,
+    password: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Username {
+    username: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mailbox {
+    email: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Token {
+    token: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Handoff {
+    target: String,
+    nonce: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ChangePassword {
+    current_password: String,
+    new_password: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Code {
+    code: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Label {
+    label: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Finish {
+    token: String,
+    code: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ident {
+    id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Application {
+    id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Restart {
+    client_id: Value,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyEnrollment {
+    token: String,
+    label: String,
+    response: webauthn_rs::prelude::RegisterPublicKeyCredential,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeyProof {
+    token: String,
+    response: webauthn_rs::prelude::PublicKeyCredential,
+}
+
+fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, Failure> {
+    if bytes.len() > AUTH_BODY_LIMIT || !bytes.trim_ascii_start().starts_with(b"{") {
+        return Err(Failure::invalid());
+    }
+    Json::<T>::from_bytes(bytes)
+        .map(|Json(input)| input)
+        .map_err(|_| Failure::invalid())
+}
+fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
+    if (min..=max).contains(&s.encode_utf16().count()) {
+        Ok(())
+    } else {
+        Err(Failure::invalid())
+    }
+}
+fn ok() -> Response {
+    Json(json!({"ok":true})).into_response()
+}
+fn with_cookie(
+    cfg: &Configuration,
+    mut res: Response,
+    token: &str,
+    age: i32,
+) -> Result<Response, Failure> {
+    res.headers_mut().insert(
+        header::SET_COOKIE,
+        cfg.cookie(false, token, age)
+            .parse()
+            .map_err(|_| Failure::unavailable())?,
+    );
+    Ok(res)
+}
+async fn login(
+    a: &Auth,
+    input: Login,
+    remote: &str,
+    agent: &str,
+) -> Result<Response, Failure> {
+    length(&input.username, 1, 100)?;
+    length(&input.password, 12, 256)?;
+    let name = input.username.to_lowercase();
+    sessions::rate(&a.db, &format!("login-ip:{remote}"), 20, 60).await?;
+    sessions::rate(&a.db, &format!("login-user:{name}"), 10, 300).await?;
+    let user: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT id,password_hash FROM auth_users WHERE username=$1")
+            .bind(name)
+            .fetch_optional(&a.db)
+            .await?;
+    let encoded = user
+        .as_ref()
+        .map(|u| &u.1)
+        .unwrap_or(&a.dummy_hash)
+        .to_owned();
+    let good = a
+        .password_work(move || crypto::verify_password(&input.password, &encoded))
+        .await?;
+    let (id, hash) = user.filter(|_| good).ok_or(Failure(
+        401,
+        "INVALID_LOGIN",
+        "The username or password is incorrect.",
+    ))?;
+    let mut tx = a.db.begin().await?;
+    let locked: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM auth_users WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if locked.as_ref() != Some(&hash) {
+        return Err(Failure::proof());
+    }
+    let older:Vec<Uuid>=sqlx::query_scalar("SELECT id FROM auth_sessions WHERE user_id=$1 AND mfa_at IS NULL ORDER BY created_at DESC,id DESC OFFSET 15").bind(id).fetch_all(&mut *tx).await?;
+    sessions::revoke(&mut tx, &older).await?;
+    let token = crypto::token()?;
+    let duration = if input.remember {
+        a.config.policy.remembered_maximum
+    } else {
+        a.config.policy.maximum
+    };
+    let agent: String = agent.chars().take(256).collect();
+    sqlx::query("INSERT INTO auth_sessions (id,user_id,token_hash,remember,created_at,last_seen_at,expires_at,password_at,user_agent) VALUES($1,$2,$3,$4,now(),now(),now()+make_interval(secs=>$5::int),now(),$6)").bind(Uuid::now_v7()).bind(id).bind(crypto::digest(&token)).bind(input.remember).bind(duration).bind(agent).execute(&mut *tx).await?;
+    let required: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_factors WHERE user_id=$1)")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    sessions::audit(&mut tx, id, "password_login").await?;
+    tx.commit().await?;
+    with_cookie(
+        &a.config,
+        Json(json!({"mfaRequired":required})).into_response(),
+        &token,
+        duration,
+    )
+}
+
+async fn mutation(
+    State(a): State<Arc<Auth>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(op): Path<String>,
+    headers: HeaderMap,
+    raw: Bytes,
+) -> Result<Response, Failure> {
+    let header = |key: &str| headers.get(key).and_then(|h| h.to_str().ok());
+    if !header("origin").is_some_and(|s| s == a.config.issuer || s == a.config.dashboard)
+    {
+        return Err(Failure(
+            403,
+            "INVALID_ORIGIN",
+            "Request origin is not allowed.",
+        ));
+    }
+    if header("content-type")
+        .and_then(|s| s.split(';').next())
+        .map(str::trim)
+        != Some("application/json")
+    {
+        return Err(Failure(415, "INVALID_CONTENT_TYPE", "JSON is required."));
+    }
+    let trusted = header("x-homelab-proxy-key")
+        .is_some_and(|s| bool::from(s.as_bytes().ct_eq(a.config.proxy_key.as_bytes())));
+    let peer = peer.ip().to_string();
+    let remote = if trusted {
+        header("x-forwarded-for")
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .unwrap_or(&peer)
+    } else {
+        &peer
+    };
+    sessions::rate(&a.db, &format!("api:{remote}"), 180, 60).await?;
+    if op == "login" {
+        return login(
+            &a,
+            body(&raw)?,
+            remote,
+            header("user-agent").unwrap_or("Unknown browser"),
+        )
+        .await;
+    }
+    match op.as_str() {
+        "password/request-reset" => {
+            let input: Username = body(&raw)?;
+            length(&input.username, 1, 100)?;
+            crate::email::request_reset(&a.db, &a.config, input.username, remote).await?;
+            a.maintenance_wake.notify_one();
+            return Ok(Json(json!({"message":"If the account has a verified email, a reset link will be sent."})).into_response());
+        }
+        "password/reset" => {
+            let input: Reset = body(&raw)?;
+            length(&input.token, 43, 43)?;
+            length(&input.password, 12, 256)?;
+            sessions::rate(&a.db, &format!("password-reset:{remote}"), 5, 300).await?;
+            let pending: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_challenges WHERE digest=$1 AND expires_at>now() AND purpose='password-reset')")
+                .bind(crypto::digest(&input.token)).fetch_one(&a.db).await?;
+            if !pending {
+                return Err(Failure::proof());
+            }
+            let hash = a
+                .password_work(move || crypto::hash(&input.password))
+                .await?;
+            crate::email::reset(&a.db, &a.config, &input.token, hash).await?;
+            return Ok(ok());
+        }
+        "email/verify" => {
+            let input: Token = body(&raw)?;
+            length(&input.token, 43, 43)?;
+            crate::email::verify(&a.db, &a.config, &input.token).await?;
+            a.maintenance_wake.notify_one();
+            return Ok(ok());
+        }
+        _ => (),
+    }
+    let token = sessions::credential(&headers, &a.config)?;
+    let policy = &a.config.policy;
+    if matches!(
+        op.as_str(),
+        "account/proof/password" | "account/password" | "account/mfa/disable"
+    ) {
+        return password_change(&a, &op, &token, &raw).await;
+    }
+    if matches!(
+        op.as_str(),
+        "account/proof/totp"
+            | "account/proof/recovery"
+            | "account/totp/finish"
+            | "account/proof/webauthn/finish"
+            | "account/webauthn/finish"
+    ) {
+        let user =
+            sessions::principal(&mut *a.db.acquire().await?, &token, &a.config, false)
+                .await?
+                .user;
+        sessions::rate(&a.db, &format!("proof:{user}"), 10, 300).await?;
+    }
+    let mut tx = a.db.begin().await?;
+    let p = sessions::principal(&mut tx, &token, &a.config, true).await?;
+    let origin = header("origin").ok_or(Failure::invalid())?;
+    let mut touch = false;
+    let result = match op.as_str() {
+        "sso/complete" => {
+            let input: Handoff = body(&raw)?;
+            let redirect = crate::forward::ticket(
+                &mut tx,
+                &a.config,
+                &p,
+                &input.target,
+                input.nonce,
+            )
+            .await?;
+            Json(json!({"redirect":redirect})).into_response()
+        }
+        "account/email" => {
+            let input: Mailbox = body(&raw)?;
+            let email = crate::email::address(input.email)?;
+            p.fresh(policy)?;
+            sessions::rate_in(&mut tx, &format!("email:{}", p.user), 3, 3600).await?;
+            crate::email::request_change(&mut tx, &a.config, &p, email).await?;
+            touch = true;
+            ok()
+        }
+        "sign-in/restart" => {
+            if origin != a.config.issuer
+                || !matches!(token, sessions::Credential::Cookie(_))
+            {
+                return Err(Failure(403, "FORBIDDEN", "Access denied."));
+            }
+            let req: Restart = body(&raw)?;
+            let id = match &req.client_id {
+                Value::Null => None,
+                Value::String(s) => {
+                    length(s, 1, 100)?;
+                    Some(s.as_str())
+                }
+                _ => return Err(Failure::invalid()),
+            };
+            p.require_authenticated()?;
+            Json(json!({"redirect":crate::account::restart(&a.config, &p, id)}))
+                .into_response()
+        }
+        "account/application/revoke" => {
+            let input: Application = body(&raw)?;
+            length(&input.id, 1, 100)?;
+            p.fresh(policy)?;
+            crate::account::revoke_application(&mut tx, &p, &input.id).await?;
+            touch = true;
+            ok()
+        }
+        "account/factor/remove" => {
+            let input: Ident = body(&raw)?;
+            p.fresh(policy)?;
+            crate::account::remove_factor(&mut tx, &p, input.id).await?;
+            touch = true;
+            ok()
+        }
+        "account/webauthn/begin" => {
+            let _: Empty = body(&raw)?;
+            p.fresh(policy)?;
+            touch = true;
+            Json(crate::webauthn::registration(&mut tx, &p, &a.config, origin).await?)
+                .into_response()
+        }
+        "account/webauthn/finish" => {
+            let req: KeyEnrollment = body(&raw)?;
+            length(&req.label, 1, 64)?;
+            if req.label.chars().any(char::is_control) {
+                return Err(Failure::invalid());
+            }
+            p.fresh(policy)?;
+            Json(
+                crate::webauthn::enroll(
+                    &mut tx,
+                    &p,
+                    &a.config,
+                    origin,
+                    &req.token,
+                    &req.label,
+                    req.response,
+                )
+                .await?,
+            )
+            .into_response()
+        }
+        "account/proof/webauthn/begin" => {
+            let _: Empty = body(&raw)?;
+            Json(crate::webauthn::authentication(&mut tx, &p, &a.config, origin).await?)
+                .into_response()
+        }
+        "account/proof/webauthn/finish" => {
+            let req: KeyProof = body(&raw)?;
+            crate::webauthn::verify(
+                &mut tx,
+                &p,
+                &a.config,
+                origin,
+                &req.token,
+                req.response,
+            )
+            .await?;
+            ok()
+        }
+        "logout" => {
+            let _: Empty = body(&raw)?;
+            sessions::revoke(&mut tx, &[p.session]).await?;
+            with_cookie(&a.config, ok(), "", 0)?
+        }
+        "account/authorize" => {
+            let _: Empty = body(&raw)?;
+            p.fresh(policy)?;
+            if p.methods.is_empty() {
+                return Err(Failure(
+                    403,
+                    "MFA_REQUIRED",
+                    "Register a second factor before managing automation access.",
+                ));
+            }
+            Json(json!({"userId":p.user,"sessionId":p.session})).into_response()
+        }
+        "account/proof/totp" | "account/proof/recovery" => {
+            let c: Code = body(&raw)?;
+            length(&c.code, 1, 64)?;
+            factor::proof(
+                &mut tx,
+                &p,
+                &a.config.encryption_key,
+                &c.code,
+                op.ends_with("recovery"),
+            )
+            .await?;
+            ok()
+        }
+        "account/totp/begin" => {
+            let l: Label = body(&raw)?;
+            length(&l.label, 1, 64)?;
+            if l.label.chars().any(char::is_control) {
+                return Err(Failure::invalid());
+            }
+            p.fresh(policy)?;
+            touch = true;
+            Json(
+                factor::begin_totp(&mut tx, &p, &a.config.encryption_key, l.label)
+                    .await?,
+            )
+            .into_response()
+        }
+        "account/totp/finish" => {
+            let f: Finish = body(&raw)?;
+            length(&f.token, 43, 43)?;
+            length(&f.code, 6, 6)?;
+            p.fresh(policy)?;
+            Json(
+                factor::finish_totp(
+                    &mut tx,
+                    &p,
+                    &a.config.encryption_key,
+                    &f.token,
+                    &f.code,
+                )
+                .await?,
+            )
+            .into_response()
+        }
+        "account/recovery/rotate" => {
+            let _: Empty = body(&raw)?;
+            p.fresh(policy)?;
+            if p.methods.is_empty() {
+                return Err(Failure(
+                    403,
+                    "MFA_ENROLLMENT_REQUIRED",
+                    "Register a security method first.",
+                ));
+            }
+            let codes = factor::codes(&mut tx, p.user).await?;
+            sessions::audit(&mut tx, p.user, "recovery_codes_rotated").await?;
+            touch = true;
+            Json(json!({"recoveryCodes":codes})).into_response()
+        }
+        "account/session/revoke" => {
+            let i: Ident = body(&raw)?;
+            if i.id == p.session {
+                p.require_authenticated()?;
+            } else {
+                p.fresh(policy)?;
+                touch = true;
+            }
+            let own: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM auth_sessions WHERE id=$1 AND user_id=$2)",
+            )
+            .bind(i.id)
+            .bind(p.user)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !own {
+                return Err(Failure(404, "NOT_FOUND", "Session not found."));
+            }
+            sessions::revoke(&mut tx, &[i.id]).await?;
+            sessions::audit(&mut tx, p.user, "session_revoked").await?;
+            ok()
+        }
+        "account/sessions/revoke-others" | "account/sessions/revoke-all" => {
+            let _: Empty = body(&raw)?;
+            p.fresh(policy)?;
+            let others: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM auth_sessions WHERE user_id=$1 AND id<>$2",
+            )
+            .bind(p.user)
+            .bind(p.session)
+            .fetch_all(&mut *tx)
+            .await?;
+            sessions::revoke(&mut tx, &others).await?;
+            if op.ends_with("revoke-all") {
+                sessions::revoke(&mut tx, &[p.session]).await?;
+                sessions::audit(&mut tx, p.user, "all_sessions_revoked").await?;
+                ok()
+            } else {
+                touch = true;
+                sessions::audit(&mut tx, p.user, "other_sessions_revoked").await?;
+                Json(json!({"revoked":others.len()})).into_response()
+            }
+        }
+        _ => (StatusCode::NOT_FOUND, Json(json!({"error":"Not found"}))).into_response(),
+    };
+    if touch {
+        sqlx::query("UPDATE auth_sessions SET last_seen_at=now() WHERE id=$1")
+            .bind(p.session)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    if op == "account/email" {
+        a.maintenance_wake.notify_one();
+    }
+    Ok(result)
+}
+
+async fn password_change(
+    a: &Auth,
+    op: &str,
+    token: &sessions::Credential,
+    raw: &Bytes,
+) -> Result<Response, Failure> {
+    let change = op == "account/password";
+    let (current, next) = if change {
+        let c: ChangePassword = body(raw)?;
+        length(&c.new_password, 12, 256)?;
+        (c.current_password, Some(c.new_password))
+    } else {
+        (body::<Password>(raw)?.password, None)
+    };
+    length(&current, 12, 256)?;
+    let mut db = a.db.acquire().await?;
+    let p = sessions::principal(&mut db, token, &a.config, false).await?;
+    let disable_mfa = op == "account/mfa/disable";
+    if disable_mfa {
+        p.fresh(&a.config.policy)?;
+    }
+    let hash: String =
+        sqlx::query_scalar("SELECT password_hash FROM auth_users WHERE id=$1")
+            .bind(p.user)
+            .fetch_one(&mut *db)
+            .await?;
+    drop(db);
+    let (bucket, limit) = if disable_mfa {
+        ("disable-mfa", 5)
+    } else {
+        ("proof", 10)
+    };
+    sessions::rate(&a.db, &format!("{bucket}:{}", p.user), limit, 300).await?;
+    let compare = hash.clone();
+    let replacement = a
+        .password_work(move || {
+            if !crypto::verify_password(&current, &compare)? {
+                return Err(Failure::proof());
+            }
+            next.as_deref().map(crypto::hash).transpose()
+        })
+        .await?;
+    let mut tx = a.db.begin().await?;
+    let p = sessions::principal(&mut tx, token, &a.config, true).await?;
+    let current: String =
+        sqlx::query_scalar("SELECT password_hash FROM auth_users WHERE id=$1")
+            .bind(p.user)
+            .fetch_one(&mut *tx)
+            .await?;
+    if current != hash {
+        return Err(Failure::proof());
+    }
+    if disable_mfa {
+        p.fresh(&a.config.policy)?;
+        crate::account::disable_mfa(&mut tx, &p).await?;
+        tx.commit().await?;
+        return Ok(ok());
+    }
+    if let Some(new_hash) = replacement {
+        p.fresh(&a.config.policy)?;
+        sqlx::query("UPDATE auth_users SET password_hash=$1 WHERE id=$2")
+            .bind(new_hash)
+            .bind(p.user)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM auth_challenges WHERE user_id=$1")
+            .bind(p.user)
+            .execute(&mut *tx)
+            .await?;
+        let others: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions WHERE user_id=$1 AND id<>$2",
+        )
+        .bind(p.user)
+        .bind(p.session)
+        .fetch_all(&mut *tx)
+        .await?;
+        sessions::revoke(&mut tx, &others).await?;
+    }
+    sqlx::query(
+        "UPDATE auth_sessions SET password_at=now(),last_seen_at=now() WHERE id=$1",
+    )
+    .bind(p.session)
+    .execute(&mut *tx)
+    .await?;
+    sessions::audit(
+        &mut tx,
+        p.user,
+        if change {
+            "password_changed"
+        } else {
+            "password_reauthenticated"
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok())
+}

@@ -1,0 +1,255 @@
+use super::{Cleanup, lost};
+use crate::{Error, browser::grants};
+
+use homelab_workspace::engine::Host;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use std::time::Duration;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub(super) struct Lease {
+    pub id: Uuid,
+    pub access: Uuid,
+    pub owner: String,
+    pub chat: Uuid,
+    pub host: Uuid,
+    pub token: Uuid,
+    pub host_token: Uuid,
+    pub profile: Option<Uuid>,
+    pub slot: Option<usize>,
+    pub scope: String,
+    pub initial: String,
+    pub mode: String,
+}
+pub(super) async fn pending(pool: &PgPool) -> Result<Vec<(Uuid, String)>, Error> {
+    Ok(sqlx::query_as("SELECT g.id,g.owner FROM mira_browser_access g LEFT JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.state='pending' AND ((g.retained AND g.run_id IS NULL) OR (r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp())) ORDER BY g.created_at,g.id LIMIT 2").fetch_all(pool).await?)
+}
+impl Lease {
+    pub async fn reserve(
+        pool: &PgPool,
+        host: &Host,
+        access: Uuid,
+        owner: String,
+        devices: &super::desktop::Devices,
+    ) -> Result<Option<(Self, Option<super::desktop::Link>)>, Error> {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('mira:browser:capacity',0))",
+        )
+        .execute(&mut *tx)
+        .await?;
+        grants::lock(&mut tx, &owner).await?;
+        let Some(g) = grants::get(&mut tx, &owner, access).await? else {
+            return Ok(None);
+        };
+        if !g.try_get::<bool, _>("available")?
+            || g.try_get::<String, _>("state")? != "pending"
+        {
+            return Ok(None);
+        }
+        let used: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM mira_browser_processes WHERE state<>'removed'",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if used >= 2 {
+            return Ok(None);
+        }
+        let policy: Value = g.try_get("policy")?;
+        let scopes = policy["origins"]
+            .as_array()
+            .filter(|v| v.len() == 1)
+            .ok_or_else(lost)?;
+        let scope = scopes[0].as_str().ok_or_else(lost)?;
+        let initial = policy["initialUrl"].as_str().ok_or_else(lost)?;
+        let connected = scope == "connected-web";
+        let mut desktop = if connected && grants::connected(&owner) {
+            devices.reserve(&owner, access)
+        } else {
+            None
+        };
+        if let Some(link) = &desktop {
+            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_computers WHERE id=$1 AND owner=$2 AND connection_id=$3 AND state='paired' AND expires_at>clock_timestamp() AND connection_expires_at>clock_timestamp())")
+                .bind(link.device_id()).bind(&owner).bind(link.connection()).fetch_one(&mut *tx).await?;
+            if !valid {
+                desktop = None;
+            }
+        }
+        let pc = desktop.as_ref().map(|link| link.connection());
+        let mode: String = g.try_get("mode")?;
+        if !matches!(scope, "connected-web" | "internet-web" | "public-web")
+            || connected != policy["connected"].as_bool().unwrap_or(false)
+            || ((connected || pc.is_some()) && !grants::connected(&owner))
+            || (pc.is_some() && !connected)
+            || policy["mode"] != mode
+            || (initial != "about:blank"
+                && homelab_browser::website(initial, scope).is_none())
+        {
+            return Err(lost());
+        }
+        let busy:Vec<String>=sqlx::query_scalar("SELECT network_id FROM mira_browser_processes WHERE host_id=$1 AND state<>'removed' AND network_id IS NOT NULL").bind(host.host_id).fetch_all(&mut *tx).await?;
+        let slot = host.networks.iter().flatten().position(|s| {
+            (s.mode() == Some("connected")) == connected
+                && !busy.contains(&s.egress().network_id)
+        });
+        if pc.is_none() && slot.is_none() && (connected || host.networks.is_some()) {
+            return Ok(None);
+        }
+        let slot = slot.filter(|_| pc.is_none());
+        let profile: Option<Uuid> = g.try_get("profile_id")?;
+        if pc.is_none()
+            && let Some(profile) = profile
+        {
+            let n=sqlx::query("UPDATE mira_browser_profiles p SET host_id=$3 WHERE id=$1 AND owner=$2 AND state='active' AND (host_id IS NULL OR host_id=$3) AND NOT EXISTS(SELECT FROM mira_browser_processes b JOIN mira_browser_access g ON g.id=b.access_id WHERE g.profile_id=p.id AND b.state<>'removed')").bind(profile).bind(&owner).bind(host.host_id).execute(&mut *tx).await?;
+            if n.rows_affected() != 1 {
+                return Ok(None);
+            }
+        }
+        let id = Uuid::now_v7();
+        let token = Uuid::new_v4();
+        let host_token = Uuid::new_v4();
+        let n=sqlx::query("UPDATE mira_browser_access SET state='active',host_token=$2,claimed_at=clock_timestamp() WHERE id=$1 AND state='pending'").bind(access).bind(host_token).execute(&mut *tx).await?;
+        if n.rows_affected() != 1 {
+            return Ok(None);
+        }
+        let network = slot
+            .and_then(|i| host.networks.as_ref()?.get(i))
+            .map(|s| s.egress().network_id);
+        sqlx::query("INSERT INTO mira_browser_processes(id,access_id,host_id,image_id,desktop_connection_id,network_id,lease_token,lease_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+interval '15 seconds')")
+            .bind(id).bind(access).bind(host.host_id).bind(pc.is_none().then_some(&host.image_id)).bind(pc).bind(network).bind(token).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(Some((
+            Self {
+                id,
+                access,
+                owner,
+                chat: g.try_get("conversation_id")?,
+                host: host.host_id,
+                token,
+                host_token,
+                profile,
+                slot,
+                scope: scope.into(),
+                initial: initial.into(),
+                mode,
+            },
+            desktop,
+        )))
+    }
+    pub fn grant(&self) -> Value {
+        let mut grant =
+            json!({"origins":[self.scope],"initialUrl":self.initial,"mode":self.mode});
+        if self.mode == "control" {
+            grant["uploads"] = json!(true);
+            grant["downloads"] = json!(true)
+        }
+        grant
+    }
+    /// All operator and model commands use the same current process and account checks.
+    pub async fn authority(&self, tx: &mut PgConnection) -> Result<PgRow, Error> {
+        grants::lock(tx, &self.owner).await?;
+        let row = grants::get(tx, &self.owner, self.access)
+            .await?
+            .ok_or_else(lost)?;
+        if row.try_get::<String, _>("state")? != "active"
+            || !row.try_get::<bool, _>("available")?
+        {
+            return Err(lost());
+        }
+        let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_browser_processes p JOIN mira_browser_access g ON g.id=p.access_id WHERE p.id=$1 AND p.host_id=$2 AND p.lease_token=$3 AND p.state='active' AND p.lease_expires_at>clock_timestamp() AND g.host_token=$4
+             AND (p.desktop_connection_id IS NULL OR EXISTS(SELECT FROM mira_computers c WHERE c.connection_id=p.desktop_connection_id AND c.owner=g.owner AND c.state='paired' AND c.expires_at>clock_timestamp() AND c.connection_expires_at>clock_timestamp())))")
+            .bind(self.id).bind(self.host).bind(self.token).bind(self.host_token).fetch_one(&mut *tx).await?;
+        if !valid {
+            return Err(lost());
+        }
+        Ok(row)
+    }
+    pub async fn renew(&self, pool: &PgPool) -> Result<Duration, Error> {
+        let mut tx = pool.begin().await?;
+        let row = self.authority(&mut tx).await?;
+        let remaining: Option<i64> = row.try_get("lease_millis")?;
+        let n=sqlx::query("UPDATE mira_browser_processes SET lease_expires_at=clock_timestamp()+interval '15 seconds' WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp()").bind(self.id).bind(self.token).execute(&mut *tx).await?;
+        if n.rows_affected() != 1 {
+            return Err(lost());
+        }
+        tx.commit().await?;
+        let budget = Duration::from_secs(5);
+        Ok(match remaining {
+            Some(ms) if ms > 0 => budget.min(Duration::from_millis(ms as u64)),
+            Some(_) => return Err(lost()),
+            None => budget,
+        })
+    }
+    pub async fn phase(
+        &self,
+        pool: &PgPool,
+        previous: &str,
+        next: &str,
+        container: Option<&str>,
+    ) -> Result<(), Error> {
+        let mut tx = pool.begin().await?;
+        self.authority(&mut tx).await?;
+        let n=sqlx::query("UPDATE mira_browser_processes SET phase=$4,container_id=$5,lease_expires_at=clock_timestamp()+interval '15 seconds' WHERE id=$1 AND lease_token=$2 AND phase=$3 AND state='active' AND lease_expires_at>clock_timestamp()")
+            .bind(self.id).bind(self.token).bind(previous).bind(next).bind(container).execute(&mut *tx).await?;
+        if n.rows_affected() != 1 {
+            return Err(lost());
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn snapshot(&self, pool: &PgPool) -> Result<Option<String>, Error> {
+        let Some(id) = self.profile else {
+            return Ok(None);
+        };
+        let mut tx = pool.begin().await?;
+        self.authority(&mut tx).await?;
+        let saved=sqlx::query_scalar("SELECT snapshot FROM mira_browser_profiles WHERE id=$1 AND host_id=$2 AND owner=$3 AND state='active'")
+            .bind(id).bind(self.host).bind(&self.owner).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(saved)
+    }
+    pub async fn cleaning(
+        &self,
+        pool: &PgPool,
+        rejected: bool,
+    ) -> Result<Cleanup, Error> {
+        let mut tx = pool.begin().await?;
+        grants::lock(&mut tx, &self.owner).await?;
+        let row=sqlx::query("UPDATE mira_browser_processes SET state='cleanup',phase=CASE WHEN $4 AND phase='creating' THEN 'rejected' ELSE phase END,lease_expires_at=clock_timestamp()+interval '15 seconds' WHERE id=$1 AND host_id=$2 AND lease_token=$3 AND state<>'removed' RETURNING image_id,desktop_connection_id,phase,container_id")
+            .bind(self.id).bind(self.host).bind(self.token).bind(rejected).fetch_optional(&mut *tx).await?.ok_or_else(lost)?;
+        stop(&mut tx, self.access).await?;
+        tx.commit().await?;
+        Ok(Cleanup {
+            id: self.id,
+            host: self.host,
+            token: self.token,
+            owner: self.owner.clone(),
+            access: self.access,
+            image: row.try_get("image_id")?,
+            desktop: row.try_get("desktop_connection_id")?,
+            phase: row.try_get("phase")?,
+            container: row.try_get("container_id")?,
+        })
+    }
+    pub async fn save(&self, pool: &PgPool, snapshot: String) -> Result<(), Error> {
+        let mut tx = pool.begin().await?;
+        grants::lock(&mut tx, &self.owner).await?;
+        let n=sqlx::query("UPDATE mira_browser_profiles SET snapshot=$5 WHERE id=$1 AND host_id=$2 AND owner=$3 AND state='active' AND EXISTS(SELECT FROM mira_browser_processes p JOIN mira_browser_access g ON g.id=p.access_id WHERE g.profile_id=$1 AND p.id=$4 AND p.lease_token=$6 AND p.state='cleanup' AND p.lease_expires_at>clock_timestamp())")
+            .bind(self.profile).bind(self.host).bind(&self.owner).bind(self.id).bind(snapshot).bind(self.token).execute(&mut *tx).await?;
+        if n.rows_affected() != 1 {
+            return Err(lost());
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+pub(super) async fn stop(
+    tx: &mut Transaction<'_, Postgres>,
+    access: Uuid,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1").bind(access).execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp() WHERE access_id=$1 AND state IN ('queued','claimed','completed')").bind(access).execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_browser_access SET state='stopping',policy=NULL WHERE id=$1 AND state='active'").bind(access).execute(&mut **tx).await?;
+    Ok(())
+}

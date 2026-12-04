@@ -21,6 +21,8 @@ endOfLine = "lf"
 ignorePatterns = [
     "CHANGELOG.md",
     "**/coverage/**",
+    "**/target/**",
+    "**/.cache/**",
     "**/dist/**",
     "**/node_modules/**",
     "bun.lock",
@@ -57,6 +59,8 @@ denyWarnings = true
 reportUnusedDisableDirectives = "error"
 ignorePatterns = [
     "**/coverage/**",
+    "**/target/**",
+    "**/.cache/**",
     "**/dist/**",
     "**/node_modules/**",
     "**/*.log",
@@ -595,7 +599,7 @@ tailwindcss = { entryPoint = "apps/dashboard/src/styles.css" }
 files = [
     "apps/auth/src/**/*.{ts,tsx}",
     "apps/dashboard/src/**/*.{ts,tsx}",
-    "apps/mira/src/**/*.{ts,tsx}",
+    "apps/mira/native/windows/device/**/*.{ts,tsx}",
     "scripts/**/*.ts",
     "*.config.ts",
     "**/*.test.{ts,tsx}",
@@ -834,7 +838,7 @@ no-restricted-imports = [
 files = [
     "apps/auth/src/**/*.{ts,tsx}",
     "apps/dashboard/src/**/*.{ts,tsx}",
-    "apps/mira/src/**/*.{ts,tsx}",
+    "apps/mira/native/windows/device/**/*.{ts,tsx}",
 ]
 excludeFiles = [
     "apps/dashboard/src/browser/main.tsx",
@@ -866,6 +870,7 @@ no-restricted-imports = [
             "**/main.tsx",
             "**/client",
             "**/client.ts",
+            "!@modelcontextprotocol/client",
         ], message = "Server modules must not depend on browser components or repository scripts." },
     ] },
 ]
@@ -874,7 +879,7 @@ no-restricted-imports = [
 files = [
     "apps/auth/src/**/*.{ts,tsx}",
     "apps/dashboard/src/**/*.{ts,tsx}",
-    "apps/mira/src/**/*.{ts,tsx}",
+    "apps/mira/native/windows/device/**/*.{ts,tsx}",
 ]
 excludeFiles = [
     "apps/dashboard/src/browser/main.tsx",
@@ -884,8 +889,7 @@ excludeFiles = [
     "packages/ui/src/**/*.{ts,tsx}",
     "**/*.test.{ts,tsx}",
     "tests/**/*.ts",
-    "apps/*/src/server/config/environment.ts",
-    "apps/mira/src/server/config/sandboxEnvironment.ts",
+    "apps/mira/native/windows/device/environment.ts",
 ]
 
 [lint.overrides.rules]

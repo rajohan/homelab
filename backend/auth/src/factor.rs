@@ -1,0 +1,217 @@
+use crate::{
+    crypto,
+    http::Failure,
+    sessions::{self, Principal},
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row};
+use totp_rs::{Algorithm, Secret, TOTP};
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize)]
+struct Factor {
+    secret: String,
+}
+#[derive(Serialize, Deserialize)]
+struct Enrollment {
+    label: String,
+    secret: String,
+}
+
+fn totp(secret: &str, user: &str) -> Result<TOTP, Failure> {
+    let bytes = Secret::Encoded(secret.to_owned())
+        .to_bytes()
+        .map_err(|_| Failure::unavailable())?;
+    TOTP::new(
+        Algorithm::SHA1,
+        6,
+        0,
+        30,
+        bytes,
+        Some("Homelab".into()),
+        user.to_owned(),
+    )
+    .map_err(|_| Failure::unavailable())
+}
+
+fn counter(secret: &str, user: &str, code: &str) -> Result<Option<i64>, Failure> {
+    let clock = Utc::now().timestamp().div_euclid(30);
+    let otp = totp(secret, user)?;
+    Ok([clock, clock - 1, clock + 1]
+        .into_iter()
+        .find(|step| otp.check(code, (*step * 30) as u64)))
+}
+
+pub async fn codes(db: &mut PgConnection, user: Uuid) -> Result<Vec<String>, Failure> {
+    sqlx::query("DELETE FROM auth_recovery_codes WHERE user_id=$1")
+        .bind(user)
+        .execute(&mut *db)
+        .await?;
+    let mut codes = Vec::with_capacity(10);
+    for _ in 0..10 {
+        let code = crypto::token()?[..20].to_owned();
+        sqlx::query("INSERT INTO auth_recovery_codes(user_id,digest) VALUES($1,$2)")
+            .bind(user)
+            .bind(crypto::digest(&code))
+            .execute(&mut *db)
+            .await?;
+        codes.push(code);
+    }
+    Ok(codes)
+}
+
+pub async fn proof(
+    db: &mut PgConnection,
+    p: &Principal,
+    key: &[u8; 32],
+    code: &str,
+    recovery: bool,
+) -> Result<(), Failure> {
+    if recovery {
+        let count =
+            sqlx::query("DELETE FROM auth_recovery_codes WHERE user_id=$1 AND digest=$2")
+                .bind(p.user)
+                .bind(crypto::digest(code))
+                .execute(&mut *db)
+                .await?
+                .rows_affected();
+        if count != 1 {
+            return Err(Failure::proof());
+        }
+    } else {
+        let factors=sqlx::query("SELECT id,counter,encrypted_data FROM auth_factors WHERE user_id=$1 AND kind='totp' ORDER BY created_at").bind(p.user).fetch_all(&mut *db).await?;
+        let mut verified = false;
+        for factor in factors {
+            let id: Uuid = factor.try_get("id")?;
+            let data: Factor = crypto::open(
+                key,
+                &format!("factor:{id}"),
+                factor.try_get("encrypted_data")?,
+            )?;
+            let last: i64 = factor.try_get("counter")?;
+            if let Some(step) =
+                counter(&data.secret, &p.username, code)?.filter(|step| *step > last)
+            {
+                sqlx::query(
+                    "UPDATE auth_factors SET counter=$2,last_used_at=now() WHERE id=$1",
+                )
+                .bind(id)
+                .bind(step)
+                .execute(&mut *db)
+                .await?;
+                verified = true;
+                break;
+            }
+        }
+        if !verified {
+            return Err(Failure::proof());
+        }
+    }
+    sessions::complete_mfa(db, p).await?;
+    sessions::audit(
+        db,
+        p.user,
+        if recovery {
+            "recovery_code_used"
+        } else {
+            "totp_verified"
+        },
+    )
+    .await
+}
+
+pub async fn ensure_room(db: &mut PgConnection, user: Uuid) -> Result<(), Failure> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM auth_factors WHERE user_id=$1")
+            .bind(user)
+            .fetch_one(db)
+            .await?;
+    if count >= 8 {
+        return Err(Failure(
+            409,
+            "FACTOR_LIMIT",
+            "Remove an unused security method first.",
+        ));
+    }
+    Ok(())
+}
+
+pub async fn begin_totp(
+    db: &mut PgConnection,
+    p: &Principal,
+    key: &[u8; 32],
+    label: String,
+) -> Result<Value, Failure> {
+    ensure_room(db, p.user).await?;
+    let secret = Secret::Raw(crypto::random::<20>()?.to_vec())
+        .to_encoded()
+        .to_string();
+    let token = crate::challenges::issue(
+        db,
+        key,
+        p.user,
+        Some(p.session),
+        "totp-enrollment",
+        300,
+        &Enrollment {
+            label,
+            secret: secret.clone(),
+        },
+    )
+    .await?;
+    Ok(json!({"token":token,"secret":secret,"uri":totp(&secret,&p.username)?.get_url()}))
+}
+
+pub async fn finish_totp(
+    db: &mut PgConnection,
+    p: &Principal,
+    key: &[u8; 32],
+    token: &str,
+    code: &str,
+) -> Result<Value, Failure> {
+    ensure_room(db, p.user).await?;
+    let enrollment: Enrollment = crate::challenges::take(
+        db,
+        key,
+        p.user,
+        Some(p.session),
+        "totp-enrollment",
+        token,
+    )
+    .await?;
+    let step = counter(&enrollment.secret, &p.username, code)?.ok_or(Failure::proof())?;
+    let id = Uuid::now_v7();
+    let record = crypto::seal(
+        key,
+        &format!("factor:{id}"),
+        &Factor {
+            secret: enrollment.secret,
+        },
+    )?;
+    sqlx::query("INSERT INTO auth_factors(id,user_id,kind,label,encrypted_data,counter,created_at,last_used_at) VALUES($1,$2,'totp',$3,$4,$5,now(),now())").bind(id).bind(p.user).bind(enrollment.label).bind(record).bind(step).execute(&mut *db).await?;
+    sessions::audit(db, p.user, "totp_enrolled").await?;
+    after_enroll(db, p).await
+}
+
+pub async fn after_enroll(
+    db: &mut PgConnection,
+    p: &Principal,
+) -> Result<Value, Failure> {
+    sessions::complete_mfa(db, p).await?;
+    let recovery = if p.methods.is_empty() {
+        let others: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions WHERE user_id=$1 AND id<>$2",
+        )
+        .bind(p.user)
+        .bind(p.session)
+        .fetch_all(&mut *db)
+        .await?;
+        sessions::revoke(db, &others).await?;
+        codes(db, p.user).await?
+    } else {
+        Vec::new()
+    };
+    Ok(json!({"recoveryCodes":recovery}))
+}

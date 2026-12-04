@@ -1,0 +1,214 @@
+use super::*;
+use regex::Regex;
+use serde::Serialize;
+use sqlx::{Postgres, Transaction};
+use std::sync::LazyLock;
+
+pub(super) type Tx<'a> = Transaction<'a, Postgres>;
+
+pub(super) fn fingerprint(value: &impl Serialize) -> Result<String, Error> {
+    use sha2::{Digest, Sha256};
+    Ok(Sha256::digest(serde_json::to_vec(value)?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
+}
+
+pub(super) fn requested_daytona(text: &str) -> bool {
+    static REQUEST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+        r"(?i)^(?:/daytona(?:\s|$)|(?:(?:kan du bruke|bruk) daytona(?: (?:for|til) denne (?:jobben|oppgaven))?",
+        r"|(?:(?:please|can you) )?use daytona(?: for this (?:job|task))?",
+        r"|(?:kan du kjøre|kjør) (?:denne jobben|denne oppgaven|dette|sjekken|testen|testene) (?:i|på) daytona",
+        r"|(?:(?:please|can you) )?run (?:this|this job|this task|the check|the tests?) (?:in|on) daytona)[.!?]?$)"
+    )).expect("fixed command grammar")
+    });
+    REQUEST.is_match(text.trim())
+}
+
+pub(super) async fn queue_space(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    manual: bool,
+) -> Result<bool, Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:queue-capacity',0))",
+    )
+    .execute(&mut **tx)
+    .await?;
+    let (total,owned)=sqlx::query_as::<_,(i64,i64)>("SELECT count(*),count(*) FILTER(WHERE owner=$1) FROM mira_runs WHERE state IN ('queued','running')")
+        .bind(owner).fetch_one(&mut **tx).await?;
+    Ok(if manual {
+        total < 128 && owned < 32
+    } else {
+        total < 120 && owned < 28
+    })
+}
+
+pub(super) async fn require_files(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    ids: &[Uuid],
+) -> Result<(), Error> {
+    for id in ids {
+        let owns=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_attachments WHERE owner=$1 AND id=$2 AND deleted_at IS NULL AND ready_at IS NOT NULL FOR SHARE")
+            .bind(owner).bind(id).fetch_optional(&mut **tx).await?;
+        if owns.is_none() {
+            return Err(Error::missing("An attachment is no longer available."));
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn uncertain(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    task: Uuid,
+) -> Result<Vec<Uuid>, Error> {
+    Ok(sqlx::query_scalar("SELECT r.id FROM mira_runs r WHERE r.task_id=$1 AND r.owner=$2
+        AND NOT EXISTS(SELECT 1 FROM mira_task_run_reviews ack WHERE ack.run_id=r.id AND ack.owner=r.owner AND ack.task_id=r.task_id)
+        AND NOT EXISTS(SELECT 1 FROM mira_runs reviewed WHERE reviewed.reviewed_run_id=r.id AND reviewed.owner=r.owner AND reviewed.task_id=r.task_id)
+        AND (r.state='needs_attention' OR EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id AND t.state='unknown')) ORDER BY r.id DESC LIMIT 2")
+        .bind(task).bind(owner).fetch_all(&mut **tx).await?)
+}
+
+pub(super) enum LinkedTask {
+    Ready(Option<Uuid>),
+    Obsolete(Error),
+}
+pub(super) async fn linked_task(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    chat: Uuid,
+) -> Result<LinkedTask, Error> {
+    let tasks=sqlx::query_as::<_,(Uuid,String,String,bool)>("WITH linked AS (
+        (SELECT id FROM mira_tasks WHERE owner=$1 AND conversation_id=$2 AND deleted_at IS NULL ORDER BY id LIMIT 2) UNION
+        (SELECT DISTINCT task_id FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND task_id IS NOT NULL ORDER BY task_id LIMIT 2))
+        SELECT t.id,t.assignee,t.status,t.deleted_at IS NOT NULL FROM linked l JOIN mira_tasks t ON t.id=l.id AND t.owner=$1 ORDER BY t.id LIMIT 2 FOR SHARE OF t")
+        .bind(owner).bind(chat).fetch_all(&mut **tx).await?;
+    if tasks.len() > 1 {
+        return Ok(LinkedTask::Obsolete(Error::conflict(
+            "This conversation is linked to multiple tasks.",
+        )));
+    }
+    let Some((id, assignee, status, deleted)) = tasks.first() else {
+        return Ok(LinkedTask::Ready(None));
+    };
+    if *deleted {
+        return Ok(LinkedTask::Obsolete(Error::precondition(
+            "The linked task was deleted.",
+        )));
+    }
+    if !sqlx::query_scalar::<_, bool>(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))",
+    )
+    .bind(format!("mira:task:{owner}:{id}"))
+    .fetch_one(&mut **tx)
+    .await?
+    {
+        return Err(Error::conflict("Task admission is busy. Retry shortly."));
+    }
+    if assignee != "mira" || matches!(status.as_str(), "done" | "blocked") {
+        return Ok(LinkedTask::Obsolete(Error::precondition(
+            "Assign the linked unfinished task to Mira before continuing.",
+        )));
+    }
+    if !uncertain(tx, owner, *id).await?.is_empty() {
+        return Err(Error::precondition(
+            "Review the uncertain task run before continuing.",
+        ));
+    }
+    Ok(LinkedTask::Ready(Some(*id)))
+}
+
+pub(super) struct Turn<'a> {
+    pub chat: Uuid,
+    pub request: Uuid,
+    pub hash: &'a str,
+    pub text: &'a str,
+    pub files: &'a [Uuid],
+    pub device: Option<&'a str>,
+    pub manual: bool,
+    pub task: Option<Uuid>,
+    pub existing_message: Option<Uuid>,
+    pub daytona: bool,
+}
+
+/// Admit a turn inside its caller's transaction. Request- and task-specific locks precede the chat row.
+pub(super) async fn enqueue(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    actor: &str,
+    turn: Turn<'_>,
+) -> Result<Uuid, Error> {
+    enqueue_for(tx, owner, actor, turn, None).await
+}
+pub(super) async fn enqueue_for(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    actor: &str,
+    turn: Turn<'_>,
+    automation: Option<(Uuid, &str, i32)>,
+) -> Result<Uuid, Error> {
+    let request_key = format!("{owner}:{}", turn.request);
+    let mut settings=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
+        .bind(owner).bind(turn.chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
+    let task = if let Some(task) = turn.task {
+        let other=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.owner=$1 AND t.id<>$2 AND ((t.deleted_at IS NULL AND t.conversation_id=$3)
+            OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=$3 AND r.owner=$1 AND r.task_id=t.id)))")
+            .bind(owner).bind(task).bind(turn.chat).fetch_one(&mut **tx).await?;
+        if other {
+            return Err(Error::conflict(
+                "This conversation is linked to multiple tasks.",
+            ));
+        }
+        Some(task)
+    } else {
+        match linked_task(tx, owner, turn.chat).await? {
+            LinkedTask::Ready(task) => task,
+            LinkedTask::Obsolete(err) => return Err(err),
+        }
+    };
+    let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND (conversation_id=$2 OR task_id=$3) AND state IN ('queued','running'))")
+        .bind(owner).bind(turn.chat).bind(task).fetch_one(&mut **tx).await?;
+    if busy {
+        return Err(Error::conflict(
+            "Stop or finish the current run before starting another.",
+        ));
+    }
+    require_files(tx, owner, turn.files).await?;
+    if !queue_space(tx, owner, turn.manual).await? {
+        return Err(Error::precondition("Mira's queue is full."));
+    }
+
+    let id = Uuid::now_v7();
+    let user = turn.existing_message.unwrap_or_else(Uuid::now_v7);
+    let assistant = Uuid::now_v7();
+    if turn.existing_message.is_some() {
+        let changed=sqlx::query("UPDATE mira_messages SET state='completed' WHERE id=$1 AND conversation_id=$2 AND role='user' AND state='queued' AND content=$3 AND attachment_ids=$4")
+            .bind(user).bind(turn.chat).bind(turn.text).bind(json!(turn.files)).execute(&mut **tx).await?;
+        require_changed(changed.rows_affected())?;
+    } else {
+        sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids) VALUES($1,$2,'user',$3,'completed',$4)")
+            .bind(user).bind(turn.chat).bind(turn.text).bind(json!(turn.files)).execute(&mut **tx).await?;
+    }
+    sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state) VALUES($1,$2,'assistant','','queued')")
+        .bind(assistant).bind(turn.chat).execute(&mut **tx).await?;
+    settings["executionTarget"] = json!("main");
+    let budget = if let Some((_, _, budget)) = automation {
+        budget
+    } else if turn.manual && task.is_none() {
+        0
+    } else {
+        300
+    };
+    sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,task_id,state,priority,budget_seconds,manual,settings,source_computer,daytona_requested,automation_id,automation_kind)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15,$16)")
+        .bind(id).bind(owner).bind(request_key).bind(turn.hash).bind(turn.chat).bind(user).bind(assistant).bind(task)
+        .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.is_none() && turn.manual && turn.daytona).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
+        .execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
+        .bind(owner).bind(turn.chat).execute(&mut **tx).await?;
+    crate::event_as(tx, owner, actor, "run.queued", &id.to_string()).await?;
+    Ok(id)
+}

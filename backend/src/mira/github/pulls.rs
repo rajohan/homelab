@@ -1,0 +1,218 @@
+use super::*;
+use std::collections::HashSet;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Page {
+    #[serde(default = "one")]
+    #[schemars(range(min = 1, max = 40))]
+    page: u32,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Pull {
+    #[schemars(range(min = 1, max = 9007199254740991_u64))]
+    number: u64,
+    #[serde(default = "one")]
+    #[schemars(range(min = 1, max = 10))]
+    page: u32,
+}
+fn one() -> u32 {
+    1
+}
+
+#[derive(Deserialize, PartialEq)]
+struct Repository {
+    id: u64,
+    full_name: String,
+}
+#[derive(Deserialize, PartialEq)]
+struct Branch {
+    #[serde(rename = "ref")]
+    name: String,
+    sha: String,
+    repo: Option<Repository>,
+}
+#[derive(Deserialize, PartialEq)]
+struct Author {
+    id: u64,
+    login: String,
+}
+#[derive(Deserialize, PartialEq)]
+pub(super) struct PullRecord {
+    number: u64,
+    html_url: String,
+    title: String,
+    body: Option<String>,
+    state: String,
+    draft: bool,
+    user: Option<Author>,
+    head: Branch,
+    base: Branch,
+    updated_at: chrono::DateTime<chrono::FixedOffset>,
+}
+#[derive(Deserialize, PartialEq)]
+struct Detailed {
+    #[serde(flatten)]
+    pull: PullRecord,
+    changed_files: usize,
+}
+impl PullRecord {
+    pub(super) fn owned(&self, branch: &str) -> Result<Value, Error> {
+        let summary = self.summary()?;
+        if self.base.name != "main"
+            || self.head.name != branch
+            || self.head.repo != self.base.repo
+            || self
+                .user
+                .as_ref()
+                .is_none_or(|u| u.id != ACCOUNT_ID || u.login != "mira-2026")
+        {
+            return Err(invalid());
+        }
+        Ok(
+            json!({"number":self.number,"url":summary["url"],"state":self.state,"draft":self.draft,"commit":self.head.sha,"base":self.base.sha}),
+        )
+    }
+    pub(super) fn created(
+        &self,
+        branch: &str,
+        head: &str,
+        base: &str,
+        title: &str,
+        body: &str,
+        draft: bool,
+    ) -> Result<i32, Error> {
+        self.owned(branch)?;
+        if self.head.sha != head
+            || self.base.sha != base
+            || self.title != title
+            || self.body.as_deref() != Some(body)
+            || self.state != "open"
+            || self.draft != draft
+        {
+            return Err(invalid());
+        }
+        self.number.try_into().map_err(|_| invalid())
+    }
+    fn summary(&self) -> Result<Value, Error> {
+        if self
+            .base
+            .repo
+            .as_ref()
+            .is_none_or(|r| r.id != REPO_ID || r.full_name != REPOSITORY)
+            || !(1..=9_007_199_254_740_991).contains(&self.number)
+            || self.html_url
+                != format!("https://github.com/{REPOSITORY}/pull/{}", self.number)
+            || !matches!(self.state.as_str(), "open" | "closed")
+            || self.title.encode_utf16().count() > 256
+            || self
+                .body
+                .as_ref()
+                .is_some_and(|s| s.encode_utf16().count() > 65_536)
+            || [&self.head, &self.base]
+                .iter()
+                .any(|b| !commit_id(&b.sha) || b.name.encode_utf16().count() > 240)
+        {
+            return Err(invalid());
+        }
+        Ok(
+            json!({"number":self.number,"url":self.html_url,"title":self.title,"state":self.state,"draft":self.draft,
+            "author":self.user.as_ref().map(|u|&u.login),"head":{"commit":self.head.sha,"branch":self.head.name,"repository":self.head.repo.as_ref().map(|r|&r.full_name)},
+            "base":{"commit":self.base.sha,"branch":self.base.name},"updatedAt":self.updated_at}),
+        )
+    }
+}
+#[derive(Deserialize)]
+struct File {
+    filename: String,
+    previous_filename: Option<String>,
+    status: String,
+}
+
+impl Reader<'_> {
+    pub(super) async fn work(&self, q: Page) -> Result<Value, Error> {
+        let page = q.page;
+        if !(1..=40).contains(&page) {
+            return Err(Error::bad("Choose a pull request page from 1 to 40."));
+        }
+        let commit = self.main_revision().await?;
+        let pulls:Vec<PullRecord>=self.repository(&format!("/pulls?state=open&sort=created&direction=desc&per_page=25&page={page}"),4<<20).await?;
+        let mut ids = HashSet::new();
+        if pulls.len() > 25
+            || pulls
+                .iter()
+                .any(|p| p.state != "open" || !ids.insert(p.number))
+        {
+            return Err(invalid());
+        }
+        let rows = pulls
+            .iter()
+            .map(PullRecord::summary)
+            .collect::<Result<Vec<_>, _>>()?;
+        self.require_main(&commit).await?;
+        Ok(
+            json!({"repository":REPOSITORY,"commit":commit,"page":page,"rows":rows,"nextPage":(rows.len()==25 && page<40).then_some(page+1),
+            "truncated":rows.len()==25 && page==40,"complete":page==1 && rows.len()<25,"consistency":"best_effort"}),
+        )
+    }
+    pub(super) async fn pull(&self, q: Pull) -> Result<Value, Error> {
+        let page = q.page;
+        if !(1..=9_007_199_254_740_991).contains(&q.number) || !(1..=10).contains(&page) {
+            return Err(Error::bad(
+                "Choose a valid pull request number and a page from 1 to 10.",
+            ));
+        }
+        let route = format!("/pulls/{}", q.number);
+        let before: Detailed = self.repository(&route, 4 << 20).await?;
+        if before.pull.number != q.number {
+            return Err(invalid());
+        }
+        let mut data = before.pull.summary()?;
+        let files: Vec<File> = self
+            .repository(&format!("{route}/files?per_page=30&page={page}"), 4 << 20)
+            .await?;
+        let expected = before
+            .changed_files
+            .saturating_sub((page as usize - 1) * 30)
+            .min(30);
+        let mut names = HashSet::new();
+        if files.len() > expected
+            || files.iter().any(|f| {
+                !names.insert(&f.filename)
+                    || f.filename.len() > 4096
+                    || f.previous_filename.as_ref().is_some_and(|n| n.len() > 4096)
+                    || !matches!(
+                        f.status.as_str(),
+                        "added"
+                            | "removed"
+                            | "modified"
+                            | "renamed"
+                            | "copied"
+                            | "changed"
+                            | "unchanged"
+                    )
+            })
+        {
+            return Err(invalid());
+        }
+        let after: Detailed = self.repository(&route, 4 << 20).await?;
+        if before != after {
+            return Err(Error::conflict("The pull request changed. Read it again."));
+        }
+        let body = before.pull.body.as_deref().unwrap_or("");
+        let excerpt =
+            crate::mira::text_page::Page::read(body, 0, 8000).ok_or_else(invalid)?;
+        data["body"] = json!(excerpt.text);
+        data["bodyTruncated"] = json!(excerpt.next.is_some());
+        data["totalFiles"] = json!(before.changed_files);
+        data["page"] = json!(page);
+        data["nextPage"] = json!(
+            (page as usize * 30 < before.changed_files && files.len() == 30 && page < 10)
+                .then_some(page + 1)
+        );
+        data["truncated"] = json!(before.changed_files > 300 || files.len() < expected);
+        data["files"]=json!(files.into_iter().map(|f|json!({"path":f.filename,"previousPath":f.previous_filename,"status":f.status})).collect::<Vec<_>>());
+        Ok(data)
+    }
+}

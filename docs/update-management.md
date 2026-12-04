@@ -45,8 +45,15 @@ DNS name on its certificate. The health check connects to loopback inside the
 guest and verifies the certificate for that name using the guest's trust store.
 
 Core can request its own restart after an integration or configuration change.
-Install `deploy/home-assistant/core-restart.yaml` as a Home Assistant package and
-`write_core_restart.py` in `/config/homelab/`. The package samples Core's built-in
+Use `homelab-core-restart` from the [Linux release archive](rust-backend.md#qualification-before-cutover) for the Core VM's architecture. To build the observer from the checked-out release for the x86-64 VM:
+
+```sh
+docker buildx build --platform linux/amd64 --target native-ha-observer --file deploy/Dockerfile --output type=local,dest=dist/ha .
+```
+
+Install the extracted or built observer as `/config/homelab/homelab-core-restart` with mode
+0755 before enabling or reloading the `deploy/home-assistant/core-restart.yaml` package.
+The same target supports `linux/arm64` for an ARM64 Core installation. The package samples Core's built-in
 restart condition at startup, when a restart is requested and once per minute.
 It replaces one local receipt in the Core container's `/run` directory.
 The worker checks freshness and container identity. An unavailable measurement

@@ -4,11 +4,11 @@ import {
 } from "@homelab/contracts/miraBrowser";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
 import { useEffect, useRef, useState } from "react";
 import type * as v from "valibot";
 
 import { api, requiresStepUp } from "../../api/client";
+import { DashboardError } from "../../api/mcp";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 
 /**
@@ -63,7 +63,7 @@ export function useBrowserCommand() {
                         return;
                     setError(
                         new Error(
-                            error instanceof TRPCClientError &&
+                            error instanceof DashboardError &&
                                 error.message === browserAddressRejected
                                 ? browserAddressRejected
                                 : "The command could not be confirmed. Refresh the browser status before continuing; do not repeat the input."

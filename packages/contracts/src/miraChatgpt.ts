@@ -21,3 +21,13 @@ export function chatgptStatusMessage(state: MiraChatgptStatus["state"]): string 
     };
     return messages[state];
 }
+
+export interface ChatgptLogin {
+    requestId: string;
+    owner: string;
+    state: "requested" | "starting" | "waiting" | "completed" | "failed" | "cancelled";
+    verificationUrl: string | null;
+    userCode: string | null;
+    message: string | null;
+    expiresAt: string;
+}

@@ -1,0 +1,9 @@
+{
+    "version": 2,
+    "scope": "repository",
+    "maximumFiles": 10,
+    "maximumFileBytes": 65536,
+    "maximumPlanBytes": 262144,
+    "attemptsPerDay": 2,
+    "minutesPerCheck": 10
+}

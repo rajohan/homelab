@@ -1,0 +1,348 @@
+use super::notifications;
+use crate::Error;
+use serde_json::{Value, json};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use uuid::Uuid;
+
+pub(in crate::mira) struct Claim {
+    pub id: Uuid,
+    pub token: Uuid,
+    pub owner: String,
+    pub chat: Uuid,
+    pub task: Option<Uuid>,
+    pub assistant: Uuid,
+    pub prompt: String,
+    pub files: Vec<Uuid>,
+    pub images: bool,
+    pub model: String,
+    pub settings: Value,
+    pub title: String,
+    pub kind: String,
+    pub budget: u64,
+}
+pub(in crate::mira) enum Outcome {
+    Completed,
+    Stopped,
+    Unknown,
+    Failed,
+}
+
+async fn settle_receipts(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<bool, Error> {
+    sqlx::query("UPDATE mira_tool_receipts SET state=CASE WHEN read_only THEN 'failed' ELSE 'unknown' END,
+      message=CASE WHEN read_only THEN 'The read did not complete.' ELSE 'The tool receipt was not completed. Review before continuing.' END,finished_at=clock_timestamp() WHERE run_id=$1 AND state='running'").bind(id).execute(&mut **tx).await?;
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts WHERE run_id=$1 AND state='unknown')").bind(id).fetch_one(&mut **tx).await?)
+}
+pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    let expired=sqlx::query("WITH expired AS (SELECT id FROM mira_runs WHERE state='running' AND lease_expires_at<=clock_timestamp() ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
+        UPDATE mira_runs r SET state='needs_attention',lease_expires_at=NULL,finished_at=clock_timestamp(),message='The executor disconnected. Review this run before continuing; actions were not replayed.' FROM expired WHERE r.id=expired.id RETURNING r.id,r.owner,r.assistant_message_id,r.conversation_id").fetch_all(&mut *tx).await?;
+    for r in expired {
+        let id: Uuid = r.get("id");
+        let owner: String = r.get("owner");
+        settle_receipts(&mut tx, id).await?;
+        sqlx::query("UPDATE mira_messages SET state='failed' WHERE id=$1")
+            .bind(r.get::<Uuid, _>("assistant_message_id"))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE mira_conversations SET provider_context_ready=false WHERE id=$1 AND owner=$2")
+            .bind(r.get::<Uuid,_>("conversation_id")).bind(&owner).execute(&mut *tx).await?;
+        notifications::notify(&mut tx, id).await?;
+        crate::event_as(
+            &mut tx,
+            &owner,
+            "mira:executor",
+            "run.needs_attention",
+            &id.to_string(),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Select only the modality that this dispatcher can execute. Freeze settings and fence writes
+/// inside the same transaction. In particular, a disabled automation does not acquire a lease.
+pub(super) async fn claim(
+    pool: &PgPool,
+    worker: Uuid,
+    lane: &str,
+) -> Result<Option<Claim>, Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))")
+        .execute(&mut *tx)
+        .await?;
+    let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,
+      EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) AND coalesce(v->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image') AS images,
+      COALESCE(r.settings->>'model',s.model) AS model,r.settings FROM mira_runs r
+      LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
+      LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
+      JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=r.conversation_id AND m.role='user'
+      JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.archived_at IS NULL AND c.deleted_at IS NULL
+      JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND s.heartbeat_at>now()-interval '30 seconds'
+      WHERE r.state='queued' AND NOT r.cancel_requested
+      AND (a.kind IN ('brief','summary') OR (a.kind='custom' AND r.task_id IS NOT NULL AND NOT r.manual AND a.schedule->>'event'='task_changed')
+        OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
+      AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<4
+      AND ($2='general' OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
+      AND NOT EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')
+      AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model))
+      AND ((r.manual AND NOT r.task_resumed) OR ((a.id IS NULL OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='automation:'||a.id::text AND x.enabled))
+      AND NOT EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='autonomy' AND NOT x.enabled)))
+      AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='integration:agentmail' AND x.enabled))
+      ORDER BY r.priority DESC,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED")
+      .bind(worker).bind(lane).fetch_optional(&mut *tx).await?;
+    let Some(r) = r else { return Ok(None) };
+    let owner: String = r.get("owner");
+    if !sqlx::query_scalar::<_, bool>(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))",
+    )
+    .bind(&owner)
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        return Ok(None);
+    }
+    // A concurrent pause, edit or access revocation may have committed before the controls lock.
+    let id: Uuid = r.get("id");
+    let task: Option<Uuid> = r.get("task_id");
+    let kind: String = r.get("kind");
+    let mut interrupted = None;
+    if kind == "reminder" {
+        let fresh = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM mira_calendar_events WHERE mira_reminder_run_id=$1 AND owner=$2 AND mira_reminder_until>clock_timestamp() FOR SHARE"
+        ).bind(id).bind(&owner).fetch_optional(&mut *tx).await?;
+        if fresh.is_none() {
+            interrupted = Some("The calendar reminder expired before execution.");
+        }
+    }
+    if let Some(task) = task {
+        if !sqlx::query_scalar::<_, bool>(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))",
+        )
+        .bind(format!("mira:task:{owner}:{task}"))
+        .fetch_one(&mut *tx)
+        .await?
+        {
+            return Ok(None);
+        }
+        if r.get::<bool, _>("manual") {
+            if !super::task::start(&mut tx, &owner, task, id).await? {
+                interrupted = Some("Task work was paused or stopped before execution.");
+            }
+        } else if !super::task::trigger_current(&mut tx, &owner, task, id).await? {
+            interrupted = Some("The task trigger changed or expired before execution.");
+        }
+    }
+    if let Some(message) = interrupted {
+        sqlx::query("UPDATE mira_runs SET state='interrupted',cancel_requested=$3,message=$2,finished_at=clock_timestamp() WHERE id=$1")
+            .bind(id).bind(message).bind(r.get::<bool,_>("manual")).execute(&mut *tx).await?;
+        sqlx::query("UPDATE mira_messages SET state='interrupted' WHERE id=$1")
+            .bind(r.get::<Uuid, _>("assistant_message_id"))
+            .execute(&mut *tx)
+            .await?;
+        crate::event_as(
+            &mut tx,
+            &owner,
+            "mira:executor",
+            "run.interrupted",
+            &id.to_string(),
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(None);
+    }
+    if !dispatch_allowed(&mut tx, id).await? {
+        return Ok(None);
+    }
+    let token = Uuid::now_v7();
+    let model: String = r.get("model");
+    let evidence = if matches!(kind.as_str(), "reminder" | "chat" | "task") {
+        None
+    } else {
+        Some(notifications::fingerprint(&mut tx, &owner, id).await?)
+    };
+    let settings: Value = r.get("settings");
+    let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"],"executionTarget":"main"});
+    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=clock_timestamp(),observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
+      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
+    let assistant: Uuid = r.get("assistant_message_id");
+    sqlx::query("UPDATE mira_messages SET state='streaming' WHERE id=$1")
+        .bind(assistant)
+        .execute(&mut *tx)
+        .await?;
+    crate::event_as(
+        &mut tx,
+        &owner,
+        &format!("mira:{id}"),
+        "run.started",
+        &id.to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(Claim {
+        id,
+        token,
+        owner,
+        model,
+        assistant,
+        chat: r.get("conversation_id"),
+        task,
+        title: r.get("title"),
+        kind,
+        prompt: r.get("content"),
+        files: serde_json::from_value(r.get("attachment_ids"))?,
+        images: r.get("images"),
+        settings,
+        budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
+    }))
+}
+pub(in crate::mira) async fn dispatch_allowed(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar(include_str!("dispatch_allowed.sql"))
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+impl Claim {
+    pub(in crate::mira) async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
+        Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")
+            .bind(self.id).bind(self.token).fetch_optional(pool).await?.unwrap_or(false))
+    }
+    pub(in crate::mira) async fn started(
+        &self,
+        pool: &PgPool,
+        turn: &str,
+    ) -> Result<(), Error> {
+        let changed=sqlx::query("UPDATE mira_runs SET provider_turn=$3 WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
+            .bind(self.id).bind(self.token).bind(turn).execute(pool).await?;
+        if changed.rows_affected() == 0 {
+            return Err(Error::conflict("This run lost its lease."));
+        }
+        Ok(())
+    }
+    pub(in crate::mira) async fn checkpoint(
+        &self,
+        pool: &PgPool,
+        text: &str,
+        parts: &Value,
+    ) -> Result<(), Error> {
+        let changed=sqlx::query("UPDATE mira_messages SET content=$3,parts=$4 WHERE id=$5 AND EXISTS(SELECT 1 FROM mira_runs WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp())")
+            .bind(self.id).bind(self.token).bind(text).bind(parts).bind(self.assistant).execute(pool).await?;
+        if changed.rows_affected() == 0 {
+            return Err(Error::conflict("This run lost its lease."));
+        }
+        Ok(())
+    }
+    pub(super) async fn finish(
+        &self,
+        pool: &PgPool,
+        outcome: Outcome,
+        reply: &str,
+        parts: &Value,
+        published: &str,
+    ) -> Result<(), Error> {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))",
+        )
+        .bind(&self.owner)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 FOR UPDATE",
+        )
+        .bind(self.chat)
+        .bind(&self.owner)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(task) = self.task {
+            sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 FOR SHARE")
+                .bind(task)
+                .bind(&self.owner)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let owned=sqlx::query_scalar::<_,bool>("SELECT cancel_requested FROM mira_runs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() FOR UPDATE")
+            .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
+        let Some(cancelled) = owned else {
+            return Ok(());
+        };
+        let uncertain = settle_receipts(&mut tx, self.id).await?;
+        let (state, message) = if uncertain {
+            (
+                "needs_attention",
+                Some("An action outcome needs review before continuing."),
+            )
+        } else if cancelled || !dispatch_allowed(&mut tx, self.id).await? {
+            ("interrupted", None)
+        } else {
+            match outcome {
+                Outcome::Completed if !published.trim().is_empty() => ("completed", None),
+                Outcome::Completed => {
+                    ("failed", Some("Mira returned an empty response."))
+                }
+                Outcome::Failed => {
+                    ("failed", Some("Mira could not complete the request."))
+                }
+                Outcome::Stopped | Outcome::Unknown => (
+                    "needs_attention",
+                    Some(
+                        "The reply could not be verified. Review this run before continuing; actions were not replayed.",
+                    ),
+                ),
+            }
+        };
+        if state == "completed" && matches!(self.kind.as_str(), "brief" | "summary")
+            && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_reports WHERE run_id=$1 AND owner=$2 AND deleted_at IS NULL)")
+                .bind(self.id).bind(&self.owner).fetch_one(&mut *tx).await? {
+            let id = Uuid::now_v7();
+            sqlx::query("INSERT INTO mira_reports(id,owner,title,kind,markdown,run_id) VALUES($1,$2,$3,$4,$5,$6)")
+             .bind(id).bind(&self.owner).bind(&self.title).bind(&self.kind).bind(published).bind(self.id).execute(&mut *tx).await?;
+            crate::event_as(
+                &mut tx,
+                &self.owner,
+                &format!("mira:{}", self.id),
+                "report.created",
+                &id.to_string(),
+            )
+            .await?;
+        }
+        sqlx::query("UPDATE mira_runs SET state=$3,message=$4,finished_at=clock_timestamp(),lease_expires_at=NULL WHERE id=$1 AND lease_token=$2").bind(self.id).bind(self.token).bind(state).bind(message).execute(&mut *tx).await?;
+        sqlx::query("UPDATE mira_messages SET state=$2,content=$3,parts=$4 WHERE id=$1")
+            .bind(self.assistant)
+            .bind(if state == "needs_attention" {
+                "failed"
+            } else {
+                state
+            })
+            .bind(reply)
+            .bind(parts)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE mira_conversations SET updated_at=clock_timestamp(),provider_context_ready=(provider_thread IS NOT NULL AND $2) WHERE id=$1 AND owner=$3",
+        )
+        .bind(self.chat)
+        .bind(state=="completed")
+        .bind(&self.owner)
+        .execute(&mut *tx)
+        .await?;
+        notifications::notify(&mut tx, self.id).await?;
+        crate::event_as(
+            &mut tx,
+            &self.owner,
+            &format!("mira:{}", self.id),
+            &format!("run.{state}"),
+            &self.id.to_string(),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

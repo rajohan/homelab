@@ -88,7 +88,7 @@ For initial host setup, the native executable with the same explicit `CODEX_HOME
 also supports `login --device-auth`. For the optional runtime qualification, run:
 
 ```sh
-bun --no-env-file apps/mira/src/server/cli/qualify.ts /absolute/path/to/pilot.json
+homelab-backend codex qualify /absolute/path/to/pilot.json
 ```
 
 This makes real synthetic model calls using that login's allowance. CI never invokes
@@ -207,16 +207,12 @@ items; JSON-looking text is never promoted into an image. The runtime converts
 validated images to app-server `inputImage` items using data URLs only. It never
 fetches a URL or reads a caller-supplied filesystem path.
 
-Limits apply before sending: eight items, two images, two MiB total decoded image
-bytes, 256 KiB total UTF-8 text, dimensions up to 8192 per side and 16,777,216
-pixels per image, and three MiB for serialized content. Image-size 2.1.0 checks
-format and dimensions from headers without decoding pixels. This is a metadata
+Each observation carries one image of up to two MiB, dimensions up to 8192 per side and at most 16,777,216 pixels. The Rust adapter bounds metadata to 256 KiB and the serialized result to three MiB. The `imagesize` crate checks the format and dimensions from image headers. This is a metadata
 and resource boundary, not a guarantee that every compressed image can decode.
 Invalid output produces a fixed failure response without returning input bytes.
 Cancellation is checked after the host tool completes, before images are emitted.
 The pinned runtime uses explicitly enabled code mode and code-mode interruption
-so its image helper can display returned images. Code-mode tool search stays off;
-the model receives only the registered product tools. These settings are checked
+so its image helper can display returned images. Code-mode tool search discovers the tools registered for that run. These settings are checked
 against the effective runtime configuration before a thread can start.
 Existing run ownership, tool registration and cancellation rules still apply.
 An interrupted turn retires the native process and its code host. Resume the
@@ -226,7 +222,7 @@ product runs; the runtime qualification exercises this same recovery path.
 Run the real vision qualification separately from ordinary CI:
 
 ```sh
-bun --no-env-file apps/mira/src/server/cli/qualifyVisual.ts /absolute/path/to/pilot.json
+homelab-backend codex qualify-visual /absolute/path/to/pilot.json
 ```
 
 It uses Mira's isolated ChatGPT login and the model catalog, so it consumes plan
@@ -235,9 +231,7 @@ are absent from the prompts and text tool output. The model must call the normal
 tool router, display the returned data URL with the code-mode image helper, and
 read each exact answer from the image. Commentary may precede the answer, but
 the final line must contain the one correct six-digit code, with no conflicting
-codes elsewhere. Only fixed
-milestones and capability results are printed; the synthetic provider thread is
-deleted afterward. CI uses synthetic transport and qualification fixtures and
+codes elsewhere. The command prints the selected model and capability results. The visual probe uses an ephemeral thread. The text probe deletes its synthetic thread after the recovery check. CI uses synthetic transport and qualification fixtures and
 never needs provider credentials or inference.
 
 This qualifies the visual return channel only. Browser/desktop drivers, paired
@@ -256,7 +250,7 @@ Main bundles `codex` and its sibling `codex-code-mode-host` from the same root-p
 native package. Build it with:
 
 ```sh
-docker build -f deploy/Dockerfile --build-arg APP=homelab -t homelab-main:local .
+docker build -f deploy/Dockerfile --target native-backend -t homelab-main:local .
 ```
 
 The former packaged-executor test harness has been removed. A successful build
@@ -267,7 +261,7 @@ outcome and service readiness. Use the established deployment procedure for
 backup, migration and recovery; do not mount a live profile into a second executor.
 
 For a separately authorized protocol check with a dedicated profile, the supported
-manual commands remain `apps/mira/src/server/cli/qualify.ts` and `qualifyVisual.ts`,
+manual commands are `homelab-backend codex qualify CONFIG` and `homelab-backend codex qualify-visual CONFIG`,
 described above. They consume provider allowance and are never run by CI. They
 check the adapter protocol, not the full packaged service or Windows access.
 

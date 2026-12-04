@@ -1,0 +1,376 @@
+//! Inspect the selected top-level document. Element IDs are valid for one observation.
+use super::{
+    pipe::Browser,
+    tabs::{Tab, Tabs, invalid},
+    viewport,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io, thread,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+pub(super) fn bounded(s: &str, max: usize) -> &str {
+    let mut units = 0;
+    for (at, c) in s.char_indices() {
+        units += c.len_utf16();
+        if units > max {
+            return &s[..at];
+        }
+    }
+    s
+}
+#[derive(Clone, PartialEq)]
+pub(super) struct Document {
+    pub(super) id: String,
+    pub(super) loader: String,
+    pub(super) url: String,
+}
+pub(super) fn document(tabs: &mut Tabs, tab: &Tab) -> io::Result<Option<Document>> {
+    let f = tab.frame(&mut tabs.browser)?;
+    let url = f["url"].as_str().ok_or_else(invalid)?.to_owned()
+        + f["urlFragment"].as_str().unwrap_or("");
+    let Some(url) = homelab_browser::website(&url, &tabs.scope) else {
+        return Ok(None);
+    };
+    Ok(Some(Document {
+        id: f["id"].as_str().ok_or_else(invalid)?.to_owned(),
+        loader: f["loaderId"].as_str().ok_or_else(invalid)?.to_owned(),
+        url: url.into(),
+    }))
+}
+pub(super) struct Handle {
+    pub(super) node: u64,
+    pub(super) action: &'static str,
+    pub(super) link: bool,
+    pub(super) href: Option<String>,
+}
+pub(super) struct Observation {
+    pub(super) id: Uuid,
+    pub(super) tab: Uuid,
+    pub(super) document: Option<Document>,
+    pub(super) until: Instant,
+    pub(super) operator: bool,
+    pub(super) width: u16,
+    pub(super) height: u16,
+    pub(super) handles: HashMap<String, Handle>,
+    pub(super) gesture: Option<super::gestures::Binding>,
+}
+fn property<'a>(node: &'a Value, name: &str) -> Option<&'a Value> {
+    node["properties"]
+        .as_array()?
+        .iter()
+        .find(|p| p["name"] == name)
+        .and_then(|p| p["value"].get("value"))
+}
+fn read_field(
+    browser: &mut Browser,
+    tab: &Tab,
+    node: &Value,
+    id: u64,
+) -> io::Result<(&'static str, bool)> {
+    let entry = tab.call(
+        browser,
+        "DOM.describeNode",
+        json!({"backendNodeId":id,"depth":0}),
+    )?;
+    let input = &entry["node"];
+    let mut secret = false;
+    if input["localName"] == "input" {
+        let kind = input["attributes"]
+            .as_array()
+            .and_then(|a| {
+                a.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .find(|p| p[0] == "type")
+                    .and_then(|p| p[1].as_str())
+            })
+            .unwrap_or("text")
+            .to_ascii_lowercase();
+        match kind.as_str() {
+            "file" => return Ok(("upload", false)),
+            "password" => secret = true,
+            "" | "text" | "url" | "search" | "tel" | "email" => (),
+            _ => return Ok(("", false)),
+        }
+    }
+    let editable = property(node, "editable")
+        .is_some_and(|v| v == true || v.as_str().is_some_and(|s| !s.is_empty()))
+        && !["readonly", "disabled"]
+            .iter()
+            .any(|n| property(node, n).is_some_and(|v| v == true));
+    Ok(if editable {
+        ("type", !secret)
+    } else {
+        ("", false)
+    })
+}
+
+#[derive(Default)]
+struct Outline {
+    text: String,
+    refs: Vec<Value>,
+    handles: HashMap<String, Handle>,
+}
+impl Outline {
+    fn read(
+        tabs: &mut Tabs,
+        tab: &Tab,
+        doc: &Document,
+        operator: bool,
+    ) -> io::Result<Self> {
+        let tree = tab.call(
+            &mut tabs.browser,
+            "Accessibility.getFullAXTree",
+            json!({"frameId":doc.id,"depth":18}),
+        )?;
+        let mut outline = Self::default();
+        let mut units = 0;
+        let mut fields = 0;
+        for node in tree["nodes"].as_array().ok_or_else(invalid)? {
+            if node["ignored"] == true
+                || node["frameId"].as_str().is_some_and(|f| f != doc.id)
+            {
+                continue;
+            }
+            let role = bounded(node["role"]["value"].as_str().unwrap_or(""), 64);
+            let label = bounded(node["name"]["value"].as_str().unwrap_or(""), 384);
+            let href = property(node, "url").and_then(Value::as_str).unwrap_or("");
+            let backend = node["backendDOMNodeId"].as_u64();
+            let mut field = ("", false);
+            if let Some(id) = backend
+                && fields < 200
+                && matches!(role, "textbox" | "searchbox" | "button")
+            {
+                fields += 1;
+                field =
+                    read_field(&mut tabs.browser, tab, node, id).unwrap_or(("", false));
+            }
+            if !label.is_empty() || !href.is_empty() {
+                let text = if field.1 {
+                    bounded(node["value"]["value"].as_str().unwrap_or(""), 256)
+                } else {
+                    ""
+                };
+                let line = [role, label, text, bounded(href, 2048)]
+                    .into_iter()
+                    .filter(|v| !v.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                units += line.encode_utf16().count() + 1;
+                if units > 32000 {
+                    break;
+                }
+                if !outline.text.is_empty() {
+                    outline.text.push('\n');
+                }
+                outline.text.push_str(&line);
+            }
+            let Some(id) = backend else {
+                continue;
+            };
+            if !tabs.control
+                || outline.refs.len() >= 200
+                || property(node, "disabled").is_some_and(|v| v == true)
+            {
+                continue;
+            }
+            let action = match field.0 {
+                "upload" if operator && tabs.uploads => "upload",
+                "upload" => continue,
+                "type" => "type",
+                _ if matches!(
+                    role,
+                    "button"
+                        | "link"
+                        | "checkbox"
+                        | "radio"
+                        | "tab"
+                        | "menuitem"
+                        | "switch"
+                ) =>
+                {
+                    "click"
+                }
+                _ => continue,
+            };
+            let reference = format!("p1:{}", outline.refs.len() + 1);
+            outline.refs.push(json!({"ref":reference,"role":role,"label":bounded(label,256),"actions":[action]}));
+            outline.handles.insert(
+                reference,
+                Handle {
+                    node: id,
+                    action,
+                    link: role == "link",
+                    href: (role == "link" && !href.is_empty() && href.len() <= 8192)
+                        .then(|| href.to_owned()),
+                },
+            );
+        }
+        Ok(outline)
+    }
+}
+
+fn hide_inspectors(browser: &mut Browser) -> io::Result<()> {
+    let open = viewport::inspectors(browser)?;
+    if open.is_empty() {
+        return Ok(());
+    }
+    for inspector in open {
+        browser.call(
+            None,
+            "Target.closeTarget",
+            json!({"targetId":inspector["targetId"]}),
+        )?;
+    }
+    let until = Instant::now() + Duration::from_secs(2);
+    while !viewport::inspectors(browser)?.is_empty() {
+        if Instant::now() >= until {
+            return Err(io::Error::other("Developer tools are still open."));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+pub(super) fn observe(
+    tabs: &mut Tabs,
+    operator: bool,
+) -> io::Result<(Value, Option<Observation>)> {
+    if !operator {
+        hide_inspectors(&mut tabs.browser)?;
+    }
+    for attempt in 0..2 {
+        let tab = tabs.selected_tab()?;
+        let doc = document(tabs, &tab)?;
+        let mut outline=doc.as_ref().and_then(|d|Outline::read(tabs,&tab,d,operator).ok()).unwrap_or_else(||Outline{
+            text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
+        });
+        let mut frame = super::stream::snapshot()?;
+        let strip = tabs.workspace(None)?;
+        let active = tabs.current()?;
+        let end = document(tabs, &active)?;
+        let item = strip["items"]
+            .as_array()
+            .and_then(|l| l.iter().find(|p| p["id"] == json!(active.id)))
+            .ok_or_else(invalid)?;
+        let stable = tab.id == active.id
+            && doc == end
+            && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str());
+        if !stable && attempt == 0 {
+            continue;
+        }
+        if !stable {
+            outline.text =
+                "The page is navigating. Observe again before using input.".into();
+            outline.refs.clear();
+        }
+        let id = Uuid::new_v4();
+        let width = frame["width"]
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .ok_or_else(invalid)?;
+        let height = frame["height"]
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .ok_or_else(invalid)?;
+        let state = stable.then(|| Observation {
+            id,
+            tab: tab.id,
+            document: doc,
+            until: Instant::now() + Duration::from_secs(if operator { 60 } else { 10 }),
+            operator,
+            width,
+            height,
+            handles: outline.handles,
+            gesture: None,
+        });
+        let image = json!({"type":"image","mediaType":frame["mediaType"].take(),"data":frame["data"].take()});
+        return Ok((
+            json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}}),
+            state,
+        ));
+    }
+    Err(invalid())
+}
+impl Observation {
+    pub(super) fn act(self, tabs: &mut Tabs, mut action: Value) -> io::Result<Value> {
+        let input = action.as_object_mut().ok_or_else(invalid)?;
+        if self.gesture.is_some()
+            || !tabs.control
+            || input.remove("observationId") != Some(json!(self.id))
+            || Instant::now() >= self.until
+        {
+            return Err(invalid());
+        }
+        if !self.operator {
+            hide_inspectors(&mut tabs.browser)?;
+            if action["action"] == "key"
+                && (action["key"] == "F12"
+                    || matches!(action["key"].as_str(), Some("i" | "j" | "c"))
+                        && action["modifiers"].as_array().is_some_and(|m| {
+                            m.iter().any(|s| s == "ctrl")
+                                && m.iter().any(|s| s == "shift")
+                        }))
+            {
+                return Err(invalid());
+            }
+        }
+        let tab = tabs.selected_tab()?;
+        if tab.id != self.tab
+            || document(tabs, &tab)? != self.document
+            || Instant::now() >= self.until
+        {
+            return Err(invalid());
+        }
+        if let Some(reference) = action.get("ref") {
+            let handle = self
+                .handles
+                .get(reference.as_str().ok_or_else(invalid)?)
+                .ok_or_else(invalid)?;
+            if action["action"] != handle.action
+                || !matches!(handle.action, "click" | "type")
+            {
+                return Err(invalid());
+            }
+            let object = action.as_object_mut().ok_or_else(invalid)?;
+            object.remove("ref");
+            let valid = match handle.action {
+                "click" => object.len() == 1,
+                "type" => {
+                    object.len() == 3
+                        && object.get("replace").is_some_and(Value::is_boolean)
+                        && object.get("text").and_then(Value::as_str).is_some_and(|s| {
+                            s.encode_utf16().count() <= 4000 && !s.contains('\0')
+                        })
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(invalid());
+            }
+            let doc = self.document.ok_or_else(invalid)?;
+            let world = tab.call(
+                &mut tabs.browser,
+                "Page.createIsolatedWorld",
+                json!({"frameId":doc.id,"worldName":"mira-input"}),
+            )?;
+            let target=tab.call(&mut tabs.browser,"DOM.resolveNode",json!({"backendNodeId":handle.node,"executionContextId":world["executionContextId"]}))?;
+            let id = target["object"]["objectId"].as_str().ok_or_else(invalid)?;
+            let result=tab.call(&mut tabs.browser,"Runtime.callFunctionOn",json!({"objectId":id,"userGesture":true,"returnByValue":true,"arguments":[{"value":action}],"functionDeclaration":homelab_browser::renderer::INPUT}));
+            let _ = tab.call(
+                &mut tabs.browser,
+                "Runtime.releaseObject",
+                json!({"objectId":id}),
+            );
+            if result?["result"]["value"] != true {
+                return Err(invalid());
+            }
+        } else {
+            super::desktop::gesture(action, self.width, self.height)?;
+        }
+        Ok(json!({"effect":"unverified"}))
+    }
+}

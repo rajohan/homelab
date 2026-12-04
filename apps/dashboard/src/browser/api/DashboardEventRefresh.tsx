@@ -1,0 +1,78 @@
+import { queryRefresh } from "@homelab/ui";
+import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+
+import { readEventPositions } from "./mcp";
+
+const operations: Readonly<Record<string, string>> = {
+    jobs: "jobs",
+    worker: "worker",
+    schedules: "schedules",
+    updates: "updates",
+    alerts: "alerts",
+    rules: "alerts",
+    infrastructure: "infrastructure",
+    applications: "applications",
+    backups: "backups",
+    "backup-catalog": "backups",
+    releases: "releases",
+    deployment: "releases",
+};
+const miraViews: Readonly<Record<string, string>> = {
+    tasks: "task",
+    task: "task",
+    "task-number": "task",
+    "task-references": "task",
+    calendar: "calendar",
+    "calendar-day": "calendar",
+    "calendar-event": "calendar",
+    reports: "report",
+    memory: "memory",
+    files: "file",
+    "chat-files": "file",
+    conversation: "conversation",
+    conversations: "conversation",
+    computers: "computer",
+};
+
+function stream(key: QueryKey) {
+    if (key[0] !== "operations" || typeof key[1] !== "string") return;
+    if (key[1] === "releases" && key[2] === "dependencies") return "updates";
+    return key[1] === "mira" && typeof key[2] === "string"
+        ? miraViews[key[2]]
+        : operations[key[1]];
+}
+
+/** Refresh visible queries when another client commits a change to their underlying domain.
+ * @returns No visual elements.
+ */
+export function DashboardEventRefresh() {
+    const client = useQueryClient();
+    const previous = useRef<Record<string, string> | undefined>(undefined);
+    const { data } = useQuery({
+        queryKey: ["event-positions"],
+        queryFn: ({ signal }) => readEventPositions(signal),
+        ...queryRefresh("fast"),
+        gcTime: 0,
+    });
+    useEffect(() => {
+        if (!data) return;
+        const before = previous.current;
+        previous.current = data;
+        if (!before) return;
+        const changed = new Set(
+            Object.keys(data).filter((key) => data[key] !== before[key])
+        );
+        if (changed.size > 0)
+            void client.invalidateQueries(
+                {
+                    predicate: (query) =>
+                        query.queryKey[0] === "notifications"
+                            ? changed.has("notifications") || changed.has("inbox")
+                            : changed.has(stream(query.queryKey) ?? ""),
+                },
+                { cancelRefetch: false }
+            );
+    }, [client, data]);
+    return null;
+}

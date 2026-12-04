@@ -24,11 +24,13 @@ services:
             HOMELAB_DASHBOARD_JOB_RETENTION_DAYS:
     worker:
         image: ${HOMELAB_DASHBOARD_IMAGE:?Set the dashboard digest reference from container-images.json}
-        command: [bun, --no-env-file, worker.js]
+        command: [worker]
         pull_policy: always
         environment:
             NODE_ENV: production
             HOMELAB_DASHBOARD_DATABASE_URL:
+            HOMELAB_EVENT_WEBHOOK_URLS:
+            HOMELAB_EVENT_WEBHOOK_KEY:
             HOMELAB_DASHBOARD_METRICS_URL:
             HOMELAB_DASHBOARD_METRICS_TOKEN:
             HOMELAB_DASHBOARD_ALERTMANAGER_URL:
@@ -66,9 +68,12 @@ services:
             test:
                 [
                     CMD,
-                    bun,
-                    -e,
-                    "const response = await fetch('http://127.0.0.1:3112/health/ready'); process.exitCode = response.ok ? 0 : 1",
+                    curl,
+                    --fail,
+                    --silent,
+                    --output,
+                    /dev/null,
+                    "http://127.0.0.1:3112/health/ready",
                 ]
             interval: 30s
             timeout: 5s

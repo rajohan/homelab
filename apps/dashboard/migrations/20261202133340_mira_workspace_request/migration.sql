@@ -1,1 +1,0 @@
-ALTER TABLE "mira_runs" ADD COLUMN "workspace_request" jsonb;

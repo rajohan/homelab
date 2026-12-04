@@ -20,17 +20,16 @@ file from GitHub and changes only the validated image reference. The GitHub
 Contents API creates one commit and uses the current blob SHA for concurrency
 control. The updater never stages files from the production workspace.
 
-The publisher uses the host's `python3-yaml` package to locate the image scalar
+The publisher uses its Rust YAML parser to locate the image scalar
 at `services.<service>.image` regardless of indentation. Each public service
 file must contain one service with a literal image pin.
 
-Install on main from the reviewed Homelab checkout as root:
+Install the matching Linux executable from the [release archive](rust-backend.md#qualification-before-cutover) on Main. To build it from the checked-out release instead, use the source build below. Install the service and timer as root.
 
 ```sh
-install -d -o root -g root -m 0755 /usr/local/lib/homelab-stack-pins
+docker buildx build --platform linux/amd64 -f deploy/Dockerfile --target native-host --output type=local,dest=dist/host .
+install -D -o root -g root -m 0755 dist/host/usr/local/libexec/homelab-host /usr/local/libexec/homelab-host
 install -d -o rajohan -g rajohan -m 0750 /var/spool/homelab-stack-pins
-install -m 0644 apps/dashboard/src/server/integrations/updates/stack_publication.py \
-  deploy/maintenance/publish-stack-pins.py /usr/local/lib/homelab-stack-pins/
 install -m 0644 deploy/maintenance/homelab-stack-pins.service \
   deploy/maintenance/homelab-stack-pins.timer /etc/systemd/system/
 systemctl daemon-reload
@@ -40,7 +39,7 @@ systemctl enable --now homelab-stack-pins.timer
 The service runs without root privileges. Its fixed GitHub CLI wrapper must
 authenticate as Mira and have contents write access to both repositories. New
 projects and images require review of the explicit mapping in
-`stack_publication.py` and creation of a matching public Compose base.
+the Rust host publisher in `backend/host/src/stack_pin.rs` and creation of a matching public Compose base.
 
 If GitHub is unavailable, the timer retries the verified receipt after a minute.
 A successful push with a lost response is acknowledged when the remote file

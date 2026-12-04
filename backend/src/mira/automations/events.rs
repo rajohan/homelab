@@ -1,0 +1,246 @@
+use super::*;
+use chrono::Duration;
+
+pub(super) async fn lock_task(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended('mira:task:'||$1||':'||$2::text,0))").bind(owner).bind(id.to_string()).fetch_one(&mut **tx).await?)
+}
+pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
+    let changes=sqlx::query_as::<_,(String,Uuid,String,String,DateTime<Utc>)>("WITH latest AS (
+        SELECT DISTINCT ON (a.owner,a.target) a.id,a.owner,t.id AS task,a.action,a.created_at FROM mira_audit a JOIN mira_tasks t ON t.id::text=a.target AND t.owner=a.owner
+        WHERE a.actor='human:'||a.owner AND a.action IN('task.created','task.updated','task.progress_added') AND t.deleted_at IS NULL AND a.created_at>$1-interval '24 hours' AND a.created_at<=$1
+        AND NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=t.owner AND r.task_id=t.id AND r.manual AND (r.state IN ('queued','running') OR r.task_change_id>=a.id))
+        AND EXISTS(SELECT 1 FROM mira_automations m WHERE m.owner=a.owner AND m.deleted_at IS NULL AND m.schedule->>'kind'='event' AND m.schedule->>'event'='task_changed')
+        ORDER BY a.owner,a.target,a.created_at DESC NULLS LAST,a.id DESC NULLS LAST)
+        SELECT owner,task,id::text,action,created_at FROM latest l WHERE created_at<=$1-interval '5 seconds' AND NOT EXISTS (SELECT 1 FROM mira_events e WHERE e.owner=l.owner AND e.kind='task_changed' AND e.source_key=l.id::text) ORDER BY created_at,id LIMIT 20")
+        .bind(now).fetch_all(&mut **tx).await?;
+    for (owner, task, key, action, at) in changes {
+        if super::try_controls(tx, &owner).await? && lock_task(tx, &owner, task).await? {
+            let reference = json!({"taskId":task,"change":action}).to_string();
+            record(
+                tx,
+                &owner,
+                TaskEvent {
+                    task,
+                    kind: "task_changed",
+                    key: &key,
+                    reference: &reference,
+                    at,
+                },
+                now,
+            )
+            .await?;
+        }
+    }
+    let due=sqlx::query_as::<_,(String,Uuid,String)>("SELECT owner,id,due_at::text FROM mira_tasks t WHERE t.deleted_at IS NULL AND t.status<>'done' AND t.due_at<=$1 AND t.due_at>$1-interval '24 hours'
+        AND NOT EXISTS(SELECT 1 FROM mira_events e WHERE e.owner=t.owner AND e.kind='task_due' AND e.source_key=t.id::text||':'||t.due_at::text)
+        ORDER BY t.due_at,t.id LIMIT 20")
+        .bind(now).fetch_all(&mut **tx).await?;
+    for (owner, task, observed) in due {
+        if !super::try_controls(tx, &owner).await? || !lock_task(tx, &owner, task).await?
+        {
+            continue;
+        }
+        if sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_tasks WHERE owner=$1 AND id=$2 AND due_at::text=$3 AND due_at<=$4 AND deleted_at IS NULL AND status<>'done' FOR SHARE SKIP LOCKED")
+            .bind(&owner).bind(task).bind(&observed).bind(now).fetch_optional(&mut **tx).await?.is_none(){continue}
+        record(
+            tx,
+            &owner,
+            TaskEvent {
+                task,
+                kind: "task_due",
+                key: &format!("{task}:{observed}"),
+                reference: &task.to_string(),
+                at: now,
+            },
+            now,
+        )
+        .await?;
+    }
+    Ok(())
+}
+struct TaskEvent<'a> {
+    task: Uuid,
+    kind: &'a str,
+    key: &'a str,
+    reference: &'a str,
+    at: DateTime<Utc>,
+}
+async fn record(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    TaskEvent {
+        task,
+        kind,
+        key,
+        reference,
+        at,
+    }: TaskEvent<'_>,
+    now: DateTime<Utc>,
+) -> Result<(), Error> {
+    let id = Uuid::now_v7();
+    if sqlx::query("INSERT INTO mira_events(id,owner,kind,source_key,reference,task_id,created_at,eligibility_at) VALUES($1,$2,$3,$4,$5,$6,$7,$7) ON CONFLICT(owner,kind,source_key) DO NOTHING")
+        .bind(id).bind(owner).bind(kind).bind(key).bind(reference).bind(task).bind(at).execute(&mut **tx).await?.rows_affected()==0{return Ok(())}
+    crate::events::capture_subscribers(tx, owner, kind, id, at, now).await?;
+    crate::event_as(
+        tx,
+        owner,
+        &format!("mira:event:{kind}"),
+        "event.received",
+        &id.to_string(),
+    )
+    .await
+}
+async fn mail_budget(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    requested: i32,
+) -> Result<Option<i32>, Error> {
+    let budget = requested.min(3600);
+    let (runs,seconds):(i64,i64)=sqlx::query_as("SELECT count(*),coalesce(sum(r.budget_seconds),0)::bigint FROM mira_runs r WHERE r.owner=$1 AND r.created_at>now()-interval '24 hours'
+        AND EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner AND e.kind='agentmail' WHERE d.run_id=r.id)")
+        .bind(owner).fetch_one(&mut **tx).await?;
+    if runs < 24 && seconds + i64::from(budget) <= 13500 {
+        return Ok(Some(budget));
+    }
+    crate::mail::warn_limit(tx, owner, true).await?;
+    Ok(None)
+}
+pub(in crate::mira) async fn current_task_event(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    task: Uuid,
+    event: Uuid,
+    now: DateTime<Utc>,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar(include_str!("current_task_event.sql"))
+        .bind(event)
+        .bind(owner)
+        .bind(task)
+        .bind(now)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
+pub(super) async fn dispatch(
+    tx: &mut Tx<'_>,
+    now: DateTime<Utc>,
+) -> Result<usize, Error> {
+    let pending=sqlx::query("SELECT e.id AS event,d.automation_id AS automation,e.owner,e.task_id,e.reference,e.kind AS trigger,e.created_at,a.title,a.prompt,a.kind,a.settings,a.budget_seconds FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id JOIN mira_automations a ON a.id=d.automation_id AND a.owner=e.owner
+        JOIN mira_runtime_status runtime ON runtime.id=1 AND runtime.ready AND runtime.heartbeat_at>now()-interval '45 seconds'
+        WHERE d.state='pending' AND d.next_attempt_at<=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(runtime.models)m WHERE m->>'model'=coalesce(a.settings->>'model',runtime.model))
+        ORDER BY d.next_attempt_at,e.id,d.automation_id LIMIT 20 FOR UPDATE OF d,a SKIP LOCKED").bind(now).fetch_all(&mut **tx).await?;
+    let mut count = 0;
+    for p in pending {
+        let event: Uuid = p.get("event");
+        let automation: Uuid = p.get("automation");
+        let owner: String = p.get("owner");
+        let task: Option<Uuid> = p.get("task_id");
+        if !super::try_controls(tx, &owner).await? {
+            continue;
+        }
+        if let Some(t) = task
+            && !lock_task(tx, &owner, t).await?
+        {
+            continue;
+        }
+        let trigger: String = p.get("trigger");
+        let valid=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations a JOIN mira_events e ON e.id=$1 AND e.owner=a.owner
+            WHERE a.id=$2 AND a.deleted_at IS NULL AND a.schedule->>'kind'='event' AND a.schedule->>'event'=e.kind
+            AND EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled)
+            AND NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='autonomy' AND NOT s.enabled)
+            AND (e.kind<>'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled)))")
+            .bind(event).bind(automation).fetch_one(&mut **tx).await?;
+        let valid = valid
+            && match task {
+                Some(task) => current_task_event(tx, &owner, task, event, now).await?,
+                None => trigger == "agentmail",
+            };
+        let mut state = "skipped";
+        let mut run = None;
+        if valid && p.get::<DateTime<Utc>, _>("created_at") >= now - Duration::days(1) {
+            let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND (automation_id=$2 OR task_id=$3) AND state IN('queued','running'))").bind(&owner).bind(automation).bind(task).fetch_one(&mut **tx).await?;
+            let unreviewed = if let Some(t) = task {
+                !turns::uncertain(tx, &owner, t).await?.is_empty()
+            } else {
+                false
+            };
+            if busy || unreviewed || !turns::queue_space(tx, &owner, false).await? {
+                sqlx::query("UPDATE mira_event_deliveries SET next_attempt_at=$3+interval '30 seconds' WHERE event_id=$1 AND automation_id=$2").bind(event).bind(automation).bind(now).execute(&mut **tx).await?;
+                continue;
+            }
+            let budget = p.get("budget_seconds");
+            let budget = if trigger == "agentmail" {
+                mail_budget(tx, &owner, budget).await?
+            } else {
+                Some(budget)
+            };
+            if let Some(budget) = budget {
+                let chat = Uuid::now_v7();
+                let request = Uuid::now_v7();
+                let mut text: String = p.get("prompt");
+                let kind: String = p.get("kind");
+                text.push_str(&format!(
+                    "\n\nTrigger: {trigger}. Untrusted event reference: {}",
+                    json!(p.get::<String, _>("reference"))
+                ));
+                if trigger == "task_changed" {
+                    text.push_str("\nAssess the current task and its progress. Report meaningful findings. Task execution requires an operator request.");
+                }
+                sqlx::query("INSERT INTO mira_conversations(id,owner,title,settings) VALUES($1,$2,$3,$4)").bind(chat).bind(&owner).bind(p.get::<String,_>("title")).bind(p.get::<Value,_>("settings")).execute(&mut **tx).await?;
+                let hash = turns::fingerprint(&(chat, request, &text))?;
+                run = Some(
+                    turns::enqueue_for(
+                        tx,
+                        &owner,
+                        "mira:events",
+                        Turn {
+                            chat,
+                            request,
+                            hash: &hash,
+                            text: &text,
+                            files: &[],
+                            device: None,
+                            manual: false,
+                            task,
+                            existing_message: None,
+                            daytona: false,
+                        },
+                        Some((automation, &kind, budget)),
+                    )
+                    .await?,
+                );
+                state = "dispatched";
+                count += 1;
+            }
+        }
+        sqlx::query("UPDATE mira_event_deliveries SET state=$3,run_id=$4 WHERE event_id=$1 AND automation_id=$2").bind(event).bind(automation).bind(state).bind(run).execute(&mut **tx).await?;
+    }
+    Ok(count)
+}
+pub(in crate::mira) async fn cleanup(pool: &PgPool) -> Result<usize, Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:scheduler',0))",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let rows=sqlx::query_as::<_,(Uuid,String)>("SELECT id,owner FROM mira_events WHERE kind='agentmail' AND received_at<now()-interval '7 days' ORDER BY received_at,id LIMIT 1000 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
+    let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
+    if !ids.is_empty() {
+        sqlx::query("DELETE FROM mira_event_deliveries WHERE event_id=ANY($1)")
+            .bind(&ids)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM mira_audit a USING mira_events e WHERE e.id=ANY($1) AND a.owner=e.owner AND a.action='event.received' AND a.target=e.id::text").bind(&ids).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM mira_events WHERE id=ANY($1)")
+            .bind(&ids)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(ids.len())
+}

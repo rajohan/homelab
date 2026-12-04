@@ -1,0 +1,132 @@
+use super::*;
+use sqlx::{Postgres, Transaction};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Archive,
+    Restore,
+    Delete,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Change {
+    id: Uuid,
+    #[schemars(range(min = 1))]
+    version: i32,
+    action: Action,
+}
+
+pub(super) async fn change(
+    pool: &PgPool,
+    owner: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let q: Change = serde_json::from_value(input)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:' || $1,0))",
+    )
+    .bind(owner)
+    .execute(&mut *tx)
+    .await?;
+    if matches!(q.action, Action::Delete) {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('mira:proposals:' || $1,0))",
+        )
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let conversation=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE")
+        .bind(q.id).bind(owner).bind(q.version).fetch_optional(&mut *tx).await?;
+    if conversation.is_none() {
+        return Err(Error::conflict(
+            "The conversation changed. Refresh before continuing.",
+        ));
+    }
+    let blocker=sqlx::query_scalar::<_,Option<String>>("SELECT CASE
+        WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before changing this conversation.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','publishing')) THEN 'Cancel or finish code publication before changing this conversation.'
+        WHEN EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE owner=$1 AND conversation_id=$2 AND (state='queued' OR cleanup='pending')) THEN 'Cancel or finish cloud jobs before changing this conversation.'
+        WHEN EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','running')) THEN 'Stop the active run before changing the conversation.' END")
+        .bind(owner).bind(q.id).fetch_one(&mut *tx).await?;
+    if let Some(message) = blocker {
+        return Err(Error::conflict(&message));
+    }
+
+    let (archive, delete, event) = match q.action {
+        Action::Archive => (true, false, "conversation.archive"),
+        Action::Restore => (false, false, "conversation.restore"),
+        Action::Delete => (false, true, "conversation.delete"),
+    };
+    if archive || delete {
+        retire(&mut tx, owner, q.id).await?;
+    }
+    if delete {
+        scrub(&mut tx, owner, q.id).await?;
+    }
+    sqlx::query("UPDATE mira_conversations SET archived_at=CASE WHEN $3 THEN now() END,deleted_at=CASE WHEN $4 THEN now() END,
+        title=CASE WHEN $4 THEN 'Deleted conversation' ELSE title END,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
+        .bind(owner).bind(q.id).bind(archive).bind(delete).execute(&mut *tx).await?;
+    crate::event(&mut tx, owner, event, &q.id.to_string()).await?;
+    tx.commit().await?;
+    Ok(Value::Null)
+}
+
+async fn retire(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    id: Uuid,
+) -> Result<(), Error> {
+    for statement in [
+        "UPDATE mira_runs SET approval_revoked_at=clock_timestamp() WHERE owner=$1 AND conversation_id=$2 AND approval_revoked_at IS NULL",
+        "UPDATE mira_chat_inputs SET state='stopped',lease_token=NULL WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','sending')",
+        "UPDATE mira_messages SET state='interrupted' WHERE conversation_id=$2 AND role='user' AND state='queued'
+            AND EXISTS (SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
+        "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL
+            WHERE access_id IN (SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2)",
+        "UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
+            WHERE owner=$1 AND state IN ('queued','claimed','completed')
+                AND access_id IN (SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2)",
+        "UPDATE mira_browser_access SET policy=NULL,state=CASE WHEN state='pending' THEN 'closed' ELSE 'stopping' END,
+            closed_at=CASE WHEN state='pending' THEN clock_timestamp() END WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','active')",
+    ] {
+        sqlx::query(statement).bind(owner).bind(id).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+async fn scrub(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    id: Uuid,
+) -> Result<(), Error> {
+    for statement in [
+        "DELETE FROM mira_browser_workspaces WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE id=$2 AND owner=$1)",
+        "WITH retired AS (
+            UPDATE mira_computer_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
+            WHERE owner=$1 AND state IN ('queued','claimed','completed') AND access_id IN (
+                SELECT g.id FROM mira_computer_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
+                WHERE g.owner=$1 AND r.conversation_id=$2)
+            RETURNING access_id)
+            UPDATE mira_computer_access SET state='stopped',stopped_at=clock_timestamp()
+            WHERE owner=$1 AND state<>'stopped' AND id IN (SELECT access_id FROM retired)",
+        "UPDATE mira_improvements SET content='{}'::jsonb,content_hash='',message=NULL WHERE owner=$1 AND conversation_id=$2",
+        r#"UPDATE mira_code_publications SET content=jsonb_set(jsonb_set(content,'{title}','"chore: deleted proposal"'::jsonb),'{body}','"Conversation deleted."'::jsonb),
+            content_hash='',message=NULL,inspection_requested=false,inspection_token=NULL,observation=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,
+            version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2"#,
+        r#"UPDATE mira_daytona_jobs SET content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,content_hash='',stdout='',stderr='',output='',files='[]'::jsonb,
+            message=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1 WHERE owner=$1 AND conversation_id=$2"#,
+        "UPDATE mira_tool_receipts SET proposal=NULL,file_change=NULL,command_record=NULL,state=CASE WHEN state='awaiting_approval' THEN 'rejected' ELSE state END
+            WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND (proposal IS NOT NULL OR file_change IS NOT NULL OR command_record IS NOT NULL)",
+        "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
+        "DELETE FROM mira_subagents WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
+        "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
+        "UPDATE mira_tasks SET conversation_id=NULL,version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2",
+    ] {
+        sqlx::query(statement).bind(owner).bind(id).execute(&mut **tx).await?;
+    }
+    Ok(())
+}

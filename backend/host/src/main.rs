@@ -1,0 +1,177 @@
+mod apt;
+mod command;
+mod compose_file;
+mod digest;
+mod docker;
+mod files;
+mod ha;
+mod inventory;
+mod maintenance;
+mod metrics;
+mod native;
+mod publish;
+mod release;
+mod software;
+mod stack_pin;
+
+use std::{
+    error::Error,
+    io::{self, Write},
+};
+
+type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Host operation failed: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<()> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.as_slice() == ["--version"] {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if let [verb, database] = args.as_slice()
+        && verb == "release-backup"
+    {
+        return release::backup::dump(database);
+    }
+    if matches!(args.as_slice(), [verb] if verb=="publish") {
+        publish::send(inventory::collect(true).await?).await?;
+        println!("Update inventory delivered.");
+        return Ok(());
+    }
+    let result = match args.as_slice() {
+        [verb, host, flags @ ..] if verb == "retain-docker-images" => {
+            let apply = match flags {
+                [] => false,
+                [flag] if flag == "--apply" => true,
+                _ => return Err("invalid_cleanup_arguments".into()),
+            };
+            return docker::retention::run(host,apply).await.map_err(|_| "Image cleanup stopped. Check Docker and the configured project files.".into());
+        }
+        [verb, options @ ..] if verb == "native-metrics" => {
+            return metrics::collect(options).await;
+        }
+        [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
+        [verb, hash, id, options @ ..] if verb == "release-recover" => {
+            let restored = match options {
+                [] => false,
+                [flag] if flag == "--database-restored" => true,
+                _ => return Err("recovery_invalid".into()),
+            };
+            release::journal::recover(hash, id, restored).await?;
+            return Ok(());
+        }
+        [verb, hash, id] if verb == "release-run" => {
+            release::journal::run(hash, id).await?;
+            return Ok(());
+        }
+        [verb] if verb == "release-submit" => {
+            release::journal::submit(read_input()?).await?
+        }
+        [verb] if verb == "release-inspect" => {
+            match release::inspect(read_input()?).await {
+                Ok(result) => result,
+                Err(e) => {
+                    let reason = e.to_string();
+                    if matches!(
+                        reason.as_str(),
+                        "unregistered_release_target"
+                            | "ambiguous_release_target"
+                            | "release_invalid"
+                            | "release_incomplete"
+                            | "project_changed"
+                            | "path_changed"
+                            | "path_permissions"
+                            | "file_limit"
+                            | "container_changed"
+                            | "local_code_override"
+                            | "configuration_changed"
+                            | "release_not_newer"
+                            | "image_verification"
+                            | "service_unavailable"
+                            | "browser_configuration"
+                            | "browser_proxy_mapping"
+                            | "browser_proxy_units"
+                            | "browser_proxy_verification"
+                            | "code_configuration"
+                    ) {
+                        println!("{}", serde_json::json!({"refused":true,"code":reason}));
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        [verb] if verb == "release-status" => {
+            release::journal::status(read_input()?).await?
+        }
+        [verb] if verb == "release-stop-mira" => {
+            release::stop_executor(read_input()?).await?
+        }
+        [verb] if verb == "maintenance-inspect" => {
+            maintenance::report::inspect(read_input()?).await?
+        }
+        [verb] if verb == "ha-maintenance-inspect" => {
+            ha::maintenance::inspect(read_input()?).await?
+        }
+        [verb] if verb == "maintenance-state" => {
+            maintenance::local_state(read_input()?).await?
+        }
+        [verb] if verb == "maintenance-submit" => {
+            maintenance::journal::submit(read_input()?).await?
+        }
+        [verb] if verb == "maintenance-status" => {
+            maintenance::journal::status(read_input()?).await?
+        }
+        [verb, id] if verb == "maintenance-run" => {
+            maintenance::journal::run(id).await?;
+            return Ok(());
+        }
+        [verb] if verb == "ha-install" => ha::update::apply(read_input()?).await?,
+        [verb] if verb == "ha-inventory" => ha::observe(read_input()?).await?,
+        [verb, id] if verb == "apt-preinstall" => {
+            apt::install::preinstall(id)?;
+            return Ok(());
+        }
+        [verb] if verb == "native-install" => native::install(read_input()?).await?,
+        [verb] if verb == "docker-install" => docker::install(read_input()?).await?,
+        [verb] if verb == "apt-install" => apt::install::apply(read_input()?).await?,
+        [verb] if verb == "apt-plan" => {
+            serde_json::to_value(apt::plan::inspect(read_input()?).await?)?
+        }
+        [verb] if verb == "apt-inventory" => serde_json::to_value(apt::observe().await?)?,
+        [verb] if verb == "inventory" => inventory::collect(true).await?,
+        [verb] if verb == "software-inventory" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Input {
+                source: String,
+            }
+            let req: Input = read_input()?;
+            inventory::configured_software(&req.source).await?
+        }
+        _ => return Err("Unknown host operation".into()),
+    };
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &result)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+fn read_input<T: serde::de::DeserializeOwned>() -> Result<T> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    io::stdin().take(65537).read_to_end(&mut data)?;
+    if data.len() > 65536 {
+        return Err("Request exceeds limit".into());
+    }
+    Ok(serde_json::from_slice(&data)?)
+}

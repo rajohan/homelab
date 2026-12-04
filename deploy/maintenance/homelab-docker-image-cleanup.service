@@ -5,7 +5,7 @@ ConditionPathExists=/var/run/docker.sock
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I -B /usr/local/lib/homelab-maintenance/retain-docker-images.py %H --apply
+ExecStart=/usr/local/libexec/homelab-host retain-docker-images %H --apply
 TimeoutStartSec=30min
 Nice=10
 IOSchedulingClass=idle

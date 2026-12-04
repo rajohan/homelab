@@ -1,0 +1,394 @@
+mod backups;
+pub(super) mod claims;
+mod collectors;
+mod health;
+mod infrastructure;
+mod monitoring;
+mod retention;
+
+use crate::{
+    Error,
+    ops::{
+        audit, lock_queue,
+        registry::{Definition, enqueue},
+        schedules::Schedule,
+    },
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use claims::Claim;
+use serde_json::{Value, json};
+use sqlx::{PgPool, Row};
+use std::{collections::BTreeMap, time::Duration};
+use tokio::{
+    sync::watch,
+    task::JoinSet,
+    time::{Instant, MissedTickBehavior},
+};
+use uuid::Uuid;
+
+pub(in crate::ops) type Registry = BTreeMap<String, (Definition, String)>;
+
+fn registry() -> Result<Registry, Error> {
+    let mut entries = Registry::new();
+    for raw in [retention::DEFINITION, super::dependencies::DEFINITION] {
+        let def: Definition = serde_json::from_str(raw)?;
+        entries.insert(def.key.clone(), (def, raw.to_owned()));
+    }
+    collectors::register(&mut entries)?;
+    let has_repository = super::releases::inventory::repository()?.is_some();
+    if has_repository {
+        let raw = super::releases::published::DEFINITION;
+        let def: Definition = serde_json::from_str(raw)?;
+        entries.insert(def.key.clone(), (def, raw.into()));
+    }
+    super::releases::preparation::register(&mut entries, has_repository)?;
+    super::applications::worker::register(&mut entries)?;
+    super::updates::checker::register(&mut entries)?;
+    super::updates::worker::register(&mut entries)?;
+    super::updates::automatic::register(&mut entries)?;
+    super::maintenance::worker::register(&mut entries)?;
+    Ok(entries)
+}
+
+fn configured_number(key: &str, default: i32, maximum: i32) -> Result<i32, Error> {
+    let Some(raw) = std::env::var_os(key) else {
+        return Ok(default);
+    };
+    raw.to_str()
+        .and_then(|s| s.parse::<i32>().ok())
+        .filter(|n| (1..=maximum).contains(n))
+        .ok_or_else(|| Error::bad(&format!("Invalid {key}.")))
+}
+
+async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
+    let mut tx = pool.begin().await?;
+    lock_queue(&mut tx).await?;
+    let mut keys = Vec::new();
+    for (key, (def, _)) in entries {
+        let Some(interval) = def.interval_seconds else {
+            continue;
+        };
+        keys.push(key.clone());
+        sqlx::query("INSERT INTO job_schedules(id,action,schedule,next_run_at) VALUES($1,$2,$3,now()) ON CONFLICT(action) DO NOTHING")
+            .bind(Uuid::now_v7()).bind(key).bind(json!({"kind":"interval","intervalSeconds":interval})).execute(&mut *tx).await?;
+    }
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
+        .fetch_one(&mut *tx)
+        .await?;
+    let expired=sqlx::query("SELECT id,schedule FROM job_schedules WHERE action=ANY($1) AND NOT enabled AND disabled_until<=now() FOR UPDATE")
+        .bind(&keys).fetch_all(&mut *tx).await?;
+    for row in expired {
+        let id: Uuid = row.try_get("id")?;
+        let plan: Schedule = serde_json::from_value(row.try_get("schedule")?)?;
+        sqlx::query("UPDATE job_schedules SET enabled=true,disable_reason=NULL,disabled_until=NULL,next_run_at=$1,version=version+1 WHERE id=$2")
+            .bind(plan.next(now,now)?).bind(id).execute(&mut *tx).await?;
+        audit(
+            &mut tx,
+            "system:scheduler",
+            "jobs.schedule_resumed",
+            &id.to_string(),
+        )
+        .await?;
+    }
+    let paused: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM worker_control WHERE id=1 AND paused)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !paused {
+        let due=sqlx::query("SELECT id,action,schedule,next_run_at,EXISTS(SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS active FROM job_schedules s WHERE enabled AND action=ANY($1) AND next_run_at<=now() ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s")
+            .bind(&keys).fetch_all(&mut *tx).await?;
+        for row in due {
+            let id: Uuid = row.try_get("id")?;
+            let anchor: DateTime<Utc> = row.try_get("next_run_at")?;
+            let (def, raw) = &entries[row.try_get::<&str, _>("action")?];
+            if !row.try_get::<bool, _>("active")? {
+                let key = format!(
+                    "schedule:{id}:{}",
+                    anchor.to_rfc3339_opts(SecondsFormat::Millis, true)
+                );
+                if let Err(err) =
+                    enqueue(&mut tx, def, raw, "system:scheduler", &key, json!({})).await
+                {
+                    if err.0 == axum::http::StatusCode::TOO_MANY_REQUESTS {
+                        continue;
+                    }
+                    return Err(err);
+                }
+            }
+            let plan: Schedule = serde_json::from_value(row.try_get("schedule")?)?;
+            sqlx::query("UPDATE job_schedules SET next_run_at=$1 WHERE id=$2")
+                .bind(plan.next(now, anchor)?)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> {
+    match claim.action.as_str() {
+        "homelab.automatic" => super::releases::automatic::run(pool, claim).await,
+        action if action.starts_with("homelab.repair.") => {
+            super::releases::repair::run(pool, claim).await
+        }
+        action if action.starts_with("homelab.prepare.") => {
+            super::releases::preparation::run(pool, claim).await
+        }
+        "homelab.release" => {
+            super::empty(&claim.payload)?;
+            claim
+                .progress(pool, "Read published release images and their test status.")
+                .await?;
+            collectors::store(
+                pool,
+                claim,
+                "homelab.release",
+                super::releases::published::collect().await?,
+            )
+            .await?;
+            claim.progress(pool, "Inventory refreshed.").await
+        }
+        action
+            if action.starts_with("maintenance.restart.")
+                || action.starts_with("maintenance.reported.") =>
+        {
+            super::maintenance::restart::run(pool, claim).await
+        }
+        action if action.starts_with("maintenance.inspect.") => {
+            super::maintenance::worker::inspect(
+                pool,
+                claim,
+                &action["maintenance.inspect.".len()..],
+            )
+            .await
+        }
+        "applications.discover" => {
+            super::applications::worker::discover(pool, claim).await
+        }
+        "applications.start" | "applications.stop" | "applications.restart" => {
+            super::applications::worker::lifecycle(pool, claim).await
+        }
+        "homelab.dependencies" => {
+            super::empty(&claim.payload)?;
+            claim.progress(pool,"Check skill, Windows tool and Bun channel updates from the root manifest.").await?;
+            collectors::store(
+                pool,
+                claim,
+                "homelab.dependencies",
+                super::dependencies::collect().await?,
+            )
+            .await?;
+            claim.progress(pool, "Inventory refreshed.").await
+        }
+        "updates.automatic" | "updates.apt-continue" => {
+            super::updates::automatic::run(pool, claim).await
+        }
+        action if action.starts_with("updates.batch.") => {
+            super::updates::worker::bulk::run(pool, claim).await
+        }
+        "updates.releases" => super::updates::checker::run(pool, claim).await,
+        "system.retention" => {
+            super::empty(&claim.payload)?;
+            retention::run(pool, claim, days).await
+        }
+        _ => collectors::run(pool, claim).await,
+    }
+}
+
+async fn execute(
+    pool: PgPool,
+    claim: Claim,
+    days: i32,
+    mut stop: watch::Receiver<bool>,
+    metrics: health::Job,
+) -> Result<(), Error> {
+    let renew = async {
+        loop {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if !claim.renew(&pool).await.unwrap_or(false) {
+                return;
+            }
+        }
+    };
+    let run = async {
+        if claim.action.starts_with("updates.install.") {
+            super::updates::worker::install(&pool, &claim).await
+        } else {
+            dispatch(&pool, &claim, days).await.map(|()| "succeeded")
+        }
+    };
+    // Dropping the handler rolls back its current transaction before settlement tries to lock the run.
+    let outcome = if *stop.borrow() {
+        "interrupted"
+    } else {
+        tokio::select! {
+            biased;
+            _=stop.changed()=>"interrupted",
+            _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>"timed_out",
+            _=renew=>"interrupted",
+            result=run=>result.unwrap_or("failed")
+        }
+    };
+    metrics.complete(outcome);
+    claim.settle(&pool, outcome).await?;
+    println!(
+        "{}",
+        json!({"service":"dashboard-worker","event":"job_finished","runId":claim.id,"action":claim.action,"outcome":outcome})
+    );
+    Ok(())
+}
+
+async fn heartbeat(pool: &PgPool, id: Uuid) -> Result<(), Error> {
+    let result=sqlx::query("UPDATE workers SET heartbeat_at=now(),deployment_drained_for=CASE WHEN NOT EXISTS(SELECT 1 FROM job_runs WHERE worker_id=$1 AND state='running') THEN (SELECT id FROM (SELECT id FROM release_deployments WHERE finished_at IS NULL UNION ALL SELECT (value->>'id')::uuid FROM operation_snapshots WHERE key='maintenance.proxmox.active') maintenance LIMIT 1) END WHERE id=$1 AND NOT draining")
+        .bind(id).execute(pool).await?;
+    if result.rows_affected() != 1 {
+        return Err(Error::conflict("Worker registration expired."));
+    }
+    Ok(())
+}
+
+struct WorkerSettings {
+    capacity: i32,
+    retention_days: i32,
+}
+async fn lanes(
+    pool: &PgPool,
+    id: Uuid,
+    entries: &Registry,
+    WorkerSettings {
+        capacity,
+        retention_days: days,
+    }: WorkerSettings,
+    mut shutdown: watch::Receiver<bool>,
+    once: bool,
+    health: &health::Health,
+) -> Result<(), Error> {
+    let (stop, _) = watch::channel(false);
+    let mut running = JoinSet::new();
+    let mut free: Vec<bool> = vec![true; capacity as usize];
+    let keys: Vec<_> = entries.keys().cloned().collect();
+    let mut poll = tokio::time::interval(Duration::from_millis(500));
+    poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut next_control = Instant::now();
+    let mut next_dependency_check = Instant::now();
+    let mut startup = true;
+    let mut accepting = true;
+    let result: Result<(), Error> = async {
+        loop {
+            if *shutdown.borrow() || (!accepting && running.is_empty()) { return Ok(()); }
+            tokio::select! {
+                biased;
+                _ = shutdown.changed() => return Ok(()),
+                Some(done) = running.join_next(), if !running.is_empty() => {
+                    let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
+                    outcome?;
+                    free[lane] = true;
+                }
+                _ = poll.tick() => {
+                    if Instant::now() >= next_control {
+                        heartbeat(pool, id).await?;
+                        if accepting {
+                            schedule(pool, entries).await?;
+                            if Instant::now() >= next_dependency_check {
+                                let definition = &entries["homelab.dependencies"].0;
+                                if super::dependencies::reconcile(pool, definition, startup).await? { startup = false; }
+                                next_dependency_check = Instant::now() + Duration::from_secs(30);
+                            }
+                        }
+                        health.refresh(pool,&keys).await?;
+                        next_control = Instant::now() + Duration::from_secs(5);
+                    }
+                    if !accepting { continue; }
+                    for (lane, available) in free.iter_mut().enumerate() {
+                        if !*available { continue; }
+                        let reserved = capacity > 1 && lane == 0;
+                        if let Some(job) = claims::claim(pool,id,&keys,reserved).await? {
+                            let db = pool.clone();
+                            let stopped = stop.subscribe();
+                            let metrics=health.start_job();
+                            *available = false;
+                            running.spawn(async move { (lane, execute(db, job, days, stopped, metrics).await) });
+                        }
+                    }
+                    accepting = !once;
+                }
+            }
+        }
+    }.await;
+    health.drain();
+    stop.send_replace(true);
+    let mut result = result;
+    while let Some(done) = running.join_next().await {
+        let settled = done
+            .map_err(|_| Error::conflict("A worker lane terminated."))
+            .and_then(|(_, outcome)| outcome);
+        if result.is_ok() {
+            result = settled;
+        }
+    }
+    result
+}
+
+/// Retain the last registered actions for queue admission during a complete worker outage.
+async fn remember_catalog(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), Error> {
+    sqlx::query(with_worker_catalog!(
+        "INSERT INTO operation_snapshots(key,value,captured_at)
+         SELECT 'worker.catalog',jsonb_object_agg(d.key,d.value ORDER BY w.started_at,w.id),now()
+         FROM live_catalogs w CROSS JOIN LATERAL jsonb_each(w.value) d
+         HAVING count(*)>0
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at"
+    ))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Run the registered handlers and scheduling clock until shutdown. A single cycle also waits for its claims.
+pub(crate) async fn run(
+    pool: PgPool,
+    shutdown: watch::Receiver<bool>,
+    once: bool,
+) -> Result<(), Error> {
+    let capacity = configured_number("HOMELAB_DASHBOARD_WORKER_CONCURRENCY", 3, 16)?;
+    let days = configured_number("HOMELAB_DASHBOARD_JOB_RETENTION_DAYS", 30, 365)?;
+    let entries = registry()?;
+    let health = health::Health::start(once).await?;
+    let catalog: Value = entries
+        .iter()
+        .map(|(k, (_, v))| (k.clone(), json!(v)))
+        .collect();
+    let id = Uuid::now_v7();
+    let mut tx = pool.begin().await?;
+    lock_queue(&mut tx).await?;
+    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES('worker.catalog:' || $1,$2,now())")
+        .bind(id.to_string()).bind(catalog).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO workers(id,version,heartbeat_at,capacity,reserved_capacity,deployment_protocol) VALUES($1,$2,now(),$3,$4,1)")
+        .bind(id).bind(env!("CARGO_PKG_VERSION")).bind(capacity).bind(i32::from(capacity>1)).execute(&mut *tx).await?;
+    remember_catalog(&mut tx).await?;
+    tx.commit().await?;
+    let settings = WorkerSettings {
+        capacity,
+        retention_days: days,
+    };
+    let deploy = super::releases::coordinator::run(&pool, id, shutdown.clone(), once);
+    let maintenance =
+        super::maintenance::coordinator::run(&pool, shutdown.clone(), once, &entries);
+    let lanes = lanes(&pool, id, &entries, settings, shutdown, once, &health);
+    let result = tokio::try_join!(lanes, deploy, maintenance).map(|_| ());
+    let mut tx = pool.begin().await?;
+    lock_queue(&mut tx).await?;
+    sqlx::query("UPDATE workers SET draining=true,heartbeat_at=now() WHERE id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("WITH retired AS (DELETE FROM workers w WHERE id=$1 AND draining AND NOT EXISTS(SELECT FROM job_runs WHERE worker_id=w.id AND state='running') RETURNING id)
+        DELETE FROM operation_snapshots WHERE key IN (SELECT 'worker.catalog:' || id::text FROM retired)").bind(id).execute(&mut *tx).await?;
+    remember_catalog(&mut tx).await?;
+    tx.commit().await?;
+    result
+}

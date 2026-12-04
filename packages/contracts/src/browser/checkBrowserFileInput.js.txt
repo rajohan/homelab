@@ -1,0 +1,6 @@
+function(origin, clicked) {
+                return location.origin === origin && this instanceof HTMLInputElement &&
+                    this.type === "file" && this.isConnected && (this.checkVisibility() ||
+                        clicked === "chooser" || (clicked === "label" && [...this.labels].some(label => label.checkVisibility()))) &&
+                    !this.disabled && (!this.form || new URL(this.form.action).origin === origin);
+            }
