@@ -430,6 +430,9 @@ impl Session {
         if self.auth_pending() {
             return Err(UNAVAILABLE.into());
         }
+        if cmd == &json!({"action":"list"}) {
+            return Ok(());
+        }
         let cmd = self.checked_command(cmd)?;
         self.operator.cancel()?;
         match cmd["action"].as_str().ok_or(UNAVAILABLE)? {
@@ -545,10 +548,11 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         let source = page.source()?;
-        if by_operator && (!runtime::website(&source) || !page.loaded.get()) {
+        let website = runtime::website(&source);
+        if by_operator && (!page.loaded.get() || !website && source != "about:blank") {
             return Err(UNAVAILABLE.into());
         }
-        let outline = if listing || !runtime::website(&source) {
+        let outline = if listing || !website {
             String::new()
         } else {
             if !page.loaded.get() {
@@ -569,7 +573,7 @@ impl Session {
             result["width"] = width.into();
             result["height"] = height.into();
             result["content"] = image;
-            if self.uploads || self.downloads {
+            if website && (self.uploads || self.downloads) {
                 let epoch = self.epoch().or(self.operator_files).ok_or(UNAVAILABLE)?;
                 self.files.human_menu(
                     page,
@@ -1364,7 +1368,11 @@ impl Session {
                     }
                     self.fence();
                 }
-                Key::Action("close") if self.pages.len() == 1 => self.reset_local()?,
+                Key::Action("close") if self.pages.len() == 1 => {
+                    if self.foreground.is_some() {
+                        self.reset_local()?;
+                    }
+                }
                 Key::Action(action) => {
                     let _ = self.local_command(&json!({"action":action,"tabId":current}));
                 }
