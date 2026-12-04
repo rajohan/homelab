@@ -120,10 +120,14 @@ pub async fn registration(
     cfg: &Configuration,
     origin: &str,
 ) -> Result<Value, Failure> {
-    factor::ensure_room(db, p.user).await?;
     // A key that can no longer sign in must be able to register a replacement.
-    let (usable, _) = registered_keys(db, p.user, &cfg.encryption_key).await?;
-    let excluded = usable.iter().map(|key| key.cred_id().clone()).collect();
+    let keys = registered_keys(db, p.user, &cfg.encryption_key).await?;
+    factor::enrollment_slot(db, p.user, keys.oldest_unusable).await?;
+    let excluded = keys
+        .usable
+        .iter()
+        .map(|key| key.cred_id().clone())
+        .collect();
     let (options, state) = site(cfg, origin)?
         .start_passkey_registration(p.user, &p.username, &p.username, Some(excluded))
         .map_err(|_| Failure::unavailable())?;
@@ -148,7 +152,6 @@ pub async fn enroll(
     label: &str,
     r: RegisterPublicKeyCredential,
 ) -> Result<Value, Failure> {
-    factor::ensure_room(db, p.user).await?;
     let state: PasskeyRegistration = take(
         db,
         p,
@@ -189,34 +192,54 @@ pub async fn enroll(
         backup_state: credential.backup_state,
     };
     let encrypted = crypto::seal(&cfg.encryption_key, &format!("factor:{id}"), &stored)?;
+    // Recheck capacity under this request's user lock. A concurrent ceremony may have finished.
+    let keys = registered_keys(db, p.user, &cfg.encryption_key).await?;
+    let replacing = factor::enrollment_slot(db, p.user, keys.oldest_unusable).await?;
+    if let Some(old) = replacing {
+        crate::account::remove_factor(db, p, old).await?;
+    }
     let inserted=sqlx::query("INSERT INTO auth_factors(id,user_id,kind,label,credential_id,encrypted_data,counter,created_at) VALUES($1,$2,'webauthn',$3,$4,$5,$6,now()) ON CONFLICT(credential_id) DO NOTHING")
         .bind(id).bind(p.user).bind(label).bind(r.id).bind(encrypted).bind(i64::from(credential.counter)).execute(&mut *db).await?.rows_affected();
     if inserted != 1 {
         return Err(Failure::proof());
     }
-    sessions::audit(db, p.user, "webauthn_enrolled").await?;
+    let event = if replacing.is_some() {
+        "unsupported_webauthn_replaced"
+    } else {
+        "webauthn_enrolled"
+    };
+    sessions::audit(db, p.user, event).await?;
     factor::after_enroll(db, p).await
+}
+
+#[derive(Default)]
+struct RegisteredKeys {
+    usable: Vec<Passkey>,
+    oldest_unusable: Option<Uuid>,
 }
 
 async fn registered_keys(
     db: &mut PgConnection,
     user: Uuid,
     encryption_key: &[u8; 32],
-) -> Result<(Vec<Passkey>, usize), Failure> {
-    let rows=sqlx::query("SELECT id,credential_id,encrypted_data,counter FROM auth_factors WHERE user_id=$1 AND kind='webauthn' ORDER BY created_at").bind(user).fetch_all(&mut *db).await?;
-    let count = rows.len();
-    let mut keys = Vec::new();
+) -> Result<RegisteredKeys, Failure> {
+    let rows=sqlx::query("SELECT id,credential_id,encrypted_data,counter FROM auth_factors WHERE user_id=$1 AND kind='webauthn' ORDER BY created_at,id").bind(user).fetch_all(&mut *db).await?;
+    let mut keys = RegisteredKeys::default();
     for row in rows {
+        let id: Uuid = row.try_get("id")?;
         let factor: Factor = crypto::open(
             encryption_key,
-            &format!("factor:{}", row.try_get::<Uuid, _>("id")?),
+            &format!("factor:{id}"),
             row.try_get("encrypted_data")?,
         )?;
-        keys.extend(
-            factor.credential(row.try_get("credential_id")?, row.try_get("counter")?)?,
-        );
+        match factor.credential(row.try_get("credential_id")?, row.try_get("counter")?)? {
+            Some(key) => keys.usable.push(key),
+            None => {
+                keys.oldest_unusable.get_or_insert(id);
+            }
+        }
     }
-    Ok((keys, count))
+    Ok(keys)
 }
 
 pub async fn authentication(
@@ -225,11 +248,11 @@ pub async fn authentication(
     cfg: &Configuration,
     origin: &str,
 ) -> Result<Value, Failure> {
-    let (keys, count) = registered_keys(db, p.user, &cfg.encryption_key).await?;
-    if count == 0 {
+    let keys = registered_keys(db, p.user, &cfg.encryption_key).await?;
+    if keys.usable.is_empty() && keys.oldest_unusable.is_none() {
         return Err(Failure::proof());
     }
-    if keys.is_empty() {
+    if keys.usable.is_empty() {
         return Err(Failure(
             409,
             "SECURITY_KEY_SETUP_REQUIRED",
@@ -237,7 +260,7 @@ pub async fn authentication(
         ));
     }
     let (options, state) = site(cfg, origin)?
-        .start_passkey_authentication(&keys)
+        .start_passkey_authentication(&keys.usable)
         .map_err(|_| Failure::proof())?;
     issue(
         db,

@@ -121,20 +121,29 @@ pub async fn proof(
     .await
 }
 
-pub async fn ensure_room(db: &mut PgConnection, user: Uuid) -> Result<(), Failure> {
+/// Under the enrollment user lock, select a free slot or reuse one unusable key at capacity.
+pub async fn enrollment_slot(
+    db: &mut PgConnection,
+    user: Uuid,
+    unusable_key: Option<Uuid>,
+) -> Result<Option<Uuid>, Failure> {
     let count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM auth_factors WHERE user_id=$1")
             .bind(user)
             .fetch_one(db)
             .await?;
-    if count >= 8 {
-        return Err(Failure(
-            409,
-            "FACTOR_LIMIT",
-            "Remove an unused security method first.",
-        ));
+    const LIMIT: i64 = 8;
+    if count < LIMIT {
+        return Ok(None);
     }
-    Ok(())
+    if count == LIMIT && unusable_key.is_some() {
+        return Ok(unusable_key);
+    }
+    Err(Failure(
+        409,
+        "FACTOR_LIMIT",
+        "Remove an unused security method first.",
+    ))
 }
 
 pub async fn begin_totp(
@@ -143,7 +152,7 @@ pub async fn begin_totp(
     key: &[u8; 32],
     label: String,
 ) -> Result<Value, Failure> {
-    ensure_room(db, p.user).await?;
+    enrollment_slot(db, p.user, None).await?;
     let secret = Secret::new_stack(crypto::random::<20>()?).to_base32();
     let token = crate::challenges::issue(
         db,
@@ -171,7 +180,7 @@ pub async fn finish_totp(
     token: &str,
     code: &str,
 ) -> Result<Value, Failure> {
-    ensure_room(db, p.user).await?;
+    enrollment_slot(db, p.user, None).await?;
     let enrollment: Enrollment = crate::challenges::take(
         db,
         key,
