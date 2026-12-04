@@ -34,7 +34,7 @@ macro_rules! values {
         impl $name { fn value(&self)->&'static str{match self{$(Self::$v=>$value),+}} }
     }
 }
-values!(Kind{Brief=>"brief",Summary=>"summary",Improvement=>"improvement",Custom=>"custom"});
+values!(Kind{Brief=>"brief",Summary=>"summary",Improvement=>"improvement",Memory=>"memory",Custom=>"custom"});
 values!(Delivery{Reports=>"reports",Changes=>"changes",Silent=>"silent"});
 fn changes() -> Delivery {
     Delivery::Changes
@@ -215,6 +215,13 @@ async fn launch(
     let config=sqlx::query("SELECT title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event FROM mira_automations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
        .bind(id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Automation not found."))?;
     if config.get::<Option<String>,_>("event").as_deref()==Some("agentmail")&&!sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_switches WHERE owner=$1 AND key='integration:agentmail' AND enabled)").bind(owner).fetch_one(&mut **tx).await?{return Err(Error::precondition("A required integration is disabled."))}
+    if config.get::<String, _>("kind") == "memory"
+        && config.get::<Value, _>("settings")["useMemory"] == false
+    {
+        return Err(Error::precondition(
+            "Saved memory is disabled for this automation.",
+        ));
+    }
     let chat = Uuid::now_v7();
     let text: String = config.get("prompt");
     let kind: String = config.get("kind");

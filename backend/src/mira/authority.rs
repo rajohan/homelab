@@ -19,6 +19,7 @@ pub(crate) struct RunPrincipal {
     recall: bool,
     history: bool,
     memory: bool,
+    memory_upkeep: bool,
     dashboard: Option<Machine>,
     endpoint: Option<homelab_mcp_client::Dashboard>,
 }
@@ -65,7 +66,9 @@ impl RunPrincipal {
             op if super::operations::handles(op) => {
                 (self.manual || self.report) && super::operations::for_owner(&self.owner)
             }
-            "mira_reports_create" => self.manual || self.report || self.assessment,
+            "mira_reports_create" => {
+                self.manual || self.report || self.assessment || self.memory_upkeep
+            }
             "mira_controls_list" => self.manual || self.report || self.assessment,
             "mira_code_workspace_open" | "mira_code_workspace_snapshot" => {
                 self.manual && crate::mira::codex::worktree::offered(self.id)
@@ -80,9 +83,10 @@ impl RunPrincipal {
                 self.manual
                     && super::integration_records::mail::inbox::for_owner(&self.owner)
             }
-            op if super::product::change(op) => {
-                self.manual && (!op.starts_with("mira_memory_") || self.memory)
+            "mira_memory_create" | "mira_memory_update" | "mira_memory_delete" => {
+                self.memory && (self.manual || self.memory_upkeep)
             }
+            op if super::product::change(op) => self.manual,
             op if super::integration_records::conversation::handles(op) => {
                 self.contextual
             }
@@ -182,6 +186,8 @@ impl RunPrincipal {
         inspect_dashboard: bool,
     ) -> Result<Self, Error> {
         let row=sqlx::query("SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+            EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
+                AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND e.kind='task_changed') AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory,
@@ -209,7 +215,10 @@ impl RunPrincipal {
             row.get::<bool, _>("manual") && !automated && !reminder && !assessment;
         let contextual = !assessment;
         let recall = contextual && !reminder && kind.as_deref() != Some("improvement");
-        let memory = recall && row.get::<bool, _>("memory");
+        let upkeep = kind.as_deref() == Some("memory");
+        let memory = recall
+            && row.get::<bool, _>("memory")
+            && (!upkeep || row.get::<bool, _>("memory_upkeep"));
         let mut endpoint = None;
         let mut dashboard = None;
         if inspect_dashboard
@@ -245,6 +254,7 @@ impl RunPrincipal {
             assessment,
             reminder,
             memory,
+            memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,
         })

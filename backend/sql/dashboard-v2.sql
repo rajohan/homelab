@@ -77,6 +77,41 @@ ALTER TABLE mira_chat_inputs DROP COLUMN daytona_requested;
 ALTER TABLE mira_runs DROP COLUMN daytona_requested;
 ALTER TABLE mira_improvements RENAME COLUMN daytona_control TO code_control;
 ALTER TABLE mira_improvements RENAME COLUMN cloud_hash TO check_hash;
+
+-- Only adopt the Memory upkeep prompt shipped in 1.0.1. An operator may have
+-- changed the time, delivery or switch independently of the instructions.
+WITH adopted AS (
+    UPDATE mira_automations SET kind = 'memory', version = version + 1
+    WHERE deleted_at IS NULL AND kind = 'custom' AND title = 'Memory upkeep'
+      AND sha256(convert_to(prompt, 'UTF8')) = decode('42bdcc579935af11dbb9677dbf38b6a565d1fe54747f49ea36b6de5806d4cfc8', 'hex')
+    RETURNING id, owner, prompt
+), queued AS (
+    SELECT r.id, (r.started_at IS NULL AND r.lease_token IS NULL AND NOT r.cancel_requested
+        AND r.task_id IS NULL AND r.workspace_request IS NULL AND r.source_computer IS NULL
+        AND EXISTS (
+            SELECT FROM mira_conversations c
+            JOIN mira_messages m ON m.conversation_id = c.id AND m.id = r.user_message_id
+            JOIN mira_messages reply ON reply.conversation_id = c.id AND reply.id = r.assistant_message_id
+            WHERE c.id = r.conversation_id AND c.owner = r.owner AND c.archived_at IS NULL
+              AND c.deleted_at IS NULL AND c.provider_thread IS NULL
+              AND m.role = 'user' AND m.state = 'completed' AND m.content = a.prompt AND m.attachment_ids = '[]' AND m.parts = '[]'
+              AND reply.role = 'assistant' AND reply.state = 'queued' AND reply.content = '' AND reply.parts = '[]' AND reply.attachment_ids = '[]'
+              AND NOT EXISTS (SELECT FROM mira_messages other WHERE other.conversation_id = c.id
+                              AND other.id NOT IN (m.id, reply.id))
+        )) AS original
+    FROM adopted a JOIN mira_runs r ON r.automation_id = a.id AND r.owner = a.owner
+    WHERE r.state = 'queued' AND r.automation_kind = 'custom'
+), classified AS (
+    UPDATE mira_runs r SET automation_kind = CASE WHEN q.original THEN 'memory' ELSE r.automation_kind END,
+        state = CASE WHEN q.original THEN 'queued' ELSE 'interrupted' END,
+        finished_at = CASE WHEN q.original THEN r.finished_at ELSE now() END,
+        message = CASE WHEN q.original THEN r.message ELSE 'Memory upkeep changed before this run started. Review the input before starting a new run.' END
+    FROM queued q WHERE r.id = q.id
+    RETURNING r.assistant_message_id, r.state
+)
+UPDATE mira_messages m SET state = 'interrupted' FROM classified r
+WHERE r.state = 'interrupted' AND m.id = r.assistant_message_id AND m.state = 'queued';
+
 UPDATE mira_automations SET settings = settings - 'executionTarget' WHERE settings ? 'executionTarget';
 UPDATE mira_conversations SET settings = settings - 'executionTarget' WHERE settings ? 'executionTarget';
 UPDATE mira_runs SET settings = settings - 'executionTarget' WHERE settings ? 'executionTarget';

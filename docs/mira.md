@@ -165,8 +165,10 @@ isolated synthetic preview before production deployment.
   Europe/Oslo). It checks newer evidence, merges duplicate notes and removes
   demonstrably obsolete records; old but valid preferences are retained. Its model
   and context choices use the same automation controls. New installations include
-  the preset paused for review. Existing installations add and enable this definition
-  during rollout without reinstalling or altering their existing automations.
+  the preset paused for review. Existing installations keep the built-in schedule
+  and its enabled or paused state. The dedicated memory automation can update its
+  owner's records and save a report about its own changes. Disabling memory skips
+  the scheduled run before it uses model quota.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.

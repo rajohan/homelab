@@ -196,7 +196,7 @@ export const miraAutomationInputSchema = v.strictObject({
     prompt: v.pipe(body, v.minLength(1)),
     schedule: miraScheduleSchema,
     budgetSeconds: v.pipe(v.number(), v.integer(), v.minValue(30), v.maxValue(3600)),
-    kind: v.picklist(["brief", "summary", "improvement", "custom"]),
+    kind: v.picklist(["brief", "summary", "improvement", "memory", "custom"]),
 });
 export const miraAutomationUpdateSchema = v.strictObject({
     ...versionedIdSchema.entries,
