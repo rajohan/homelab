@@ -21,33 +21,10 @@ pub(super) const DEFINITION: &str = concat!(
     r#""timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#
 );
 
-#[derive(Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase"
-)]
-enum Source {
-    Github {
-        repository: String,
-        tag_prefix: String,
-        #[serde(default = "dot")]
-        separator: String,
-    },
-    Nuget {
-        package: String,
-    },
-    Webview2Runtime,
-    NodeLts,
-}
-fn dot() -> String {
-    ".".into()
-}
-#[derive(Deserialize)]
-struct Pin {
-    version: String,
-    update: Source,
-}
+#[path = "source_pin.rs"]
+mod source_pin;
+pub(crate) use source_pin::numeric;
+use source_pin::{Pin, Source};
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum SkillField {
@@ -77,20 +54,6 @@ struct Pins {
     fingerprint: String,
 }
 
-pub(crate) fn numeric(version: &str) -> Option<[u32; 4]> {
-    let mut numbers = [0; 4];
-    let mut count = 0;
-    for part in version.split('.') {
-        if part.is_empty() || part.len() > 9 || !part.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-        *numbers.get_mut(count)? = part.parse().ok()?;
-        count += 1;
-    }
-    (count >= 3).then_some(numbers)
-}
-
 fn pins() -> Result<&'static Pins, Error> {
     static PINS: OnceLock<Result<Pins, String>> = OnceLock::new();
     PINS.get_or_init(|| build_pins().map_err(|e| e.1))
@@ -102,41 +65,14 @@ fn build_pins() -> Result<Pins, Error> {
     let manifest: Manifest = serde_json::from_str(include_str!("../../../package.json"))?;
     let mut entries = Vec::new();
     let mut add = |group: &str, id: &str, pin: Pin| -> Result<(), Error> {
-        if numeric(&pin.version).is_none() {
-            return Err(Error::conflict("Invalid release pin."));
-        }
-        let slug = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-                && s != "."
-                && s != ".."
-        };
-        match &pin.update {
-            Source::Github {
-                repository,
-                tag_prefix,
-                separator,
-            } if repository.split('/').count() != 2
-                || !repository.split('/').all(slug)
-                || tag_prefix.len() > 40
-                || !tag_prefix
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-                || !matches!(separator.as_str(), "." | "_") =>
-            {
-                return Err(failed());
-            }
-            Source::Nuget { package } if !slug(package) => return Err(failed()),
-            _ => (),
-        }
+        pin.validate().map_err(Error::conflict)?;
         let name = match id {
             "inno" => "Inno Setup",
             "webview2" => "WebView2 SDK",
             "browserRuntime" => "WebView2 Runtime",
             "impeccable" => "Impeccable",
             "intent" => "Intent",
-            "node" => "Node.js",
+            "bun" => "Bun",
             "rust" => "Rust",
             other => other,
         };
@@ -160,10 +96,10 @@ fn build_pins() -> Result<Pins, Error> {
     }
     add(
         "runtime",
-        "node",
+        "bun",
         Pin {
-            version: homelab_workspace::check::NODE_VERSION.trim().into(),
-            update: Source::NodeLts,
+            version: homelab_workspace::check::BUN_VERSION.trim().into(),
+            update: Source::Bun,
         },
     )?;
     use homelab_workspace::check::RUST_VERSION;
@@ -175,7 +111,7 @@ fn build_pins() -> Result<Pins, Error> {
             update: Source::Github {
                 repository: "rust-lang/rust".into(),
                 tag_prefix: String::new(),
-                separator: dot(),
+                separator: ".".into(),
             },
         },
     )?;
@@ -263,7 +199,7 @@ impl Dependency {
             Source::Webview2Runtime => {
                 "https://developer.microsoft.com/microsoft-edge/webview2/".into()
             }
-            Source::NodeLts => "https://nodejs.org/en/download".into(),
+            Source::Bun => "https://www.npmjs.com/package/bun?activeTab=versions".into(),
         };
         Item {
             id: self.id.clone(),
@@ -514,15 +450,22 @@ async fn latest(source: &Source) -> Result<String, Error> {
                 .map(|r| r.version)
                 .collect()
         }
-        Source::NodeLts => {
-            let data = upstream("https://nodejs.org/dist/index.json", 4 << 20).await?;
-            let rows = data.as_array().ok_or_else(failed)?;
-            rows.iter()
-                .filter(|r| r["lts"].is_string())
-                .filter_map(|r| {
-                    r["version"].as_str()?.strip_prefix('v').map(str::to_owned)
-                })
-                .collect()
+        Source::Bun => {
+            let (a, b) = tokio::try_join!(
+                upstream(
+                    "https://registry.npmjs.org/@oven/bun-linux-x64/latest",
+                    262_144
+                ),
+                upstream(
+                    "https://registry.npmjs.org/@oven/bun-windows-x64/latest",
+                    262_144
+                )
+            )?;
+            let version = a["version"].as_str().ok_or_else(failed)?;
+            if b["version"] != version || version.split('.').count() != 3 {
+                return Err(failed());
+            }
+            vec![version.into()]
         }
     };
     versions

@@ -7,8 +7,8 @@ keyframes and typography. Both apps load it through Tailwind 4's `@config` direc
 source discovery includes shared UI and identity UI, excluding test files. The shared `cn`
 helper combines clsx and tailwind-merge. There is no second CSS reset framework.
 
-Oxfmt reads `.oxfmtrc.json`. Oxlint reads the type-aware rules, JSDoc requirements
-and import restrictions in `oxlint.config.ts`. TypeScript checks browser and Node
+Bun reads formatting, type-aware lint rules, JSDoc requirements
+and import restrictions from `bunfig.toml`. TypeScript checks browser and Node
 sources with separate global types. Rspack resolves shared packages from the root
 TypeScript aliases and compiles each application's Tailwind entry point.
 

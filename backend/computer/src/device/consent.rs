@@ -1,0 +1,327 @@
+use super::{
+    Device, Failure, Result, cancelled,
+    host::{self, Driver, Operation},
+    rpc::Rpc,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::HashSet, sync::Arc, time::Duration};
+use tokio::{
+    sync::watch,
+    time::{Instant, sleep, timeout, timeout_at},
+};
+use uuid::Uuid;
+
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Request {
+    id: Uuid,
+    computer_id: Uuid,
+    run_id: Uuid,
+    mode: String,
+    state: String,
+    expires_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keep_open: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    consent_expires_at: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pending {
+    request: Option<Request>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Claimed {
+    command: Option<Command>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Command {
+    access_id: Uuid,
+    connection_id: Uuid,
+    target_id: Uuid,
+    command_id: Uuid,
+    valid_for_ms: u64,
+    operation: Operation,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Permit {
+    id: Uuid,
+    connection_id: Uuid,
+    target_id: Uuid,
+    mode: String,
+    valid_for_ms: u64,
+}
+struct Grant<'a> {
+    device: &'a Device,
+    request: &'a Request,
+    target: Uuid,
+    deadline: Instant,
+}
+impl Grant<'_> {
+    fn binding(&self) -> Value {
+        json!({"accessId":self.request.id,"connectionId":self.device.connection,"targetId":self.target})
+    }
+    async fn check(&self, surface: &Rpc) -> Result<Instant> {
+        let started = Instant::now();
+        let expiry = self.deadline.min(started + Duration::from_secs(5));
+        let checked = async {
+            let binding = json!({
+                "id": self.request.id, "connectionId": self.device.connection,
+                "targetId": self.target, "mode": self.request.mode
+            });
+            let permit: Permit = self.device.post("access/permit", &binding).await?;
+            if permit.id != self.request.id
+                || permit.connection_id != self.device.connection
+                || permit.target_id != self.target
+                || permit.mode != self.request.mode
+                || !(1..=5000).contains(&permit.valid_for_ms)
+            {
+                return Err(Failure::InvalidReceipt);
+            }
+            let until = expiry.min(started + Duration::from_millis(permit.valid_for_ms));
+            timeout_at(until, host::ready(surface))
+                .await
+                .map_err(|_| Failure::Rejected)??;
+            if Instant::now() >= until {
+                return Err(Failure::Rejected);
+            }
+            Ok(until)
+        };
+        timeout_at(expiry, checked)
+            .await
+            .map_err(|_| Failure::Rejected)?
+    }
+    async fn monitor(&self, surface: &Rpc, mut until: Instant) -> Result<()> {
+        loop {
+            let delay = until.saturating_duration_since(Instant::now()) / 2;
+            sleep(delay.min(Duration::from_secs(1))).await;
+            until = timeout_at(until, self.check(surface))
+                .await
+                .map_err(|_| Failure::Rejected)??;
+        }
+    }
+    async fn commands(
+        &self,
+        surface: &Rpc,
+        driver: &mut Driver,
+        selection: Value,
+    ) -> Result<()> {
+        driver.open(self.device, &selection).await?;
+        self.check(surface).await?;
+        let mut seen = HashSet::new();
+        loop {
+            let started = Instant::now();
+            let Claimed { command } =
+                self.device.post("commands/claim", &self.binding()).await?;
+            let Some(command) = command else {
+                sleep(Duration::from_millis(500)).await;
+                continue;
+            };
+            if command.access_id != self.request.id
+                || command.connection_id != self.device.connection
+                || command.target_id != self.target
+                || !(1..=10_000).contains(&command.valid_for_ms)
+                || seen.len() >= 16_384
+                || !seen.insert(command.command_id)
+            {
+                return Err(Failure::Rejected);
+            }
+            let until = started + Duration::from_millis(command.valid_for_ms);
+            if Instant::now() >= until {
+                return Err(Failure::Rejected);
+            }
+            let mut dispatched = false;
+            let operation = async {
+                self.check(surface).await?;
+                let observe = command.operation.observe();
+                if !observe && self.request.mode != "control" {
+                    return Err(Failure::Rejected);
+                }
+                if observe && self.request.keep_open == Some(true) && driver.rotate_due()
+                {
+                    driver.close().await?;
+                    self.check(surface).await?;
+                    driver.open(self.device, &selection).await?;
+                    self.check(surface).await?;
+                }
+                dispatched = !observe;
+                let result = driver.perform(&command.operation).await?;
+                self.check(surface).await?;
+                let unknown = result["effect"] == "unknown";
+                let mut receipt = self.binding();
+                receipt["commandId"] = json!(command.command_id);
+                receipt["result"] = result;
+                if self
+                    .device
+                    .post::<Value>("commands/finish", &receipt)
+                    .await?
+                    != json!({"commandId":command.command_id,"accepted":true})
+                {
+                    return Err(Failure::InvalidReceipt);
+                }
+                Ok(unknown)
+            };
+            match timeout_at(until, operation).await {
+                Ok(Ok(false)) => {}
+                // Never replay a delivery when an acknowledgement may have been lost.
+                Ok(Ok(true)) | Err(_) => return Err(Failure::InvalidReceipt),
+                Ok(Err(_)) if dispatched => return Err(Failure::InvalidReceipt),
+                Ok(Err(error)) => return Err(error),
+            }
+        }
+    }
+}
+fn remaining(when: &str) -> Result<Duration> {
+    let date = DateTime::parse_from_rfc3339(when).map_err(|_| Failure::InvalidReceipt)?;
+    (date.with_timezone(&Utc) - Utc::now())
+        .to_std()
+        .map_err(|_| Failure::Rejected)
+}
+
+async fn review(
+    device: &Device,
+    request: &Request,
+    stop: &mut watch::Receiver<bool>,
+) -> Result<()> {
+    let expires = remaining(&request.expires_at)?;
+    let consent_at = request
+        .consent_expires_at
+        .as_deref()
+        .ok_or(Failure::Rejected)?;
+    if DateTime::parse_from_rfc3339(consent_at).ok()
+        > DateTime::parse_from_rfc3339(&request.expires_at).ok()
+    {
+        return Err(Failure::Rejected);
+    }
+    let now = Instant::now();
+    let limit = if request.keep_open == Some(true) {
+        expires
+    } else {
+        expires.min(Duration::from_secs(300))
+    };
+    let deadline = now.checked_add(limit).ok_or(Failure::Rejected)?;
+    let selection_deadline =
+        deadline.min(now + remaining(consent_at)?.min(Duration::from_secs(60)));
+    let mut surface = host::visible(device)?;
+    let mut events = surface.events()?;
+    let mut stopped = surface.stopped();
+    let mut driver = Driver::new();
+    let consent = async {
+        let selection = timeout_at(
+            selection_deadline,
+            host::select(
+                &surface,
+                &mut events,
+                json!(request),
+                device.origin.as_str(),
+            ),
+        )
+        .await
+        .map_err(|_| Failure::Rejected)??;
+        let Some(selection) = selection else {
+            return Ok(());
+        };
+        let grant = Grant {
+            device,
+            request,
+            target: Uuid::new_v4(),
+            deadline,
+        };
+        let active = async {
+            let binding = json!({"id":request.id,"connectionId":device.connection,"targetId":grant.target});
+            let mut receipt: Request = device.post("access/accept", &binding).await?;
+            let mut expected = request.clone();
+            expected.state = "active".into();
+            expected.consent_expires_at = None;
+            if receipt.scope.as_deref().unwrap_or("window")
+                == expected.scope.as_deref().unwrap_or("window")
+                && receipt.keep_open.unwrap_or(false)
+                    == expected.keep_open.unwrap_or(false)
+            {
+                receipt.scope = expected.scope.clone();
+                receipt.keep_open = expected.keep_open;
+            }
+            if receipt != expected {
+                return Err(Failure::Rejected);
+            }
+            let until = grant.check(&surface).await?;
+            tokio::select! {
+                biased;
+                result = grant.monitor(&surface,until) => match result {
+                    Err(Failure::Rejected) => Ok(()),
+                    other => other,
+                },
+                result = grant.commands(&surface,&mut driver,selection) => result,
+            }
+        };
+        tokio::select! {
+            biased;
+            event = events.recv() => match event {
+                Some(event) if event.id.is_none() && event.method == "consent/stopped" && event.params == json!({}) => Ok(()),
+                _ => Err(Failure::InvalidReceipt),
+            },
+            result = timeout_at(deadline, active) => result.unwrap_or(Ok(())),
+        }
+    };
+    let result = tokio::select! {
+        biased;
+        _ = cancelled(stop) => Ok(()),
+        _ = cancelled(&mut stopped) => Ok(()),
+        result = consent => result,
+    };
+    let (driver, surface) = tokio::join!(driver.close(), surface.close());
+    driver.and(surface).and(result)
+}
+pub(super) async fn run(
+    device: Arc<Device>,
+    mut stop: watch::Receiver<bool>,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    loop {
+        let generation = json!({"connectionId":device.connection});
+        let pending = tokio::select! {
+            biased;
+            _ = cancelled(&mut stop) => return Ok(()),
+            result = device.post::<Pending>("access/pending", &generation) => result?,
+        };
+        if let Some(request) = pending.request {
+            if request.computer_id != device.id
+                || request.state != "pending"
+                || !matches!(request.mode.as_str(), "view" | "control")
+                || !matches!(
+                    request.scope.as_deref(),
+                    None | Some("window" | "desktop" | "displays")
+                )
+            {
+                return Err(Failure::Rejected);
+            }
+            if !seen.contains(&request.id) {
+                if seen.len() >= 16_384 {
+                    return Err(Failure::Rejected);
+                }
+                seen.insert(request.id);
+                let reviewed = review(&device, &request, &mut stop).await;
+                // Consent is always retired locally first. A missing remote acknowledgement
+                // cannot reopen a target or repeat a command.
+                let _ = timeout(
+                    Duration::from_secs(2),
+                    device.post::<Value>("access/stop", &json!({"id":request.id})),
+                )
+                .await;
+                reviewed?;
+            }
+        }
+        tokio::select! {
+            biased;
+            _ = cancelled(&mut stop) => return Ok(()),
+            _ = sleep(Duration::from_secs(2)) => {},
+        }
+    }
+}

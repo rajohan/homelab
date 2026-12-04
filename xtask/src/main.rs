@@ -1,0 +1,228 @@
+#[cfg(feature = "dev")]
+mod dev;
+mod linux;
+#[cfg(feature = "runtime")]
+mod skills;
+#[cfg(feature = "runtime")]
+#[path = "../../backend/src/ops/source_pin.rs"]
+mod source_pin;
+mod web;
+#[cfg(feature = "windows-build")]
+mod windows;
+
+use std::{
+    env,
+    error::Error,
+    path::Path,
+    process::{Command, ExitCode},
+};
+
+#[cfg(feature = "runtime")]
+use std::fs;
+
+type Result = std::result::Result<(), Box<dyn Error>>;
+
+fn bun() -> Command {
+    // Bun scripts prepend node_modules/.bin, which also contains the lint-only Bun.
+    let launcher = env::var_os("npm_execpath").filter(|value| {
+        let path = Path::new(value);
+        path.is_absolute() && path.file_stem().is_some_and(|name| name == "bun")
+    });
+    Command::new(launcher.unwrap_or_else(|| "bun".into()))
+}
+
+fn command(command: &mut Command) -> Result {
+    let status = command.status()?;
+    if !status.success() {
+        return Err(format!(
+            "{} exited with {status}",
+            command.get_program().to_string_lossy()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "runtime")]
+fn check_bun() -> Result {
+    let version = fs::read_to_string(".bun-version")?;
+    let revision = fs::read_to_string(".bun-revision")?;
+    let expected = format!("{} {}", version.trim(), revision.trim());
+    let actual = bun()
+        .args(["--no-env-file", "-p", "Bun.version + ' ' + Bun.revision"])
+        .output()?;
+    if actual.status.success() && String::from_utf8(actual.stdout)?.trim() == expected {
+        Ok(())
+    } else {
+        Err(format!("Install the pinned Bun build {expected}.").into())
+    }
+}
+
+// Stable Bun handles formatting. Only lint needs the previous pinned Canary until
+// the upstream command ships in stable. Its platform package works without postinstall.
+#[cfg(feature = "runtime")]
+fn lint(args: &[String]) -> Result {
+    use std::path::PathBuf;
+    let platform = match env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match env::consts::ARCH {
+        "x86_64" => "x64",
+        other => other,
+    };
+    let libc = if cfg!(target_env = "musl") {
+        "-musl"
+    } else {
+        ""
+    };
+    let platform_package = format!("@oven/bun-{platform}-{arch}{libc}");
+    let alias = Path::new("node_modules/bun-lint-runtime");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(alias.join("package.json"))?)?;
+    let release = manifest["optionalDependencies"][&platform_package]
+        .as_str()
+        .ok_or("No pinned Bun linter for this platform.")?;
+    let mut binary = None;
+    for modules in [alias.join("node_modules"), PathBuf::from("node_modules")] {
+        let dir = modules.join(&platform_package);
+        if let Ok(bytes) = fs::read(dir.join("package.json")) {
+            let installed: serde_json::Value = serde_json::from_slice(&bytes)?;
+            if installed["version"] == release
+                || installed["version"].as_str() == release.split('+').next()
+            {
+                binary = Some(
+                    dir.join("bin")
+                        .join(format!("bun{}", env::consts::EXE_SUFFIX)),
+                );
+                break;
+            }
+        }
+    }
+    let binary = binary
+        .ok_or("Install the locked Bun linter with bun install --frozen-lockfile.")?;
+    command(
+        Command::new(binary)
+            .args(["lint", "--no-script", "--deny-warnings"])
+            .args(args),
+    )
+}
+
+#[cfg(feature = "runtime")]
+fn check() -> Result {
+    use serde_json::Value;
+    let package: Value = serde_json::from_slice(&fs::read("package.json")?)?;
+    let releases: Value =
+        serde_json::from_slice(&fs::read(".release-please-manifest.json")?)?;
+    if package["version"] != env!("CARGO_PKG_VERSION")
+        || releases["."] != package["version"]
+    {
+        return Err(
+            "Cargo, package.json and Release Please must agree on the Homelab version."
+                .into(),
+        );
+    }
+    check_bun()?;
+    for group in ["windows", "skills"] {
+        let pins = package["config"][group]
+            .as_object()
+            .ok_or("Missing source dependency configuration.")?;
+        for (name, value) in pins {
+            let pin: source_pin::Pin = serde_json::from_value(value.clone())?;
+            pin.validate()
+                .map_err(|err| format!("{group}.{name}: {err}"))?;
+        }
+    }
+    skills::run(&["verify".into()])?;
+    command(bun().args(["fmt", "--no-script", "--check"]))?;
+    lint(&[])?;
+    for config in ["tsconfig.browser.json", "tsconfig.tooling.json"] {
+        command(bun().args([
+            "--no-env-file",
+            "node_modules/typescript/bin/tsc",
+            "-p",
+            config,
+            "--noEmit",
+        ]))?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "runtime")]
+fn build(apps: &[String]) -> Result {
+    let defaults = ["auth".into(), "dashboard".into(), "mira".into()];
+    let apps = if apps.is_empty() { &defaults } else { apps };
+    if apps
+        .iter()
+        .any(|app| !matches!(app.as_str(), "auth" | "dashboard" | "mira"))
+    {
+        return Err("Use build [auth | dashboard | mira].".into());
+    }
+    for app in apps {
+        let base = fs::canonicalize("apps")?;
+        let project = base.join(app);
+        let out = project.join("dist");
+        if fs::canonicalize(&project)? != project || out.is_symlink() {
+            return Err("Refusing to clean a redirected build directory.".into());
+        }
+        if out.try_exists()? {
+            fs::remove_dir_all(&out)?;
+        }
+        match app.as_str() {
+            "auth" => web::build_auth(&out.join("web"))?,
+            "dashboard" => web::build_dashboard()?,
+            "mira" => skills::run(&[
+                "runtime".into(),
+                out.join("runtime")
+                    .to_str()
+                    .ok_or("Invalid runtime path.")?
+                    .into(),
+            ])?,
+            _ => unreachable!(),
+        }
+    }
+    Ok(())
+}
+
+fn run() -> Result {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let (name, args) = args
+        .split_first()
+        .ok_or("Specify a Homelab build or development command.")?;
+    match name.as_str() {
+        #[cfg(feature = "dev")]
+        "dev" => dev::run(args),
+        #[cfg(feature = "dev")]
+        "dev-services" => dev::services(args),
+        #[cfg(feature = "dev")]
+        "setup" => dev::setup(args),
+        #[cfg(feature = "windows-build")]
+        "windows" => windows::run(args),
+        #[cfg(feature = "runtime")]
+        "lint" => lint(args),
+        #[cfg(feature = "runtime")]
+        "check" if args.is_empty() => check(),
+        #[cfg(feature = "runtime")]
+        "build" => build(args),
+        #[cfg(feature = "runtime")]
+        "skills" => skills::run(args),
+        "linux" => linux::run(args),
+        "web" => match args {
+            [app] if app == "dashboard" => web::build_dashboard(),
+            [app,out] if app == "auth" => web::build_auth(Path::new(out)),
+            [app,out] => web::desktop(app,Path::new(out)),
+            _ => Err("Use web dashboard, web auth DIR, or web desktopDialog|desktopBrowser DIR.".into()),
+        },
+        _ => Err(format!("Unknown or unavailable Homelab command: {name}").into())
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::FAILURE
+        }
+    }
+}

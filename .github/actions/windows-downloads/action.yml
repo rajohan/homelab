@@ -1,9 +1,5 @@
 name: Cache Windows SDK and installer downloads
 description: Restore the vendor archives that the Windows build verifies before use
-inputs:
-    sdk-only:
-        description: Restore only the WebView2 SDK for C# compilation
-        default: "false"
 runs:
     using: composite
     steps:
@@ -19,13 +15,11 @@ runs:
           with:
               path: ${{ runner.temp }}/windows-downloads/${{ steps.pins.outputs.sdk }}.nupkg
               key: windows-sdk-${{ steps.pins.outputs.sdk }}
-        - if: inputs.sdk-only != 'true'
-          uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: ${{ runner.temp }}/windows-downloads/${{ steps.pins.outputs.runtime }}.cab
               key: windows-engine-${{ steps.pins.outputs.runtime }}
-        - if: inputs.sdk-only != 'true'
-          uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: ${{ runner.temp }}/windows-downloads/${{ steps.pins.outputs.inno }}.exe
               key: windows-inno-${{ steps.pins.outputs.inno }}

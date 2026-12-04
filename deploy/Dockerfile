@@ -1,25 +1,25 @@
-ARG NODE_VERSION=24.19.0
-FROM node:${NODE_VERSION}-bookworm-slim AS node-build
+ARG BUN_VERSION=1.4.5
+FROM oven/bun:${BUN_VERSION} AS bun-build
 WORKDIR /source
-COPY package.json package-lock.json .npmrc .node-version ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY .bun-version .bun-revision ./
+RUN test "$(bun --version)" = "$(cat .bun-version)" && \
+    test "$(bun --no-env-file -p 'Bun.revision')" = "$(cat .bun-revision)"
+COPY package.json bun.lock bunfig.toml ./
+RUN bun install --frozen-lockfile --ignore-scripts
 COPY . .
-
-FROM node-build AS identity-ui
-RUN node --import tsx apps/auth/buildFrontend.ts /output
 
 FROM rust:1.100.1-bookworm AS rust-build
 WORKDIR /source
-COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json .node-version ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json .bun-version .bun-revision ./
 COPY packages/contracts/src/*.json packages/contracts/src/
 COPY packages/contracts/src/browser/ packages/contracts/src/browser/
 COPY apps/mira/src/server/skills/packages.json apps/mira/src/server/skills/
 COPY apps/dashboard/config/maintenance-targets.homelab.json apps/dashboard/config/
 COPY backend/ backend/
+COPY xtask/ xtask/
 
 FROM rust-build AS native-build
-COPY scripts/build-linux.sh scripts/
-RUN sh scripts/build-linux.sh /output
+RUN cargo run --release --locked -p homelab-xtask --no-default-features -- linux /output
 
 # The release workflow supplies the same files from its single cached Linux build.
 FROM scratch AS release-binaries
@@ -33,8 +33,14 @@ RUN rustc --edition 2024 -C opt-level=s -C strip=symbols -C target-feature=+crt-
 FROM scratch AS native-ha-observer
 COPY --from=ha-observer-build /homelab-core-restart /homelab-core-restart
 
-FROM node-build AS codex-runtime
-RUN node --import tsx scripts/buildMiraRuntime.ts /output
+FROM bun-build AS ui-builder
+COPY --from=release-binaries /homelab-xtask /usr/local/bin/homelab-xtask
+
+FROM ui-builder AS codex-runtime
+RUN homelab-xtask skills runtime /output
+
+FROM ui-builder AS identity-ui
+RUN homelab-xtask web auth /output
 
 # Code jobs execute approved repository checks in a separate disposable container.
 FROM rust:1.100.1-bookworm AS native-code-check
@@ -42,9 +48,7 @@ RUN rustup component add rustfmt clippy && \
     if ! getent passwd 1000 >/dev/null; then useradd --uid 1000 --no-create-home --home-dir /tmp homelab; fi
 COPY --from=codex-runtime /output/codex /output/codex-code-mode-host /app/mira/runtime/
 COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace
-COPY --from=node-build /usr/local/bin/node /usr/local/bin/node
-COPY --from=node-build /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+COPY --from=bun-build /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=release-binaries /homelab-check /opt/homelab/check
 ENV HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v3
 WORKDIR /tmp
@@ -74,8 +78,8 @@ USER 1000:1000
 ENTRYPOINT ["homelab-auth"]
 CMD ["serve"]
 
-FROM node-build AS dashboard-ui
-RUN node --import tsx scripts/buildWeb.ts
+FROM ui-builder AS dashboard-ui
+RUN homelab-xtask web dashboard
 
 # Browser capture requires the Chromium/X11 tools from the Debian 13 runtime.
 FROM debian:trixie-slim AS native-backend

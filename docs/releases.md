@@ -26,7 +26,7 @@ not independently trigger a release. Never move or reuse a published version tag
 | -------------------- | ----------------------------------- | --------------------------------------------------------------------- |
 | `auth`               | `auth`                              | Identity UI, Rust Auth service and database CLI                       |
 | `dashboard`          | `dashboard`, `mira`, `mira-browser` | Dashboard, worker, Mira, Chromium and the browser and workspace hosts |
-| `code-check`         | `code-check`                        | Isolated Main code execution with Rust, Node.js, npm and Codex        |
+| `code-check`         | `code-check`                        | Isolated Main code execution with Rust, Bun and Codex                 |
 | `mira-browser-proxy` | `mira-browser-proxy`                | Shared outbound network proxy                                         |
 
 The dashboard image starts `homelab-backend`. Its Compose services select `web`,
@@ -34,7 +34,7 @@ The dashboard image starts `homelab-backend`. Its Compose services select `web`,
 The Auth image starts `homelab-auth serve`. Both images include `homelab-db` for
 their respective databases. The release also provides the host tools for AMD64 and ARM64.
 
-Images use BuildKit caches, the root npm lockfile and the pinned Node.js runtime.
+Images use BuildKit caches, the root Bun lockfile and the pinned Bun runtime.
 Distribution packages refresh at least weekly when building a release.
 The release workflow also builds the Windows installer in parallel, using the same
 application source and managed native SDK.

@@ -18,7 +18,7 @@ Commands and bounded output are private conversation/provider data. Do not inclu
 
 ## Development checkout
 
-Use the existing provisioned development checkout for source inspection, edits and skill commands. Before a task, inspect its branch, working-tree status and other worktrees, fetch current `main`, and fast-forward only when clean and not divergent. Create a task branch for edits. After the reviewed change is merged, return the clean checkout to current `main`. Never reset local work or update a checkout underneath another active task. The production image contains runtime artifacts and is not the development source tree. Keep the existing `npm run dev` workflow and disposable development database; browser verification is separate from source analysis.
+Use the existing provisioned development checkout for source inspection, edits and skill commands. Before a task, inspect its branch, working-tree status and other worktrees, fetch current `main`, and fast-forward only when clean and not divergent. Create a task branch for edits. After the reviewed change is merged, return the clean checkout to current `main`. Never reset local work or update a checkout underneath another active task. The production image contains runtime artifacts and is not the development source tree. Keep the existing `bun run dev` workflow and disposable development database; browser verification is separate from source analysis.
 
 ## Deployment
 

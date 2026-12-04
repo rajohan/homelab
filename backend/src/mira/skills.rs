@@ -104,11 +104,7 @@ pub(crate) async fn permitted_packages(
 fn hash(bytes: impl AsRef<[u8]>) -> String {
     crate::ops::sha256(bytes.as_ref())
 }
-pub(super) fn content_hash(
-    files: &BTreeMap<String, String>,
-) -> Result<String, serde_json::Error> {
-    serde_json::to_vec(&files.iter().collect::<Vec<_>>()).map(hash)
-}
+pub(super) use super::skill_source::content_hash;
 fn sorted(entries: &BTreeMap<String, String>) -> Vec<(&String, &String)> {
     let mut entries: Vec<_> = entries.iter().collect();
     // File paths are restricted to ASCII. Case-fold first and then compare the original bytes.

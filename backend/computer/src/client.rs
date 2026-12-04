@@ -49,12 +49,28 @@ pub(crate) async fn post<T: DeserializeOwned>(
     body: &serde_json::Value,
     release_status: bool,
 ) -> std::result::Result<T, Failure> {
+    post_bounded(http, url, credential, body, release_status, 4096, 4096).await
+}
+
+pub(crate) async fn post_bounded<T: DeserializeOwned>(
+    http: &Client,
+    url: Url,
+    credential: &str,
+    body: &serde_json::Value,
+    release_status: bool,
+    max_request: usize,
+    max_response: usize,
+) -> std::result::Result<T, Failure> {
+    let bytes = serde_json::to_vec(body).map_err(|_| Failure::InvalidReceipt)?;
+    if bytes.len() > max_request {
+        return Err(Failure::InvalidReceipt);
+    }
     let mut request = http
         .post(url)
         .bearer_auth(credential)
         .header("content-type", "application/json")
         .header("cache-control", "no-store")
-        .body(body.to_string())
+        .body(bytes)
         .timeout(Duration::from_secs(10));
     if release_status {
         request = request.header("prefer", "homelab-release-status");
@@ -80,7 +96,7 @@ pub(crate) async fn post<T: DeserializeOwned>(
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Unavailable)? {
-        if chunk.len() > 4096 - bytes.len() {
+        if chunk.len() > max_response - bytes.len() {
             return Err(Failure::InvalidReceipt);
         }
         bytes.extend_from_slice(&chunk);

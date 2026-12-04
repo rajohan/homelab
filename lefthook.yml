@@ -3,7 +3,7 @@ pre-commit:
     commands:
         format:
             glob: "*.{ts,tsx,js,jsx,json,jsonc,css,html,md,yml,yaml,toml}"
-            run: npm run format:check -- {staged_files}
+            run: bun run format:check {staged_files}
         lint:
             glob: "*.{ts,tsx,js,jsx}"
-            run: npm run lint -- {staged_files}
+            run: bun run lint {staged_files}

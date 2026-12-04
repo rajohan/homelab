@@ -3,7 +3,7 @@
 [![Pull request checks](https://github.com/rajohan/homelab/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/rajohan/homelab/actions/workflows/ci.yml?query=event%3Apull_request)
 [![CodeQL on main](https://github.com/rajohan/homelab/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rajohan/homelab/actions/workflows/codeql.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/rajohan/homelab)](https://github.com/rajohan/homelab/releases/latest)
-[![Node LTS](https://img.shields.io/badge/toolchain-Node_LTS-339933?logo=nodedotjs)](.node-version)
+[![Bun](https://img.shields.io/badge/toolchain-Bun-14151a?logo=bun)](.bun-version)
 [![License](https://img.shields.io/github/license/rajohan/homelab)](LICENSE)
 
 A home infrastructure dashboard, independent Auth service and Mira assistant.
@@ -11,19 +11,19 @@ The web app and Windows client share the same React UI and server workflows.
 
 ## Develop
 
-Install the Node LTS version in `.node-version` and use its bundled npm. From the
+Install the Bun build pinned in `.bun-version` and `.bun-revision`. From the
 repository root, run
 
 ```sh
-npm ci
-npm run setup
-npm run dev
+bun install --frozen-lockfile --ignore-scripts
+bun run setup
+bun run dev
 ```
 
 Open `http://localhost:3100`. Sign in as **developer** with
 **Development-only-password-123!**. For the temporary authenticator, run
-`npm run dev -- --code`. The preview starts a disposable PostgreSQL container with Docker. To use local PostgreSQL binaries, pass `npm run dev -- --postgres-bin=<absolute-bin-directory>`.
-The command builds the Rust services with the repository toolchain and serves the existing Auth and dashboard interfaces.
+`bun run dev --code`. The preview starts a disposable PostgreSQL container with Docker. To use local PostgreSQL binaries, pass `bun run dev --postgres-bin=<absolute-bin-directory>`.
+The Rust launcher (`cargo xtask dev`) builds the services with the repository toolchain and serves the existing Auth and dashboard interfaces.
 Restart the preview after editing either application. Rspack reuses the dashboard build cache between runs.
 Ctrl+C stops the processes and removes the temporary database.
 No production credentials or data are needed, and there are no mock service APIs.
@@ -34,10 +34,10 @@ When developing on Main, forward both application ports:
 ssh -N -L localhost:3100:127.0.0.1:3100 -L localhost:3101:127.0.0.1:3101 main
 ```
 
-For Impeccable Live, use `npm run dev -- --live` and the original helper from the
+For Impeccable Live, use `bun run dev --live` and the original helper from the
 normal Mira build. See [the Live workflow](docs/mira-skills.md#impeccable-live-in-development).
 
-For an already configured development database, `npm run dev:services`
+For an already configured development database, `bun run dev:services`
 starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 `mira` or `worker` to select services. Configuration is described in
 [identity operations](docs/identity-operations.md).
@@ -45,18 +45,18 @@ starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 ## Check and build
 
 ```sh
-npm run check
+bun run check
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
-npm run build
+bun run build
 ```
 
 `check` uses the existing formatting, lint and TypeScript rules. There is no
 automated test suite or coverage pipeline. Review behavior manually where needed,
 particularly when changing authentication, external actions or deployment.
 
-The root `package.json` and `package-lock.json` own all JavaScript dependencies. Shared
+The root `package.json` and `bun.lock` own all JavaScript dependencies. Shared
 source directories use TypeScript aliases; they are not separately installed packages.
 
 ```text

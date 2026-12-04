@@ -34,7 +34,7 @@ jobs:
                           ':(exclude).github/ISSUE_TEMPLATE' ':(exclude).github/dependabot.yml' \
                           ':(exclude)apps/auth/src' ':(exclude)apps/mira/src/server' \
                           ':(exclude)backend/src' ':(exclude)backend/sql' \
-                          ':(exclude)backend/auth/src' ':(exclude)backend/browser/src' \
+                          ':(exclude)backend/auth/src' \
                           ':(exclude)backend/database/src' ':(exclude)backend/host/src' \
                           ':(exclude)backend/mcp-client/src' ':(exclude)backend/proxy/src' \
                           ':(exclude)backend/release/src' ':(exclude)backend/versions/src' \
@@ -46,26 +46,13 @@ jobs:
                       echo "changed=true" >> "$GITHUB_OUTPUT"
                   fi
             - if: steps.inputs.outputs.changed != 'false'
-              uses: ./.github/actions/setup-node
+              uses: ./.github/actions/setup-bun
             - if: steps.inputs.outputs.changed != 'false'
               uses: ./.github/actions/windows-downloads
             - if: steps.inputs.outputs.changed != 'false'
-              run: ./scripts/setupInno.ps1 -Destination "${{ runner.temp }}/mira-inno"
-            - name: Compile the Windows package and qualify the extracted native worker
+              uses: ./.github/actions/windows-xtask
+            - if: steps.inputs.outputs.changed != 'false'
+              run: cargo xtask-windows setup-inno "${{ runner.temp }}/mira-inno"
+            - name: Compile and qualify the Windows package, native worker and PE versions
               if: steps.inputs.outputs.changed != 'false'
-              run: node --import tsx scripts/buildComputerRelease.ts "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
-            - name: Check versions on packaged Homelab executables
-              if: steps.inputs.outputs.changed != 'false'
-              run: |
-                  $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-                  $root = "$env:RUNNER_TEMP/computer-release"
-                  $files = @(Get-ChildItem -LiteralPath "$root/build/payload/windows-x64" -File -Filter 'mira-*.exe')
-                  $files += Get-Item -LiteralPath "$root/release/mira-computer-$version-windows-x64-setup.exe"
-                  foreach ($file in $files) {
-                      $info = $file.VersionInfo
-                      $fileVersion = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart) -join '.'
-                      $productVersion = @($info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart) -join '.'
-                      if ($fileVersion -ne "$version.0" -or $productVersion -ne "$version.0") {
-                          throw "$($file.Name) reports file $fileVersion and product $productVersion for release $version."
-                      }
-                  }
+              run: cargo xtask-windows release "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"

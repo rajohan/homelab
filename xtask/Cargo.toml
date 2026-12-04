@@ -1,0 +1,68 @@
+[package]
+name = "homelab-xtask"
+default-run = "homelab-xtask"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = ["dev", "runtime", "windows-build"]
+dev = [
+    "runtime",
+    "dep:argon2",
+    "dep:aes-gcm",
+    "dep:axum",
+    "dep:base64",
+    "dep:getrandom",
+    "dep:libc",
+    "dep:sqlx",
+    "dep:totp-rs",
+    "dep:url",
+    "dep:uuid",
+    "tokio/signal",
+    "tokio/rt-multi-thread",
+]
+windows-build = ["dep:png", "dep:roxmltree", "dep:serde", "dep:windows-sys", "dep:zip"]
+runtime = ["dep:serde", "dep:reqwest", "dep:tokio"]
+
+[dependencies]
+argon2 = { workspace = true, optional = true }
+aes-gcm = { workspace = true, optional = true }
+axum = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+hex.workspace = true
+png = { workspace = true, optional = true }
+roxmltree = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true, features = ["json"] }
+serde = { workspace = true, optional = true }
+serde_json.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, optional = true, features = ["uuid", "json"] }
+tempfile.workspace = true
+tokio = { workspace = true, optional = true, features = [
+    "rt",
+    "net",
+    "io-util",
+    "time",
+    "sync",
+    "process",
+] }
+totp-rs = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true, features = ["v7"] }
+zip = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, optional = true, features = [
+    "Win32_Storage_FileSystem",
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true, optional = true }

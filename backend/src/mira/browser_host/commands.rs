@@ -223,10 +223,16 @@ pub(super) async fn step(
                     };
                 let result =
                     channel.request(method, params).await.map_err(unavailable)?;
-                let (result, frame) = observation::validate(result, &l.scope)?;
+                let allow_text = !c.human
+                    && matches!(channel, Channel::Windows { .. })
+                    && (method == "observe" || input == &json!({"action":"list"}) || l.mode == "control");
+                let (result, frame) = observation::validate(result, &l.scope, allow_text)?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
-                files.observed(c.epoch, c.human, frame.clone(), started);
-                preview = Some(frame);
+                // Only an interactive image observation can authorize later input or file transfers.
+                if let Some(frame) = frame {
+                    files.observed(c.epoch, c.human, frame.clone(), started);
+                    preview = Some(frame);
+                }
                 result
             }
             "navigate" if !c.human => {

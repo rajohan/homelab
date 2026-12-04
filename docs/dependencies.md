@@ -4,13 +4,13 @@ Dependabot keeps the update conventions from Mira-Dashboard: weekly Monday check
 
 GitHub Actions are checked at 06:30, with at most four open version-update PRs, the `type: dependencies` and `area: ci` labels, and the `ci(deps)` prefix.
 
-Dependabot checks root npm dependencies at 06:00 on Monday. It opens up to five version-update PRs, with the `type: dependencies` label and the `chore(deps)` prefix. The root `package-lock.json` records the exact dependency tree for Linux and Windows. CI installs it with `npm ci --ignore-scripts`.
+Dependabot checks root frontend dependencies at 06:00 on Monday. It opens up to five version-update PRs, with the `type: dependencies` label and the `chore(deps)` prefix. The root `bun.lock` records the exact dependency tree for Linux and Windows. CI installs it with `bun install --frozen-lockfile --ignore-scripts`.
 
-The Homelab source updater discovers Node LTS releases from the official distribution index. When updating Node, keep `.node-version`, the package manifest's Node/npm pins and the build and check images aligned. Qualify the new checkout and images before changing the Main check image binding. Retained jobs keep their recorded historical policy.
+The source updater tracks official Bun releases. Keep the version and commit in `.bun-version` and `.bun-revision` aligned with the root manifest. The build and code-check images verify those pins.
 
-Oxfmt uses the repository's four-space printing style, import ordering and Tailwind sort configuration. Oxlint and its type-aware companion enforce the reviewed rules in `oxlint.config.ts`, including the Tailwind, JSDoc and React effect plugins. Browser and Node sources have separate TypeScript environments.
+Both frontend policies live in `bunfig.toml`. Stable Bun formats the source. Until it ships linting, `bun run lint` runs the locked Canary from `bun-lint-runtime`. Rust uses rustfmt and Clippy.
 
-Use `npm outdated` to review pinned packages. On a feature branch, run `npm install --save-exact <package>@<version>` for the selected update. Keep related React, Lexical and type packages aligned. Verify a clean `npm ci`, run `npm audit`, `npm run check` and `npm run build`, and review the lockfile diff.
+Use `bun outdated` to review pinned packages and `bun add --exact <package>@<version>` for selected updates. For React, Lexical and their types, review the group together. Run a frozen install, `bun audit`, `bun run check` and `bun run build` before submitting the lockfile.
 
 Release Please includes `chore(deps)` in the Dependencies changelog section. Ordinary chores remain hidden. GitHub Actions use `ci(deps)`.
 
@@ -35,7 +35,7 @@ application and proxy base images. Installed images update through Homelab relea
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
 including their checksum, publisher and official update feed. Skill source versions,
 revisions and source paths live under `config.skills`. The updater checks all these
-entries, the pinned Node LTS release and Rust toolchain feeds every hour. Dependabot continues to own npm dependencies,
+entries, the pinned Bun release and Rust toolchain feeds every hour. Dependabot continues to own npm dependencies,
 GitHub Actions and both Dockerfiles. The installed companion
 continues to use the standard Homelab release updater; no locally installed helper is introduced.
 
@@ -66,7 +66,7 @@ plan feeds the code checks and PR publication. A mixed batch can include the
 other dependencies’ edit plan in this step.
 
 An available source update still needs the appropriate code/content/checksum change,
-review and Homelab release. For skills, `npm run skills:sync` imports the complete original source trees at the
+review and Homelab release. For skills, `cargo xtask skills sync` imports the complete original source trees at the
 root pins and updates their content fingerprint. Normal checks reject metadata-only
 version/revision bumps or changed original text. See [Mira skills](mira-skills.md).
 No remote skill installer or upstream executable runs during discovery. Existing

@@ -32,16 +32,21 @@ struct Frame<'a> {
     complete: bool,
     #[serde(borrow)]
     refs: Vec<Element<'a>>,
-    width: usize,
-    height: usize,
+    representation: Option<&'a str>,
+    width: Option<usize>,
+    height: Option<usize>,
     #[serde(borrow)]
-    content: Content<'a>,
+    content: Option<Content<'a>>,
     tabs: Option<Value>,
 }
 fn invalid() -> Error {
     Error::precondition("The browser returned an invalid observation.")
 }
-pub(super) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value), Error> {
+pub(super) fn validate(
+    mut result: Value,
+    scope: &str,
+    allow_text: bool,
+) -> Result<(Value, Option<Value>), Error> {
     let frame = Frame::deserialize(&result)?;
     if frame.refs.len() > 300
         || frame.title.encode_utf16().count() > 2048
@@ -72,7 +77,28 @@ pub(super) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value),
         }
         document = prefix;
     }
-    frame.content.content[0].check(frame.width, frame.height)?;
+    match (
+        frame.representation,
+        frame.width,
+        frame.height,
+        frame.content,
+    ) {
+        (None, Some(width), Some(height), Some(image))
+            if result.get("representation").is_none() =>
+        {
+            image.content[0].check(width, height)?
+        }
+        (Some("text"), None, None, None)
+            if allow_text
+                && ["width", "height", "content"]
+                    .iter()
+                    .all(|k| result.get(k).is_none())
+                && frame.refs.is_empty()
+                && frame.tabs.is_some()
+                && !frame.complete
+                && (frame.url.is_some() || frame.outline.is_empty()) => {}
+        _ => return Err(invalid()),
+    }
     let tabs = frame
         .tabs
         .map(|t| console::scoped_tabs(t, scope).ok_or_else(invalid))
@@ -87,8 +113,7 @@ pub(super) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value),
         return Err(invalid());
     }
     let title = if frame.url.is_some() { frame.title } else { "" };
-    let preview = json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]});
-    let _ = frame.complete;
+    let preview = frame.representation.is_none().then(||json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]}));
     if frame.url.is_none() {
         result["title"] = json!("")
     }

@@ -2,6 +2,7 @@ FROM rust:1.100.1-bookworm AS build
 WORKDIR /source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY backend/ backend/
+COPY xtask/ xtask/
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
     cargo clean --release -p mira-egress && cargo build --release --locked -p mira-egress && install -m 0755 target/release/mira-egress /mira-egress

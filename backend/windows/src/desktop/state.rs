@@ -1,0 +1,455 @@
+use super::{
+    Event, Events,
+    process::{self, Notice, Operation, Output},
+    update::{Artifact, OfferResult, Status},
+};
+use crate::installation;
+use serde_json::{Value, json};
+use std::{fs::File, io, sync::mpsc::Sender, thread};
+use uuid::Uuid;
+
+pub(super) struct Dialog {
+    pub session: u64,
+    pub revision: u64,
+    pub model: Option<Value>,
+}
+impl Dialog {
+    pub fn show(&mut self, kind: &str, title: &str, detail: &str) {
+        if self.model.is_none() {
+            self.session += 1;
+        }
+        self.revision += 1;
+        self.model = Some(
+            json!({"session":self.session,"revision":self.revision,"kind":kind,"title":title,"detail":detail}),
+        );
+    }
+    pub fn dismiss(&mut self) {
+        self.model = None;
+        self.revision += 1;
+    }
+}
+struct Running {
+    seq: u64,
+    op: Operation,
+    stop: Sender<()>,
+}
+pub(super) struct State {
+    pub message: String,
+    pub computer: Option<Uuid>,
+    pub available: Option<String>,
+    pub dialog: Dialog,
+    seq: u64,
+    connection: Option<Running>,
+    discovery: Option<Running>,
+    download: Option<Running>,
+    update_message: Option<String>,
+    verified: Option<Artifact>,
+    install_after_stop: bool,
+    installing: bool,
+    reconnect: bool,
+    stopping: bool,
+    blocked: bool,
+    closing: bool,
+    lease: Option<File>,
+    pub installed: Option<String>,
+    events: Events,
+}
+impl State {
+    pub fn new(lease: File, events: Events) -> Self {
+        Self {
+            message: "Disconnected".into(),
+            computer: None,
+            available: None,
+            dialog: Dialog {
+                session: 0,
+                revision: 0,
+                model: None,
+            },
+            seq: 0,
+            connection: None,
+            discovery: None,
+            download: None,
+            update_message: None,
+            verified: None,
+            install_after_stop: false,
+            installing: false,
+            reconnect: false,
+            stopping: false,
+            blocked: false,
+            closing: false,
+            lease: Some(lease),
+            installed: None,
+            events,
+        }
+    }
+    pub fn busy(&self) -> bool {
+        self.connection.is_some()
+            || self.update_message.is_some()
+            || self.download.is_some()
+            || self.installing
+    }
+    pub fn can_start(&self) -> bool {
+        !self.busy() && !self.stopping && !self.blocked && !self.closing
+    }
+    pub fn can_stop(&self) -> bool {
+        self.busy() && !self.stopping && !self.installing
+    }
+    pub fn can_update(&self) -> bool {
+        !self.blocked
+            && !self.stopping
+            && !self.closing
+            && self.update_message.is_none()
+            && self.download.is_none()
+            && !self.installing
+            && self
+                .connection
+                .as_ref()
+                .is_none_or(|c| c.op == Operation::Run)
+    }
+    pub fn can_open_update(&self) -> bool {
+        self.can_update() || (self.update_message.is_some() && !self.closing)
+    }
+    pub fn current_message(&self) -> &str {
+        self.update_message.as_deref().unwrap_or(&self.message)
+    }
+    pub fn updating(&self) -> bool {
+        self.update_message.is_some()
+    }
+    pub fn reopen_connected(&self) -> bool {
+        self.reconnect
+    }
+    pub fn snapshot(&self) -> Value {
+        json!({"message":self.current_message(),"computerId":self.computer,"busy":self.busy(),"canStart":self.can_start(),"canStop":self.can_stop(),"canUpdate":self.can_open_update()})
+    }
+    fn spawn(&mut self, op: Operation, ticket: Option<String>) -> Running {
+        self.seq += 1;
+        let seq = self.seq;
+        let events = self.events.clone();
+        Running {
+            seq,
+            op,
+            stop: process::start(op, ticket, move |notice| {
+                events.push(Event::Process(seq, op, notice))
+            }),
+        }
+    }
+    pub fn connect(
+        &mut self,
+        op: Operation,
+        ticket: Option<String>,
+    ) -> Result<(), &'static str> {
+        if !self.can_start() {
+            return Err("Finish or stop the current computer operation first.");
+        }
+        if op == Operation::Pair && self.computer.is_some() {
+            return Err(
+                "Remove the existing local pairing before pairing this PC again.",
+            );
+        }
+        self.message = match op {
+            Operation::Run => "Connecting…",
+            Operation::Pair => "Pairing…",
+            Operation::Forget => "Removing pairing…",
+            _ => return Err("Unknown connection operation."),
+        }
+        .into();
+        self.connection = Some(self.spawn(op, ticket));
+        Ok(())
+    }
+    pub fn stop(&mut self) {
+        if !self.can_stop() {
+            return;
+        }
+        self.reconnect = false;
+        self.install_after_stop = false;
+        self.stopping = true;
+        if let Some(c) = &self.connection {
+            let _ = c.stop.send(());
+        }
+        if let Some(d) = &self.download {
+            let _ = d.stop.send(());
+        }
+        self.verified.take();
+        self.dialog.dismiss();
+        self.update_message = None;
+        self.message = "Stopping…".into();
+        if self.connection.is_none() && self.download.is_none() {
+            self.stopping = false;
+            self.message = "Disconnected".into();
+        }
+    }
+    pub fn close(&mut self) {
+        if self.installing {
+            return;
+        }
+        self.closing = true;
+        if let Some(d) = &self.discovery {
+            let _ = d.stop.send(());
+        }
+        self.stop();
+    }
+    pub fn done(&self) -> bool {
+        self.closing
+            && self.connection.is_none()
+            && self.download.is_none()
+            && self.discovery.is_none()
+            && !self.installing
+    }
+    pub fn check(&mut self) {
+        if self.can_update() && self.discovery.is_none() {
+            self.discovery = Some(self.spawn(Operation::Discover, None));
+        }
+    }
+    pub fn update(&mut self) {
+        if self.dialog.model.is_some() {
+            return;
+        }
+        if let Some(msg) = &self.update_message {
+            self.dialog.show("progress", msg, "");
+            return;
+        }
+        if !self.can_update() {
+            return;
+        }
+        self.reconnect = false;
+        self.progress("Checking for updates…".into(), true);
+        if let Some(d) = &self.discovery {
+            let _ = d.stop.send(());
+        } else {
+            self.download = Some(self.spawn(Operation::Download, None));
+        }
+    }
+    fn progress(&mut self, s: String, open: bool) {
+        if open || self.dialog.model.is_some() {
+            self.dialog.show("progress", &s, "");
+        }
+        self.update_message = Some(s);
+    }
+    fn end(&mut self, notice: Option<(&str, &str)>) {
+        self.update_message = None;
+        self.install_after_stop = false;
+        self.verified.take();
+        if let Some((title, detail)) = notice
+            && self.dialog.model.is_some()
+            && !self.closing
+            && !self.stopping
+        {
+            self.dialog.show("notice", title, detail);
+        } else {
+            self.dialog.dismiss();
+        }
+        if self.connection.is_none() {
+            self.stopping = false;
+        }
+        if self.reconnect && self.can_start() {
+            self.reconnect = false;
+            let _ = self.connect(Operation::Run, None);
+        }
+    }
+    fn offer(&mut self, a: Artifact) {
+        self.available = Some(a.version.clone());
+        self.dialog.show("offer",&format!("Update to Homelab {}?",a.version),if self.connection.is_some(){"Current PC access will end. Homelab will reopen and reconnect this PC. Screen control will require fresh approval."}else{"Homelab will reopen with this PC disconnected."});
+        self.update_message = Some(format!("Homelab {} is ready to install.", a.version));
+        self.verified = Some(a);
+    }
+    pub fn decision(&mut self, action: &str) {
+        if self.dialog.model.is_none() {
+            return;
+        }
+        if action == format!("dismiss:{}", self.dialog.session) {
+            self.dialog.dismiss();
+            if self.verified.is_some() && !self.install_after_stop {
+                self.end(None);
+            }
+        } else if action == format!("accept:{}", self.dialog.revision)
+            && self.verified.is_some()
+            && !self.install_after_stop
+            && !self.installing
+        {
+            if let Some(c) = &self.connection {
+                self.install_after_stop = true;
+                self.reconnect = true;
+                let _ = c.stop.send(());
+                self.progress(
+                    "Ending local computer access before updating…".into(),
+                    true,
+                );
+            } else {
+                self.install();
+            }
+        }
+    }
+    fn install(&mut self) {
+        self.install_after_stop = false;
+        let Some(a) = self.verified.take() else {
+            return;
+        };
+        if self.blocked || self.stopping || self.closing || a.require_fresh().is_err() {
+            self.end(Some((
+                "Homelab couldn’t update",
+                "The verified update is no longer available. Check for updates again.",
+            )));
+            return;
+        }
+        self.installing = true;
+        let version = a.version.clone();
+        self.progress(format!("Installing Homelab {version}…"), true);
+        self.lease.take();
+        let events = self.events.clone();
+        thread::spawn(move || events.push(Event::Installed(version, a.install())));
+    }
+    pub fn installed(&mut self, version: String, result: io::Result<bool>) {
+        self.installing = false;
+        match result {
+            Ok(true) => {
+                self.installed = Some(version);
+                self.closing = true;
+                self.end(None);
+            }
+            Ok(false) => {
+                self.lease = installation::open().ok();
+                self.blocked |= self.lease.is_none();
+                self.end(Some((
+                    "Homelab couldn’t update",
+                    "Setup did not complete. Close other Homelab clients and try again.",
+                )));
+            }
+            Err(_) => {
+                self.blocked = true;
+                self.end(Some(("Homelab couldn’t update","Setup could not be confirmed. Let setup finish, then reopen Homelab from Start.")));
+            }
+        }
+    }
+    pub fn process(&mut self, seq: u64, op: Operation, notice: Notice) {
+        let slot = match op {
+            Operation::Discover => &mut self.discovery,
+            Operation::Download => &mut self.download,
+            _ => &mut self.connection,
+        };
+        if !slot.as_ref().is_some_and(|p| p.seq == seq) {
+            return;
+        }
+        let (clean, result) = match notice {
+            Notice::Finished { clean, result } => {
+                slot.take();
+                (clean, result)
+            }
+            Notice::Connected => {
+                if !self.stopping {
+                    self.message = "Connected".into();
+                }
+                return;
+            }
+            Notice::Reconnecting => {
+                if !self.stopping {
+                    self.message = "Reconnecting".into();
+                }
+                return;
+            }
+            Notice::Paired(id) => {
+                self.computer = Some(id);
+                return;
+            }
+            Notice::Unpaired => {
+                self.computer = None;
+                return;
+            }
+            Notice::Downloading(version) => {
+                if !self.closing && !self.stopping {
+                    self.available = Some(version.clone());
+                    self.progress(format!("Downloading Homelab {version}…"), false);
+                }
+                return;
+            }
+        };
+        let stopped = self.stopping;
+        if self.connection.is_none() && self.download.is_none() {
+            self.stopping = false;
+            if stopped {
+                self.message = "Disconnected".into();
+            }
+        }
+        self.blocked |= !clean;
+        if self.blocked {
+            self.message="Process cleanup could not be confirmed. Close Homelab before reconnecting.".into();
+        }
+        match op {
+            Operation::Discover => {
+                if self.update_message.is_some() && self.download.is_none() {
+                    if !self.blocked && !self.stopping && !self.closing {
+                        self.download = Some(self.spawn(Operation::Download, None));
+                    } else {
+                        self.end(None);
+                    }
+                } else {
+                    self.available = match result {
+                        Some(Output::Release(OfferResult::Available(v))) => Some(v),
+                        _ => None,
+                    };
+                }
+            }
+            Operation::Download => {
+                if self.blocked || stopped || self.closing {
+                    self.end(None);
+                    return;
+                }
+                self.available = None;
+                match result {
+                    Some(Output::Release(OfferResult::Download(a))) => self.offer(a),
+                    Some(Output::Release(OfferResult::State(s, v))) => {
+                        let version = v.as_deref().unwrap_or("");
+                        let (title, detail) = match s {
+                            Status::Current => (
+                                "Homelab is up to date".into(),
+                                "There’s no newer Windows release to install.",
+                            ),
+                            Status::Publishing => (
+                                format!("Homelab {version} is being published"),
+                                "The Windows installer will be available after the release build is verified. Homelab will check again automatically.",
+                            ),
+                            Status::Failed => (
+                                "Release build failed".into(),
+                                "See Releases in the dashboard for the build status.",
+                            ),
+                            Status::Unverified => (
+                                "Windows installer unavailable".into(),
+                                "Check Releases in the dashboard for a verified installer.",
+                            ),
+                            Status::Unavailable => (
+                                "Update status unavailable".into(),
+                                "Refresh the release in the dashboard and try again.",
+                            ),
+                        };
+                        self.end(Some((&title, detail)));
+                    }
+                    _ => self.end(Some((
+                        "Homelab couldn’t update",
+                        "Check your computer pairing and home network, then try again.",
+                    ))),
+                }
+            }
+            _ => {
+                if self.install_after_stop {
+                    self.install();
+                    return;
+                }
+                if self.blocked {
+                    return;
+                }
+                let success = matches!(result, Some(Output::Presence)) && !stopped;
+                self.message=match op{
+                    Operation::Pair if success=>"Paired",
+                    Operation::Pair=>"Pairing was not confirmed. Revoke the ticket in Settings before trying again.",
+                    Operation::Forget if success=>{self.computer=None;"Local pairing removed. Revoke the computer in Settings too."}
+                    Operation::Forget=>"The local pairing could not be removed.",
+                    _ if stopped=>"Disconnected",
+                    _ if self.computer.is_none()=>"Pair this computer in Settings.",
+                    _=>"Connection ended. Check your home network or Meshnet and reconnect.",
+                }.into();
+                if op == Operation::Pair && success && !self.closing {
+                    let _ = self.connect(Operation::Run, None);
+                }
+            }
+        }
+    }
+}

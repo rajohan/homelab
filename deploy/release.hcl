@@ -3,7 +3,7 @@ variable "BINARIES" {}
 variable "REPOSITORY" {}
 variable "REVISION" {}
 variable "VERSION" {}
-variable "NODE_VERSION" {}
+variable "BUN_VERSION" {}
 variable "AUTH_SCHEMA" {}
 variable "DASHBOARD_SCHEMA" {}
 variable "PACKAGES_WEEK" {}
@@ -17,7 +17,7 @@ target "base" {
   dockerfile = "deploy/Dockerfile"
   platforms  = ["linux/amd64"]
   contexts = { release-binaries = BINARIES }
-  args = { NODE_VERSION = NODE_VERSION, PACKAGES_WEEK = PACKAGES_WEEK }
+  args = { BUN_VERSION = BUN_VERSION, PACKAGES_WEEK = PACKAGES_WEEK }
   labels = {
     "org.opencontainers.image.source"   = "https://github.com/${REPOSITORY}"
     "org.opencontainers.image.revision" = REVISION

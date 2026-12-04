@@ -45,7 +45,7 @@ jobs:
                   git merge-base --is-ancestor HEAD origin/main
                   {
                       echo "VERSION=$version"
-                      echo "NODE_VERSION=$(cat .node-version)"
+                      echo "BUN_VERSION=$(cat .bun-version)"
                       echo "DASHBOARD_SCHEMA=$(sha256sum backend/sql/baseline/dashboard.sql | cut -d ' ' -f 1)"
                       echo "AUTH_SCHEMA=$(sha256sum backend/sql/baseline/identity.sql | cut -d ' ' -f 1)"
                       echo "PACKAGES_WEEK=$(date -u +%G-%V)"
@@ -172,18 +172,19 @@ jobs:
               with:
                   fetch-depth: 0
                   persist-credentials: false
-            - uses: ./.github/actions/setup-node
+            - uses: ./.github/actions/setup-bun
             - name: Validate release source
               shell: bash
               run: |
                   set -euo pipefail
-                  version="$(node -p 'require("./package.json").version')"
+                  version="$(jq -er .version package.json)"
                   [[ "$RELEASE_TAG" == "v$version" ]]
                   [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
                   git merge-base --is-ancestor HEAD origin/main
             - uses: ./.github/actions/windows-downloads
+            - uses: ./.github/actions/windows-xtask
             - name: Prepare managed installer compiler
-              run: ./scripts/setupInno.ps1 -Destination "${{ runner.temp }}/mira-inno"
+              run: cargo xtask-windows setup-inno "${{ runner.temp }}/mira-inno"
             - name: Build and qualify the Windows package and its publisher
               shell: bash
               run: |
@@ -191,7 +192,7 @@ jobs:
                   cargo build --release --locked --target x86_64-pc-windows-msvc -p homelab-release &
                   publisher=$!
                   package_status=0
-                  node --import tsx scripts/buildComputerRelease.ts "$RUNNER_TEMP/computer-release" "$RUNNER_TEMP/mira-inno/portable/ISCC.exe" || package_status=$?
+                  cargo xtask-windows release "$RUNNER_TEMP/computer-release" "$RUNNER_TEMP/mira-inno/portable/ISCC.exe" || package_status=$?
                   wait "$publisher"
                   exit "$package_status"
             - name: Publish immutable Windows files

@@ -68,64 +68,45 @@ jobs:
     analyze-windows:
         name: Analyze Windows consent host
         runs-on: windows-latest
-        timeout-minutes: 20
+        timeout-minutes: 30
         permissions:
             contents: read
             actions: read
             security-events: write
+        outputs:
+            covered-revision: ${{ steps.coverage.outputs.revision }}
         steps:
-            - name: Check out source
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Set up Node
-              uses: ./.github/actions/setup-node
-              with:
-                  install-dependencies: "false"
-            - uses: ./.github/actions/windows-downloads
-              with:
-                  sdk-only: "true"
-            - name: Initialize C# analysis
+            - uses: ./.github/actions/windows-xtask
+            - name: Initialize Windows Rust analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
-                  languages: csharp
-                  build-mode: manual
+                  languages: rust
+                  build-mode: none
                   queries: security-extended
-            - name: Compile the Windows app and consent host against the verified SDK
-              run: node scripts/buildWindowsDialogHost.ts --codeql
-            - name: Compile the actual Windows worker supervisor without third-party restore
-              run: node scripts/buildWindowsWorkerHost.ts
-            - name: Analyze and upload results
+                  db-location: ${{ runner.temp }}/windows-codeql
+            - name: Analyze and upload Windows results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
-                  category: /language:csharp
+                  category: /language:rust-platform:windows
+            - name: Verify the extracted Windows shell and capture sources
+              id: coverage
+              shell: bash
+              run: |
+                  cargo xtask-windows codeql-coverage "$RUNNER_TEMP/windows-codeql/rust/src.zip"
+                  echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
     analyze-window-capture:
         name: Analyze Windows window capture
-        runs-on: windows-latest
-        timeout-minutes: 20
-        permissions:
-            contents: read
-            actions: read
-            security-events: write
+        needs: analyze-windows
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 2
         steps:
-            - name: Check out source
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-            - name: Set up Node
-              uses: ./.github/actions/setup-node
-              with:
-                  install-dependencies: "false"
-            - name: Initialize C++ analysis
-              uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-              with:
-                  languages: c-cpp
-                  build-mode: manual
-                  queries: security-extended
-            - name: Compile the window-only capture candidate without third-party restore
-              run: node scripts/buildWindowsCapture.ts "${{ runner.temp }}/mira-window-capture-analysis"
-            - name: Analyze and upload results
-              uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-              with:
-                  category: /language:c-cpp
+            - name: Verify capture coverage at this revision
+              env:
+                  ANALYSIS: ${{ needs.analyze-windows.result }}
+                  COVERED: ${{ needs.analyze-windows.outputs.covered-revision }}
+              run: test "$ANALYSIS" = success && test "$COVERED" = "$GITHUB_SHA"

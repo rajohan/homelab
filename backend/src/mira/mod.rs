@@ -33,6 +33,7 @@ pub(crate) mod reminders;
 mod reports;
 mod runs;
 mod settings;
+mod skill_source;
 pub(crate) mod skills;
 #[cfg(unix)]
 mod socket;

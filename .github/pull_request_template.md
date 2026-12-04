@@ -4,9 +4,9 @@ Describe the problem, resulting behavior and relevant tradeoffs.
 
 ## Validation
 
-- [ ] `npm run check`
+- [ ] `cargo xtask-build check`
 - [ ] Native PostgreSQL baseline initialization and inspection for identity and dashboard
-- [ ] `npm run build`
+- [ ] `cargo xtask-build build`
 
 Record relevant manual checks and any limitations. Do not include credentials or
 private production data. The project intentionally has no automated test suite.

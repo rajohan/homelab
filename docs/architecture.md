@@ -53,9 +53,10 @@ the primary/accent palettes; app CSS entrypoints only register each app's browse
 Do not introduce app-specific copies of global styling or hardcoded replacements for these
 tokens. The shared `PageHeader` and UI primitives own repeated presentation.
 
-Rspack compiles the TypeScript and React entry points and processes Tailwind through
-PostCSS. The dashboard runs React Compiler over its client code and imported shared
-components. The import rules reserve memoization for the compiler. Auth renders the
+Rspack compiles the TypeScript and React entry points with SWC and builds the
+stylesheets with Tailwind's Rspack-compatible loader. The dashboard enables SWC's
+React Compiler for its client code and imported shared components. The import rules
+reserve memoization for the compiler. Auth renders the
 shared React sign-out view at build time and bundles the exact inline style and script
 hashes for the Rust issuer.
 

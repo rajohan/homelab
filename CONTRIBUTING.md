@@ -1,7 +1,7 @@
 # Contributing to Homelab
 
 Follow [AGENTS.md](AGENTS.md) and the [README](README.md) setup. Code, comments,
-documentation and UI are English. Use the Node version in `.node-version` and the root npm lockfile.
+documentation and UI are English. Use the pinned Bun build and the root `bun.lock`.
 
 ## Keep it small
 
@@ -19,11 +19,11 @@ own file. Use the shared Rust MCP operations for dashboard data and actions.
 ## Verify
 
 ```sh
-npm run check
+bun run check
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
-npm run build
+bun run build
 ```
 
 There is deliberately no automated test suite. Run relevant manual checks for the

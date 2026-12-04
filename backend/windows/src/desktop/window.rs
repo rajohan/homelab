@@ -1,0 +1,752 @@
+//! Native window, notification icon and keyboard-accessible recovery controls.
+use super::{Event, Events, state::State};
+use crate::{appearance::*, frame::Frame};
+#[path = "recovery.rs"]
+mod recovery;
+pub(super) fn dialog_key(msg: &MSG) -> bool {
+    recovery::dialog_key(msg)
+}
+use std::{
+    cell::RefCell,
+    io,
+    mem::size_of,
+    ptr::{null, null_mut},
+};
+use windows::{
+    Win32::Foundation::{HWND as WindowId, RECT as Bounds},
+    core::w,
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Gdi::*,
+    System::{LibraryLoader::GetModuleHandleW, RemoteDesktop::*},
+    UI::{
+        Controls::{
+            DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_DISABLED, ODS_SELECTED, ODT_MENU,
+            TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP,
+            TTTOOLINFOW,
+        },
+        Shell::*,
+        WindowsAndMessaging::*,
+    },
+};
+
+pub const WAKE: u32 = WM_APP + 1;
+const TRAY: u32 = WM_APP + 2;
+pub const OPEN: u16 = 10;
+pub const SETTINGS: u16 = 11;
+pub const CONNECT: u16 = 12;
+pub const UPDATE: u16 = 13;
+pub const EXIT: u16 = 14;
+pub const RETRY: u16 = 16;
+pub const RUNTIME: u16 = 17;
+pub const DISMISS: u16 = 18;
+pub const ACCEPT: u16 = 19;
+const SEPARATOR_A: u16 = 200;
+const SEPARATOR_B: u16 = 201;
+const TIMER_CHECK: usize = 1;
+const TIMER_VERIFY: usize = 2;
+const TIMER_DIALOG: usize = 3;
+thread_local! {
+    static SENDER:RefCell<Option<Events>>=const{RefCell::new(None)};
+    static MENU:RefCell<Vec<(u16,String)>>=const{RefCell::new(Vec::new())};
+}
+fn emit(ev: Event) {
+    SENDER.with_borrow(|s| {
+        if let Some(s) = s {
+            s.push(ev)
+        }
+    });
+}
+const NOTICE: windows::core::PCWSTR = w!("Homelab.Desktop.Notice");
+fn notice_window(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, NOTICE.as_ptr()).is_null() }
+}
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
+    let child = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD != 0 };
+    match msg {
+        WAKE => (),
+        WM_LBUTTONUP if recovery::dismiss(hwnd) => (),
+        WM_CLOSE => emit(Event::Close),
+        WM_ENDSESSION if w != 0 => emit(Event::Close),
+        WM_WTSSESSION_CHANGE => emit(Event::SessionChanged),
+        WM_POWERBROADCAST
+            if matches!(
+                w as u32,
+                PBT_APMSUSPEND
+                    | PBT_APMRESUMECRITICAL
+                    | PBT_APMRESUMESUSPEND
+                    | PBT_APMRESUMEAUTOMATIC
+            ) =>
+        {
+            emit(Event::SessionChanged)
+        }
+        WM_SIZE => {
+            if w == SIZE_MINIMIZED as usize && !child {
+                unsafe {
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+            emit(Event::Resize);
+        }
+        WM_DPICHANGED if l != 0 && !child => {
+            let r = unsafe { *(l as *const RECT) };
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    null_mut(),
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+            }
+            emit(Event::Resize);
+        }
+        WM_GETMINMAXINFO if !child && l != 0 => unsafe {
+            let m = &mut *(l as *mut MINMAXINFO);
+            m.ptMinTrackSize = POINT {
+                x: px(hwnd, if notice_window(hwnd) { 355 } else { 640 }),
+                y: px(hwnd, if notice_window(hwnd) { 290 } else { 520 }),
+            };
+        },
+        WM_ACTIVATE if w & 0xffff != WA_INACTIVE as usize => emit(Event::Activate),
+        WM_COMMAND if l != 0 && (w >> 16) == BN_CLICKED as usize => {
+            emit(Event::Command((w & 65535) as u16))
+        }
+        WM_TIMER => match w {
+            TIMER_CHECK => emit(Event::Check),
+            TIMER_VERIFY => emit(Event::VerifySize),
+            TIMER_DIALOG => {
+                unsafe {
+                    KillTimer(hwnd, TIMER_DIALOG);
+                }
+                emit(Event::DialogDeadline);
+            }
+            _ => (),
+        },
+        TRAY => match l as u32 {
+            WM_LBUTTONDBLCLK => emit(Event::Command(OPEN)),
+            WM_RBUTTONUP | WM_CONTEXTMENU => emit(Event::Menu),
+            _ => (),
+        },
+        WM_DRAWITEM if l != 0 => {
+            let info = unsafe { &*(l as *const DRAWITEMSTRUCT) };
+            if info.CtlType == ODT_MENU {
+                let id = info.itemID as u16;
+                let label = MENU
+                    .with_borrow(|m| {
+                        m.iter().find(|(key, _)| *key == id).map(|(_, s)| s.clone())
+                    })
+                    .unwrap_or_default();
+                let dc = info.hDC;
+                let r = info.rcItem;
+                let enabled = info.itemState & ODS_DISABLED == 0;
+                let selected = enabled && info.itemState & ODS_SELECTED != 0;
+                fill(dc, r, SURFACE);
+                if id == SEPARATOR_A || id == SEPARATOR_B {
+                    fill(
+                        dc,
+                        rect(
+                            r.left + px(hwnd, 8),
+                            (r.top + r.bottom) / 2,
+                            r.right - r.left - px(hwnd, 16),
+                            1,
+                        ),
+                        BORDER,
+                    );
+                    return 1;
+                }
+                if selected {
+                    let mut row = inset(r, px(hwnd, 2));
+                    row.left += px(hwnd, 4);
+                    row.right -= px(hwnd, 4);
+                    rounded(dc, row, px(hwnd, 5), RAISED, None);
+                }
+                let left = px(hwnd, 36);
+                let size = px(hwnd, 16);
+                let symbol = match id {
+                    OPEN => Glyph::Open,
+                    SETTINGS => Glyph::Settings,
+                    CONNECT if label != "Connect" => Glyph::Stop,
+                    CONNECT => Glyph::Connect,
+                    UPDATE => Glyph::Download,
+                    _ => Glyph::Exit,
+                };
+                glyph(
+                    dc,
+                    symbol,
+                    rect(
+                        r.left + (left - size) / 2,
+                        (r.top + r.bottom - size) / 2,
+                        size,
+                        size,
+                    ),
+                    if selected { ACCENT } else { MUTED },
+                );
+                let mut label_rect = r;
+                label_rect.left += left;
+                write_text(
+                    dc,
+                    &mut label_rect,
+                    &label,
+                    if enabled { TEXT } else { MUTED },
+                    font(hwnd, 10, false),
+                    DT_SINGLELINE | DT_VCENTER,
+                );
+            } else if info.CtlID as u16 == UPDATE {
+                button(info, false, Some(Glyph::Download), SURFACE);
+            }
+            return 1;
+        }
+        WM_MEASUREITEM if l != 0 => {
+            let info = unsafe { &mut *(l as *mut MEASUREITEMSTRUCT) };
+            if info.CtlType == ODT_MENU {
+                let id = info.itemID as u16;
+                info.itemHeight = px(
+                    hwnd,
+                    if id == SEPARATOR_A || id == SEPARATOR_B {
+                        7
+                    } else {
+                        32
+                    },
+                ) as u32;
+                let label = MENU.with_borrow(|m| {
+                    m.iter()
+                        .find(|(key, _)| *key == id)
+                        .map(|(_, s)| s.clone())
+                        .unwrap_or_default()
+                });
+                let dc = unsafe { GetDC(hwnd) };
+                info.itemWidth = (measure(
+                    dc,
+                    px(hwnd, 1000),
+                    &label,
+                    font(hwnd, 10, false),
+                    DT_SINGLELINE,
+                )
+                .0 + px(hwnd, 48)) as u32;
+                unsafe {
+                    ReleaseDC(hwnd, dc);
+                }
+                return 1;
+            }
+        }
+        WM_ERASEBKGND => return 1,
+        WM_PAINT | WM_PRINTCLIENT => unsafe {
+            let mut ps = PAINTSTRUCT::default();
+            let dc = if msg == WM_PAINT {
+                BeginPaint(hwnd, &mut ps)
+            } else {
+                w as HDC
+            };
+            let mut r = RECT::default();
+            GetClientRect(hwnd, &mut r);
+            fill(dc, r, color(CANVAS, COLOR_WINDOW));
+            if msg == WM_PAINT {
+                EndPaint(hwnd, &ps);
+            }
+        },
+        WM_NCDESTROY => unsafe {
+            RemovePropW(hwnd, NOTICE.as_ptr());
+            return DefWindowProcW(hwnd, msg, w, l);
+        },
+        _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
+    };
+    0
+}
+
+pub struct Window {
+    pub id: WindowId,
+    pub child: bool,
+    tray: Option<NOTIFYICONDATAW>,
+    frame: Option<Frame>,
+    card: Option<recovery::Card>,
+    update_button: HWND,
+    tooltip: HWND,
+    tip: Vec<u16>,
+}
+impl Window {
+    pub fn new(parent: Option<WindowId>) -> io::Result<Self> {
+        Self::create(parent, false)
+    }
+    pub fn notice() -> io::Result<Self> {
+        Self::create(None, true)
+    }
+    fn create(parent: Option<WindowId>, notice: bool) -> io::Result<Self> {
+        unsafe {
+            let module = GetModuleHandleW(null());
+            let name = w!("Homelab.Desktop");
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(proc),
+                hInstance: module,
+                lpszClassName: name.as_ptr(),
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                hIcon: LoadIconW(module, 1usize as _),
+                ..Default::default()
+            };
+            if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS
+            {
+                return Err(io::Error::last_os_error());
+            }
+            let style = if parent.is_some() {
+                WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS
+            } else {
+                WS_THICKFRAME
+                    | WS_SYSMENU
+                    | WS_MINIMIZEBOX
+                    | WS_MAXIMIZEBOX
+                    | WS_CLIPCHILDREN
+            };
+            let (width, height) = if notice { (640, 400) } else { (1280, 820) };
+            let scale = |v: i32| {
+                (v * windows_sys::Win32::UI::HiDpi::GetDpiForSystem() as i32 + 48) / 96
+            };
+            let (width, height) = (scale(width), scale(height));
+            let mut screen = RECT::default();
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut screen).cast(), 0);
+            let hwnd = CreateWindowExW(
+                if parent.is_some() {
+                    0
+                } else if notice {
+                    WS_EX_TOOLWINDOW
+                } else {
+                    WS_EX_APPWINDOW
+                },
+                name.as_ptr(),
+                w!("Homelab").as_ptr(),
+                style,
+                if parent.is_some() {
+                    0
+                } else {
+                    screen.left + (screen.right - screen.left - width) / 2
+                },
+                if parent.is_some() {
+                    0
+                } else {
+                    screen.top + (screen.bottom - screen.top - height) / 2
+                },
+                width,
+                height,
+                parent.map_or(null_mut(), |p| p.0),
+                null_mut(),
+                module,
+                null(),
+            );
+            if hwnd.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let mut shell = Self {
+                id: WindowId(hwnd),
+                child: parent.is_some(),
+                tray: None,
+                frame: None,
+                card: None,
+                update_button: null_mut(),
+                tooltip: null_mut(),
+                tip: Vec::new(),
+            };
+            if notice {
+                SetPropW(hwnd, NOTICE.as_ptr(), 1usize as HANDLE);
+            }
+            if !shell.child {
+                shell.frame = Some(Frame::attach(hwnd, !notice, !notice)?);
+                if notice {
+                    // WM_GETMINMAXINFO also runs before CreateWindowExW returns,
+                    // before the notice-specific minimum is available.
+                    SetWindowPos(
+                        hwnd,
+                        null_mut(),
+                        0,
+                        0,
+                        width,
+                        height,
+                        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE,
+                    );
+                }
+                if !notice {
+                    let b = CreateWindowExW(
+                        0,
+                        w!("BUTTON").as_ptr(),
+                        null(),
+                        WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
+                        0,
+                        0,
+                        1,
+                        1,
+                        hwnd,
+                        UPDATE as usize as HMENU,
+                        module,
+                        null(),
+                    );
+                    if b.is_null() {
+                        return Err(io::Error::last_os_error());
+                    }
+                    shell.update_button = b;
+                    style_button(b);
+                    shell.tooltip = CreateWindowExW(
+                        WS_EX_TOPMOST,
+                        w!("tooltips_class32").as_ptr(),
+                        null(),
+                        WS_POPUP | TTS_ALWAYSTIP,
+                        0,
+                        0,
+                        0,
+                        0,
+                        hwnd,
+                        null_mut(),
+                        module,
+                        null(),
+                    );
+                    if !shell.tooltip.is_null() {
+                        shell.tip = wide("Download and install Homelab");
+                        let tool = shell.tool();
+                        SendMessageW(
+                            shell.tooltip,
+                            TTM_ADDTOOLW,
+                            0,
+                            (&raw const tool) as isize,
+                        );
+                    }
+                    if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0
+                    {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+            }
+            shell.card = Some(recovery::Card::new(hwnd)?);
+            Ok(shell)
+        }
+    }
+    fn tool(&self) -> TTTOOLINFOW {
+        TTTOOLINFOW {
+            cbSize: size_of::<TTTOOLINFOW>() as u32,
+            uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+            hwnd: self.id.0,
+            uId: self.update_button as usize,
+            lpszText: self.tip.as_ptr().cast_mut(),
+            ..Default::default()
+        }
+    }
+    pub fn bind(&mut self, events: Events) {
+        SENDER.with_borrow_mut(|s| *s = Some(events));
+    }
+    pub fn tray(&mut self) -> io::Result<()> {
+        let mut t = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.id.0,
+            uID: 1,
+            uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+            uCallbackMessage: TRAY,
+            ..Default::default()
+        };
+        unsafe {
+            t.hIcon = LoadIconW(GetModuleHandleW(null()), 1usize as _);
+        };
+        copy_tip(&mut t, "Homelab");
+        if unsafe { Shell_NotifyIconW(NIM_ADD, &t) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        self.tray = Some(t);
+        unsafe {
+            SetTimer(self.id.0, TIMER_CHECK, 15 * 60 * 1000, None);
+        }
+        Ok(())
+    }
+    pub fn update(&mut self, state: &State) {
+        if !self.update_button.is_null() {
+            let show = state.available.is_some() && state.can_update();
+            if let Some(ver) = &state.available {
+                let label = wide(&format!("Download and install Homelab {ver}"));
+                if self.tip != label {
+                    self.tip = label;
+                    unsafe {
+                        SetWindowTextW(self.update_button, self.tip.as_ptr());
+                        let tool = self.tool();
+                        SendMessageW(
+                            self.tooltip,
+                            TTM_UPDATETIPTEXTW,
+                            0,
+                            (&raw const tool) as isize,
+                        );
+                    }
+                }
+            }
+            visible(self.update_button, show);
+            if let Some(frame) = &self.frame {
+                frame.action(if show { self.update_button } else { null_mut() });
+            }
+        }
+        if let Some(t) = &mut self.tray {
+            let mut next = *t;
+            copy_tip(&mut next, &format!("Homelab · {}", state.current_message()));
+            if t.szTip != next.szTip {
+                *t = next;
+                unsafe {
+                    Shell_NotifyIconW(NIM_MODIFY, t);
+                }
+            }
+        }
+        self.layout();
+    }
+    pub fn show_menu(&self, state: &State) -> u16 {
+        let rows = [
+            (OPEN, "Open Homelab".to_owned(), true),
+            (SETTINGS, "Settings".into(), true),
+            (SEPARATOR_A, String::new(), false),
+            (
+                CONNECT,
+                if state.updating() {
+                    "Cancel update"
+                } else if state.busy() {
+                    "Stop connection"
+                } else {
+                    "Connect"
+                }
+                .into(),
+                if state.busy() {
+                    state.can_stop()
+                } else {
+                    state.can_start()
+                },
+            ),
+            (
+                UPDATE,
+                if state.updating() {
+                    "View update".into()
+                } else if let Some(v) = &state.available {
+                    format!("Update to Homelab {v}")
+                } else {
+                    "Check for updates".into()
+                },
+                state.can_open_update(),
+            ),
+            (SEPARATOR_B, String::new(), false),
+            (EXIT, "Exit Homelab".into(), true),
+        ];
+        unsafe {
+            let menu = CreatePopupMenu();
+            if menu.is_null() {
+                return 0;
+            }
+            MENU.with_borrow_mut(|m| {
+                *m = rows.iter().map(|(id, s, _)| (*id, s.clone())).collect()
+            });
+            let brush = if contrast() {
+                null_mut()
+            } else {
+                CreateSolidBrush(SURFACE)
+            };
+            if !brush.is_null() {
+                let info = MENUINFO {
+                    cbSize: size_of::<MENUINFO>() as u32,
+                    fMask: MIM_BACKGROUND,
+                    hbrBack: brush,
+                    ..Default::default()
+                };
+                SetMenuInfo(menu, &info);
+            }
+            for (id, label, enabled) in &rows {
+                if matches!(*id, SEPARATOR_A | SEPARATOR_B) {
+                    AppendMenuW(
+                        menu,
+                        if contrast() {
+                            MF_SEPARATOR
+                        } else {
+                            MF_OWNERDRAW | MF_DISABLED
+                        },
+                        usize::from(*id),
+                        null(),
+                    );
+                    continue;
+                }
+                // Preserve MSAA menu labels when we supply the themed painting.
+                let name = wide(label);
+                AppendMenuW(
+                    menu,
+                    MF_STRING | if *enabled { MF_ENABLED } else { MF_GRAYED },
+                    usize::from(*id),
+                    name.as_ptr(),
+                );
+                if !contrast() {
+                    let info = MENUITEMINFOW {
+                        cbSize: size_of::<MENUITEMINFOW>() as u32,
+                        fMask: MIIM_FTYPE,
+                        fType: MFT_OWNERDRAW,
+                        ..Default::default()
+                    };
+                    SetMenuItemInfoW(menu, u32::from(*id), 0, &info);
+                }
+            }
+            let mut p = POINT::default();
+            GetCursorPos(&mut p);
+            SetForegroundWindow(self.id.0);
+            let selected = TrackPopupMenu(
+                menu,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                p.x,
+                p.y,
+                0,
+                self.id.0,
+                null(),
+            ) as u16;
+            PostMessageW(self.id.0, WM_NULL, 0, 0);
+            DestroyMenu(menu);
+            if !brush.is_null() {
+                DeleteObject(brush);
+            }
+            MENU.with_borrow_mut(Vec::clear);
+            selected
+        }
+    }
+    pub fn restore(&self) {
+        unsafe {
+            ShowWindow(
+                self.id.0,
+                if IsIconic(self.id.0) != 0 {
+                    SW_RESTORE
+                } else {
+                    SW_SHOW
+                },
+            );
+            if !self.child {
+                SetForegroundWindow(self.id.0);
+                if let Some(card) = &self.card {
+                    card.focus_dialog();
+                }
+            }
+        }
+    }
+    pub fn visible(&self) -> bool {
+        unsafe { IsWindowVisible(self.id.0) != 0 && IsIconic(self.id.0) == 0 }
+    }
+    fn content(&self) -> RECT {
+        if let Some(frame) = &self.frame {
+            return frame.content();
+        }
+        let mut r = RECT::default();
+        unsafe {
+            GetClientRect(self.id.0, &mut r);
+        }
+        r
+    }
+    pub fn bounds(&self) -> Bounds {
+        let r = self.content();
+        Bounds {
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom,
+        }
+    }
+    pub fn recover(&mut self, title: &str, detail: &str, actions: &[(u16, &str)]) {
+        let icon = match title {
+            "Can’t reach Homelab" => Glyph::Offline,
+            "Homelab couldn’t open" => Glyph::Info,
+            _ => Glyph::Open,
+        };
+        self.present(title, detail, actions, icon);
+    }
+    pub fn recover_dialog(
+        &mut self,
+        title: &str,
+        detail: &str,
+        actions: &[(u16, &str)],
+        notice: bool,
+    ) {
+        self.present(
+            title,
+            detail,
+            actions,
+            if notice { Glyph::Info } else { Glyph::Download },
+        );
+        if let Some(card) = &self.card {
+            card.focus_dialog();
+        }
+    }
+    fn present(
+        &mut self,
+        title: &str,
+        detail: &str,
+        actions: &[(u16, &str)],
+        icon: Glyph,
+    ) {
+        if let Some(c) = &mut self.card {
+            c.present(title, detail, actions, icon)
+        }
+        self.layout();
+    }
+    pub fn clear(&mut self) {
+        if let Some(c) = &mut self.card {
+            c.clear();
+        }
+        invalidate(self.id.0);
+    }
+    pub fn layout(&self) {
+        if let Some(c) = &self.card {
+            c.layout(self.content());
+        }
+    }
+    pub fn timer(&self, verification: bool) {
+        unsafe {
+            SetTimer(
+                self.id.0,
+                if verification {
+                    TIMER_VERIFY
+                } else {
+                    TIMER_DIALOG
+                },
+                if verification { 150 } else { 10000 },
+                None,
+            );
+        }
+    }
+}
+impl Drop for Window {
+    fn drop(&mut self) {
+        unsafe {
+            if let Some(t) = self.tray.take() {
+                Shell_NotifyIconW(NIM_DELETE, &t);
+            }
+            self.card.take();
+            self.frame.take();
+            if !self.tooltip.is_null() {
+                DestroyWindow(self.tooltip);
+            }
+            WTSUnRegisterSessionNotification(self.id.0);
+            DestroyWindow(self.id.0);
+        }
+        SENDER.with_borrow_mut(|s| {
+            s.take();
+        });
+    }
+}
+fn copy_tip(icon: &mut NOTIFYICONDATAW, s: &str) {
+    let mut buf = [0u16; 128];
+    let mut used = 0;
+    for ch in s.chars() {
+        let mut units = [0; 2];
+        let enc = ch.encode_utf16(&mut units);
+        if used + enc.len() > 63 {
+            break;
+        }
+        buf[used..used + enc.len()].copy_from_slice(enc);
+        used += enc.len();
+    }
+    icon.szTip = buf;
+}
+pub fn open_url(uri: &str) {
+    if super::protocol::external(uri) {
+        unsafe {
+            ShellExecuteW(
+                null_mut(),
+                w!("open").as_ptr(),
+                wide(uri).as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            );
+        }
+    }
+}

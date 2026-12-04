@@ -1,0 +1,7 @@
+[alias]
+xtask = "run --locked --quiet --package homelab-xtask --"
+xtask-windows = "run --locked --quiet --package homelab-xtask --no-default-features --features windows-build -- windows"
+xtask-build = "run --locked --quiet --package homelab-xtask --no-default-features --features runtime --"
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard=yes"]

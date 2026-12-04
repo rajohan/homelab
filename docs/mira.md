@@ -189,7 +189,7 @@ isolated synthetic preview before production deployment.
   See the [deployment configuration](../deploy/README.md#optional-mira-and-private-computer-receiver).
 
 Verification includes lint, formatting, type checks, migration metadata and
-application builds. `npm run dev` uses the real applications with a temporary
+application builds. `bun run dev` uses the real applications with a temporary
 database and synthetic account for manual checks. CI has no automated test suite
 and does not use production credentials.
 

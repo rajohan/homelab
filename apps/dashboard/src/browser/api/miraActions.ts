@@ -11,9 +11,9 @@ import type {
     miraCodeSaveSchema,
 } from "@homelab/contracts/miraCode";
 import type {
+    MiraCodeJob,
     miraCodeJobApproveSchema,
     miraCodeJobFilterSchema,
-    MiraCodeJob,
     miraCodeJobSaveSchema,
 } from "@homelab/contracts/miraCodeJobs";
 import type {

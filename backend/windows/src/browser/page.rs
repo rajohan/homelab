@@ -1,0 +1,289 @@
+use super::runtime;
+use crate::view::{Surface, string, wide};
+use std::{cell::Cell, rc::Rc, sync::mpsc};
+use uuid::Uuid;
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::{
+    Win32::{Foundation::E_POINTER, System::Com::IStream},
+    core::{Interface, Result as ComResult},
+};
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+pub enum WindowRequest {
+    Popup {
+        tab: Uuid,
+        doc: Uuid,
+        event: ICoreWebView2NewWindowRequestedEventArgs,
+        ready: Deferred,
+    },
+    Close(Uuid),
+}
+pub struct Deferred(ICoreWebView2Deferral);
+impl Drop for Deferred {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.0.Complete();
+        }
+    }
+}
+
+pub struct Page {
+    pub view: Surface,
+    pub id: Uuid,
+    pub document: Rc<Cell<Uuid>>,
+    pub loaded: Rc<Cell<bool>>,
+}
+impl Page {
+    pub fn new(
+        view: Surface,
+        failed: Rc<Cell<bool>>,
+        popup: mpsc::Sender<WindowRequest>,
+    ) -> Result<Self> {
+        unsafe {
+            view.controller
+                .cast::<ICoreWebView2Controller2>()?
+                .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                    A: 255,
+                    R: 11,
+                    G: 14,
+                    B: 19,
+                })?;
+        }
+        let core = &view.core;
+        let id = Uuid::new_v4();
+        let doc = Rc::new(Cell::new(Uuid::new_v4()));
+        let loaded = Rc::new(Cell::new(true));
+        let navigation = Rc::new(Cell::new(0u64));
+        let mut t = 0;
+        unsafe {
+            let s = core.Settings()?;
+            s.SetIsWebMessageEnabled(false)?;
+            s.SetAreHostObjectsAllowed(false)?;
+            s.SetAreDevToolsEnabled(false)?;
+            s.SetAreDefaultContextMenusEnabled(false)?;
+            s.SetIsBuiltInErrorPageEnabled(false)?;
+            s.SetAreDefaultScriptDialogsEnabled(false)?;
+            s.SetIsZoomControlEnabled(false)?;
+            s.cast::<ICoreWebView2Settings3>()?
+                .SetAreBrowserAcceleratorKeysEnabled(false)?;
+            let s = s.cast::<ICoreWebView2Settings4>()?;
+            s.SetIsGeneralAutofillEnabled(false)?;
+            s.SetIsPasswordAutosaveEnabled(false)?;
+            view.controller
+                .cast::<ICoreWebView2Controller4>()?
+                .SetAllowExternalDrop(false)?;
+            let (generation, loading, nav) =
+                (doc.clone(), loaded.clone(), navigation.clone());
+            core.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, e| {
+                    let e = e.ok_or(E_POINTER)?;
+                    let uri = string(|p| e.Uri(p))?;
+                    if uri != "about:blank" && !runtime::website(&uri) {
+                        return e.SetCancel(true);
+                    }
+                    let mut n = 0;
+                    e.NavigationId(&mut n)?;
+                    generation.set(Uuid::new_v4());
+                    loading.set(false);
+                    nav.set(n);
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            let generation = doc.clone();
+            core.add_SourceChanged(
+                &SourceChangedEventHandler::create(Box::new(move |_, _| {
+                    generation.set(Uuid::new_v4());
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            let (loading, nav) = (loaded.clone(), navigation.clone());
+            core.add_NavigationCompleted(
+                &NavigationCompletedEventHandler::create(Box::new(move |_, e| {
+                    let mut n = 0;
+                    e.ok_or(E_POINTER)?.NavigationId(&mut n)?;
+                    if nav.get() == n {
+                        loading.set(true);
+                    }
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            let (loading, nav) = (loaded.clone(), navigation);
+            core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(
+                &DOMContentLoadedEventHandler::create(Box::new(move |_, e| {
+                    let mut n = 0;
+                    e.ok_or(E_POINTER)?.NavigationId(&mut n)?;
+                    if nav.get() == n {
+                        loading.set(true);
+                    }
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            core.add_FrameNavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(|_, e| {
+                    let e = e.ok_or(E_POINTER)?;
+                    let uri = string(|p| e.Uri(p))?;
+                    if !matches!(uri.as_str(), "about:blank" | "about:srcdoc")
+                        && !runtime::website(&uri)
+                    {
+                        e.SetCancel(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            let env = view.environment.clone();
+            core.cast::<ICoreWebView2_22>()?
+                .AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    &wide("*"),
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                )?;
+            core.add_WebResourceRequested(
+                &WebResourceRequestedEventHandler::create(Box::new(move |_, e| {
+                    let e = e.ok_or(E_POINTER)?;
+                    let uri = string(|p| e.Request()?.Uri(p))?;
+                    if !runtime::resource(&uri) {
+                        let reply = env.CreateWebResourceResponse(
+                            None::<&IStream>,
+                            403,
+                            &wide("Forbidden"),
+                            &wide(""),
+                        )?;
+                        e.SetResponse(&reply)?;
+                    }
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            let close = popup.clone();
+            core.add_WindowCloseRequested(
+                &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                    let _ = close.send(WindowRequest::Close(id));
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            let generation = doc.clone();
+            core.add_NewWindowRequested(
+                &NewWindowRequestedEventHandler::create(Box::new(move |_, e| {
+                    let e = e.ok_or(E_POINTER)?;
+                    e.SetHandled(true)?;
+                    let mut initiated = Default::default();
+                    e.IsUserInitiated(&mut initiated)?;
+                    let uri = string(|p| e.Uri(p))?;
+                    if initiated.as_bool() && runtime::website(&uri) {
+                        let ready = Deferred(e.GetDeferral()?);
+                        let _ = popup.send(WindowRequest::Popup {
+                            tab: id,
+                            doc: generation.get(),
+                            event: e,
+                            ready,
+                        });
+                    }
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+            core.add_PermissionRequested(
+                &PermissionRequestedEventHandler::create(Box::new(|_, e| {
+                    e.ok_or(E_POINTER)?
+                        .SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)
+                })),
+                &mut t,
+            )?;
+            core.cast::<ICoreWebView2_10>()?
+                .add_BasicAuthenticationRequested(
+                    &BasicAuthenticationRequestedEventHandler::create(Box::new(
+                        |_, e| e.ok_or(E_POINTER)?.SetCancel(true),
+                    )),
+                    &mut t,
+                )?;
+            core.cast::<ICoreWebView2_5>()?
+                .add_ClientCertificateRequested(
+                    &ClientCertificateRequestedEventHandler::create(Box::new(|_, e| {
+                        let e = e.ok_or(E_POINTER)?;
+                        e.SetCancel(true)?;
+                        e.SetHandled(true)
+                    })),
+                    &mut t,
+                )?;
+            core.cast::<ICoreWebView2_14>()?
+                .add_ServerCertificateErrorDetected(
+                    &ServerCertificateErrorDetectedEventHandler::create(Box::new(
+                        |_, e| {
+                            e.ok_or(E_POINTER)?.SetAction(
+                                COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL,
+                            )
+                        },
+                    )),
+                    &mut t,
+                )?;
+            core.cast::<ICoreWebView2_18>()?
+                .add_LaunchingExternalUriScheme(
+                    &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, e| {
+                        e.ok_or(E_POINTER)?.SetCancel(true)
+                    })),
+                    &mut t,
+                )?;
+            core.cast::<ICoreWebView2_25>()?.add_SaveAsUIShowing(
+                &SaveAsUIShowingEventHandler::create(Box::new(|_, e| {
+                    e.ok_or(E_POINTER)?.SetCancel(true)
+                })),
+                &mut t,
+            )?;
+            core.cast::<ICoreWebView2_27>()?.add_ScreenCaptureStarting(
+                &ScreenCaptureStartingEventHandler::create(Box::new(|_, e| {
+                    e.ok_or(E_POINTER)?.SetCancel(true)
+                })),
+                &mut t,
+            )?;
+            core.add_ProcessFailed(
+                &ProcessFailedEventHandler::create(Box::new(move |_, _| {
+                    failed.set(true);
+                    Ok(())
+                })),
+                &mut t,
+            )?;
+        }
+        Ok(Self {
+            view,
+            id,
+            document: doc,
+            loaded,
+        })
+    }
+    pub fn go_to(&self, url: &url::Url) -> ComResult<()> {
+        unsafe { self.view.core.Navigate(&wide(url.as_str())) }?;
+        self.document.set(Uuid::new_v4());
+        self.loaded.set(false);
+        Ok(())
+    }
+    pub fn source(&self) -> ComResult<String> {
+        string(|p| unsafe { self.view.core.Source(p) })
+    }
+}
+pub fn devtools(
+    core: &ICoreWebView2,
+    method: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let (tx, rx) = mpsc::channel();
+    let c = core.clone();
+    let m = wide(method);
+    let arg = wide(&args.to_string());
+    CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
+        Box::new(move |h| unsafe {
+            c.CallDevToolsProtocolMethod(&m, &arg, &h)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(move |status, data| {
+            let _ = tx.send(status.map(|()| data));
+            Ok(())
+        }),
+    )?;
+    Ok(serde_json::from_str(&rx.recv()??)?)
+}

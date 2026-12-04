@@ -19,12 +19,12 @@ At that baseline the Auth server directory contains 39 TypeScript files, one TSX
 From the repository root, build the two existing React applications and their native services.
 
 ```sh
-npm ci --ignore-scripts
+bun install --frozen-lockfile --ignore-scripts
 cargo build --locked --workspace
-npm run dev
+bun run dev
 ```
 
-The launcher creates a private disposable PostgreSQL cluster using Docker or `--postgres-bin=<absolute directory containing initdb and pg_ctl>`. Set `HOMELAB_PREVIEW_PORT` to choose the dashboard port. Homelab Auth listens on the next port. Both use the native database initializer. The dashboard serves the existing React build and the Streamable HTTP MCP endpoint at `/mcp` on the dashboard port.
+The Rust launcher (`cargo xtask dev`) creates a private disposable PostgreSQL cluster using Docker or `--postgres-bin=<absolute directory containing initdb and pg_ctl>`. Set `HOMELAB_PREVIEW_PORT` to choose the dashboard port. Homelab Auth listens on the next port. Both use the native database initializer. The dashboard serves the existing React build and the Streamable HTTP MCP endpoint at `/mcp` on the dashboard port.
 
 Open Tasks or Calendar and sign in through Homelab Auth. The browser uses `/api/mcp` with its verified owner session. External clients use `/mcp` with Automation access. Both endpoints invoke the same Rust tool catalog, domain handlers and database. Each tool applies the caller's grants and any required fresh MFA. The login, consent, account, recovery and security-key screens remain in Homelab. [Auth qualification](../backend/auth/README.md)
 
@@ -40,7 +40,7 @@ Using a connected client, list tools and create a task or appointment. Open the 
 
 ## Qualification before cutover
 
-The `native-backend` target in `deploy/Dockerfile` packages the Rust web server, worker, Mira executor, database command, Codex runtime and dashboard assets. Run the same image with `web`, `worker`, `mira` or `code-host` and provide only that service's credentials and mounts. In a PostgreSQL 18 rehearsal the packaged binaries initialized a new database, served the Tasks and Calendar routes and required a credential at the external MCP endpoint. The private code host starts its guest from the pinned `native-code-check` image, which carries the Rust toolchain, Node and npm for frontend checks, and the Codex exec-server. Use the separate `native-auth` target for Auth. Production routing and service replacement require end-to-end release qualification and operator approval.
+The `native-backend` target in `deploy/Dockerfile` packages the Rust web server, worker, Mira executor, database command, Codex runtime and dashboard assets. Run the same image with `web`, `worker`, `mira` or `code-host` and provide only that service's credentials and mounts. In a PostgreSQL 18 rehearsal the packaged binaries initialized a new database, served the Tasks and Calendar routes and required a credential at the external MCP endpoint. The private code host starts its guest from the pinned `native-code-check` image, which carries the Rust toolchain, Bun for frontend checks, and the Codex exec-server. Use the separate `native-auth` target for Auth. Production routing and service replacement require end-to-end release qualification and operator approval.
 
 Each stable release ships a `homelab-host-VERSION-linux-ARCH.tar.gz` archive for AMD64 and ARM64. Download the archive for the release being deployed and the destination architecture. Extract it to a staging directory and run `sha256sum -c SHA256SUMS` there. Verify that `./homelab-host --version` matches the release, then install the binary as `/usr/local/libexec/homelab-host` (root, 0755). The archive also contains the static `homelab-core-restart` observer for a Home Assistant Core container of the same architecture. The `native-host` Docker target exports the same two executables for a local build.
 
@@ -147,7 +147,7 @@ For webhook delivery, configure the same `HOMELAB_EVENT_WEBHOOK_URLS` (a JSON ar
 
 The root `Cargo.toml` owns the workspace package version and dependency versions. Each member inherits the dependencies it uses. Cargo and Dependabot share the root lockfile.
 
-Rust uses the 2024 edition, four spaces, LF, line width 90 and import sorting. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo build --workspace --locked`. TypeScript and React use the root TypeScript configurations. Oxfmt and Oxlint enforce the shared formatting and lint policies.
+Rust uses the 2024 edition, four spaces, LF, line width 90 and import sorting. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo build --workspace --locked`. TypeScript and React use the root TypeScript configurations. Bun fmt and Bun lint enforce the shared formatting and lint policies.
 
 ## Path to 1.0
 

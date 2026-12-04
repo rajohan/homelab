@@ -10,64 +10,9 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Release {
-    repository: String,
-    version: String,
-    revision: String,
-    size: u64,
-    sha256: String,
-    valid_for_ms: u64,
-}
-
-fn version(s: &str) -> Result<[u16; 3]> {
-    let mut parts = s.split('.');
-    let mut result = [0; 3];
-    for part in &mut result {
-        *part = parts
-            .next()
-            .filter(|s| {
-                (1..=4).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
-            })
-            .and_then(|s| s.parse().ok())
-            .ok_or("Invalid desktop version.")?;
-    }
-    if parts.next().is_some() {
-        return Err("Invalid desktop version.");
-    }
-    Ok(result)
-}
-
-impl Release {
-    fn asset(&self) -> Result<Url> {
-        let valid_part = |s: &str| {
-            (1..=100).contains(&s.len())
-                && s.as_bytes()[0].is_ascii_alphanumeric()
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-        };
-        let hash = |s: &str, n| {
-            s.len() == n
-                && s.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        };
-        if !self
-            .repository
-            .split_once('/')
-            .is_some_and(|(owner, repo)| valid_part(owner) && valid_part(repo))
-            || !hash(&self.revision, 40)
-            || !hash(&self.sha256, 64)
-            || !(1..=512 * 1024 * 1024).contains(&self.size)
-            || !(1..=300_000).contains(&self.valid_for_ms)
-        {
-            return Err("Invalid Windows release receipt.");
-        }
-        version(&self.version)?;
-        Url::parse(&format!("https://github.com/{}/releases/download/v{}/mira-computer-{}-windows-x64-setup.exe",
-            self.repository, self.version, self.version)).map_err(|_| "Invalid release location.")
-    }
-}
+#[path = "release_receipt.rs"]
+mod release_receipt;
+use release_receipt::{Release, version};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -113,7 +58,8 @@ async fn discover(
         Receipt::Candidate {
             update: Some(release),
         } => {
-            let asset = release.asset()?;
+            let asset = Url::parse(&release.asset_url()?)
+                .map_err(|_| "Invalid release location.")?;
             let expires = start + Duration::from_millis(release.valid_for_ms);
             if Instant::now() >= expires {
                 return Err("The update receipt expired.");

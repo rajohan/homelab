@@ -13,7 +13,8 @@ pub const SOURCE_OUTPUTS: [&str; 4] = [
     "source-tree.json",
 ];
 pub const RUST_VERSION: &str = env!("HOMELAB_CHECK_RUST_VERSION");
-pub const NODE_VERSION: &str = include_str!("../../../.node-version");
+pub const BUN_VERSION: &str = include_str!("../../../.bun-version");
+pub const BUN_REVISION: &str = include_str!("../../../.bun-revision");
 pub const ARTIFACT_BYTES: usize = 1 << 20;
 pub const REPOSITORY: &str = "https://github.com/rajohan/homelab.git";
 

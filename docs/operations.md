@@ -170,7 +170,7 @@ real process/database faults. `homelab_schedule_enabled{action}` reports schedul
 paused. Use these intent gauges to gate schedule-freshness alerts; do not alert merely
 because the last successful run grows old while a schedule is deliberately disabled.
 
-`npm run dev` starts the real Auth, Dashboard and worker with a temporary database
+`bun run dev` starts the real Auth, Dashboard and worker with a temporary database
 and synthetic development account on loopback. Application and integration code
 is shared with production; unconfigured integrations remain unavailable. It has
 no production control credentials. Stop with Ctrl+C to remove the temporary

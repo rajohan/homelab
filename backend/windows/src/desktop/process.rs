@@ -1,0 +1,190 @@
+//! Companion processes never share handles or output streams with the dashboard.
+use super::{
+    protocol::COMPUTER,
+    update::{self, OfferResult},
+};
+use crate::{installation, worker::Job};
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Write},
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Operation {
+    Run,
+    Pair,
+    Forget,
+    Discover,
+    Download,
+}
+impl Operation {
+    fn command(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Pair => "pair",
+            Self::Forget => "forget",
+            Self::Discover => "check-update",
+            Self::Download => "download-update",
+        }
+    }
+}
+pub(super) enum Output {
+    Presence,
+    Release(OfferResult),
+}
+pub(super) enum Notice {
+    Connected,
+    Reconnecting,
+    Paired(Uuid),
+    Unpaired,
+    Downloading(String),
+    Finished { clean: bool, result: Option<Output> },
+}
+pub(super) fn start(
+    op: Operation,
+    ticket: Option<String>,
+    notify: impl Fn(Notice) + Clone + Send + 'static,
+) -> Sender<()> {
+    let (send, stop) = mpsc::channel();
+    thread::spawn(move || {
+        let result = run(op, ticket, stop, notify.clone());
+        let (clean, result) = result.unwrap_or((false, None));
+        notify(Notice::Finished { clean, result });
+    });
+    send
+}
+fn run(
+    op: Operation,
+    ticket: Option<String>,
+    stop: Receiver<()>,
+    notify: impl Fn(Notice) + Clone + Send + 'static,
+) -> io::Result<(bool, Option<Output>)> {
+    let exe =
+        installation::package_file("mira-computer.exe").map_err(io::Error::other)?;
+    let mut args = vec![op.command().into(), COMPUTER.into()];
+    if matches!(
+        op,
+        Operation::Run | Operation::Download | Operation::Discover
+    ) {
+        args.push("--supervised".into());
+    }
+    let mut job = match Job::spawn(&exe, &args, true) {
+        Ok(job) => job,
+        Err(_) => return Ok((true, None)),
+    };
+    let stdout = job
+        .output
+        .take()
+        .ok_or_else(|| io::Error::other("Missing output pipe"))?;
+    let mut stderr = job
+        .error
+        .take()
+        .ok_or_else(|| io::Error::other("Missing error pipe"))?;
+    let started = Instant::now();
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = read_output(op, stdout, notify);
+        let _ = out_tx.send(result);
+    });
+    thread::spawn(move || {
+        let _ = err_tx.send(io::copy(&mut stderr, &mut io::sink()));
+    });
+    let sent = if let Some(t) = ticket {
+        job.input
+            .as_mut()
+            .is_some_and(|w| writeln!(w, "{t}").and_then(|()| w.flush()).is_ok())
+    } else {
+        true
+    };
+    let timeout = match op {
+        Operation::Discover => Some(Duration::from_secs(30)),
+        Operation::Download => Some(Duration::from_secs(300)),
+        _ => None,
+    };
+    let mut result = None;
+    let mut interrupted = !sent;
+    while !interrupted {
+        if let Ok(out) = out_rx.try_recv() {
+            result = Some(out);
+            break;
+        }
+        if job.exited()? {
+            break;
+        }
+        if timeout.is_some_and(|dur| started.elapsed() >= dur) {
+            interrupted = true;
+            break;
+        }
+        interrupted = !matches!(
+            stop.recv_timeout(Duration::from_millis(35)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+    }
+    job.input.take();
+    let grace = Instant::now() + Duration::from_secs(3);
+    while !job.exited()? && Instant::now() < grace {
+        thread::sleep(Duration::from_millis(25));
+    }
+    let success = job.exited()? && job.exit_code()? == 0 && !interrupted;
+    let clean = job.stop_and_confirm()?;
+    let interval = Duration::from_millis(1500);
+    let result = result.or_else(|| out_rx.recv_timeout(interval).ok());
+    let err = err_rx.recv_timeout(interval);
+    let clean = clean && result.is_some() && err.is_ok();
+    let ok = clean && success && err.is_ok_and(|read| read.is_ok());
+    Ok((
+        clean,
+        if ok {
+            result.and_then(Result::ok)
+        } else {
+            None
+        },
+    ))
+}
+fn read_output(
+    op: Operation,
+    stdout: File,
+    notify: impl Fn(Notice),
+) -> io::Result<Output> {
+    let mut stream = BufReader::new(stdout);
+    if matches!(op, Operation::Discover | Operation::Download) {
+        let base = installation::data_directory().map_err(io::Error::other)?;
+        return update::offer(stream, op == Operation::Download, &base, |version| {
+            notify(Notice::Downloading(version.to_owned()))
+        })
+        .map(Output::Release);
+    }
+    use io::Read;
+    loop {
+        let mut bytes = Vec::new();
+        let n = (&mut stream).take(1026).read_until(b'\n', &mut bytes)?;
+        if n == 0 {
+            return Ok(Output::Presence);
+        }
+        if n > 1025 || bytes.last() != Some(&b'\n') {
+            return Err(io::Error::other("Invalid companion status"));
+        }
+        let line = std::str::from_utf8(&bytes)
+            .map_err(io::Error::other)?
+            .trim_end_matches(['\r', '\n']);
+        match line {
+            "Connected. Press Ctrl+C to stop." => notify(Notice::Connected),
+            "Connection interrupted. Retrying in 30 seconds." => {
+                notify(Notice::Reconnecting)
+            }
+            "Pairing required." => notify(Notice::Unpaired),
+            _ => {
+                if let Some(uuid) = line.strip_prefix("Paired: ").and_then(|s| {
+                    Uuid::parse_str(s).ok().filter(|id| id.to_string() == s)
+                }) {
+                    notify(Notice::Paired(uuid));
+                }
+            }
+        }
+    }
+}

@@ -1,5 +1,9 @@
 mod client;
 #[cfg(windows)]
+mod device;
+#[cfg(windows)]
+mod driver;
+#[cfg(windows)]
 mod installation;
 mod pairing;
 mod presence;
@@ -70,6 +74,30 @@ async fn run() -> Result<()> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    if let Some(binary) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name()?.to_str().map(str::to_ascii_lowercase))
+    {
+        let args: Vec<_> = std::env::args().skip(1).collect();
+        if binary == "mira-computer-worker.exe" {
+            return match driver::main(&args) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::ExitCode::FAILURE
+                }
+            };
+        }
+        if binary == "mira-device-work.exe" {
+            return match args.as_slice() {
+                [command, origin] if command == "device-work" => {
+                    device::main(origin).await
+                }
+                _ => std::process::ExitCode::FAILURE,
+            };
+        }
+    }
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(message) => {
