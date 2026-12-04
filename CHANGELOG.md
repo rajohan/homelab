@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.1](https://github.com/rajohan/homelab/compare/v1.0.0...v1.0.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **release:** correct deployment, security key and MCP version handling ([#353](https://github.com/rajohan/homelab/issues/353)) ([f22db11](https://github.com/rajohan/homelab/commit/f22db112432da02dd424d446b48e0418d5c3ec15))
+
+
+### Dependencies
+
+* **deps:** bump the rust-major group with 2 updates ([#352](https://github.com/rajohan/homelab/issues/352)) ([c1badd4](https://github.com/rajohan/homelab/commit/c1badd46f6c2a8f09cffc380b791b5d5de404be3))
+
 ## [1.0.0](https://github.com/rajohan/homelab/compare/v0.38.1...v1.0.0) (2026-12-04)
 
 
