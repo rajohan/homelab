@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
     cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-workspace && \
     cargo build --locked --release --package homelab-workspace && \
-    install -Dt /output target/release/homelab-workspace target/release/mira-browser target/release/homelab-check
+    install -Dt /output target/release/homelab-workspace target/release/homelab-check
 
 # Core runs in its own Linux distribution. The observer needs only the kernel and /run.
 FROM rust-build AS ha-observer-build
@@ -58,8 +58,8 @@ FROM rust-build AS maintenance-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
     cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-host && \
-    cargo build --release --locked --package homelab-host --bin homelab-host && \
-    install -D target/release/homelab-host /output/homelab-host
+    cargo build --release --locked --package homelab-host --bin homelab-host --bin mira-browser && \
+    install -Dt /output target/release/homelab-host target/release/mira-browser
 
 FROM scratch AS native-host
 COPY --from=maintenance-build /output/homelab-host /usr/local/libexec/homelab-host
@@ -99,7 +99,7 @@ ARG PACKAGES_WEEK
 RUN echo "$PACKAGES_WEEK" >/dev/null && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client libssl3t64 \
     chromium fonts-noto-color-emoji x11vnc xvfb openbox xauth x11-utils x11-xserver-utils xdotool scrot xclip && rm -rf /var/lib/apt/lists/*
 COPY --from=backend-build /output/ /usr/local/bin/
-COPY --from=host-build /output/mira-browser /usr/local/bin/mira-browser
+COPY --from=maintenance-build /output/mira-browser /usr/local/bin/mira-browser
 COPY deploy/browser/proxy-policy.json /opt/mira-browser/
 COPY --from=host-build /output/homelab-check /opt/homelab/check
 COPY --from=host-build /output/homelab-workspace /opt/homelab/workspace

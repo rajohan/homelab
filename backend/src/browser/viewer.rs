@@ -4,8 +4,7 @@ use super::{
 };
 use axum::{
     Json,
-    body::Bytes,
-    extract::{Extension, Query, State},
+    extract::{Extension, Query, State, rejection::JsonRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -16,7 +15,7 @@ pub(super) async fn viewer(
     State(pool): State<PgPool>,
     Extension(caller): Extension<Caller>,
     Query(q): Query<QueryParams>,
-    body: Bytes,
+    body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
     let response = match viewer_inner(&pool, caller, q, body).await {
         Ok(r) => r,
@@ -48,15 +47,12 @@ async fn viewer_inner(
     pool: &PgPool,
     caller: Caller,
     q: QueryParams,
-    body: Bytes,
+    body: Result<Json<Value>, JsonRejection>,
 ) -> Result<Response, Error> {
     let Caller::Browser(who) = caller else {
         return Err(Error::forbidden("Sign in to view this browser."));
     };
-    if body.len() > 64 * 1024 {
-        return Err(spec::invalid());
-    }
-    let req: Value = serde_json::from_slice(&body)?;
+    let Json(req) = body.map_err(|_| spec::invalid())?;
     if !spec::valid(&req) {
         return Err(spec::invalid());
     }

@@ -6,7 +6,8 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::{
-        Extension, Query, State, WebSocketUpgrade,
+        DefaultBodyLimit, Extension, Query, State, WebSocketUpgrade,
+        rejection::JsonRejection,
         ws::{Message, WebSocket},
     },
     http::{StatusCode, header},
@@ -20,8 +21,12 @@ pub(crate) fn router(pool: PgPool) -> Router {
     Router::new()
         .route("/api/mira/browser/display", get(display))
         .route("/api/mira/browser/viewer", post(viewer::viewer))
-        .route("/api/mira/browser/download", post(download::download))
+        .route(
+            "/api/mira/browser/download",
+            post(download::download).layer(DefaultBodyLimit::max(4096)),
+        )
         .route("/api/mira/browser/clipboard", post(clipboard))
+        .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(pool)
 }
 fn fail(e: Error) -> Response {
@@ -110,16 +115,13 @@ async fn clipboard(
     State(pool): State<PgPool>,
     Extension(caller): Extension<Caller>,
     Query(q): Query<QueryParams>,
-    body: Bytes,
+    body: Result<Json<Clipboard>, JsonRejection>,
 ) -> Response {
     let Caller::Browser(who) = caller else {
         return fail(Error::forbidden("Sign in to use the clipboard."));
     };
     let result = async {
-        if body.len() > 64 * 1024 {
-            return Err(Error::bad("Clipboard text is too long."));
-        }
-        let cmd: Clipboard = serde_json::from_slice(&body)?;
+        let Json(cmd) = body.map_err(|_| Error::bad("Invalid clipboard request."))?;
         cmd.validate()?;
         let r = live::route(&pool, &who.owner, &q).await?;
         if !r.control {

@@ -4,8 +4,8 @@ use super::{
 };
 use axum::{
     Json,
-    body::{Body, Bytes},
-    extract::{Extension, Query, State},
+    body::Body,
+    extract::{Extension, Query, State, rejection::JsonRejection},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -15,7 +15,7 @@ use tokio::time::{Duration, Instant, timeout_at};
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Download {
+pub(super) struct Download {
     observation_id: Uuid,
     #[serde(rename = "ref")]
     reference: String,
@@ -49,7 +49,7 @@ pub(super) async fn download(
     State(pool): State<PgPool>,
     Extension(caller): Extension<Caller>,
     Query(q): Query<QueryParams>,
-    body: Bytes,
+    body: Result<Json<Download>, JsonRejection>,
 ) -> Response {
     let response = match deliver(&pool, caller, q, body).await {
         Ok(r) => r,
@@ -68,15 +68,12 @@ async fn deliver(
     pool: &PgPool,
     caller: Caller,
     q: QueryParams,
-    body: Bytes,
+    body: Result<Json<Download>, JsonRejection>,
 ) -> Result<Response, Error> {
     let Caller::Browser(who) = caller else {
         return Err(unavailable());
     };
-    if body.len() > 4096 {
-        return Err(unavailable());
-    }
-    let mut d: Download = serde_json::from_slice(&body)?;
+    let Json(mut d) = body.map_err(|_| unavailable())?;
     d.name = d.name.trim().to_owned();
     if d.origin.is_empty()
         || d.origin.encode_utf16().count() > 2048

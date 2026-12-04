@@ -16,6 +16,8 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+const AUTH_BODY_LIMIT: usize = 64 * 1024;
+
 #[derive(Debug)]
 pub struct Failure(pub u16, pub &'static str, pub &'static str);
 impl Failure {
@@ -149,7 +151,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
         );
     }
     router
-        .layer(DefaultBodyLimit::max(65_536))
+        .layer(DefaultBodyLimit::max(AUTH_BODY_LIMIT))
         .layer(middleware::from_fn(headers))
         .with_state(auth)
 }
@@ -342,7 +344,12 @@ struct KeyProof {
 }
 
 fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, Failure> {
-    serde_json::from_slice(bytes).map_err(|_| Failure::invalid())
+    if bytes.len() > AUTH_BODY_LIMIT || !bytes.trim_ascii_start().starts_with(b"{") {
+        return Err(Failure::invalid());
+    }
+    Json::<T>::from_bytes(bytes)
+        .map(|Json(input)| input)
+        .map_err(|_| Failure::invalid())
 }
 fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
     if (min..=max).contains(&s.encode_utf16().count()) {

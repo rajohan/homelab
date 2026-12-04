@@ -86,15 +86,12 @@ pub(super) struct Grant {
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, Value>,
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Decision {
     interaction_id: String,
     account_id: Uuid,
     decision: Choice,
 }
-#[derive(Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
+#[derive(PartialEq)]
 enum Choice {
     Approve,
     Deny,
@@ -368,10 +365,28 @@ pub async fn complete(
     {
         return Err(denied());
     }
-    let decision: Option<Decision> = if input == json!({}) {
-        None
-    } else {
-        Some(serde_json::from_value(input).map_err(|_| Failure::invalid())?)
+    let fields = input.as_object().ok_or_else(Failure::invalid)?;
+    let decision = match fields.len() {
+        0 => None,
+        3 => {
+            let field = |name: &str| {
+                fields
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .ok_or_else(Failure::invalid)
+            };
+            Some(Decision {
+                interaction_id: field("interactionId")?.to_owned(),
+                account_id: Uuid::parse_str(field("accountId")?)
+                    .map_err(|_| Failure::invalid())?,
+                decision: match field("decision")? {
+                    "approve" => Choice::Approve,
+                    "deny" => Choice::Deny,
+                    _ => return Err(Failure::invalid()),
+                },
+            })
+        }
+        _ => return Err(Failure::invalid()),
     };
     let binding =
         super::cookie(&headers, a.config.cookie_name(true)).ok_or_else(expired)?;
