@@ -70,6 +70,8 @@ impl Commands {
             ("HOME", work.join("home").display().to_string()),
             ("TMPDIR", work.join("tmp").display().to_string()),
             ("CI", "true".into()),
+            ("CARGO_INCREMENTAL", "0".into()),
+            ("CARGO_PROFILE_DEV_DEBUG", "0".into()),
             ("LANG", "C.UTF-8".into()),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
             ("GIT_CONFIG_GLOBAL", "/dev/null".into()),

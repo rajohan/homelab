@@ -121,8 +121,8 @@ impl Engine {
         }
         Ok(body)
     }
-    fn isolated_config(slot: &Egress) -> Value {
-        json!({"AutoRemove":false,"Init":true,"NetworkMode":slot.network_id,"Dns":["127.0.0.1"],"ReadonlyRootfs":true,"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges:true"],"Memory":8589934592_u64,"MemorySwap":8589934592_u64,"NanoCpus":4_000_000_000_u64,"PidsLimit":1024,"Tmpfs":{"/tmp":"rw,nosuid,nodev,exec,size=4g,mode=1777"},"LogConfig":{"Type":"none","Config":{}},"RestartPolicy":{"Name":"no","MaximumRetryCount":0},"Binds":[],"PortBindings":{}})
+    fn isolated_config(slot: &Egress, tmp_gib: u8) -> Value {
+        json!({"AutoRemove":false,"Init":true,"NetworkMode":slot.network_id,"Dns":["127.0.0.1"],"ReadonlyRootfs":true,"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges:true"],"Memory":8589934592_u64,"MemorySwap":8589934592_u64,"NanoCpus":4_000_000_000_u64,"PidsLimit":1024,"Tmpfs":{"/tmp":format!("rw,nosuid,nodev,exec,size={tmp_gib}g,mode=1777")},"LogConfig":{"Type":"none","Config":{}},"RestartPolicy":{"Name":"no","MaximumRetryCount":0},"Binds":[],"PortBindings":{}})
     }
     pub async fn create_check(
         &self,
@@ -135,7 +135,7 @@ impl Engine {
             return Err(invalid());
         }
         let spec = json!({"Image":image,"User":"65534:65534","WorkingDir":"/tmp","Entrypoint":["/usr/bin/timeout"],"Cmd":["--signal=KILL","660s","/opt/homelab/check","--stdio"],"Labels":{"io.homelab.mira.code-owner":job},"OpenStdin":true,"StdinOnce":true,"Tty":false,"AttachStdin":true,"AttachStdout":true,"AttachStderr":false,"NetworkDisabled":false,"Env":["HOMELAB_MIRA_LOCAL_EGRESS=public","HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v3"],
-        "HostConfig":Self::isolated_config(slot)});
+        "HostConfig":Self::isolated_config(slot, 6)});
         self.create(&format!("mira-code-{job}"), spec).await
     }
     async fn create(&self, name: &str, spec: Value) -> io::Result<Creation> {

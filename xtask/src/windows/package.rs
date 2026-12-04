@@ -367,7 +367,7 @@ fn verify_native_image(path: &Path) -> Result {
 }
 #[cfg(windows)]
 fn verify_pe_version(path: &Path, expected: &str) -> Result {
-    use std::{ffi::c_void, os::windows::ffi::OsStrExt, ptr};
+    use std::{ffi::c_void, mem::offset_of, os::windows::ffi::OsStrExt, ptr};
     use windows_sys::Win32::Storage::FileSystem::{
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
     };
@@ -380,7 +380,6 @@ fn verify_pe_version(path: &Path, expected: &str) -> Result {
     let mut data = vec![0u8; size as usize];
     let mut fixed: *mut c_void = ptr::null_mut();
     let mut length = 0;
-    // Query the fixed root block owned by data; read it before dropping that buffer.
     let ok = unsafe {
         GetFileVersionInfoW(path_wide.as_ptr(), 0, size, data.as_mut_ptr().cast()) != 0
             && VerQueryValueW(
@@ -393,14 +392,30 @@ fn verify_pe_version(path: &Path, expected: &str) -> Result {
     if !ok || fixed.is_null() || (length as usize) < size_of::<VS_FIXEDFILEINFO>() {
         return Err("Invalid PE version resource.".into());
     }
-    let info = unsafe { fixed.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
-    let four = |ms: u32, ls: u32| {
+    // VerQueryValueW reports a location inside the caller's buffer. Read only
+    // from that buffer after validating the complete reported byte range.
+    let block = fixed
+        .addr()
+        .checked_sub(data.as_ptr().addr())
+        .and_then(|offset| data.get(offset..))
+        .and_then(|tail| tail.get(..length as usize))
+        .ok_or("PE version resource points outside its buffer.")?;
+    let (words, _) = block.as_chunks::<4>();
+    let word = |offset: usize| u32::from_le_bytes(words[offset / 4]);
+    let version = |ms, ls| {
+        let (ms, ls) = (word(ms), word(ls));
         format!("{}.{}.{}.{}", ms >> 16, ms as u16, ls >> 16, ls as u16)
     };
     let want = format!("{expected}.0");
-    if info.dwSignature != 0xfeef04bd
-        || four(info.dwFileVersionMS, info.dwFileVersionLS) != want
-        || four(info.dwProductVersionMS, info.dwProductVersionLS) != want
+    if word(offset_of!(VS_FIXEDFILEINFO, dwSignature)) != 0xfeef04bd
+        || version(
+            offset_of!(VS_FIXEDFILEINFO, dwFileVersionMS),
+            offset_of!(VS_FIXEDFILEINFO, dwFileVersionLS),
+        ) != want
+        || version(
+            offset_of!(VS_FIXEDFILEINFO, dwProductVersionMS),
+            offset_of!(VS_FIXEDFILEINFO, dwProductVersionLS),
+        ) != want
     {
         return Err(format!(
             "{} reports an unexpected PE version (expected {want}).",

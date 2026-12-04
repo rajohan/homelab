@@ -80,7 +80,7 @@ impl Engine {
             return Err(invalid());
         }
         self.verify_slot(slot, None, None).await?;
-        let mut config = Self::isolated_config(slot);
+        let mut config = Self::isolated_config(slot, 4);
         config["AutoRemove"] = json!(true);
         config["Tmpfs"]["/workspace"] =
             json!("rw,nosuid,nodev,exec,size=4g,mode=0700,uid=1000,gid=1000");

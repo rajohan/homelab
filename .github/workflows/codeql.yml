@@ -54,6 +54,9 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  shared-key: codeql-rust
             - name: Initialize Rust analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
@@ -62,6 +65,8 @@ jobs:
                   queries: security-extended
             - name: Analyze and upload results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+              env:
+                  CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/target
               with:
                   category: /language:rust
 
@@ -79,7 +84,9 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/windows-xtask
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  shared-key: codeql-rust
             - name: Initialize Windows Rust analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
@@ -87,8 +94,19 @@ jobs:
                   build-mode: none
                   queries: security-extended
                   db-location: ${{ runner.temp }}/windows-codeql
+                  # The Linux job scans these standalone server binaries. Keep shared libraries,
+                  # all desktop and packaging code, and the backend's Windows-specific branches.
+                  config: |
+                      paths-ignore:
+                        - backend/auth
+                        - backend/database
+                        - backend/host
+                        - backend/proxy
+                        - backend/release
             - name: Analyze and upload Windows results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+              env:
+                  CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/target
               with:
                   category: /language:rust-platform:windows
             - name: Verify the extracted Windows shell and capture sources
