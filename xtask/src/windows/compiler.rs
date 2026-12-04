@@ -32,7 +32,8 @@ fn assets(b: &Build, bins: &[&str]) -> Result<Option<PathBuf>> {
         return Ok(None);
     }
     b.verify_frontend()?;
-    let cache = b.root.join("target/windows-web-assets");
+    // CI prunes files from Cargo target directories before caching them.
+    let cache = b.root.join(".cache/windows-web-assets");
     fs::create_dir_all(&cache)?;
     let tmp = tempfile::tempdir_in(&cache)?;
     let mut files = Vec::new();
