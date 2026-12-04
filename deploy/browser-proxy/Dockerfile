@@ -1,4 +1,5 @@
-FROM rust:1.100.1-bookworm AS build
+ARG RUST_IMAGE=rust:bookworm
+FROM ${RUST_IMAGE} AS build
 WORKDIR /source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY backend/ backend/

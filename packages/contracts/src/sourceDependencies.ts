@@ -2,7 +2,7 @@ import * as v from "valibot";
 
 export const sourceVersionSchema = v.pipe(
     v.string(),
-    v.regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}(?:\.\d{1,9})?$/)
+    v.regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}(?:\.\d{1,9}|-canary\.\d{8}\.\d{1,9})?$/)
 );
 const reviewedUpdateSchema = v.strictObject({
     dependency: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),

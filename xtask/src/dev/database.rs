@@ -27,6 +27,17 @@ pub(super) struct Database {
     pub identity: Url,
     pub dashboard: Url,
 }
+fn compose(project: &str) -> Command {
+    let mut command = Command::new("docker");
+    command.args([
+        "compose",
+        "-f",
+        "deploy/development/compose.yaml",
+        "-p",
+        project,
+    ]);
+    command
+}
 fn postgres_url(port: u16, password: &str, name: &str) -> Result<Url> {
     let mut url = Url::parse(&format!("postgres://homelab_dev@127.0.0.1:{port}/{name}"))?;
     url.set_password(Some(password))
@@ -95,32 +106,14 @@ impl Database {
             port
         } else {
             let name = format!("homelab-identity-dev-{}", Uuid::now_v7());
-            let mut run = Command::new("docker");
+            let mut run = compose(&name);
             // Pass the random password through this subprocess's environment, never argv.
-            run.env("POSTGRES_PASSWORD", password).args([
-                "run",
-                "--detach",
-                "--rm",
-                "--name",
-                &name,
-                "--label",
-                "homelab.purpose=identity-development",
-                "--publish",
-                "127.0.0.1::5432",
-                "--tmpfs",
-                "/var/lib/postgresql:rw,size=536870912",
-                "--env",
-                "POSTGRES_USER=homelab_dev",
-                "--env",
-                "POSTGRES_PASSWORD",
-                "--env",
-                "POSTGRES_DB=homelab_auth_dev",
-                "postgres:18",
-            ]);
-            quiet(run, "Disposable PostgreSQL container startup")?;
+            run.env("POSTGRES_PASSWORD", password)
+                .args(["up", "--detach"]);
             state.backend = Some(Backend::Docker(name.clone()));
-            let mut inspect = Command::new("docker");
-            inspect.args(["port", &name, "5432/tcp"]);
+            quiet(run, "Disposable PostgreSQL container startup")?;
+            let mut inspect = compose(&name);
+            inspect.args(["port", "postgres", "5432"]);
             let binding = private_output(inspect, "Docker loopback port discovery")?;
             binding
                 .trim()
@@ -194,8 +187,8 @@ impl Database {
                 root.close()?;
             }
             Some(Backend::Docker(name)) => {
-                let mut stop = Command::new("docker");
-                stop.args(["stop", "--time", "5", &name]);
+                let mut stop = compose(&name);
+                stop.args(["down", "--timeout", "5", "--volumes"]);
                 quiet(stop, "Disposable PostgreSQL container shutdown")?;
             }
             None => {}

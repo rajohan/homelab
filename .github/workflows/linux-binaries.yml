@@ -29,7 +29,6 @@ permissions:
 jobs:
     compile:
         runs-on: ${{ inputs.arm-host && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-        container: rust:1.100.1-bookworm
         env:
             TARGET_ARCH: ${{ inputs.arm-host && 'arm64' || 'amd64' }}
         steps:
@@ -40,7 +39,17 @@ jobs:
               with:
                   shared-key: linux-release-${{ env.TARGET_ARCH }}
                   save-if: ${{ github.ref == 'refs/heads/main' }}
-            - run: cargo run --release --locked -p homelab-xtask --no-default-features -- linux /tmp/homelab-linux "${{ inputs.arm-host && 'host' || 'all' }}"
+            - name: Build with the pinned Rust compiler on Debian Bookworm
+              env:
+                  BUILD_KIND: ${{ inputs.arm-host && 'host' || 'all' }}
+              run: |
+                  channel="$(python3 -c 'import tomllib;print(tomllib.load(open("rust-toolchain.toml","rb"))["toolchain"]["channel"])')"
+                  mkdir -p "$HOME/.cargo/registry" /tmp/homelab-linux
+                  docker run --rm --user "$(id -u):$(id -g)" \
+                      -e HOME=/tmp -e CARGO_HOME=/tmp -e RUSTUP_TOOLCHAIN="$channel" \
+                      -v "$HOME/.cargo/registry:/tmp/registry" -v "$PWD:/source" \
+                      -v /tmp/homelab-linux:/output -w /source "rust:$channel-bookworm" \
+                      cargo run --release --locked -p homelab-xtask --no-default-features -- linux /output "$BUILD_KIND"
             - if: github.event_name == 'release' && !inputs.arm-host
               run: tar -C /tmp/homelab-linux -cf linux-binaries.tar .
             - if: github.event_name == 'release' && !inputs.arm-host

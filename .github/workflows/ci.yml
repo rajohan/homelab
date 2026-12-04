@@ -22,14 +22,6 @@ jobs:
     rust:
         runs-on: ubuntu-latest
         timeout-minutes: 25
-        services:
-            postgres:
-                image: postgres:18
-                env:
-                    POSTGRES_PASSWORD: ci-baseline
-                ports:
-                    - 127.0.0.1:5432:5432
-                options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -46,12 +38,19 @@ jobs:
             - name: Verify native database baselines
               env:
                   PGHOST: 127.0.0.1
-                  PGUSER: postgres
+                  PGUSER: homelab_dev
                   PGPASSWORD: ci-baseline
+                  POSTGRES_PASSWORD: ci-baseline
+                  COMPOSE_FILE: deploy/development/compose.yaml
+                  COMPOSE_PROJECT_NAME: homelab-ci-postgres
               run: |
+                  trap 'docker compose down --timeout 5 --volumes' EXIT
+                  docker compose up --detach --wait
+                  binding="$(docker compose port postgres 5432)"
+                  export PGPORT="${binding#127.0.0.1:}"
                   for component in identity dashboard; do
                       createdb "homelab_${component}"
-                      export DATABASE_URL="postgres://postgres:${PGPASSWORD}@127.0.0.1:5432/homelab_${component}"
+                      export DATABASE_URL="postgres://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/homelab_${component}"
                       target/debug/homelab-db "$component" init
                       target/debug/homelab-db "$component" inspect
                   done

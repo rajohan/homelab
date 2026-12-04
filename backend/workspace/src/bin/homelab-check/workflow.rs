@@ -1,11 +1,11 @@
+mod toolchains;
 use super::{
     Result,
     process::Commands,
     repository::{Checkout, GIT, OPTIONS},
 };
 use homelab_workspace::check::{
-    ARTIFACT_BYTES, Artifact, BUN_REVISION, BUN_VERSION, Input, Outcome, REPOSITORY,
-    Request,
+    ARTIFACT_BYTES, Artifact, Input, Outcome, REPOSITORY, Request,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -23,6 +23,7 @@ struct Step {
     milliseconds: u64,
 }
 struct Report {
+    tools: toolchains::Verified,
     steps: Vec<Step>,
     files: Vec<Artifact>,
     log: String,
@@ -58,14 +59,15 @@ impl Report {
     }
     async fn step(
         &mut self,
-        repo: &Checkout<'_>,
+        commands: &Commands,
+        cwd: &Path,
         label: &str,
         program: &str,
         args: &[&str],
         required: bool,
     ) -> Result<Vec<u8>> {
         let start = Instant::now();
-        let out = repo.cmds.run(repo.root, program, args, &[], 65536).await?;
+        let out = commands.run(cwd, program, args, &[], 65536).await?;
         let argv = std::iter::once(program)
             .chain(args.iter().copied())
             .map(str::to_owned)
@@ -96,8 +98,15 @@ impl Report {
         label: &str,
         args: &[&str],
     ) -> Result<()> {
-        self.step(repo, label, GIT, &[OPTIONS, args].concat(), true)
-            .await?;
+        self.step(
+            repo.cmds,
+            repo.root,
+            label,
+            GIT,
+            &[OPTIONS, args].concat(),
+            true,
+        )
+        .await?;
         Ok(())
     }
     async fn execute(&mut self, repo: &Checkout<'_>, input: &Input) -> Result<()> {
@@ -149,39 +158,15 @@ impl Report {
             &["checkout-index", "--all"],
         )
         .await?;
-        for (file, expected) in [
-            (".bun-version", BUN_VERSION),
-            (".bun-revision", BUN_REVISION),
-        ] {
-            let pin = repo.root.join(file);
-            let metadata = std::fs::symlink_metadata(&pin)?;
-            if !metadata.is_file()
-                || metadata.len() > 128
-                || std::fs::read_to_string(pin)?.trim() != expected.trim()
-            {
-                return Err(
-                    "The selected source requires a different Bun version or revision."
-                        .into(),
-                );
-            }
-        }
         let rust = repo.root.join("Cargo.toml").is_file();
-        let revision = self
-            .step(
-                repo,
-                "Verify Bun revision",
-                "bun",
-                &["--no-env-file", "-p", "Bun.revision"],
-                true,
-            )
-            .await?;
-        if revision.trim_ascii_end() != BUN_REVISION.trim().as_bytes() {
-            return Err(
-                "The sandbox Bun binary does not match the selected source.".into()
-            );
-        }
+        let commands = toolchains::select(self, repo, rust).await?;
+        let repo = &Checkout {
+            root: repo.root,
+            cmds: &commands,
+        };
         self.step(
-            repo,
+            repo.cmds,
+            repo.root,
             "Install frozen dependencies",
             "bun",
             &["install", "--frozen-lockfile", "--ignore-scripts"],
@@ -197,7 +182,8 @@ impl Report {
         }
         tasks.push("build");
         for task in tasks {
-            self.step(repo, task, "bun", &["run", task], false).await?;
+            self.step(repo.cmds, repo.root, task, "bun", &["run", task], false)
+                .await?;
         }
         if rust {
             for args in [
@@ -213,8 +199,15 @@ impl Report {
                 ],
                 &["build", "--workspace", "--locked"],
             ] {
-                self.step(repo, &format!("cargo {}", args[0]), "cargo", args, false)
-                    .await?;
+                self.step(
+                    repo.cmds,
+                    repo.root,
+                    &format!("cargo {}", args[0]),
+                    "cargo",
+                    args,
+                    false,
+                )
+                .await?;
             }
         }
         self.git(
@@ -238,6 +231,7 @@ pub(super) async fn run(input: &Input, work: &Path) -> Result<Outcome> {
         cmds: &cmds,
     };
     let mut report = Report {
+        tools: Default::default(),
         steps: vec![],
         files: vec![],
         log: String::new(),
@@ -282,7 +276,7 @@ pub(super) async fn run(input: &Input, work: &Path) -> Result<Outcome> {
         std::mem::take(&mut report.log)
     };
     report.artifact("check-log.txt", log)?;
-    let result = json!({"profile":3,"repository":REPOSITORY,"commit":input.request.commit(),"bun":BUN_VERSION.trim(),"ok":ok,"failure":error,
+    let result = json!({"profile":3,"repository":REPOSITORY,"commit":input.request.commit(),"bun":report.tools.bun,"bunRevision":report.tools.bun_revision,"rust":report.tools.rust,"rustRevision":report.tools.rust_revision,"ok":ok,"failure":error,
         "logTruncated":report.cut || report.steps.iter().any(|s|s.truncated),"inputPatchSha256":selected.filter(|v|v.0=="changes.txt").map(|v|v.1),
         "inputEditsSha256":selected.filter(|v|v.0=="edits.json").map(|v|v.1),"normalizedPatchSha256":normalized,"steps":report.steps,"trust":"untrusted_sandbox_result",
         "scope":if source{"Source inspection only; no installation, repository checks or execution."}else{"Repository checks only; no image builds, deployment or GitHub writes."}});

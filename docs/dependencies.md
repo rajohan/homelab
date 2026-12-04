@@ -2,13 +2,13 @@
 
 Dependabot keeps the update conventions from Mira-Dashboard: weekly Monday checks in `Europe/Oslo`, dependency labels, scoped Conventional Commit prefixes, and separate groups for major and minor/patch updates. Grouping reduces PR noise; it does not enable automatic merging. Review and merge updates through the normal repository checks.
 
-GitHub Actions are checked at 06:30, with at most four open version-update PRs, the `type: dependencies` and `area: ci` labels, and the `ci(deps)` prefix.
+GitHub Actions are checked at 06:30 in workflows and in the composite actions under `.github/actions`. Updates use the `type: dependencies` and `area: ci` labels and the `ci(deps)` prefix.
 
 Dependabot checks root frontend dependencies at 06:00 on Monday. It opens up to five version-update PRs, with the `type: dependencies` label and the `chore(deps)` prefix. The root `bun.lock` records the exact dependency tree for Linux and Windows. CI installs it with `bun install --frozen-lockfile --ignore-scripts`.
 
-The source updater tracks official Bun releases. Keep the version and commit in `.bun-version` and `.bun-revision` aligned with the root manifest. The build and code-check images verify those pins.
+The source updater tracks official Bun and Rust releases. The Bun build uses `.bun-version` and `.bun-revision`. The Rust compiler selected in `rust-toolchain.toml` supplies Cargo, rustfmt and Clippy. The Rust build and code-check images inherit rustup from the official Rust image. Each release pulls its base images before building. A separate Bun installation on a host is maintained from that host's Software inventory.
 
-Both frontend policies live in `bunfig.toml`. Stable Bun formats the source. Until it ships linting, `bun run lint` runs the locked Canary from `bun-lint-runtime`. Rust uses rustfmt and Clippy.
+Both frontend policies live in `bunfig.toml`. Stable Bun formats the source. The linter uses the separately pinned `bun-lint-runtime` npm alias. Homelab checks the official Canary channel for it under Source dependencies. Rust uses rustfmt and Clippy.
 
 Use `bun outdated` to review pinned packages and `bun add --exact <package>@<version>` for selected updates. For React, Lexical and their types, review the group together. Run a frozen install, `bun audit`, `bun run check` and `bun run build` before submitting the lockfile.
 
@@ -31,7 +31,7 @@ Audit packages already on alpha, beta or RC channels separately from `latest`. C
 
 The Rust worker talks directly to Chromium. Dependabot covers the web viewer, `@novnc/novnc`, and its type declarations in the root manifest. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
 Chromium, x11vnc, Xvfb/Openbox, xdotool, scrot and xclip come from Debian packages in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. Dependabot monitors both
-application and proxy base images. Installed images update through Homelab releases.
+application and proxy base images. A separate Compose check tracks the PostgreSQL image shared by local development and CI. Installed Homelab images update through releases.
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
 including their checksum, publisher and official update feed. Skill source versions,
 revisions and source paths live under `config.skills`. The updater checks all these
@@ -49,9 +49,9 @@ Homelab release verification. The snapshot is bound to the exact manifest, so a 
 release or rollback cannot show another version's pins as current.
 
 Impeccable and Intent use their official stable GitHub releases. Inno Setup uses its
-official GitHub release tags; WebView2 uses the stable NuGet SDK feed. Node follows the official LTS release index.
-All reads
-are bounded, and GitHub uses the existing release credential/cache/backoff.
+official GitHub release tags. The WebView2 Runtime uses Microsoft's fixed-version
+feed and the SDK uses NuGet. All reads are bounded, and GitHub uses the existing
+release credential, cache and backoff.
 
 New source entries in `config.windows` or `config.skills` must include a supported
 official update feed; the offline repository check validates this metadata. Skill

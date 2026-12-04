@@ -1,14 +1,23 @@
-ARG BUN_VERSION=1.4.5
+ARG BUN_VERSION=latest
+ARG RUST_IMAGE=rust:bookworm
 FROM oven/bun:${BUN_VERSION} AS bun-build
 WORKDIR /source
 COPY .bun-version .bun-revision ./
-RUN test "$(bun --version)" = "$(cat .bun-version)" && \
+RUN set -eu; version="$(cat .bun-version)"; \
+    if [ "$(bun --version)" != "$version" ]; then \
+        package="@oven/bun-linux-$(bun --no-env-file -p 'process.arch')"; \
+        stage="$(mktemp -d)"; \
+        (cd "$stage" && bun add --ignore-scripts --no-cache --registry https://registry.npmjs.org "$package@$version"); \
+        install -m 0755 "$stage/node_modules/$package/bin/bun" /usr/local/bin/bun; \
+        rm -rf "$stage"; \
+    fi; \
+    test "$(bun --version)" = "$version"; \
     test "$(bun --no-env-file -p 'Bun.revision')" = "$(cat .bun-revision)"
 COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY . .
 
-FROM rust:1.100.1-bookworm AS rust-build
+FROM ${RUST_IMAGE} AS rust-build
 WORKDIR /source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json .bun-version .bun-revision ./
 COPY packages/contracts/src/*.json packages/contracts/src/
@@ -43,8 +52,11 @@ FROM ui-builder AS identity-ui
 RUN homelab-xtask web auth /output
 
 # Code jobs execute approved repository checks in a separate disposable container.
-FROM rust:1.100.1-bookworm AS native-code-check
+FROM ${RUST_IMAGE} AS native-code-check
+WORKDIR /opt/homelab
+COPY rust-toolchain.toml ./
 RUN rustup component add rustfmt clippy && \
+    rustup default "$(rustup show active-toolchain | cut -d ' ' -f 1)" && \
     if ! getent passwd 1000 >/dev/null; then useradd --uid 1000 --no-create-home --home-dir /tmp homelab; fi
 COPY --from=codex-runtime /output/codex /output/codex-code-mode-host /app/mira/runtime/
 COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace

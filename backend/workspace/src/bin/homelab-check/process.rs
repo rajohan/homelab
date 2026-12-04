@@ -55,6 +55,7 @@ async fn tail<R: AsyncRead + Unpin>(
     }
     Ok((data.into(), truncated))
 }
+#[derive(Clone)]
 pub struct Commands {
     vars: BTreeMap<&'static str, String>,
     until: Instant,
@@ -91,6 +92,19 @@ impl Commands {
             vars,
             until: Instant::now() + Duration::from_secs(600),
         })
+    }
+    pub fn prefer_bin(&mut self, path: &Path) {
+        self.vars
+            .insert("PATH", format!("{}:{}", path.display(), self.vars["PATH"]));
+    }
+    pub fn select_rust(&mut self, toolchain: &str, home: Option<&Path>) {
+        self.vars.insert("RUSTUP_TOOLCHAIN", toolchain.to_owned());
+        self.vars.insert("RUSTUP_AUTO_INSTALL", "0".into());
+        if let Some(home) = home {
+            self.vars.insert("RUSTUP_HOME", home.display().to_string());
+            self.vars
+                .insert("RUSTUP_DIST_SERVER", "https://static.rust-lang.org".into());
+        }
     }
     pub async fn run(
         &self,

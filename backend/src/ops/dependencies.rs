@@ -14,6 +14,8 @@ use std::{
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+mod bun_canary;
+
 pub(super) const DEFINITION: &str = concat!(
     r#"{"key":"homelab.dependencies","label":"Check Homelab source dependencies","#,
     r#""description":"Check bundled skills, Windows tools and runtime versions.","#,
@@ -41,6 +43,7 @@ struct Configuration {
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     config: Configuration,
+    dev_dependencies: IndexMap<String, String>,
 }
 #[derive(Serialize)]
 struct Dependency {
@@ -73,6 +76,7 @@ fn build_pins() -> Result<Pins, Error> {
             "impeccable" => "Impeccable",
             "intent" => "Intent",
             "bun" => "Bun",
+            "bun-lint" => "Bun Canary (lint)",
             "rust" => "Rust",
             other => other,
         };
@@ -94,6 +98,19 @@ fn build_pins() -> Result<Pins, Error> {
             serde_json::from_value(serde_json::to_value(raw)?)?,
         )?;
     }
+    let lint = manifest
+        .dev_dependencies
+        .get("bun-lint-runtime")
+        .and_then(|value| value.strip_prefix("npm:bun@"))
+        .ok_or_else(|| Error::conflict("Missing the pinned Bun Canary linter."))?;
+    add(
+        "tooling",
+        "bun-lint",
+        Pin {
+            version: lint.into(),
+            update: Source::BunCanary,
+        },
+    )?;
     add(
         "runtime",
         "bun",
@@ -123,20 +140,20 @@ fn build_pins() -> Result<Pins, Error> {
 }
 
 /// Resolve an operator-selected version against the same manifest used by the Updates page.
-pub(crate) async fn package_hash(
-    dependency: &str,
-    version: &str,
-) -> Result<Value, Error> {
+pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Error> {
     use sha2::{Digest, Sha256};
 
-    let Some(Source::Nuget { package }) = pins()?
+    let source = pins()?
         .entries
         .iter()
         .find(|entry| entry.id == dependency)
-        .map(|entry| &entry.source)
-    else {
+        .map(|entry| &entry.source);
+    if matches!(source, Some(Source::BunCanary)) {
+        return bun_canary::packages(version).await;
+    }
+    let Some(Source::Nuget { package }) = source else {
         return Err(Error::bad(
-            "Choose a NuGet dependency registered in the Homelab manifest.",
+            "Choose a registered NuGet package or the Bun Canary linter.",
         ));
     };
     if numeric(version).is_none() {
@@ -187,6 +204,17 @@ pub(crate) struct Item {
     pub available: Option<String>,
     pub status: String,
 }
+impl Item {
+    pub(crate) fn version_key(&self, version: &str) -> Option<([u32; 4], u32, u32)> {
+        pins()
+            .ok()?
+            .entries
+            .iter()
+            .find(|dep| dep.id == self.id)?
+            .source
+            .version_key(version)
+    }
+}
 impl Dependency {
     fn item(&self) -> Item {
         let url = match &self.source {
@@ -199,7 +227,9 @@ impl Dependency {
             Source::Webview2Runtime => {
                 "https://developer.microsoft.com/microsoft-edge/webview2/".into()
             }
-            Source::Bun => "https://www.npmjs.com/package/bun?activeTab=versions".into(),
+            Source::Bun | Source::BunCanary => {
+                "https://www.npmjs.com/package/bun?activeTab=versions".into()
+            }
         };
         Item {
             id: self.id.clone(),
@@ -467,10 +497,11 @@ async fn latest(source: &Source) -> Result<String, Error> {
             }
             vec![version.into()]
         }
+        Source::BunCanary => return bun_canary::latest().await,
     };
     versions
         .into_iter()
-        .filter_map(|s| numeric(&s).map(|n| (n, s)))
+        .filter_map(|s| source.version_key(&s).map(|n| (n, s)))
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, s)| s)
         .ok_or_else(failed)
@@ -495,13 +526,17 @@ pub(super) async fn collect() -> Result<Value, Error> {
         let (index, version) = result.map_err(|_| failed())?;
         if let Some(version) = version {
             let row = &mut rows[index];
-            row.status =
-                if numeric(&version).cmp(&numeric(&row.pinned)) == Ordering::Greater {
-                    "available"
-                } else {
-                    "current"
-                }
-                .into();
+            let source = &pins.entries[index].source;
+            row.status = if source
+                .version_key(&version)
+                .cmp(&source.version_key(&row.pinned))
+                == Ordering::Greater
+            {
+                "available"
+            } else {
+                "current"
+            }
+            .into();
             row.available = Some(version);
         }
     }

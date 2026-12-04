@@ -11,9 +11,13 @@ use sqlx::Row;
 struct Pin {
     #[schemars(length(min = 1, max = 128))]
     dependency: String,
-    #[schemars(regex(pattern = r"^\d{1,9}\.\d{1,9}\.\d{1,9}(?:\.\d{1,9})?$"))]
+    #[schemars(regex(
+        pattern = r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:\.[0-9]{1,9}|-canary\.[0-9]{8}\.[0-9]{1,9})?$"
+    ))]
     pinned: String,
-    #[schemars(regex(pattern = r"^\d{1,9}\.\d{1,9}\.\d{1,9}(?:\.\d{1,9})?$"))]
+    #[schemars(regex(
+        pattern = r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:\.[0-9]{1,9}|-canary\.[0-9]{8}\.[0-9]{1,9})?$"
+    ))]
     available: String,
 }
 #[derive(Deserialize, Serialize, Clone)]
@@ -48,13 +52,13 @@ struct Accept {
 struct Package {
     dependency: String,
     #[schemars(regex(
-        pattern = r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:\.[0-9]{1,9})?$"
+        pattern = r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:\.[0-9]{1,9}|-canary\.[0-9]{8}\.[0-9]{1,9})?$"
     ))]
     version: String,
 }
 pub(super) async fn package(input: Value) -> Result<Value, Error> {
     let p: Package = serde_json::from_value(input)?;
-    dependencies::package_hash(&p.dependency, &p.version).await
+    dependencies::package(&p.dependency, &p.version).await
 }
 
 pub(super) const OPS: &[Operation] = &[
@@ -64,7 +68,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Package>(
         "mira_dependency_package",
-        "Read the official NuGet archive size and SHA-256 for a registered Homelab dependency and the selected numeric version.",
+        "Read the official NuGet archive size and SHA-256 or the Bun Canary npm package records and SHA-512 integrities for the exact selected version.",
     ),
     Operation::operator::<Prepare>(
         "mira_source_prepare",
@@ -171,26 +175,22 @@ async fn prepare(
         Prepare::All(a) if a.all.len() == offered.len() => a.all,
         _ => return Err(changed()),
     };
-    if expected.is_empty()
-        || expected.iter().any(|p| {
-            p.dependency.is_empty()
-                || p.dependency.len() > 128
-                || numeric(&p.pinned).is_none()
-                || numeric(&p.available).is_none()
-        })
-    {
-        return Err(changed());
-    }
     offered.retain(|v| expected.contains(&v.pin));
-    if offered.len() != expected.len() {
+    if offered.is_empty() || offered.len() != expected.len() {
         return Err(changed());
     }
     offered.sort_by(|a, b| a.pin.dependency.cmp(&b.pin.dependency));
     let key = key(owner, repository, &offered)?;
-    let description = format!(
+    let mut description = format!(
         "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nVerify each upstream release and update its pins. For NuGet packages, use mira_dependency_package to read the official artifact SHA-256. For bundled skills, use mira_skill_update_plan with the selected versions and the current main commit; include the edit plan for other pins when preparing a mixed batch. For other code changes use the native Main workspace and capture them with mira_code_workspace_snapshot. Check the resulting edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator. Record its URL on the task. Leave merge, release and deployment to the operator.",
         lines(&offered)
     );
+    if offered
+        .iter()
+        .any(|r| r.pin.dependency == "tooling:bun-lint")
+    {
+        description.push_str("\nFor Bun Canary (lint), use mira_dependency_package to obtain the reviewed wrapper and platform npm records. Set devDependencies.bun-lint-runtime to npm:bun@ followed by that exact version. Update the corresponding bun.lock records with those registry versions, platform metadata and SHA-512 integrities. The Main code check verifies the plan with a frozen, scriptless install and bun run check.");
+    }
     crate::tasks::prepare_source(tx,owner,key,json!(offered),json!({"title":title(&offered),"description":description,"completionCriteria":"Record the open pull request URL, changed pins and verification results.","assignee":"mira","priority":"normal","status":"todo","autoStart":true,"labels":["dependencies"],"conversationId":null,"dueAt":null})).await
 }
 #[derive(Serialize)]
@@ -232,10 +232,10 @@ async fn offer(
         else {
             return Ok(None);
         };
-        let Some(pinned) = numeric(&current.pinned) else {
+        let Some(pinned) = current.version_key(&current.pinned) else {
             return Ok(None);
         };
-        let Some(was) = numeric(&p.pin.available) else {
+        let Some(was) = current.version_key(&p.pin.available) else {
             return Ok(None);
         };
         if current.status == "current" && pinned >= was {
@@ -244,7 +244,7 @@ async fn offer(
         let Some(new) = available(current) else {
             return Ok(None);
         };
-        let Some(proposed) = numeric(&new.pin.available) else {
+        let Some(proposed) = current.version_key(&new.pin.available) else {
             return Ok(None);
         };
         if proposed <= pinned || proposed < was {

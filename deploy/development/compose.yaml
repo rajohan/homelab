@@ -1,0 +1,27 @@
+services:
+    postgres:
+        image: postgres:18
+        pull_policy: daily
+        environment:
+            POSTGRES_USER: homelab_dev
+            POSTGRES_DB: homelab_auth_dev
+            POSTGRES_PASSWORD:
+        ports:
+            - "127.0.0.1::5432"
+        tmpfs:
+            - /var/lib/postgresql:rw,size=536870912
+        healthcheck:
+            test:
+                [
+                    "CMD",
+                    "pg_isready",
+                    "-h",
+                    "127.0.0.1",
+                    "-U",
+                    "homelab_dev",
+                    "-d",
+                    "homelab_auth_dev",
+                ]
+            interval: 1s
+            timeout: 3s
+            retries: 30

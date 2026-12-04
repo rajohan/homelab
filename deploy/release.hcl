@@ -4,6 +4,7 @@ variable "REPOSITORY" {}
 variable "REVISION" {}
 variable "VERSION" {}
 variable "BUN_VERSION" {}
+variable "RUST_IMAGE" { default = "rust:bookworm" }
 variable "AUTH_SCHEMA" {}
 variable "DASHBOARD_SCHEMA" {}
 variable "PACKAGES_WEEK" {}
@@ -17,7 +18,7 @@ target "base" {
   dockerfile = "deploy/Dockerfile"
   platforms  = ["linux/amd64"]
   contexts = { release-binaries = BINARIES }
-  args = { BUN_VERSION = BUN_VERSION, PACKAGES_WEEK = PACKAGES_WEEK }
+  args = { BUN_VERSION = BUN_VERSION, RUST_IMAGE = RUST_IMAGE, PACKAGES_WEEK = PACKAGES_WEEK }
   labels = {
     "org.opencontainers.image.source"   = "https://github.com/${REPOSITORY}"
     "org.opencontainers.image.revision" = REVISION

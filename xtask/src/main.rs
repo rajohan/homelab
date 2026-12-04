@@ -58,7 +58,7 @@ fn check_bun() -> Result {
     }
 }
 
-// Stable Bun handles formatting. Only lint needs the previous pinned Canary until
+// Stable Bun handles formatting. Only lint needs the pinned Canary until
 // the upstream command ships in stable. Its platform package works without postinstall.
 #[cfg(feature = "runtime")]
 fn lint(args: &[String]) -> Result {
@@ -80,9 +80,24 @@ fn lint(args: &[String]) -> Result {
     let alias = Path::new("node_modules/bun-lint-runtime");
     let manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(alias.join("package.json"))?)?;
+    let project: serde_json::Value = serde_json::from_slice(&fs::read("package.json")?)?;
+    let pin = project["devDependencies"]["bun-lint-runtime"]
+        .as_str()
+        .and_then(|s| s.strip_prefix("npm:bun@"))
+        .filter(|s| source_pin::Source::BunCanary.version_key(s).is_some())
+        .ok_or("Pin bun-lint-runtime to an exact Bun Canary release.")?;
+    let version = manifest["version"]
+        .as_str()
+        .ok_or("Missing Bun linter version.")?;
     let release = manifest["optionalDependencies"][&platform_package]
         .as_str()
         .ok_or("No pinned Bun linter for this platform.")?;
+    if manifest["name"] != "bun"
+        || version.split('+').next() != Some(pin)
+        || release.split('+').next() != Some(pin)
+    {
+        return Err("Install the manifest's pinned Bun Canary with bun install --frozen-lockfile.".into());
+    }
     let mut binary = None;
     for modules in [alias.join("node_modules"), PathBuf::from("node_modules")] {
         let dir = modules.join(&platform_package);
