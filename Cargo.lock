@@ -1671,7 +1671,7 @@ dependencies = [
  "psl",
  "regex",
  "reqwest 0.12.28",
- "rsa 0.9.10",
+ "rsa 0.10.0",
  "serde",
  "serde-saphyr",
  "serde_cbor_2",

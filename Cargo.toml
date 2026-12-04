@@ -61,7 +61,7 @@ reqwest-mcp = { package = "reqwest", version = "0.13", default-features = false,
 rmcp = { version = "3.12", default-features = false }
 roxmltree = "0.21"
 rpassword = "7.5"
-rsa = "0.9"
+rsa = "0.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
 secret-service = { version = "6", default-features = false, features = [
