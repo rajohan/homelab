@@ -1,8 +1,10 @@
-import { copyFile, mkdir, realpath } from "node:fs/promises";
+import { copyFile, mkdir, mkdtempDisposable, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { version } from "../package.json";
+import { buildWindowsNativeResources } from "./buildWindowsNativeResources";
 import { verifyBun } from "./verifyBun";
 
 /**
@@ -36,10 +38,17 @@ export async function buildComputer(
             ? "x86_64-pc-windows-msvc"
             : "x86_64-unknown-linux-gnu";
     const targetDir = path.join(root, "target");
+    await using scratch =
+        platform === "windows-x64"
+            ? await mkdtempDisposable(path.join(tmpdir(), "homelab-native-"))
+            : undefined;
+    const resource = scratch
+        ? await buildWindowsNativeResources(scratch.path)
+        : undefined;
     const native = Bun.spawn(
         [
             "cargo",
-            "build",
+            resource ? "rustc" : "build",
             "--release",
             "--locked",
             "-p",
@@ -48,6 +57,7 @@ export async function buildComputer(
             target,
             "--target-dir",
             targetDir,
+            ...(resource ? ["--", "-C", `link-arg=${resource}`] : []),
         ],
         {
             cwd: root,
