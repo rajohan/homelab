@@ -59,6 +59,7 @@ pub struct Session {
     checked: Instant,
     prompt: Option<Authenticator>,
     writable: bool,
+    initial_url: Option<url::Url>,
     human: bool,
     foreground: Option<Uuid>,
     downloads: bool,
@@ -103,6 +104,7 @@ impl Session {
             checked: Instant::now(),
             prompt: None,
             writable: false,
+            initial_url: None,
             human: false,
             foreground: None,
             downloads: false,
@@ -234,8 +236,11 @@ impl Session {
                 .transpose()?
                 .unwrap_or(false);
         let first = data["initialUrl"].as_str().ok_or(UNAVAILABLE)?;
-        if first != "about:blank" && !runtime::website(first) {
-            return Err(UNAVAILABLE.into());
+        if first != "about:blank" {
+            if !runtime::website(first) {
+                return Err(UNAVAILABLE.into());
+            }
+            self.initial_url = Some(url::Url::parse(first)?);
         }
         let mut urls = vec![first];
         let mut selected = 0;
@@ -514,8 +519,7 @@ impl Session {
             .transpose()?
             .unwrap_or(false);
         let listing = method == "tabs";
-        if by_operator
-            || self.human
+        if by_operator != self.human
             || !params
                 .keys()
                 .all(|key| key == "operator" || listing && key == "input")
@@ -539,6 +543,9 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         let source = page.source()?;
+        if by_operator && (!runtime::website(&source) || !page.loaded.get()) {
+            return Err(UNAVAILABLE.into());
+        }
         let outline = if listing || !runtime::website(&source) {
             String::new()
         } else {
@@ -553,6 +560,17 @@ impl Session {
             )?
         };
         let tabs = self.workspace()?;
+        let result = if by_operator {
+            let (width, height, image) =
+                super::preview::Reader::observation(page, &current)?;
+            let mut result = super::readable::metadata(tabs, outline)?;
+            result["width"] = width.into();
+            result["height"] = height.into();
+            result["content"] = image;
+            result
+        } else {
+            super::readable::response(tabs, outline)?
+        };
         if page.source()? != source
             || !current()
             || ready_desktop()? != self.desktop
@@ -560,7 +578,7 @@ impl Session {
         {
             return Err(UNAVAILABLE.into());
         }
-        super::readable::response(tabs, outline)
+        Ok(result)
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
         if self.human
@@ -577,14 +595,16 @@ impl Session {
         }
         Ok(())
     }
-    // The model receives the connected-network scope, not an operator approval for
-    // a new destination. It may revisit an address already present in this workspace.
-    fn existing_address(&self, value: &Value) -> Result<url::Url> {
+    // The grant's initial address remains available after redirects or tab closure.
+    fn model_address(&self, value: &Value) -> Result<url::Url> {
         let raw = value
             .as_str()
             .filter(|s| runtime::website(s))
             .ok_or(UNAVAILABLE)?;
         let target = url::Url::parse(raw)?;
+        if self.initial_url.as_ref() == Some(&target) {
+            return Ok(target);
+        }
         for page in &self.pages {
             if !page.loaded.get() {
                 continue;
@@ -606,7 +626,7 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         self.model_control(queued, version)?;
-        let target = self.existing_address(&data["url"])?;
+        let target = self.model_address(&data["url"])?;
         self.model_control(queued, version)?;
         let page = self.selected()?;
         page.go_to(&target)?;
@@ -632,11 +652,11 @@ impl Session {
         self.model_control(queued, version)?;
         let action = input["action"].as_str().ok_or(UNAVAILABLE)?;
         if action == "open" && input == &json!({"action":"open","url":input["url"]}) {
-            self.existing_address(&input["url"])?;
+            self.model_address(&input["url"])?;
             let page = self.new_page()?;
             // Controller construction pumps its owning thread. Recheck both the
-            // open address and the grant before the new WebView makes a request.
-            let target = self.existing_address(&input["url"])?;
+            // target and the grant before the new WebView makes a request.
+            let target = self.model_address(&input["url"])?;
             self.model_control(queued, version)?;
             page.go_to(&target)?;
             self.pages.push(page);

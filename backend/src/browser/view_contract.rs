@@ -212,51 +212,7 @@ pub(crate) fn valid(v: &Value) -> bool {
     }
 }
 pub(super) fn cursor(v: &Value) -> Option<&str> {
-    let s = v.as_str()?;
-    Some(
-        if matches!(
-            s,
-            "default"
-                | "none"
-                | "context-menu"
-                | "help"
-                | "pointer"
-                | "progress"
-                | "wait"
-                | "cell"
-                | "crosshair"
-                | "text"
-                | "vertical-text"
-                | "alias"
-                | "copy"
-                | "move"
-                | "no-drop"
-                | "not-allowed"
-                | "grab"
-                | "grabbing"
-                | "all-scroll"
-                | "col-resize"
-                | "row-resize"
-                | "n-resize"
-                | "e-resize"
-                | "s-resize"
-                | "w-resize"
-                | "ne-resize"
-                | "nw-resize"
-                | "se-resize"
-                | "sw-resize"
-                | "ew-resize"
-                | "ns-resize"
-                | "nesw-resize"
-                | "nwse-resize"
-                | "zoom-in"
-                | "zoom-out"
-        ) {
-            s
-        } else {
-            "default"
-        },
-    )
+    v.as_str().map(homelab_browser::cursor_keyword)
 }
 pub(super) fn link(v: &Value) -> bool {
     v.is_null()

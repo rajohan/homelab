@@ -48,6 +48,52 @@ pub fn website(input: &str, scope: &str) -> Option<Url> {
     Some(url)
 }
 
+/// Only these standard CSS keywords may leave the selected browser renderer.
+pub fn cursor_keyword(s: &str) -> &str {
+    if matches!(
+        s,
+        "default"
+            | "none"
+            | "context-menu"
+            | "help"
+            | "pointer"
+            | "progress"
+            | "wait"
+            | "cell"
+            | "crosshair"
+            | "text"
+            | "vertical-text"
+            | "alias"
+            | "copy"
+            | "move"
+            | "no-drop"
+            | "not-allowed"
+            | "grab"
+            | "grabbing"
+            | "all-scroll"
+            | "col-resize"
+            | "row-resize"
+            | "n-resize"
+            | "e-resize"
+            | "s-resize"
+            | "w-resize"
+            | "ne-resize"
+            | "nw-resize"
+            | "se-resize"
+            | "sw-resize"
+            | "ew-resize"
+            | "ns-resize"
+            | "nesw-resize"
+            | "nwse-resize"
+            | "zoom-in"
+            | "zoom-out"
+    ) {
+        s
+    } else {
+        "default"
+    }
+}
+
 /// Fixed DOM operations evaluated only in an isolated world of the selected tab.
 pub mod renderer {
     pub const INPUT: &str =

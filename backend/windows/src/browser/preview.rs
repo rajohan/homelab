@@ -30,6 +30,34 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// Read the current renderer for an operator observation without arming input coordinates.
+    pub(super) fn observation(
+        page: &Page,
+        current: &impl Fn() -> bool,
+    ) -> Result<(u32, u32, Value)> {
+        let mut reader = Self::default();
+        let deadline = Instant::now() + Duration::from_millis(1800);
+        while current() && Instant::now() < deadline && super::pump() {
+            if let Some(picture) = reader.read(page)? {
+                let (width, height, bytes) = picture.jpeg(2 * 1024 * 1024)?;
+                if width > 8192
+                    || height > 8192
+                    || u64::from(width) * u64::from(height) > 16_777_216
+                    || !current()
+                {
+                    break;
+                }
+                return Ok((
+                    width,
+                    height,
+                    json!({"content":[{"type":"image","mediaType":"image/jpeg","data":STANDARD.encode(bytes)}]}),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        Err("The observed document changed or its preview was unavailable.".into())
+    }
+
     pub fn read(&mut self, page: &Page) -> Result<Option<Picture>> {
         let doc = page.document.get();
         if !page.loaded.get() {
@@ -162,7 +190,13 @@ impl Picture {
         unsafe { converter.CopyPixels(std::ptr::null(), w * 4, &mut pixels) }?;
         Ok((w, h, pixels))
     }
-    fn encode(&self, w: u32, h: u32, quality: f32) -> Result<Option<Vec<u8>>> {
+    fn encode(
+        &self,
+        w: u32,
+        h: u32,
+        quality: f32,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>> {
         use windows::{
             Win32::System::{Com::StructuredStorage::PROPBAG2, Variant::VARIANT},
             core::{PWSTR, w},
@@ -192,26 +226,26 @@ impl Picture {
             let mut stat = STATSTG::default();
             stream.Stat(&mut stat, STATFLAG_NONAME)?;
             let len = usize::try_from(stat.cbSize)?;
-            if len > LIMIT {
+            if len > limit {
                 return Ok(None);
             }
             Ok(Some(read_bytes(&stream, len)?))
         }
     }
-    fn jpeg(self) -> Result<(u32, u32, Vec<u8>)> {
-        if self.len <= LIMIT {
+    fn jpeg(self, limit: usize) -> Result<(u32, u32, Vec<u8>)> {
+        if self.len <= limit {
             return Ok((self.width, self.height, read_bytes(&self.stream, self.len)?));
         }
-        if let Some(data) = self.encode(self.width, self.height, 0.55)? {
+        if let Some(data) = self.encode(self.width, self.height, 0.55, limit)? {
             return Ok((self.width, self.height, data));
         }
-        let ratio = (LIMIT as f64 / self.len as f64).sqrt() * 0.9;
+        let ratio = (limit as f64 / self.len as f64).sqrt() * 0.9;
         let w = (f64::from(self.width) * ratio).max(1.) as u32;
         let h = (f64::from(self.height) * ratio).max(1.) as u32;
         Ok((
             w,
             h,
-            self.encode(w, h, 0.75)?
+            self.encode(w, h, 0.75, limit)?
                 .ok_or("Preview exceeds image budget")?,
         ))
     }
@@ -253,7 +287,7 @@ impl Preview {
                 json!({"pending":true,"tabId":page.id,"documentId":doc,"securityPrompt":prompt}),
             );
         };
-        let (w, h, bytes) = picture.jpeg()?;
+        let (w, h, bytes) = picture.jpeg(LIMIT)?;
         self.displayed = Some((page.id, doc, w, h));
         let digest = Sha256::digest(&bytes).to_vec();
         let id = match &self.previous {

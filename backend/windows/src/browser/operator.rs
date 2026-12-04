@@ -142,14 +142,17 @@ impl Geometry {
             mobile,
         })
     }
-    fn point(self, x: u32, y: u32) -> Result<(f64, f64)> {
+    fn css_point(self, x: u32, y: u32) -> Result<(f64, f64)> {
         if x >= self.width || y >= self.height {
             return Err("Point outside current frame".into());
         }
-        Ok((
-            f64::from(x) * self.x_ratio * self.scale,
-            f64::from(y) * self.y_ratio * self.scale,
-        ))
+        Ok((f64::from(x) * self.x_ratio, f64::from(y) * self.y_ratio))
+    }
+    fn point(self, x: u32, y: u32) -> Result<(f64, f64)> {
+        Ok(self.input_point(self.css_point(x, y)?))
+    }
+    fn input_point(self, (x, y): (f64, f64)) -> (f64, f64) {
+        (x * self.scale, y * self.scale)
     }
 }
 fn mouse(
@@ -292,15 +295,29 @@ impl Operator {
                     }
                 }
             }
+            Event::Move { .. } if self.press.is_some() || display.1 => {
+                return Ok(json!({"effect":"unverified","cursor":"default"}));
+            }
             action => {
                 let g = Geometry::new(page, frame, display.0, display.1)?;
                 valid()?;
                 match action {
-                    Event::Move { x, y } if self.press.is_none() => {
-                        mouse(core, "mouseMoved", g.point(x, y)?, None, 0, 0, g.mobile)?;
-                        return Ok(json!({"effect":"unverified","cursor":"default"}));
+                    Event::Move { x, y } => {
+                        let css = g.css_point(x, y)?;
+                        mouse(
+                            core,
+                            "mouseMoved",
+                            g.input_point(css),
+                            None,
+                            0,
+                            0,
+                            g.mobile,
+                        )?;
+                        valid()?;
+                        let cursor = super::context::cursor(page, css);
+                        valid()?;
+                        return Ok(json!({"effect":"unverified","cursor":cursor}));
                     }
-                    Event::Move { .. } => {}
                     Event::PointerDown(p) => {
                         if self.press.as_ref().is_some_and(|v| v.id == p.gesture_id) {
                             return Ok(receipt);

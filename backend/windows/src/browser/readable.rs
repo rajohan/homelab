@@ -108,17 +108,19 @@ pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
             continue;
         }
         let readable_role = match role {
-            "heading" | "paragraph" | "listitem" | "link" | "button" | "cell"
-            | "columnheader" | "rowheader" | "caption" | "blockquote" | "code" => role,
+            "heading" | "paragraph" | "listitem" | "link" | "button" | "tab"
+            | "menuitem" | "treeitem" | "cell" | "columnheader" | "rowheader"
+            | "caption" | "blockquote" | "code" => role,
             _ => parent_role,
         };
         let child_ids = node["childIds"].as_array();
-        let named_control = matches!(role, "link" | "button")
-            && child_ids.is_none_or(|children| children.is_empty())
-            && node["name"]["sources"].as_array().is_some_and(|s| {
-                s.iter()
-                    .any(|r| r["attribute"] == "aria-label" && r["superseded"] != true)
-            });
+        let named_control =
+            matches!(role, "link" | "button" | "tab" | "menuitem" | "treeitem")
+                && node["name"]["sources"].as_array().is_some_and(|s| {
+                    s.iter().any(|r| {
+                        r["attribute"] == "aria-label" && r["superseded"] != true
+                    })
+                });
         if node["ignored"] != true && (role == "StaticText" || named_control) {
             let label = bounded(field(node, "name").trim(), 256);
             if !label.is_empty() {
@@ -228,7 +230,6 @@ pub fn read(
     Ok(text)
 }
 pub(super) fn response(mut tabs: Value, outline: String) -> Result<Value> {
-    let id = tabs["selectedId"].clone();
     let items = tabs["items"].as_array_mut().ok_or("Invalid tab list")?;
     for tab in items.iter_mut() {
         if let Some(raw) = tab["url"].as_str() {
@@ -238,11 +239,18 @@ pub(super) fn response(mut tabs: Value, outline: String) -> Result<Value> {
             tab["url"] = json!(url.as_str());
         }
     }
-    let selected = items
+    let mut result = metadata(tabs, outline)?;
+    result["representation"] = json!("text");
+    Ok(result)
+}
+pub(super) fn metadata(tabs: Value, outline: String) -> Result<Value> {
+    let selected = tabs["items"]
+        .as_array()
+        .ok_or("Invalid tab list")?
         .iter()
-        .find(|t| t["id"] == id)
+        .find(|t| t["id"] == tabs["selectedId"])
         .ok_or("Selected tab changed")?;
     Ok(
-        json!({"representation":"text","observationId":Uuid::new_v4(),"title":selected["title"],"url":selected["url"],"outline":outline,"complete":false,"refs":[],"tabs":tabs}),
+        json!({"observationId":Uuid::new_v4(),"title":selected["title"],"url":selected["url"],"outline":outline,"complete":false,"refs":[],"tabs":tabs}),
     )
 }
