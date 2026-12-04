@@ -24,6 +24,6 @@ export async function buildWindowsConsent(outputRoot?: string) {
 
 if (import.meta.main) {
     if (process.argv.length !== 2)
-        throw new Error("Usage: bun --no-env-file scripts/buildWindowsConsent.ts");
+        throw new Error("Usage: node --import tsx scripts/buildWindowsConsent.ts");
     console.info(await buildWindowsConsent());
 }

@@ -5,7 +5,6 @@ pub(super) mod execution;
 pub(super) mod mail;
 pub(super) mod management;
 pub(super) mod publication;
-pub(super) mod recovery;
 pub(super) mod reviews;
 pub(super) mod social;
 use serde::Serialize;
@@ -19,7 +18,7 @@ struct Filter {
 }
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Filter>(
-        "mira_daytona_list",
+        "mira_code_jobs_list",
         "Read your code execution jobs, output, and selected results.",
         "mira:code:read",
     ),
@@ -49,12 +48,12 @@ pub(super) const OPS: &[Operation] = &[
         "mira:code:read",
     ),
     Operation::new::<Record>(
-        "mira_daytona_read",
+        "mira_code_jobs_read",
         "Read one owned code job and its recorded output.",
         "mira:code:read",
     ),
     Operation::new::<Record>(
-        "mira_daytona_input",
+        "mira_code_jobs_input",
         "Read the name and digest of an owned file eligible for code-job input.",
         "mira:files:read",
     ),
@@ -98,9 +97,9 @@ impl Collection {
     // Project the dashboard fields explicitly so future private columns stay private.
     fn for_tool(op: &str) -> Option<Self> {
         let collection = match op {
-            "mira_daytona_list" | "mira_daytona_read" => collection!(
-                "mira_daytona_jobs",
-                r#"id, execution_target AS "executionTarget", version, content, content_hash AS "contentHash", conversation_id AS "conversationId", task_id AS "taskId", state, phase, cleanup, cancel_requested AS "cancelRequested", exit_code AS "exitCode", stdout, stderr, output, files, message, created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
+            "mira_code_jobs_list" | "mira_code_jobs_read" => collection!(
+                "mira_code_jobs",
+                r#"id,  version, content, content_hash AS "contentHash", conversation_id AS "conversationId", task_id AS "taskId", state, phase, cleanup, cancel_requested AS "cancelRequested", exit_code AS "exitCode", stdout, stderr, output, files, message, created_at::text AS "createdAt", updated_at::text AS "updatedAt""#
             ),
             "mira_code_list" | "mira_code_read" => collection!(
                 "mira_code_publications",
@@ -145,7 +144,7 @@ impl Collection {
             .ok_or_else(|| {
                 Error::missing(match self.table {
                     "mira_code_publications" => "Code proposal not found.",
-                    "mira_daytona_jobs" => "Daytona job not found.",
+                    "mira_code_jobs" => "Code job not found.",
                     "mira_mail_drafts" => "Mail draft not found.",
                     "mira_publications" => "Publication not found.",
                     _ => "Moltbook draft not found.",
@@ -159,7 +158,7 @@ pub(super) async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    if op == "mira_daytona_input" {
+    if op == "mira_code_jobs_input" {
         let record: Record = serde_json::from_value(input)?;
         return sqlx::query_scalar("SELECT to_jsonb(f) FROM (SELECT id,name,sha256 FROM mira_attachments WHERE owner=$1 AND id=$2 AND ready_at IS NOT NULL AND deleted_at IS NULL AND bytes BETWEEN 1 AND 1048576) f")
             .bind(owner).bind(record.id).fetch_optional(pool).await?.ok_or_else(||Error::missing("Choose an available file up to 1 MiB."));

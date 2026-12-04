@@ -40,8 +40,8 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
         "Changes to your reviewed code publications.",
     ),
     (
-        "daytona",
-        "mira_daytona_list",
+        "code_jobs",
+        "mira_code_jobs_list",
         Scope::Operator,
         "Changes to your code jobs.",
     ),

@@ -1,0 +1,28 @@
+{
+    "endOfLine": "lf",
+    "ignorePatterns": [
+        "CHANGELOG.md",
+        "**/coverage/**",
+        "**/target/**",
+        "**/.cache/**",
+        "**/dist/**",
+        "**/node_modules/**",
+        "package-lock.json",
+        "**/*.min.css",
+        "**/*.min.js"
+    ],
+    "printWidth": 90,
+    "semi": true,
+    "singleQuote": false,
+    "jsxSingleQuote": false,
+    "sortImports": true,
+    "sortPackageJson": true,
+    "tabWidth": 4,
+    "trailingComma": "es5",
+    "useTabs": false,
+    "sortTailwindcss": {
+        "functions": ["clsx", "cn", "twMerge"],
+        "stylesheet": "scripts/format.css"
+    },
+    "$schema": "./node_modules/oxfmt/configuration_schema.json"
+}

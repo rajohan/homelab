@@ -2,7 +2,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { compileWindowsAssembly } from "./compileWindowsAssembly";
+import { compileWindowsAssembly } from "./compileWindowsAssembly.ts";
 
 /**
  * Compile the Windows worker supervisor.

@@ -21,12 +21,11 @@ const fileSchema = v.strictObject({
     size: sizeSchema,
     sha256: digestSchema,
 });
-const releaseSchema = v.strictObject({
+const releaseFields = {
     schemaVersion: v.literal(1),
     platform: v.literal("windows-x64"),
     version: versionSchema,
     revision: v.pipe(v.string(), v.regex(/^[a-f0-9]{40}$/)),
-    bun: versionSchema,
     driver: versionSchema,
     archive: v.strictObject({
         name: v.string(),
@@ -42,7 +41,12 @@ const releaseSchema = v.strictObject({
         v.strictObject({ name: v.string(), size: sizeSchema, sha256: digestSchema })
     ),
     files: v.pipe(v.array(fileSchema), v.minLength(5), v.maxLength(2048)),
-});
+};
+const releaseSchema = v.union([
+    v.strictObject({ ...releaseFields, node: versionSchema }),
+    // Release manifests already published with schema 1 remain readable.
+    v.strictObject({ ...releaseFields, bun: versionSchema }),
+]);
 
 export type ComputerReleaseFile = v.InferOutput<typeof fileSchema>;
 export type ComputerRelease = v.InferOutput<typeof releaseSchema>;
@@ -151,7 +155,7 @@ export async function hashComputerFile(file: string) {
     const hash = createHash("sha256");
     let size = 0;
     for await (const chunk of createReadStream(file)) {
-        if (!Buffer.isBuffer(chunk)) throw new Error("Unexpected file stream chunk.");
+        if (!Buffer.isBuffer(chunk)) throw new TypeError("Unexpected file stream chunk.");
         size += chunk.length;
         if (size > limit) throw new Error("Computer release file is too large.");
         hash.update(chunk);

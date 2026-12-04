@@ -1,4 +1,4 @@
-import type { MiraDaytonaJob } from "@homelab/contracts/miraDaytona";
+import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 import {
     Button,
     Card,
@@ -22,14 +22,14 @@ export function CodeCheckPicker({
     onClose,
 }: {
     readonly conversationId?: string | undefined;
-    readonly onSelect: (job: MiraDaytonaJob, commit: string) => void;
+    readonly onSelect: (job: MiraCodeJob, commit: string) => void;
     readonly onClose: () => void;
 }) {
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "code-checks", conversationId],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
-            api.mira.daytona.list.query({
+            api.mira.codeJobs.list.query({
                 ...(conversationId ? { conversationId } : {}),
                 ...(pageParam ? { before: pageParam } : {}),
             }),
@@ -37,7 +37,7 @@ export function CodeCheckPicker({
     });
     const rows = (query.data?.pages.flatMap((page) => page.rows) ?? []).flatMap((job) => {
         const match =
-            /^(?:\/opt\/homelab\/check|bun --no-env-file \/opt\/homelab\/daytona-check\.js) ([a-f0-9-]+) ([a-f0-9]{40}) --edits ([a-f0-9]{64})$/.exec(
+            /^\/opt\/homelab\/check ([a-f0-9-]+) ([a-f0-9]{40}) --edits ([a-f0-9]{64})$/.exec(
                 job.content.command
             );
         return job.state === "completed" &&
@@ -71,7 +71,7 @@ export function CodeCheckPicker({
                 {!query.isPending && rows.length === 0 && (
                     <p className="text-sm text-primary-400">
                         No successful structured-edit checks on this page. Complete an
-                        edit check in Cloud jobs first.
+                        edit check on Main first.
                     </p>
                 )}
                 <InfiniteScrollTrigger

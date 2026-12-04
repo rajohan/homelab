@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import tailwind from "bun-plugin-tailwind";
+import { bundleBrowserEntries } from "./webBundle";
 
 /** Bundle the same tab strip and address field for the isolated Windows chrome WebView.
  * @param root - Product source checkout.
@@ -9,17 +9,11 @@ import tailwind from "bun-plugin-tailwind";
  */
 export async function buildWindowsBrowserChrome(root: string, scratch: string) {
     const ui = path.join(root, "apps/dashboard/src/browser/desktopBrowser");
-    const bundle = await Bun.build({
-        entrypoints: [path.join(ui, "main.tsx"), path.join(ui, "chrome.css")],
-        outdir: scratch,
-        target: "browser",
-        env: "disable",
-        minify: true,
-        define: { "process.env.NODE_ENV": JSON.stringify("production") },
-        plugins: [tailwind],
-    });
-    if (!bundle.success)
-        throw new AggregateError(bundle.logs, "Browser navigation build failed.");
+    await bundleBrowserEntries(
+        path.join(ui, "main.tsx"),
+        path.join(ui, "chrome.css"),
+        scratch
+    );
     return [
         `/resource:${path.join(ui, "index.html")},index.html`,
         ...["main.js", "chrome.css"].map(

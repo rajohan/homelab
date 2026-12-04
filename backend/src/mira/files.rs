@@ -170,7 +170,7 @@ pub(in crate::mira) async fn attached_file(
 ) -> Result<(crate::attachments::Metadata, Vec<u8>), Error> {
     let attached:bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_conversations c WHERE c.id=$2 AND c.owner=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL AND (
         EXISTS(SELECT FROM mira_messages m WHERE m.conversation_id=c.id AND m.attachment_ids @> jsonb_build_array($3::uuid::text))
-        OR EXISTS(SELECT FROM mira_daytona_jobs j WHERE j.owner=c.owner AND j.conversation_id=c.id AND j.files @> jsonb_build_array(jsonb_build_object('id',$3::uuid::text)))))")
+        OR EXISTS(SELECT FROM mira_code_jobs j WHERE j.owner=c.owner AND j.conversation_id=c.id AND j.files @> jsonb_build_array(jsonb_build_object('id',$3::uuid::text)))))")
         .bind(owner).bind(chat).bind(id).fetch_one(pool).await?;
     if !attached {
         return Err(Error::missing(

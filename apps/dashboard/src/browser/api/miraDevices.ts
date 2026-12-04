@@ -126,7 +126,6 @@ export const miraDevices = {
                     serviceTier: string | null;
                     useMemory?: boolean | undefined;
                     useHistory?: boolean | undefined;
-                    executionTarget?: "daytona" | "main" | undefined;
                 };
                 resumeFrom?: string;
             },

@@ -22,7 +22,7 @@ updates:
                   - minor
                   - patch
 
-    - package-ecosystem: bun
+    - package-ecosystem: npm
       directory: /
       schedule:
           interval: weekly

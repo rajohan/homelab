@@ -18,14 +18,13 @@ RP ID; arbitrary sibling origins are not accepted.
 - `backend/auth/src` owns accounts, MFA, sessions, protected mutations and encrypted email delivery.
 - `backend/auth/src/oidc` owns the issuer, consent and grant lifecycle. `forward.rs` enforces resource policies and short-lived handoffs.
 - `backend/database` initializes and adopts the Auth and dashboard schemas from `backend/sql`.
-- `apps/dashboard/src/server/identity/authentication.ts`: confidential OIDC client and token-free browser boundary.
+- `backend/src/web/identity.rs` owns the confidential dashboard OIDC client and token-free browser boundary.
 - `packages/ui/src/components`: reusable presentation, forms, fields, dialogs and status primitives.
 - `packages/ui/src/features/identity`: account panels/dialogs, API schemas and verification coordination.
 - `packages/contracts`: browser-safe, environment-neutral shared contracts.
 
-Axum serves Auth. Effect wraps the Bun dashboard system service. Valibot validates its public input. SuperJSON belongs only to private tRPC; OAuth/JWT responses use standard encodings.
-Cryptography, WebAuthn and OIDC protocol handling use maintained implementations, not custom
-token formats masquerading as a protocol standard.
+Axum serves Auth and the dashboard. Their Rust services handle OIDC and API requests.
+Valibot validates browser contracts.
 
 PostgreSQL owns all durable auth state, rate limits and one-use operations. There is no separate
 Valkey dependency to reconcile for identity. Account-level row locks serialize security changes;
@@ -54,11 +53,11 @@ the primary/accent palettes; app CSS entrypoints only register each app's browse
 Do not introduce app-specific copies of global styling or hardcoded replacements for these
 tokens. The shared `PageHeader` and UI primitives own repeated presentation.
 
-Production builds use Bun's native React Compiler in client mode, including UI shared by
-both applications. Do not add `memo`, `useMemo` or `useCallback`; the import restriction
-enforces compiler-owned memoization. Ordinary callbacks and event handlers are unaffected.
-The compiler optimizes eligible components; it is not a guarantee that every function is
-memoized, and correctness must never depend on memoization.
+Rspack compiles the TypeScript and React entry points and processes Tailwind through
+PostCSS. The dashboard runs React Compiler over its client code and imported shared
+components. The import rules reserve memoization for the compiler. Auth renders the
+shared React sign-out view at build time and bundles the exact inline style and script
+hashes for the Rust issuer.
 
 Infrastructure reads the configured monitoring backend and preserves unavailable/stale states.
 Application metadata is collected by the worker into the separate dashboard database. The web
@@ -78,12 +77,10 @@ image. Main services share one image with Chromium, x11vnc and the bundled brows
 browser sessions and code execution still use their existing resource boundaries.
 The small network proxy retains its separate image and existing network scopes.
 
-Bun builds the real app for production and serves the same source during development.
-The development command adds temporary configuration, identity and database state;
-it does not implement a second backend or fake infrastructure APIs.
-
-The OIDC library officially supports Node LTS. Its private adapter listener stays
-on loopback behind Bun. Runtime minification keeps class names and disables syntax
-folding because the protocol library uses them. Review runtime upgrades carefully.
+The disposable preview builds the same Auth and dashboard assets as production and
+starts the native services with temporary PostgreSQL and synthetic identities.
+The dashboard serves its lazy chunks, stylesheet, icons and install manifest under
+`/assets`. The Windows WebViews embed their own named JavaScript and CSS resources
+compiled from the shared source.
 
 See [releases](releases.md), [dependencies](dependencies.md) and [operations](identity-operations.md).

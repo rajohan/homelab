@@ -1,4 +1,3 @@
-use super::daytona;
 use crate::Error;
 use crate::{
     mail,
@@ -12,7 +11,6 @@ use uuid::Uuid;
 pub(super) struct Binding {
     pub owner: String,
     pub hash: String,
-    pub legacy: bool,
 }
 pub(super) fn env_value(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|s| !s.is_empty())
@@ -33,7 +31,6 @@ fn account(
             Ok(Some(Binding {
                 hash: mail::binding_hash(&owner, &id),
                 owner,
-                legacy: false,
             }))
         }
         _ => Err("Integration requires a valid operator and account."),
@@ -62,14 +59,7 @@ fn load() -> Result<Bindings, &'static str> {
         }
         let hash = crate::mira::turns::fingerprint(&(1, &owner, ACCOUNT_ID, REPO_ID))
             .map_err(|_| "Invalid GitHub mapping.")?;
-        map.insert(
-            "github",
-            Binding {
-                owner,
-                hash,
-                legacy: false,
-            },
-        );
+        map.insert("github", Binding { owner, hash });
     }
     if let Some(binding) = account(
         "HOMELAB_MIRA_AGENTMAIL_OWNER",
@@ -78,9 +68,6 @@ fn load() -> Result<Bindings, &'static str> {
     )? && env_value("HOMELAB_MIRA_AGENTMAIL_WEBHOOK_SECRET").is_some()
     {
         map.insert("agentmail", binding);
-    }
-    if let Some(binding) = daytona::configured()? {
-        map.insert("daytona", binding);
     }
     Ok(map)
 }

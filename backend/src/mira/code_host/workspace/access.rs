@@ -36,7 +36,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.lease_expires_at>clock_timestamp()
         AND r.state='running' AND NOT r.cancel_requested AND r.manual AND r.automation_id IS NULL
-        AND COALESCE(r.settings->>'executionTarget','main')='main' AND c.archived_at IS NULL AND c.deleted_at IS NULL
+        AND c.archived_at IS NULL AND c.deleted_at IS NULL
         AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
         AND (r.task_id IS NULL OR EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner
         AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')

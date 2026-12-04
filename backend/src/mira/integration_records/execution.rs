@@ -1,71 +1,15 @@
 use super::*;
-use crate::mira::code_job::{CHECK_PREFIX, Content, RETIRED_CHECK_PREFIX};
+use crate::mira::code_job::Content;
 
-#[derive(Clone, Copy, Default, Deserialize, JsonSchema, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Target {
-    #[default]
-    Main,
-    Daytona,
+fn main_binding(owner: &str) -> Result<(Value, String), Error> {
+    automations::controls::main_binding::record(owner)?.ok_or_else(|| {
+        Error::precondition("Main code execution is not configured for this account.")
+    })
 }
-impl Target {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Main => "main",
-            Self::Daytona => "daytona",
-        }
-    }
-    fn binding(self, owner: &str) -> Result<(Value, String), Error> {
-        match self {
-            Self::Main => automations::controls::main_binding::record(owner),
-            Self::Daytona => integrations::daytona_record(owner),
-        }?
-        .ok_or_else(|| {
-            Error::precondition(
-                "The selected execution target is not configured for this account.",
-            )
-        })
-    }
-    fn validate(self, record: &Value, id: Uuid, content: &Content) -> Result<(), Error> {
-        if content.command.starts_with(RETIRED_CHECK_PREFIX) {
-            return Err(Error::precondition(
-                "Prepare a new check with the installed Homelab version.",
-            ));
-        }
-        if self == Self::Main
-            || (record.get("platformImage").is_some()
-                && content.command.starts_with(CHECK_PREFIX))
-        {
-            content.fixed(id)?;
-        }
-        Ok(())
-    }
-    async fn consent(
-        self,
-        tx: &mut turns::Tx<'_>,
-        owner: &str,
-        record: &Value,
-        hash: &str,
-    ) -> Result<i32, Error> {
-        let version = match self {
-            Self::Daytona if record.get("projectId").is_some() => {
-                integrations::send_permission(tx, owner, "daytona", hash).await?
-            }
-            Self::Daytona => None,
-            Self::Main => {
-                automations::controls::main_binding::permission(tx, owner, hash).await?
-            }
-        };
-        version.ok_or_else(|| {
-            Error::precondition("Code execution is paused, unavailable or not qualified.")
-        })
-    }
-}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Save {
-    #[serde(default)]
-    execution_target: Target,
     id: Uuid,
     version: i32,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -77,8 +21,6 @@ struct Save {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Approve {
-    #[serde(default)]
-    execution_target: Target,
     id: Uuid,
     version: i32,
     content_hash: String,
@@ -86,12 +28,12 @@ struct Approve {
 }
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::operator::<Save>(
-        "mira_daytona_save",
-        "Save a code job for its selected execution target. Main is the default.",
+        "mira_code_jobs_save",
+        "Save a code job for the configured Main host.",
     ),
     Operation::operator::<Approve>(
-        "mira_daytona_approve",
-        "Queue the reviewed command and files on the selected host using its current approval.",
+        "mira_code_jobs_approve",
+        "Queue the reviewed command and files on Main using its current approval.",
     ),
 ];
 
@@ -121,15 +63,15 @@ async fn save(
     if q.version < 0 {
         return Err(Error::bad("Invalid code job version."));
     }
-    let (record, binding) = q.execution_target.binding(owner)?;
+    let (record, binding) = main_binding(owner)?;
     q.content.normalize()?;
-    q.execution_target.validate(&record, q.id, &q.content)?;
+    q.content.fixed(q.id)?;
     let hash = turns::fingerprint(&q.content)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("mira:daytona:{}", q.id))
+        .bind(format!("mira:code-jobs:{}", q.id))
         .execute(&mut **tx)
         .await?;
-    let row=sqlx::query("SELECT owner,version,state,binding_hash,execution_target,content_hash,conversation_id,task_id FROM mira_daytona_jobs WHERE id=$1 FOR UPDATE").bind(q.id).fetch_optional(&mut **tx).await?;
+    let row=sqlx::query("SELECT owner,version,state,binding_hash,content_hash,conversation_id,task_id FROM mira_code_jobs WHERE id=$1 FOR UPDATE").bind(q.id).fetch_optional(&mut **tx).await?;
     let changed = || Error::conflict("The job changed. Refresh before editing.");
     if let Some(r) = row {
         if r.try_get::<String, _>("owner")? != owner
@@ -140,9 +82,7 @@ async fn save(
         {
             return Err(Error::missing("Code job not found."));
         }
-        if r.try_get::<String, _>("binding_hash")? != binding
-            || r.try_get::<String, _>("execution_target")? != q.execution_target.key()
-        {
+        if r.try_get::<String, _>("binding_hash")? != binding {
             return Err(changed());
         }
         let same = r.try_get::<String, _>("content_hash")? == hash
@@ -157,17 +97,17 @@ async fn save(
             return Err(changed());
         }
         links(tx, owner, q.conversation_id, q.task_id, &q.content).await?;
-        sqlx::query("UPDATE mira_daytona_jobs SET content=$2,content_hash=$3,source_receipt_id=CASE WHEN $4 THEN COALESCE(source_receipt_id,$7) ELSE $7 END,conversation_id=$5,task_id=$6,version=version+1,updated_at=now(),message=NULL WHERE id=$1")
+        sqlx::query("UPDATE mira_code_jobs SET content=$2,content_hash=$3,source_receipt_id=CASE WHEN $4 THEN COALESCE(source_receipt_id,$7) ELSE $7 END,conversation_id=$5,task_id=$6,version=version+1,updated_at=now(),message=NULL WHERE id=$1")
             .bind(q.id).bind(json!(q.content)).bind(hash).bind(same).bind(q.conversation_id).bind(q.task_id).bind(receipt).execute(&mut **tx).await?;
     } else {
         if q.version != 0 {
             return Err(changed());
         }
         links(tx, owner, q.conversation_id, q.task_id, &q.content).await?;
-        sqlx::query("INSERT INTO mira_daytona_jobs(id,owner,binding,binding_hash,execution_target,content,content_hash,conversation_id,task_id,source_receipt_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
-            .bind(q.id).bind(owner).bind(record).bind(binding).bind(q.execution_target.key()).bind(json!(q.content)).bind(hash).bind(q.conversation_id).bind(q.task_id).bind(receipt).execute(&mut **tx).await?;
+        sqlx::query("INSERT INTO mira_code_jobs(id,owner,binding,binding_hash,content,content_hash,conversation_id,task_id,source_receipt_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(q.id).bind(owner).bind(record).bind(binding).bind(json!(q.content)).bind(hash).bind(q.conversation_id).bind(q.task_id).bind(receipt).execute(&mut **tx).await?;
     }
-    crate::event(tx, owner, "daytona.draft_saved", &q.id.to_string()).await?;
+    crate::event(tx, owner, "code_jobs.draft_saved", &q.id.to_string()).await?;
     Ok(q.id)
 }
 async fn approve(
@@ -179,14 +119,13 @@ async fn approve(
     if q.version < 1 || !proposals::valid_hash(&q.content_hash) {
         return Err(Error::bad("Invalid code job approval."));
     }
-    let (record, binding) = q.execution_target.binding(owner)?;
-    let row=sqlx::query("SELECT version,state,execution_target,binding_hash,content_hash,content,conversation_id,task_id FROM mira_daytona_jobs WHERE owner=$1 AND id=$2 FOR UPDATE")
+    let (_, binding) = main_binding(owner)?;
+    let row=sqlx::query("SELECT version,state,binding_hash,content_hash,content,conversation_id,task_id FROM mira_code_jobs WHERE owner=$1 AND id=$2 FOR UPDATE")
         .bind(owner).bind(q.id).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Code job not found."))?;
     q.reviewed_content.normalize()?;
     let content: Content = serde_json::from_value(row.try_get("content")?)?;
     if row.try_get::<String, _>("state")? != "draft"
         || row.try_get::<i32, _>("version")? != q.version
-        || row.try_get::<String, _>("execution_target")? != q.execution_target.key()
         || row.try_get::<String, _>("binding_hash")? != binding
         || row.try_get::<String, _>("content_hash")? != q.content_hash
         || turns::fingerprint(&content)? != q.content_hash
@@ -196,11 +135,12 @@ async fn approve(
             "The reviewed job changed. Refresh and review again.",
         ));
     }
-    q.execution_target.validate(&record, q.id, &content)?;
-    let consent = q
-        .execution_target
-        .consent(tx, owner, &record, &binding)
-        .await?;
+    content.fixed(q.id)?;
+    let consent = automations::controls::main_binding::permission(tx, owner, &binding)
+        .await?
+        .ok_or_else(|| {
+            Error::precondition("Main code execution is paused or unavailable.")
+        })?;
     links(
         tx,
         owner,
@@ -209,9 +149,9 @@ async fn approve(
         &content,
     )
     .await?;
-    sqlx::query("UPDATE mira_daytona_jobs SET state='queued',approval_run_id=$3,approved_at=clock_timestamp(),control_version=$2,version=version+1,updated_at=now(),message=NULL WHERE id=$1")
+    sqlx::query("UPDATE mira_code_jobs SET state='queued',approval_run_id=$3,approved_at=clock_timestamp(),control_version=$2,version=version+1,updated_at=now(),message=NULL WHERE id=$1")
         .bind(q.id).bind(consent).bind(origin).execute(&mut **tx).await?;
-    crate::event(tx, owner, "daytona.approved", &q.id.to_string()).await?;
+    crate::event(tx, owner, "code_jobs.approved", &q.id.to_string()).await?;
     Ok(q.id)
 }
 pub(super) async fn requested(
@@ -221,20 +161,14 @@ pub(super) async fn requested(
     task: Option<Uuid>,
     request: actions::Request<Content>,
 ) -> Result<Value, Error> {
-    let target = if request.detail.cloud_reason.is_some() {
-        Target::Daytona
-    } else {
-        Target::Main
-    };
     let owner = run.owner();
-    let jobs = Collection::for_tool("mira_daytona_read").expect("code job view");
+    let jobs = Collection::for_tool("mira_code_jobs_read").expect("code job view");
     let id = save(
         tx,
         owner,
         Save {
             id: request.id,
             version: request.version,
-            execution_target: target,
             content: request.detail,
             conversation_id: Some(run.chat()),
             task_id: task,
@@ -246,24 +180,12 @@ pub(super) async fn requested(
     let Some(draft) = actions::Draft::<Content>::review(&mut job)? else {
         return Ok(job);
     };
-    if target == Target::Daytona {
-        let used=sqlx::query("UPDATE mira_runs SET daytona_requested=false WHERE id=$1 AND owner=$2 AND conversation_id=$3 AND lease_token=$4 AND state='running' AND NOT cancel_requested AND daytona_requested")
-            .bind(run.id()).bind(owner).bind(run.chat()).bind(run.lease()).execute(&mut **tx).await?;
-        if used.rows_affected() == 0 {
-            job["state"] = json!("awaiting_approval");
-            job["approvalRequired"] = json!(true);
-            job["message"] =
-                json!("Review this Daytona job in the chat to approve cloud usage.");
-            return Ok(job);
-        }
-    }
     approve(
         tx,
         owner,
         Approve {
             id,
             version: draft.version,
-            execution_target: target,
             content_hash: draft.content_hash,
             reviewed_content: draft.content,
         },
@@ -281,15 +203,15 @@ pub(in crate::mira) async fn call(
     let mut tx = pool.begin().await?;
     automations::controls(&mut tx, owner).await?;
     let id = match op {
-        "mira_daytona_save" => {
+        "mira_code_jobs_save" => {
             save(&mut tx, owner, serde_json::from_value(input)?, None).await?
         }
-        "mira_daytona_approve" => {
+        "mira_code_jobs_approve" => {
             approve(&mut tx, owner, serde_json::from_value(input)?, None).await?
         }
         _ => return Err(Error::missing("Unknown code job action.")),
     };
-    let job = Collection::for_tool("mira_daytona_read")
+    let job = Collection::for_tool("mira_code_jobs_read")
         .expect("code jobs")
         .one(&mut *tx, owner, id)
         .await?;

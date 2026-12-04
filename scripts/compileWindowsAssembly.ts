@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { version } from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 
 /**
  * Compile a Windows shell with the product release in its assembly, file and manifest.
@@ -16,6 +16,7 @@ export function compileWindowsAssembly(
     args: string[],
     options: ExecFileSyncOptions
 ): void {
+    const { version } = manifest;
     if (!/^\d+\.\d+\.\d+$/.test(version))
         throw new Error("Invalid Homelab release version.");
     const assemblyVersion = `${version}.0`;

@@ -234,8 +234,8 @@ Native history begins at deployment, without copying host history into app graph
 
 ## Local development
 
-`bun run dev` uses the real applications with a temporary database and synthetic
+`npm run dev` uses the real applications with a temporary database and synthetic
 account. Unconfigured monitoring integrations remain unavailable. Use
-`bun run dev:services` with explicit development configuration when read-only
+`npm run dev:services` with explicit development configuration when read-only
 telemetry is needed. Never use production identity/database credentials. Stop the
 temporary development command with Ctrl+C to remove its database.

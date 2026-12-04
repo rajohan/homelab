@@ -18,7 +18,7 @@ export async function main(): Promise<void> {
     const apps = requested.length === 0 ? ["auth", "dashboard", "mira"] : requested;
 
     if (apps.some((app) => !["auth", "dashboard", "mira"].includes(app))) {
-        throw new Error("Usage: bun run build [auth|dashboard|mira]");
+        throw new Error("Usage: npm run build -- [auth|dashboard|mira]");
     }
 
     for (const app of apps) {

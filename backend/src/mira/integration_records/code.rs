@@ -87,7 +87,7 @@ async fn captured(
 ) -> Result<(Source, i32), Error> {
     q.validate()?;
     super::require_conversation(tx, owner, chat).await?;
-    let row=sqlx::query_scalar::<_,Value>("SELECT content FROM mira_daytona_jobs WHERE owner=$1 AND id=$2 AND conversation_id IS NOT DISTINCT FROM $3 AND state='completed' AND outcome='completed' AND cleanup='confirmed' AND exit_code=0 AND NOT cancel_requested AND phase='closed' FOR SHARE")
+    let row=sqlx::query_scalar::<_,Value>("SELECT content FROM mira_code_jobs WHERE owner=$1 AND id=$2 AND conversation_id IS NOT DISTINCT FROM $3 AND state='completed' AND outcome='completed' AND cleanup='confirmed' AND exit_code=0 AND NOT cancel_requested AND phase='closed' FOR SHARE")
         .bind(owner).bind(q.check_id).bind(chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::precondition("Choose a successful edit check from this conversation with confirmed cleanup."))?;
     let mut job: code_job::Content = serde_json::from_value(row)?;
     job.normalize()?;
@@ -308,8 +308,13 @@ pub(in crate::mira) async fn call(
             ));
         }
         let q: Record = serde_json::from_value(input)?;
-        let (chat,content,hash):(Option<Uuid>,Value,String)=sqlx::query_as("SELECT conversation_id,content,content_hash FROM mira_code_publications WHERE id=$1 AND owner=$2 FOR SHARE")
+        let (chat,content,hash,check):(Option<Uuid>,Value,String,Option<Uuid>)=sqlx::query_as("SELECT conversation_id,content,content_hash,check_id FROM mira_code_publications WHERE id=$1 AND owner=$2 FOR SHARE")
             .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Code proposal not found."))?;
+        if check.is_none() {
+            return Err(Error::precondition(
+                "The original code check for this historical publication was removed.",
+            ));
+        }
         let content: Reviewed = serde_json::from_value(content)?;
         if turns::fingerprint(&content)? != hash {
             return Err(Error::conflict(

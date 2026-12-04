@@ -8,15 +8,40 @@ use crate::{
         empty, host,
         registry::Definition,
         runtime::{Registry, claims::Claim},
-        updates::config::{self, Driver, Target},
+        updates::{
+            config::{self, Driver, Target},
+            report,
+        },
     },
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
+
+fn inspection(
+    key: String,
+    label: &str,
+    description: &str,
+    resource_keys: Vec<String>,
+) -> Definition {
+    Definition {
+        key,
+        label: format!("Check restart status: {label}"),
+        description: description.into(),
+        resource_class: "network".into(),
+        capability: "updates:refresh".into(),
+        resource_keys,
+        timeout_ms: 45_000,
+        attempt_limit: 1,
+        retry_safe: true,
+        interval_seconds: Some(60),
+        admission: None,
+    }
+}
 
 pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
     let connections = config::load()?.targets;
+    let mut covered = HashSet::new();
     for recipe in recipe::load(&connections)? {
         let target = connections
             .iter()
@@ -24,22 +49,16 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
             .ok_or_else(|| Error::bad("Missing maintenance host."))?;
         let mut keys = vec![format!("snapshot:maintenance:{}", recipe.id)];
         keys.extend(target.resource_keys());
-        Definition {
-            key: format!("maintenance.inspect.{}", recipe.id),
-            label: format!("Check restart status: {}", recipe.label),
-            description:
-                "Read restart requirements and service state without changing the host."
-                    .into(),
-            resource_class: "network".into(),
-            capability: "updates:refresh".into(),
-            resource_keys: keys,
-            timeout_ms: 45_000,
-            attempt_limit: 1,
-            retry_safe: true,
-            interval_seconds: Some(60),
-            admission: None,
-        }
+        inspection(
+            format!("maintenance.inspect.{}", recipe.id),
+            &recipe.label,
+            "Read restart requirements and service state without changing the host.",
+            keys,
+        )
         .register(registry)?;
+        if recipe.kind == Kind::Host {
+            covered.insert(target.source.as_str());
+        }
         let mut keys = target.resource_keys();
         for peer in connections.iter().filter(|c| {
             recipe
@@ -91,6 +110,55 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
             .register(registry)?;
         }
     }
+    for target in &connections {
+        if covered.insert(target.source.as_str()) {
+            inspection(
+                format!("updates.restart.{}", target.source),
+                &target.source,
+                "Read the update source's restart requirement without changing the host.",
+                target.resource_keys(),
+            )
+            .register(registry)?;
+        }
+    }
+    Ok(())
+}
+
+fn single_host(connections: &[Target], target: &Target) -> bool {
+    let address = target.address();
+    connections
+        .iter()
+        .filter(|c| c.source == target.source)
+        .all(|c| c.address() == address)
+}
+
+pub(in crate::ops) async fn inspect_source(
+    pool: &PgPool,
+    claim: &Claim,
+    source: &str,
+) -> Result<(), Error> {
+    empty(&claim.payload)?;
+    let connections = config::load()?.targets;
+    let target = connections
+        .iter()
+        .find(|c| c.source == source)
+        .ok_or_else(|| {
+            Error::missing("Update source no longer has a host connection.")
+        })?;
+    let observed_at = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(pool)
+        .await?;
+    let required = if single_host(&connections, target) {
+        observe(target, None, false, false, &host::call)
+            .await
+            .ok()
+            .and_then(|o| o.reboot_required)
+    } else {
+        None
+    };
+    let mut tx = claim.transaction(pool).await?;
+    report::restart(&mut tx, source, json!(required), observed_at).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -172,6 +240,15 @@ pub(in crate::ops) async fn inspect(
             "Checking the configured service and restart requirements.",
         )
         .await?;
+    let observed_at = if is_host {
+        Some(
+            sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(pool)
+                .await?,
+        )
+    } else {
+        None
+    };
     let result = observe(
         connection,
         recipe.service.as_deref(),
@@ -189,6 +266,18 @@ pub(in crate::ops) async fn inspect(
         is_host,
     )
     .await?;
+    if let Some(observed_at) = observed_at {
+        let required = if single_host(&connections, connection) {
+            result
+                .as_ref()
+                .ok()
+                .and_then(|observation| observation.reboot_required)
+        } else {
+            None
+        };
+        report::restart(&mut tx, &connection.source, json!(required), observed_at)
+            .await?;
+    }
     tx.commit().await?;
     result.map(|_| ())
 }

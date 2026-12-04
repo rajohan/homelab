@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, type Stats, unwatchFile, watchFile } from "node:fs";
 import {
     access,
@@ -9,11 +11,16 @@ import {
     rmdir,
     writeFile,
 } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
-import { SQL } from "bun";
+import postgres from "postgres";
+
+import { startProcess } from "./process";
 
 const windows = process.platform === "win32";
 const nativeName = (name: string) => (windows ? `${name}.exe` : name);
@@ -45,9 +52,9 @@ export function previewProgram(name: PreviewProgram) {
 export async function buildPreviewPrograms(programs: PreviewProgram[]) {
     const local = programs.filter((name) => !programOverrides[name]);
     if (local.length === 0) return;
-    const child = Bun.spawn(
+    const child = startProcess(
+        "cargo",
         [
-            "cargo",
             "build",
             "--locked",
             "--target-dir",
@@ -56,27 +63,32 @@ export async function buildPreviewPrograms(programs: PreviewProgram[]) {
         ],
         {
             cwd: repositoryRoot,
-            stdin: "ignore",
-            stdout: "inherit",
-            stderr: "inherit",
+            stdio: ["ignore", "inherit", "inherit"],
         }
     );
     if ((await child.exited) !== 0) throw new Error("Rust development build failed.");
 }
 
-async function command(cmd: string[], label: string, capture = false) {
-    const proc = Bun.spawn(cmd, {
-        stdin: "ignore",
-        stdout: capture ? "pipe" : "ignore",
-        stderr: "ignore",
-        windowsHide: true,
-    });
-    const [result, code] = await Promise.all([
-        proc.stdout ? new Response(proc.stdout).text() : undefined,
-        proc.exited,
-    ]);
-    if (code !== 0) throw new Error(`Disposable preview ${label} failed (exit ${code}).`);
-    return result ?? "";
+async function command(
+    [binary, ...args]: [string, ...string[]],
+    label: string,
+    capture = false
+) {
+    try {
+        if (capture) {
+            const { stdout } = await promisify(execFile)(binary, args, {
+                windowsHide: true,
+            });
+            return stdout;
+        }
+        // pg_ctl starts a persistent server. Do not give its descendants pipe handles
+        // whose lifetime would keep the short-lived command waiting for EOF on Windows.
+        const process = startProcess(binary, args, { stdio: "ignore" });
+        if ((await process.exited) !== 0) throw new Error(label);
+        return "";
+    } catch {
+        throw new Error(`Disposable preview ${label} failed.`);
+    }
 }
 
 async function restrictAccess(target: string, directory = true) {
@@ -136,14 +148,12 @@ export async function initializeRustDatabase(
     database: string
 ) {
     const binary = previewProgram("homelab-db");
-    const child = Bun.spawn([binary, component, "init"], {
+    const child = startProcess(binary, [component, "init"], {
         env: {
             ...(windows ? { SystemRoot: process.env.SystemRoot } : {}),
             DATABASE_URL: database,
         },
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
+        stdio: "ignore",
         windowsHide: true,
     });
     if ((await child.exited) !== 0)
@@ -203,7 +213,7 @@ export async function startPortablePostgres(bin: string, password: string) {
     const data = path.join(root, "data");
     const pwfile = path.join(root, "init-password");
     const close = async () => {
-        if (await Bun.file(path.join(data, "postmaster.pid")).exists()) {
+        if (existsSync(path.join(data, "postmaster.pid"))) {
             await command(
                 [pgctl, "-D", data, "-m", "fast", "-w", "-t", "30", "stop"],
                 "database shutdown"
@@ -244,13 +254,16 @@ export async function startPortablePostgres(bin: string, password: string) {
         } finally {
             await rm(pwfile, { force: true });
         }
-        const reservation = Bun.listen({
-            hostname: "127.0.0.1",
-            port: 0,
-            socket: { data() {} },
-        });
-        const port = reservation.port;
-        reservation.stop(true);
+        const reservation = createServer();
+        reservation.listen(0, "127.0.0.1");
+        await once(reservation, "listening");
+        const address = reservation.address();
+        if (!address || typeof address === "string")
+            throw new Error("Missing loopback port.");
+        const port = address.port;
+        await new Promise<void>((resolve, reject) =>
+            reservation.close((error) => (error ? reject(error) : resolve()))
+        );
         await command(
             [
                 pgctl,
@@ -269,11 +282,11 @@ export async function startPortablePostgres(bin: string, password: string) {
         );
         const url = new URL(`postgres://homelab_dev@127.0.0.1:${port}/postgres`);
         url.password = password;
-        const sql = new SQL(url.href);
+        const sql = postgres(url.href);
         try {
             await sql`CREATE DATABASE homelab_auth_dev`;
         } finally {
-            await sql.close();
+            await sql.end();
         }
         url.pathname = "/homelab_auth_dev";
         return { url: url.href, close };
@@ -309,7 +322,7 @@ export async function startRustServices(
         }
     };
     const spawn = (args: string[]) =>
-        Bun.spawn([executable, ...args], {
+        startProcess(executable, args, {
             env: {
                 ...(windows ? { SystemRoot: process.env.SystemRoot } : {}),
                 ...(name === "homelab-backend" && args[0] === "worker"
@@ -319,15 +332,13 @@ export async function startRustServices(
                       }
                     : env),
             },
-            stdin: "ignore",
-            stdout: "ignore",
-            stderr: "ignore",
+            stdio: "ignore",
             windowsHide: true,
         });
     const children: ReturnType<typeof spawn>[] = [];
     const close = async () => {
         for (const child of children) {
-            if (child.exitCode === null) child.kill();
+            if (child.child.exitCode === null) child.child.kill();
         }
         await Promise.all(children.map((child) => child.exited));
         await unstage();
@@ -339,13 +350,13 @@ export async function startRustServices(
         }
         for (const args of commands) children.push(spawn(args));
         for (let attempt = 0; attempt < 100; attempt++) {
-            if (children.some((child) => child.exitCode !== null)) break;
+            if (children.some((child) => child.child.exitCode !== null)) break;
             const response = await fetch(health, {
                 signal: AbortSignal.timeout(600),
             }).catch(() => null);
-            if (response?.ok && children.every((child) => child.exitCode === null))
+            if (response?.ok && children.every((child) => child.child.exitCode === null))
                 return close;
-            await Bun.sleep(100);
+            await sleep(100);
         }
         throw new Error(
             `${name} did not become ready. Check its build, database, web assets and loopback port.`

@@ -49,7 +49,7 @@ pub(super) async fn change(
     let blocker=sqlx::query_scalar::<_,Option<String>>("SELECT CASE
         WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','publishing')) THEN 'Cancel or finish code publication before changing this conversation.'
-        WHEN EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE owner=$1 AND conversation_id=$2 AND (state='queued' OR cleanup='pending')) THEN 'Cancel or finish cloud jobs before changing this conversation.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$1 AND conversation_id=$2 AND (state='queued' OR cleanup='pending')) THEN 'Cancel or finish code jobs before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','running')) THEN 'Stop the active run before changing the conversation.' END")
         .bind(owner).bind(q.id).fetch_one(&mut *tx).await?;
     if let Some(message) = blocker {
@@ -117,7 +117,7 @@ async fn scrub(
         r#"UPDATE mira_code_publications SET content=jsonb_set(jsonb_set(content,'{title}','"chore: deleted proposal"'::jsonb),'{body}','"Conversation deleted."'::jsonb),
             content_hash='',message=NULL,inspection_requested=false,inspection_token=NULL,observation=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,
             version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2"#,
-        r#"UPDATE mira_daytona_jobs SET content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,content_hash='',stdout='',stderr='',output='',files='[]'::jsonb,
+        r#"UPDATE mira_code_jobs SET content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,content_hash='',stdout='',stderr='',output='',files='[]'::jsonb,
             message=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1 WHERE owner=$1 AND conversation_id=$2"#,
         "UPDATE mira_tool_receipts SET proposal=NULL,file_change=NULL,command_record=NULL,state=CASE WHEN state='awaiting_approval' THEN 'rejected' ELSE state END
             WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND (proposal IS NOT NULL OR file_change IS NOT NULL OR command_record IS NOT NULL)",

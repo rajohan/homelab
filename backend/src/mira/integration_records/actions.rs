@@ -17,28 +17,6 @@ pub(super) struct Request<T> {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Cloud {
-    #[schemars(length(min = 1, max = 1000))]
-    reason: String,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct File {
-    id: Uuid,
-    name: String,
-}
-#[derive(Deserialize, JsonSchema)]
-struct Command {
-    title: String,
-    command: String,
-    #[schemars(length(max = 4))]
-    inputs: Vec<File>,
-    #[schemars(length(max = 4))]
-    outputs: Vec<String>,
-    daytona: Cloud,
-}
-#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Edits {
     edits_id: Uuid,
@@ -62,7 +40,6 @@ struct Fixed<T> {
     version: i32,
     #[schemars(regex(pattern = r"^[a-f0-9]{40}$"))]
     commit: String,
-    daytona: Option<Cloud>,
     #[serde(flatten)]
     selection: T,
 }
@@ -70,7 +47,7 @@ struct Fixed<T> {
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::operator::<Fixed<Edits>>(
         "mira_code_edit",
-        "Check attached edits.json at its exact Homelab commit. Main is the default. Include daytona.reason only for a job needing cloud isolation.",
+        "Check attached edits.json at its exact Homelab commit. Run the check on Main.",
     ),
     Operation::operator::<Fixed<Patch>>(
         "mira_code_check",
@@ -79,10 +56,6 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::operator::<Fixed<Paths>>(
         "mira_code_read_sources",
         "Inspect selected tracked files at an exact Homelab commit. Pass an empty paths list to inspect the tree.",
-    ),
-    Operation::operator::<Request<Command>>(
-        "mira_code_run",
-        "Request an isolated Daytona command with a reason. Inputs must be attached to this chat. If the job awaits approval, direct the operator to the existing request.",
     ),
     Operation::operator::<Request<social::Submission>>(
         "mira_moltbook_publish",
@@ -144,7 +117,6 @@ async fn fixed<T: DeserializeOwned + Into<Selection>>(
         id,
         version,
         commit,
-        daytona,
         selection,
     } = Fixed::<T>::deserialize(value)?;
     use code_job::Check;
@@ -184,36 +156,6 @@ async fn fixed<T: DeserializeOwned + Into<Selection>>(
             command: format!("{}{}", code_job::CHECK_PREFIX, profile.arguments()),
             inputs,
             outputs: profile.outputs().iter().map(|s| s.to_string()).collect(),
-            cloud_reason: daytona.map(|c| c.reason),
-        },
-    })
-}
-async fn command(
-    tx: &mut turns::Tx<'_>,
-    run: &RunPrincipal,
-    value: &Value,
-) -> Result<Request<Content>, Error> {
-    let Request {
-        id,
-        version,
-        detail: q,
-    } = Request::<Command>::deserialize(value)?;
-    if q.inputs.len() > 4 {
-        return Err(Error::bad("Choose up to four input files."));
-    }
-    let mut inputs = Vec::new();
-    for f in q.inputs {
-        inputs.push(input_file(tx, run, f.id, f.name).await?);
-    }
-    Ok(Request {
-        id,
-        version,
-        detail: Content {
-            title: q.title,
-            command: q.command,
-            inputs,
-            outputs: q.outputs,
-            cloud_reason: Some(q.daytona.reason),
         },
     })
 }
@@ -238,7 +180,6 @@ pub(in crate::mira) async fn apply(
         "mira_code_edit" => fixed::<Edits>(tx, run, value).await?,
         "mira_code_check" => fixed::<Patch>(tx, run, value).await?,
         "mira_code_read_sources" => fixed::<Paths>(tx, run, value).await?,
-        "mira_code_run" => command(tx, run, value).await?,
         _ => return Err(Error::missing("Unknown code operation.")),
     };
     execution::requested(tx, run, receipt, task, job).await

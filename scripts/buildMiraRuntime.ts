@@ -1,4 +1,5 @@
 import { cp, mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import { buildNativeSkills } from "./buildNativeSkills";
@@ -21,11 +22,11 @@ export async function buildMiraRuntime(destination: string): Promise<void> {
     const platform = `${process.platform}-${process.arch}`;
     const triple = triples[platform];
     if (!triple) throw new Error("Unsupported Mira runtime platform.");
-    const codexRoot = path.dirname(
-        Bun.resolveSync("@openai/codex/package.json", import.meta.dir)
+    const codexManifest = createRequire(import.meta.url).resolve(
+        "@openai/codex/package.json"
     );
     const nativeRoot = path.dirname(
-        Bun.resolveSync(`@openai/codex-${platform}/package.json`, codexRoot)
+        createRequire(codexManifest).resolve(`@openai/codex-${platform}/package.json`)
     );
     const extension = process.platform === "win32" ? ".exe" : "";
     await mkdir(destination, { recursive: true });

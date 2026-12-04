@@ -24,7 +24,7 @@ internal static class WorkerProgram
             {
                 Pump(Console.OpenStandardInput(), worker.Input, 32768, stopped);
                 Pump(worker.Output, Console.OpenStandardOutput(), 4 * 1024 * 1024, stopped);
-                // Diagnostics are never forwarded: the Bun parent receives content-free failures.
+                // Diagnostics are never forwarded: the parent receives content-free failures.
                 Pump(worker.Error, Stream.Null, 65536, stopped);
                 while (!stopped.WaitOne(20) && !worker.Exited) { }
                 return worker.StopAndConfirm() ? 0 : 2;

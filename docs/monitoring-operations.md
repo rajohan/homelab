@@ -78,6 +78,10 @@ Reports older than 26 hours, incomplete reports and APT indexes older than 48 ho
 are stale. Candidate versions reflect configured repositories, including package
 holds; they are not a promise that upgrading has been tested.
 
+Update sources also shows host reboot requirements. Each minute, the maintenance host
+check records its reboot flag for Restarts and Updates together. A missing flag or an
+observation older than three minutes is shown as unknown.
+
 Run the collector daily using the host's existing scoped Doppler delivery:
 
 ```sh

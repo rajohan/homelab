@@ -133,7 +133,7 @@ async fn insert(
     Ok(())
 }
 fn defaults() -> Value {
-    json!({"model":null,"effort":null,"serviceTier":null,"executionTarget":"main"})
+    json!({"model":null,"effort":null,"serviceTier":null})
 }
 async fn save(
     pool: &PgPool,
@@ -242,7 +242,6 @@ async fn launch(
             manual,
             task: None,
             existing_message: None,
-            daytona: false,
         },
         Some((id, &kind, config.get("budget_seconds"))),
     )
@@ -258,7 +257,7 @@ pub(super) async fn call(
     match op {
         "mira_automations_list" => {
             let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,Value>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings-'executionTarget' AS settings,budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 30) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
+            let rows=sqlx::query_scalar::<_,Value>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings,budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 30) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
             Ok(page(rows, 30))
         }
         "mira_automations_create" => {

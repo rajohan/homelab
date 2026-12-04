@@ -1,4 +1,4 @@
-import type { MiraDaytonaJob } from "@homelab/contracts/miraDaytona";
+import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 import {
     Badge,
     Card,
@@ -9,30 +9,30 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Cloud, Eye, Server, Terminal } from "lucide-react";
+import { Eye, Server, Terminal } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { DaytonaDetails } from "./DaytonaDetails";
-import { daytonaCleanupDescriptions, daytonaTones } from "./daytonaPresentation";
+import { CodeJobDetails } from "./CodeJobDetails";
+import { codeJobCleanupDescriptions, codeJobTones } from "./codeJobPresentation";
 
 /**
  * Show durable code work in Jobs or an owned conversation.
  * @returns Shared bounded history and explicit draft/review actions.
  */
-export function DaytonaJobs({
+export function CodeJobs({
     onClose,
     conversationId,
 }: {
     readonly onClose?: () => void;
     readonly conversationId?: string | undefined;
 }) {
-    const [selected, setSelected] = useState<MiraDaytonaJob>();
+    const [selected, setSelected] = useState<MiraCodeJob>();
     const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "daytona", conversationId],
+        queryKey: ["operations", "mira", "code_jobs", conversationId],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
-            api.mira.daytona.list.query({
+            api.mira.codeJobs.list.query({
                 ...(conversationId ? { conversationId } : {}),
                 ...(pageParam ? { before: pageParam } : {}),
             }),
@@ -45,7 +45,7 @@ export function DaytonaJobs({
             <SectionHeader
                 title={onClose ? "Commands and results" : "Code jobs"}
                 icon={Terminal}
-                description="Main and Daytona commands, logs and results."
+                description="Commands, logs and results from Main."
             />
             {query.isPending && <LoadingState label="Loading code jobs…" />}
             {!query.isPending && !query.error && rows.length === 0 && (
@@ -62,9 +62,9 @@ export function DaytonaJobs({
                 renderItem={(job) => (
                     <HistoryEntry
                         title={job.content.title}
-                        icon={job.executionTarget === "main" ? Server : Cloud}
+                        icon={Server}
                         badge={
-                            <Badge tone={daytonaTones[job.state]}>
+                            <Badge tone={codeJobTones[job.state]}>
                                 {job.state.replaceAll("_", " ")}
                             </Badge>
                         }
@@ -79,8 +79,7 @@ export function DaytonaJobs({
                         ]}
                     >
                         <p className="text-primary-400">
-                            {job.executionTarget === "main" ? "Main" : "Daytona"} ·{" "}
-                            {daytonaCleanupDescriptions[job.cleanup]}
+                            Main · {codeJobCleanupDescriptions[job.cleanup]}
                         </p>
                         {job.message && <p className="text-primary-300">{job.message}</p>}
                     </HistoryEntry>
@@ -97,7 +96,7 @@ export function DaytonaJobs({
                 }}
             />
             {selected && (
-                <DaytonaDetails job={selected} onClose={() => setSelected(undefined)} />
+                <CodeJobDetails job={selected} onClose={() => setSelected(undefined)} />
             )}
         </div>
     );

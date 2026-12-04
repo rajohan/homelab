@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildIdentityWeb } from "./buildIdentityWeb";
 import { buildWeb } from "./buildWeb";
+import { startProcess } from "./development/process";
 import { buildPreviewPrograms, previewProgram } from "./development/rustPreview";
 
 /**
@@ -13,7 +14,7 @@ export async function main(): Promise<void> {
     const apps = requested.length === 0 ? ["auth", "dashboard"] : requested;
 
     if (apps.some((app) => !["auth", "dashboard", "mira", "worker"].includes(app))) {
-        throw new Error("Usage: bun run dev [auth|dashboard|mira|worker]");
+        throw new Error("Usage: npm run dev:services -- [auth|dashboard|mira|worker]");
     }
 
     const identityUi = fileURLToPath(new URL("../.cache/auth-ui", import.meta.url));
@@ -23,27 +24,25 @@ export async function main(): Promise<void> {
     ]);
     if (apps.includes("auth")) await buildIdentityWeb(identityUi);
     if (apps.includes("dashboard")) await buildWeb();
+    const commands: Record<string, string> = { auth: "serve", dashboard: "web" };
     const children = apps.map((app) =>
-        Bun.spawn(
-            app === "auth"
-                ? [previewProgram("homelab-auth"), "serve"]
-                : [previewProgram("homelab-backend"), app === "dashboard" ? "web" : app],
+        startProcess(
+            previewProgram(app === "auth" ? "homelab-auth" : "homelab-backend"),
+            [commands[app] ?? app],
             {
                 env: {
                     ...process.env,
                     NODE_ENV: "development",
                     ...(app === "auth" ? { HOMELAB_AUTH_UI_DIR: identityUi } : {}),
                 },
-                stdin: "inherit",
-                stdout: "inherit",
-                stderr: "inherit",
+                stdio: "inherit",
             }
         )
     );
 
     function stop() {
         for (const child of children) {
-            child.kill("SIGTERM");
+            child.child.kill("SIGTERM");
         }
     }
 

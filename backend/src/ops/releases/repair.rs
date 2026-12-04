@@ -137,7 +137,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     let mut tx = claim.queue_transaction(pool).await?;
     // A lost heartbeat alone does not prove that the old executor stopped dispatching.
     // Fence all writers until the scoped host call returns, or leave a busy service alone.
-    sqlx::query("LOCK TABLE mira_runtime_status,mira_runs,mira_chat_inputs,mira_daytona_jobs,mira_integration_state,
+    sqlx::query("LOCK TABLE mira_runtime_status,mira_runs,mira_chat_inputs,mira_code_jobs,mira_integration_state,
         mira_mail_drafts,mira_publications,mira_social_drafts,mira_code_publications,mira_improvements,
         mira_computer_commands,mira_browser_processes IN SHARE MODE NOWAIT").execute(&mut *tx).await?;
     let p = confirmed(&mut tx, &cfg, t, &input.revision).await?;

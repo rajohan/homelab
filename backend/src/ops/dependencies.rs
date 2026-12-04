@@ -38,8 +38,7 @@ enum Source {
         package: String,
     },
     Webview2Runtime,
-    Rustup,
-    Bun,
+    NodeLts,
 }
 fn dot() -> String {
     ".".into()
@@ -65,7 +64,6 @@ struct Configuration {
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     config: Configuration,
-    package_manager: String,
 }
 #[derive(Serialize)]
 struct Dependency {
@@ -138,9 +136,8 @@ fn build_pins() -> Result<Pins, Error> {
             "browserRuntime" => "WebView2 Runtime",
             "impeccable" => "Impeccable",
             "intent" => "Intent",
-            "bun" => "Bun",
+            "node" => "Node.js",
             "rust" => "Rust",
-            "rustup" => "Rustup",
             other => other,
         };
         entries.push(Dependency {
@@ -161,22 +158,15 @@ fn build_pins() -> Result<Pins, Error> {
             serde_json::from_value(serde_json::to_value(raw)?)?,
         )?;
     }
-    let bun = manifest
-        .package_manager
-        .strip_prefix("bun@")
-        .ok_or_else(failed)?;
-    if bun.split('.').count() != 3 {
-        return Err(failed());
-    }
     add(
         "runtime",
-        "bun",
+        "node",
         Pin {
-            version: bun.into(),
-            update: Source::Bun,
+            version: homelab_workspace::check::NODE_VERSION.trim().into(),
+            update: Source::NodeLts,
         },
     )?;
-    use homelab_workspace::check::{RUST_VERSION, RUSTUP_VERSION};
+    use homelab_workspace::check::RUST_VERSION;
     add(
         "runtime",
         "rust",
@@ -187,14 +177,6 @@ fn build_pins() -> Result<Pins, Error> {
                 tag_prefix: String::new(),
                 separator: dot(),
             },
-        },
-    )?;
-    add(
-        "runtime",
-        "rustup",
-        Pin {
-            version: RUSTUP_VERSION.into(),
-            update: Source::Rustup,
         },
     )?;
     let fingerprint = hash_identity(&(&entries, &manifest.config.skills))?;
@@ -281,8 +263,7 @@ impl Dependency {
             Source::Webview2Runtime => {
                 "https://developer.microsoft.com/microsoft-edge/webview2/".into()
             }
-            Source::Rustup => "https://rust-lang.github.io/rustup/".into(),
-            Source::Bun => "https://www.npmjs.com/package/bun?activeTab=versions".into(),
+            Source::NodeLts => "https://nodejs.org/en/download".into(),
         };
         Item {
             id: self.id.clone(),
@@ -533,55 +514,15 @@ async fn latest(source: &Source) -> Result<String, Error> {
                 .map(|r| r.version)
                 .collect()
         }
-        Source::Rustup => {
-            let response = client()?
-                .get("https://static.rust-lang.org/rustup/release-stable.toml")
-                .send()
-                .await
-                .map_err(|_| failed())?;
-            let bytes = super::http::body(response, 4096).await?;
-            let manifest = std::str::from_utf8(&bytes).map_err(|_| failed())?;
-            // The stable-channel manifest is a flat pair of quoted scalar fields.
-            let field = |key| {
-                let mut values = manifest.lines().filter_map(|line| {
-                    let (name, value) = line.split_once('=')?;
-                    let value = value.trim();
-                    (name.trim() == key)
-                        .then(|| {
-                            value
-                                .strip_prefix('\'')
-                                .and_then(|s| s.strip_suffix('\''))
-                                .or_else(|| {
-                                    value
-                                        .strip_prefix('"')
-                                        .and_then(|s| s.strip_suffix('"'))
-                                })
-                        })
-                        .flatten()
-                });
-                values.next().filter(|_| values.next().is_none())
-            };
-            if field("schema-version") != Some("1") {
-                return Err(failed());
-            }
-            vec![field("version").ok_or_else(failed)?.into()]
-        }
-        Source::Bun => {
-            let (a, b) = tokio::try_join!(
-                upstream(
-                    "https://registry.npmjs.org/@oven/bun-linux-x64/latest",
-                    262_144
-                ),
-                upstream(
-                    "https://registry.npmjs.org/@oven/bun-windows-x64/latest",
-                    262_144
-                )
-            )?;
-            let version = a["version"].as_str().ok_or_else(failed)?;
-            if b["version"] != version || version.split('.').count() != 3 {
-                return Err(failed());
-            }
-            vec![version.into()]
+        Source::NodeLts => {
+            let data = upstream("https://nodejs.org/dist/index.json", 4 << 20).await?;
+            let rows = data.as_array().ok_or_else(failed)?;
+            rows.iter()
+                .filter(|r| r["lts"].is_string())
+                .filter_map(|r| {
+                    r["version"].as_str()?.strip_prefix('v').map(str::to_owned)
+                })
+                .collect()
         }
     };
     versions

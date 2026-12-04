@@ -1,10 +1,13 @@
+import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
 import { sourceDependencyConfigSchema } from "@homelab/contracts/sourceDependencies";
+import { parse } from "smol-toml";
 import * as v from "valibot";
 
 import releases from "../.release-please-manifest.json";
-import cargo from "../Cargo.toml";
 import information from "../package.json";
-import { verifyBun } from "./verifyBun";
+import { verifyNode } from "./verifyNode";
 import { verifySkills } from "./verifySkills";
 
 /**
@@ -12,7 +15,10 @@ import { verifySkills } from "./verifySkills";
  * @returns Completion after checks finish; the first failing status is preserved.
  */
 export async function main(): Promise<void> {
-    await verifyBun();
+    verifyNode();
+    const cargo = parse(
+        await readFile(new URL("../Cargo.toml", import.meta.url), "utf8")
+    );
     const { workspace } = v.parse(
         v.object({ workspace: v.object({ package: v.object({ version: v.string() }) }) }),
         cargo
@@ -28,12 +34,13 @@ export async function main(): Promise<void> {
     v.parse(sourceDependencyConfigSchema, information.config);
     await verifySkills();
     for (const command of ["format:check", "lint", "typecheck"]) {
-        const child = Bun.spawn([process.execPath, "run", command], {
-            stdin: "inherit",
-            stdout: "inherit",
-            stderr: "inherit",
+        const npm = process.env.npm_execpath;
+        if (!npm) throw new Error("Run the repository checks with npm run check.");
+        const child = spawnSync(process.execPath, [npm, "run", command], {
+            stdio: "inherit",
         });
-        const result = await child.exited;
+        if (child.error) throw child.error;
+        const result = child.status ?? 1;
         if (result !== 0) {
             process.exitCode = result;
             break;

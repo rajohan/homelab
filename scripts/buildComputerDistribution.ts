@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { version } from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 import { buildWindowsComputer } from "./buildWindowsComputer";
 import {
     computerReleaseNames,
@@ -11,7 +11,7 @@ import {
     readComputerRelease,
     verifyComputerPackage,
 } from "./computerRelease";
-import { verifyBun } from "./verifyBun";
+import { verifyNode } from "./verifyNode";
 
 /**
  * Build a complete Windows ZIP and verify its own round-trip extraction before native qualification.
@@ -28,7 +28,8 @@ export async function buildComputerDistribution(root: string, revision: string) 
         throw new Error(
             "Windows distribution requires an absolute build root and exact source revision."
         );
-    await verifyBun();
+    verifyNode();
+    const { version } = manifest;
     const { directory } = await buildWindowsComputer(path.join(root, "payload"));
     const files = await inventoryComputerPackage(directory);
     const output = path.join(root, "release");
@@ -57,7 +58,7 @@ export async function buildComputerDistribution(root: string, revision: string) 
             "-NonInteractive",
             "-Command",
             "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
-                "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:MIRA_PACKAGE_SOURCE,$env:MIRA_PACKAGE_ARCHIVE); " +
+                "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:MIRA_PACKAGE_SOURCE,$env:MIRA_PACKAGE_ARCHIVE,[System.IO.Compression.CompressionLevel]::Fastest,$false); " +
                 "[System.IO.Compression.ZipFile]::ExtractToDirectory($env:MIRA_PACKAGE_ARCHIVE,$env:MIRA_PACKAGE_EXTRACTED);",
         ],
         {
@@ -73,29 +74,26 @@ export async function buildComputerDistribution(root: string, revision: string) 
             maxBuffer: 64 * 1024,
         }
     );
-    const application = JSON.parse(
-        await readFile(new URL("../package.json", import.meta.url), "utf8")
-    ) as { dependencies: Record<string, string> };
-    const manifest = readComputerRelease({
+    const release = readComputerRelease({
         schemaVersion: 1,
         platform: "windows-x64",
         version,
         revision,
-        bun: Bun.version,
-        driver: application.dependencies["@trycua/cua-driver"],
+        node: process.versions.node,
+        driver: manifest.dependencies["@trycua/cua-driver"],
         archive: { name: names.archive, ...(await hashComputerFile(archive)) },
         files,
     });
-    await verifyComputerPackage(directory, manifest);
-    await verifyComputerPackage(extracted, manifest);
+    await verifyComputerPackage(directory, release);
+    await verifyComputerPackage(extracted, release);
     const manifestPath = path.join(output, names.manifest);
-    await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n", {
+    await writeFile(manifestPath, JSON.stringify(release, null, 2) + "\n", {
         flag: "wx",
     });
     return {
         archive,
         manifest: manifestPath,
         directory: await realpath(extracted),
-        metadata: manifest,
+        metadata: release,
     };
 }

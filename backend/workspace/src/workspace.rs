@@ -76,8 +76,8 @@ fn bootstrap(root: &Path, requested: &str) -> Result<()> {
         return Err("checkout revision changed".into());
     }
     check(
-        Command::new("/usr/local/bin/bun")
-            .args(["install", "--frozen-lockfile", "--ignore-scripts"])
+        Command::new("/usr/local/bin/npm")
+            .args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"])
             .current_dir(root)
             .stdin(Stdio::null()),
     )?;

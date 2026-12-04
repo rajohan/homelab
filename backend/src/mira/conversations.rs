@@ -74,13 +74,19 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let conversation=sqlx::query_scalar::<_,Value>(r#"
+    let conversation = sqlx::query_scalar::<_, Value>(
+        r#"
         SELECT to_jsonb(c) FROM (
-            SELECT id,title,version,settings-'executionTarget' AS settings,archived_at::text AS "archivedAt",
+            SELECT id,title,version,settings,archived_at::text AS "archivedAt",
                 created_at::text AS "createdAt",updated_at::text AS "updatedAt"
             FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL
-        ) c"#).bind(owner).bind(q.id).fetch_optional(&mut *tx).await?
-        .ok_or_else(||Error::missing("Conversation not found."))?;
+        ) c"#,
+    )
+    .bind(owner)
+    .bind(q.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| Error::missing("Conversation not found."))?;
     let mut messages = sqlx::query_scalar::<_, Value>(include_str!("transcript.sql"))
         .bind(owner)
         .bind(q.id)

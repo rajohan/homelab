@@ -11,13 +11,11 @@ import type {
     miraCodeSaveSchema,
 } from "@homelab/contracts/miraCode";
 import type {
-    miraDaytonaApproveSchema,
-    miraDaytonaFilterSchema,
-    MiraDaytonaJob,
-    MiraDaytonaRecovery,
-    miraDaytonaResolveSchema,
-    miraDaytonaSaveSchema,
-} from "@homelab/contracts/miraDaytona";
+    miraCodeJobApproveSchema,
+    miraCodeJobFilterSchema,
+    MiraCodeJob,
+    miraCodeJobSaveSchema,
+} from "@homelab/contracts/miraCodeJobs";
 import type {
     miraMailApproveSchema,
     MiraMailDraft,
@@ -44,17 +42,11 @@ import { mutation, query } from "./mcp";
 import type { CursorPage, RecordId } from "./types";
 
 export const miraActions = {
-    daytona: {
-        recovery: query<RecordId, MiraDaytonaRecovery>("mira_daytona_recovery"),
-        resolveCleanup: mutation<
-            InferInput<typeof miraDaytonaResolveSchema>,
-            MiraDaytonaJob
-        >("mira_daytona_resolveCleanup"),
-        list: query<
-            InferInput<typeof miraDaytonaFilterSchema>,
-            CursorPage<MiraDaytonaJob>
-        >("mira_daytona_list"),
-        read: query<RecordId, MiraDaytonaJob>("mira_daytona_read"),
+    codeJobs: {
+        list: query<InferInput<typeof miraCodeJobFilterSchema>, CursorPage<MiraCodeJob>>(
+            "mira_code_jobs_list"
+        ),
+        read: query<RecordId, MiraCodeJob>("mira_code_jobs_read"),
         input: query<
             RecordId,
             {
@@ -62,15 +54,15 @@ export const miraActions = {
                 name: string;
                 sha256: string;
             }
-        >("mira_daytona_input"),
-        save: mutation<InferInput<typeof miraDaytonaSaveSchema>, MiraDaytonaJob>(
-            "mira_daytona_save"
+        >("mira_code_jobs_input"),
+        save: mutation<InferInput<typeof miraCodeJobSaveSchema>, MiraCodeJob>(
+            "mira_code_jobs_save"
         ),
-        approve: mutation<InferInput<typeof miraDaytonaApproveSchema>, MiraDaytonaJob>(
-            "mira_daytona_approve"
+        approve: mutation<InferInput<typeof miraCodeJobApproveSchema>, MiraCodeJob>(
+            "mira_code_jobs_approve"
         ),
-        cancel: mutation<InferInput<typeof versionedIdSchema>, MiraDaytonaJob>(
-            "mira_daytona_cancel"
+        cancel: mutation<InferInput<typeof versionedIdSchema>, MiraCodeJob>(
+            "mira_code_jobs_cancel"
         ),
     },
     social: {
@@ -192,7 +184,7 @@ export const miraActions = {
               }
             | {
                   kind: "job";
-                  draft: MiraDaytonaJob;
+                  draft: MiraCodeJob;
               }
             | {
                   kind: "mail";

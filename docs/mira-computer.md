@@ -35,7 +35,7 @@ exposed to pages. Foreign document navigation is refused in the embedded view;
 user-initiated HTTPS links open in the normal browser. Downloads use WebView2's
 normal user-facing download UI. Certificate validation is never bypassed.
 
-The Bun build downloads the official WebView2 SDK pinned by version and SHA-256 in
+The Windows build downloads the official WebView2 SDK pinned by version and SHA-256 in
 `package.json` → `config.windows.webview2`, verifies Microsoft's signatures and packages only
 the two .NET assemblies, x64 loader and license. It introduces no additional package
 manager or application framework. Update the SDK pin and hash together in reviewed
@@ -58,7 +58,7 @@ the inspector and returns the tab to the chat panel.
 References: [Microsoft WebView2 distribution](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution),
 [Microsoft WebView2 security guidance](https://learn.microsoft.com/microsoft-edge/webview2/concepts/security).
 
-The computer foundation uses the unmodified `@trycua/cua-driver` SDK selected by the root `package.json` and `bun.lock` with the pinned Bun revision. It provides a single-window adapter, a supervised private child process and native X11 support. Chat tools, per-run access controls and the installed Windows composition are implemented. Production PC activation still requires interactive qualification, private routing and release delivery.
+The computer foundation uses the unmodified `@trycua/cua-driver` SDK selected by the root `package.json` and `package-lock.json` with the pinned Node.js version. It provides a single-window adapter, a supervised private child process and native X11 support. Chat tools, per-run access controls and the installed Windows composition are implemented. Production PC activation still requires interactive qualification, private routing and release delivery.
 
 ## Authority and observations
 
@@ -78,7 +78,7 @@ The interactive host selects the packaged child entrypoint and working directory
 
 Both ends enforce five-minute total and one-minute idle limits. Parent pipe loss aborts admitted work; the child has its own two-second forced-exit fallback for stuck native cleanup. The parent waits for actual process exit before removing its private temporary directory, including any native capability manifest. Parent-enforced termination is independent of the child event loop; the child's parent-loss fallback still requires that loop to run. The packaged Windows supervisor described below additionally owns and confirms cleanup of the complete worker process tree; other platforms still need equivalent ownership before desktop activation. Native diagnostic output is drained without retaining it. Protocol failures return generic errors; possibly delivered input remains unknown.
 
-The child receives only explicitly selected OS/display variables. Provider tokens, database credentials, GitHub credentials, preload flags and other environment variables are omitted, and Bun dotenv loading is disabled. Display variables necessarily convey local desktop access. This is process supervision and driver scoping, **not an OS sandbox**: it does not remove the user's filesystem or network permissions. The packaged Windows supervisor and independent consent/readiness host are described below. Production activation remains separate from building and testing the package.
+The child receives only explicitly selected OS/display variables. Provider tokens, database credentials, GitHub credentials, preload flags and other environment variables are omitted. Display variables necessarily convey local desktop access. This is process supervision and driver scoping, **not an OS sandbox**: it does not remove the user's filesystem or network permissions. The packaged Windows supervisor and independent consent/readiness host are described below. Production activation remains separate from building and testing the package.
 
 ## Computer pairing foundation
 
@@ -93,10 +93,11 @@ A connection has a server-issued generation, fifteen-second heartbeat cadence an
 ## Runtime and build verification
 
 The browser and Windows companion share the native SDK pinned in the root
-`package.json` and `bun.lock`. The packaged Windows worker's `--check-runtime`
+`package.json` and `package-lock.json`. The packaged Windows worker's `--check-runtime`
 manifest permits only `get_session` while reading driver metadata; it grants no
-application or desktop access. Relevant pull requests compile the Windows package
-and installer. CI does not launch them or run desktop acceptance tests.
+application or desktop access. Windows package builds run this metadata check
+against the extracted release ZIP before compiling the installer. Interactive
+desktop and installation checks require a Windows user session.
 
 Check SDK changes manually on the affected platforms before enabling them. A
 successful build alone does not verify screen capture, input, interactive consent
@@ -118,7 +119,7 @@ For this homelab, computer traffic must use the existing NordVPN Meshnet route. 
 
 Settings > Computers creates a ten-minute, single-use pairing code and lists paired computers. An authenticated connection or heartbeat renews the pairing for 30 days. After 45 seconds without a heartbeat the computer shows as disconnected and may reconnect with its existing credential until the pairing expires. Revocation removes the computer from the list and invalidates its credential immediately. Historical access and audit records remain available. Closing the code dialog clears its transient UI state.
 
-Build the release on the target operating system with `bun --no-env-file scripts/buildComputer.ts linux-x64` or `bun --no-env-file scripts/buildWindowsComputer.ts <absolute-build-directory>`. The public `mira-computer` executable is Rust on both platforms. It owns enrollment, the OS credential store, connection lifetimes and updates. Linux reports presence. Windows starts the packaged `mira-device-work.exe` for local consent, input and browser features while the connection is active. The device worker includes the pinned Bun and device SDK runtime. It receives the generation ID through its parent's private input pipe and reads the paired device credential for the selected origin from Windows Credential Manager.
+Build the release on the target operating system with `node --import tsx scripts/buildComputer.ts linux-x64` or `node --import tsx scripts/buildWindowsComputer.ts <absolute-build-directory>`. The public `mira-computer` executable is Rust on both platforms. It owns enrollment, the OS credential store, connection lifetimes and updates. Linux reports presence. Windows starts the packaged `mira-device-work.exe` for local consent, input and browser features while the connection is active. The device worker includes the pinned Node.js runtime. The native companion validates the pairing in Windows Credential Manager and sends the generation ID and credential through its private input pipe.
 
 On the PC, run `mira-computer pair https://computer.home.example.test`. Paste the ticket into the hidden prompt, never into command arguments, environment variables or a file. Enrollment is sent once; an uncertain response requires revoking the ticket and creating another. The Rust companion stores the device credential in the current user's Windows Credential Manager with local-machine persistence, or in the current user's Linux Secret Service. Existing pairings keep their original lookup keys. A failed save requires revocation in Settings. The vault key is bound to the canonical origin, so another server cannot receive that credential.
 
@@ -225,7 +226,7 @@ and private routing qualification remain required before production activation.
 
 ## Windows local consent host
 
-`bun --no-env-file scripts/buildWindowsConsent.ts` builds the repository-owned Windows GUI
+`node --import tsx scripts/buildWindowsConsent.ts` builds the repository-owned Windows GUI
 helper using the operating system's .NET Framework compiler. It has no NuGet
 packages or provider credentials. Rust owns the connection lifetime. The Windows device SDK adapter owns the
 private child-process transport to the consent helper. The GUI helper is Windows x64, requires Windows
@@ -275,8 +276,8 @@ qualified package and per-user installer described below.
 
 ## Packaged Windows worker
 
-On Windows x64, run `bun --no-env-file scripts/buildWindowsWorker.ts C:\absolute\empty\package`
-with the pinned Bun version and a frozen install. The builder creates
+On Windows x64, run `node --import tsx scripts/buildWindowsWorker.ts C:\absolute\empty\package`
+after running `npm ci --ignore-scripts` with the pinned Node.js version. The builder creates
 `mira-computer-worker-host.exe`, `mira-computer-worker.exe` and a private
 `node_modules` containing the unchanged locked SDK, its Windows native DLL/N-API
 module, both JavaScript dependencies and the locked `@ubjs` Windows addon, including
@@ -284,14 +285,14 @@ package metadata and notices.
 The builder resolves SDK, native module and transitive versions from the root
 lockfile and verifies the packaged metadata. Dependency PRs verify the affected
 APIs and packaging; there is no separate accepted-version list to update. No
-globally installed Bun, SDK or source checkout is needed at runtime. The output directory
+globally installed Node.js, SDK or source checkout is needed at runtime. The output directory
 must be empty; the builder never deletes an existing installation.
 
-The Bun worker loads the SDK from its own executable directory. Automatic dotenv,
-bunfig and tsconfig loading are disabled. Package metadata loading is explicitly
-enabled because the external SDK uses package exports. The supervisor fixes the
+The Node.js single executable embeds the worker entrypoint and loads the external SDK
+from the installed package directory. Its fixed runtime arguments disable
+extensions through `NODE_OPTIONS`. The supervisor fixes the
 working directory to the installed package and supplies only selected OS variables;
-Bun preload/shell flags and provider credentials are not inherited. Installation
+runtime flags and provider credentials are not inherited. Installation
 integrity and authenticated update distribution are separate delivery requirements;
 this package does not defend against another process modifying its installed files
 with the same user's permissions.
@@ -307,7 +308,7 @@ it does not sandbox filesystem or network access.
 Parent pipe loss, malformed/oversized transport, child exit or the absolute
 lifetime stops the job. Normal cleanup confirms zero active processes before the
 supervisor returns success. Closing the supervisor unexpectedly closes its job
-handle and terminates descendants. The Bun parent waits for supervisor exit,
+handle and terminates descendants. The device adapter waits for supervisor exit,
 forcing termination after two seconds if necessary. A nonzero/forced exit is
 unconfirmed cleanup, permanently rejects repeated close attempts, retains the
 private temporary directory and blocks a replacement controller. Startup failures
@@ -385,11 +386,11 @@ The development applications do not connect to an operator PC automatically. Com
 
 ## Installed Windows composition
 
-`bun --no-env-file scripts/buildWindowsComputer.ts C:\absolute\build-root` builds the desktop manager, companion,
+`node --import tsx scripts/buildWindowsComputer.ts C:\absolute\build-root` builds the desktop manager, companion,
 consent window, worker supervisor and unchanged locked native dependencies together
 in `build-root/windows-x64`. That subdirectory must be absent or empty. Existing
 packages are never replaced. The build does not install, start, pair or update a PC.
-The standalone `bun scripts/buildComputer.ts windows-x64` command builds only the entrypoint and
+The standalone `node --import tsx scripts/buildComputer.ts windows-x64` command builds only the entrypoint and
 is insufficient for Windows `run`.
 
 The installed `mira-computer.exe run https://private.example.test` validates all
@@ -429,7 +430,7 @@ identical existing assets and refuse to replace different bytes. A failed partia
 upload is not a complete distribution: both assets and the exact archive hash
 must match before use.
 
-The bounded manifest records the source revision, Homelab/Bun/driver versions,
+The bounded manifest records the source revision, Homelab, Node.js and driver versions,
 platform, archive digest and complete file inventory. It rejects Windows path
 aliases, traversal, reserved names, duplicate/conflicting paths, missing entrypoints
 and oversized packages. The file inventory is integrity evidence, not a digital
@@ -514,9 +515,10 @@ and extracts it in portable mode into a new caller-owned directory. Compiler
 updates require a reviewed pin change and Windows package build; Inno is
 a build dependency, not an installed Homelab runtime dependency.
 
-CI compiles the Windows package and installer on every pull request. The
-release workflow builds and publishes them without running installation, desktop
-input or acceptance tests. Check affected Windows behavior manually with the
+CI compares the merge result with the PR base on every pull request. It builds
+the Windows package and installer when package inputs change or cannot be
+confirmed. The release workflow always builds and qualifies the versioned assets
+before publishing them. Check affected Windows behavior manually with the
 operator's local consent. The setup asset is unsigned; a manifest hash verifies
 bytes, not publisher authenticity. Download it from the authenticated Homelab
 GitHub release.

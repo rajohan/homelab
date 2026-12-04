@@ -126,7 +126,6 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(integration_records::mail::inbox::OPS)
         .chain(integration_records::mail::chat::OPS)
         .chain(integration_records::social::OPS)
-        .chain(integration_records::recovery::OPS)
         .chain(integration_records::publication::OPS)
         .chain(integration_records::reviews::OPS)
         .chain(integrations::OPS)
@@ -179,26 +178,24 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_improvements_grant"
             | "mira_improvements_resolve"
             | "mira_improvements_allow"
-            | "mira_daytona_list"
+            | "mira_code_jobs_list"
             | "mira_code_list"
             | "mira_mail_drafts_list"
             | "mira_social_list"
             | "mira_publications_list"
-            | "mira_daytona_input"
-            | "mira_daytona_read"
+            | "mira_code_jobs_input"
+            | "mira_code_jobs_read"
             | "mira_code_read"
             | "mira_proposals_list"
             | "mira_proposals_actions"
             | "mira_proposals_action"
-            | "mira_daytona_save"
-            | "mira_daytona_cancel"
+            | "mira_code_jobs_save"
+            | "mira_code_jobs_cancel"
             | "mira_code_cancel"
             | "mira_code_save"
             | "mira_code_source"
             | "mira_code_inspect"
             | "mira_mail_cancel"
-            | "mira_daytona_recovery"
-            | "mira_daytona_resolveCleanup"
             | "mira_mail_save"
             | "mira_publications_save"
             | "mira_social_save"
@@ -312,10 +309,7 @@ pub async fn call(
         }
         "mira_integrations" => integrations::list(pool, owner, input).await,
         "mira_proposals_decide" => proposals::decide(pool, owner, input).await,
-        "mira_daytona_recovery" | "mira_daytona_resolveCleanup" => {
-            integration_records::recovery::call(pool, owner, op, input).await
-        }
-        "mira_daytona_save" | "mira_daytona_approve" => {
+        "mira_code_jobs_save" | "mira_code_jobs_approve" => {
             integration_records::execution::call(pool, owner, op, input).await
         }
         "mira_code_save" | "mira_code_approve" | "mira_code_source" => {

@@ -1,44 +1,47 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 
-import tailwind from "bun-plugin-tailwind";
-
-import {
-    logoutDocument,
-    logoutStyleHash,
-    logoutSubmitScript,
-} from "./src/presentation/logout/logoutDocument";
+import { bundleWebPage, compile } from "../../scripts/webBundle";
+import type * as LogoutRenderer from "./src/presentation/logout/logoutDocument";
 
 /** Build the public identity pages and the sign-out templates consumed by the Rust issuer.
  * @param outdir - Output directory owned by the caller.
  */
 export async function buildIdentityWeb(outdir: string) {
-    const result = await Bun.build({
-        entrypoints: [path.join(import.meta.dir, "src/index.html")],
-        target: "browser",
-        outdir,
-        publicPath: "/",
-        naming: {
-            entry: "[name].[ext]",
-            chunk: "assets/[name]-[hash].[ext]",
-            asset: "assets/[name]-[hash].[ext]",
-        },
-        minify: true,
-        plugins: [tailwind],
-    });
-    if (!result.success)
-        throw new AggregateError(result.logs, "Identity frontend build failed.");
-    await Bun.write(
-        path.join(outdir, "logout.json"),
-        JSON.stringify({
-            confirm: logoutDocument("confirm", "<!--FORM-->"),
-            finishing: logoutDocument("finishing", "<!--FORM-->", logoutSubmitScript),
-            complete: logoutDocument("complete"),
-            styleHash: logoutStyleHash,
-            scriptHash: new Bun.CryptoHasher("sha256")
-                .update(logoutSubmitScript)
-                .digest("base64"),
-        })
-    );
+    const output = path.resolve(outdir);
+    await bundleWebPage(import.meta.dirname, output, false);
+    // Render the same React components with their compiled, scoped CSS at build time.
+    const cache = path.resolve(import.meta.dirname, "../../.cache");
+    await mkdir(cache, { recursive: true });
+    const scratch = await mkdtemp(path.join(cache, "auth-logout-"));
+    try {
+        const source = path.join(import.meta.dirname, "src/presentation/logout");
+        await compile({
+            target: "node",
+            entry: {
+                presentation: path.join(source, "logoutDocument.ts"),
+                logout: path.join(source, "logout.css"),
+            },
+            output: {
+                path: scratch,
+                filename: "[name].cjs",
+                cssFilename: "[name].css",
+                library: { type: "commonjs2" },
+            },
+            externals: [/^react(?:-dom)?(?:\/|$)/],
+            optimization: { splitChunks: false },
+        });
+        const renderer = createRequire(import.meta.url)(
+            path.join(scratch, "presentation.cjs")
+        ) as typeof LogoutRenderer;
+        const templates = renderer.buildLogoutDocuments(
+            await readFile(path.join(scratch, "logout.css"), "utf8")
+        );
+        await writeFile(path.join(output, "logout.json"), JSON.stringify(templates));
+    } finally {
+        await rm(scratch, { recursive: true, force: true });
+    }
 }
 
 if (import.meta.main) {

@@ -96,7 +96,9 @@ export async function openComputerProcess(
         throw new Error("Computer worker paths must be absolute.");
     return openWorker(grantInput, options, {
         command: process.execPath,
-        args: ["--no-env-file", options.entrypoint],
+        args: /\.(?:[cm]?ts|tsx)$/i.test(options.entrypoint)
+            ? ["--import", "tsx", options.entrypoint]
+            : [options.entrypoint],
     });
 }
 

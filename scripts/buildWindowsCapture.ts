@@ -2,7 +2,7 @@ import { mkdir, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildWindowsNativeResources } from "./buildWindowsNativeResources";
+import { buildWindowsNativeResources } from "./buildWindowsNativeResources.ts";
 
 /**
  * Compile the window-only capture candidate with the installed Windows SDK and Visual C++ tools.

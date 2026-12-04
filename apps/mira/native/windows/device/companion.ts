@@ -138,7 +138,8 @@ export function computerOrigin(input: string): string {
  * @returns The native response; its body remains subject to the caller's bound and deadline.
  */
 export function fetchComputer(url: URL, init: RequestInit): Promise<Response> {
-    return fetch(url, { ...init, tls: { rejectUnauthorized: true }, proxy: false });
+    // The native parent starts Node with the system CA store and a filtered environment.
+    return fetch(url, init);
 }
 
 /** Outbound private machine transport; native window identities and credentials stay local. */

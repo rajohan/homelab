@@ -1,6 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 import {
     skillSourceText,
@@ -10,14 +13,14 @@ import { miraSkillFileSchema } from "@homelab/contracts/miraSkills";
 import { sourceDependencyConfigSchema } from "@homelab/contracts/sourceDependencies";
 import * as v from "valibot";
 
-import { verifyBun } from "./verifyBun";
+import { verifyNode } from "./verifyNode";
 
 async function git(directory: string, args: string[]): Promise<Uint8Array> {
-    const child = Bun.spawn(["git", "-C", directory, ...args], {
-        stdout: "pipe",
-        stderr: "pipe",
-        stdin: "ignore",
+    const { stdout } = await promisify(execFile)("git", ["-C", directory, ...args], {
+        encoding: "buffer",
+        maxBuffer: 8_388_608,
         timeout: 120_000,
+        windowsHide: true,
         env: {
             ...process.env,
             GIT_TERMINAL_PROMPT: "0",
@@ -25,13 +28,6 @@ async function git(directory: string, args: string[]): Promise<Uint8Array> {
             GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
         },
     });
-    const [stdout, stderr, status] = await Promise.all([
-        new Response(child.stdout).bytes(),
-        new Response(child.stderr).text(),
-        child.exited,
-    ]);
-    if (status !== 0)
-        throw new Error(`Skill source fetch failed: ${stderr.slice(0, 2000)}`);
     return stdout;
 }
 
@@ -40,17 +36,20 @@ async function git(directory: string, args: string[]): Promise<Uint8Array> {
  * @returns Completion after exact UTF-8 bytes, versions and fingerprints are written for review.
  */
 export async function main(): Promise<void> {
-    await verifyBun();
-    if (process.argv.length > 2) throw new Error("Usage: bun run skills:sync");
-    const manifestFile = Bun.file(new URL("../package.json", import.meta.url));
-    const manifest = (await manifestFile.json()) as {
+    verifyNode();
+    if (process.argv.length > 2) throw new Error("Usage: npm run skills:sync");
+    const manifestFile = new URL("../package.json", import.meta.url);
+    const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as {
         config: { skills: Record<string, { contentHash: string }> };
     };
     const config = v.parse(sourceDependencyConfigSchema, manifest.config);
-    const bundleFile = Bun.file(
-        new URL("../apps/mira/src/server/skills/packages.json", import.meta.url)
+    const bundleFile = new URL(
+        "../apps/mira/src/server/skills/packages.json",
+        import.meta.url
     );
-    const packages = validateMiraSkillPackages(await bundleFile.json());
+    const packages = validateMiraSkillPackages(
+        JSON.parse(await readFile(bundleFile, "utf8"))
+    );
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     for (const [id, source] of Object.entries(config.skills)) {
         const entry = packages.find((item) => item.id === id);
@@ -140,7 +139,7 @@ export async function main(): Promise<void> {
             entry.entrypoint = source.entrypoint;
             entry.version = source.version;
             entry.revision = source.revision;
-            manifest.config.skills[id]!.contentHash = new Bun.CryptoHasher("sha256")
+            manifest.config.skills[id]!.contentHash = createHash("sha256")
                 .update(skillSourceText(files))
                 .digest("hex");
             console.info(
@@ -156,8 +155,8 @@ export async function main(): Promise<void> {
         }
     }
     const validated = validateMiraSkillPackages(packages);
-    await Bun.write(bundleFile, JSON.stringify(validated, null, 4) + "\n");
-    await Bun.write(manifestFile, JSON.stringify(manifest, null, 4) + "\n");
+    await writeFile(bundleFile, JSON.stringify(validated, null, 4) + "\n");
+    await writeFile(manifestFile, JSON.stringify(manifest, null, 4) + "\n");
 }
 
 if (import.meta.main) await main();

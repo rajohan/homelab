@@ -4,13 +4,19 @@
         "journal": "0d50446b51daadfcfd098861ebdc6d96220db758c3ccd4e9601d0441df9e9698",
         "adopted": "d7e013afee97dac0f59341428fa7037d9f17adcd463665db99932678152693e1",
         "fresh": "d7e013afee97dac0f59341428fa7037d9f17adcd463665db99932678152693e1",
-        "legacyRestored": "d7e013afee97dac0f59341428fa7037d9f17adcd463665db99932678152693e1"
+        "legacyRestored": "d7e013afee97dac0f59341428fa7037d9f17adcd463665db99932678152693e1",
+        "revision": 1
     },
     "dashboard": {
         "legacy": "23728c30ffc648eeb5e448081f6ba772391e68b8c88f8b98ef03f7def65f5842",
         "journal": "9c1a57ffc88e23584db30e3d2d48651da05d5842857677c5a2bc6df0efe23bb1",
-        "adopted": "14ad971f65028e8a68e15f3b39f52e7b6b1f889f2c7044721b17d0cf5a8885db",
-        "fresh": "f6f3eda92ff0bfd2a14884b0d7787220d37fcc3540e7809737fc2d23fff66d74",
-        "legacyRestored": "8776b0ccd01158f92ba68689de645d3d9de1140e2d81919488dd144cf816d0a2"
+        "adopted": "fe17dd999b53060e90b49d95622e0dc8a3e62903dbc855bf4573b6528014d750",
+        "fresh": "3db4418002934d3d007999f0361941894495d8f4cb677ef9beffe57547bb2d4f",
+        "legacyRestored": "8776b0ccd01158f92ba68689de645d3d9de1140e2d81919488dd144cf816d0a2",
+        "revision": 2,
+        "previous": [
+            "14ad971f65028e8a68e15f3b39f52e7b6b1f889f2c7044721b17d0cf5a8885db",
+            "f6f3eda92ff0bfd2a14884b0d7787220d37fcc3540e7809737fc2d23fff66d74"
+        ]
     }
 }

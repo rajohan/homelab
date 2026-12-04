@@ -8,8 +8,8 @@ import { jobLocation } from "../features/jobs/jobLocation";
 import { RunDetailDialog } from "../features/jobs/RunDetailDialog";
 import { SchedulesPanel } from "../features/jobs/SchedulesPanel";
 import { WorkerPanel } from "../features/jobs/WorkerPanel";
+import { CodeJobs } from "../features/mira/CodeJobs";
 import { CodeLibrary } from "../features/mira/CodeLibrary";
-import { DaytonaJobs } from "../features/mira/DaytonaJobs";
 import { MiraRunHistory } from "../features/mira/MiraRunHistory";
 
 /**
@@ -44,7 +44,7 @@ export function Jobs() {
                     {
                         id: "code-jobs",
                         label: "Code jobs",
-                        content: <DaytonaJobs />,
+                        content: <CodeJobs />,
                     },
                     {
                         id: "code-changes",

@@ -4,28 +4,17 @@ Dependabot keeps the update conventions from Mira-Dashboard: weekly Monday check
 
 GitHub Actions are checked at 06:30, with at most four open version-update PRs, the `type: dependencies` and `area: ci` labels, and the `ci(deps)` prefix.
 
-Bun application updates are checked at 06:00, with up to five open version-update PRs, the `type: dependencies` label and the `chore(deps)` prefix. Version updates are enabled again: GitHub announced hosted Bun 1.4 support on 2026-10-20, and Dependabot's merged parser/updater change supports text lockfile versions 2 and 3. The repository uses stable Bun 1.4.5 and lockfile version 2. The native installer and runtime checks verify the exact revision in `.bun-revision`. The published Bun types are pinned separately.
+Dependabot checks root npm dependencies at 06:00 on Monday. It opens up to five version-update PRs, with the `type: dependencies` label and the `chore(deps)` prefix. The root `package-lock.json` records the exact dependency tree for Linux and Windows. CI installs it with `npm ci --ignore-scripts`.
 
-CI and Docker bootstrap the same stable version. Update both pin files, `packageManager`, and the sandbox profile together, qualify both operating systems, and publish a new check image before changing the Main/Daytona image binding. The new harness refuses older snapshots. Daytona's policy fingerprint includes the exact runtime revision and requires fresh operator qualification; older policy fingerprints remain valid only for observing and cleaning up existing attempts.
+The Homelab source updater discovers Node LTS releases from the official distribution index. When updating Node, keep `.node-version`, the package manifest's Node/npm pins and the build and check images aligned. Qualify the new checkout and images before changing the Main check image binding. Retained jobs keep their recorded historical policy.
 
-The separate `oxfmt`, `oxlint` and `oxlint-tsgolint` engines and the unused preset package have been removed. Stable Bun supplies formatting. Stable 1.4.5 does not include the lint command, so `bun run lint` resolves the pinned development-only Canary package and checks revision `618c2546e60bb59832ece3a522da4a3eda7c06bf` before running the existing type-aware lint policy in `bunfig.toml`. The reviewed preset rules are now explicit in that file; the existing `oxlint-tailwindcss` and ESLint JSDoc/React plugins remain pinned. JSDoc parameter selectors preserve the previous native rule's typed-function exemptions. The resolved native lint policy and intentional diagnostics were compared with the original setup. Formatting preserves the existing printing style and Tailwind ordering while adopting Bun's named-import sorting and import merging, as approved for this migration.
+Oxfmt uses the repository's four-space printing style, import ordering and Tailwind sort configuration. Oxlint and its type-aware companion enforce the reviewed rules in `.oxlintrc.json`, including the Tailwind, JSDoc and React effect plugins. Browser and Node sources have separate TypeScript environments.
 
-Dependabot version updates, security updates and alerts remain separate features. Continue running `bun audit` and reviewing security findings. The first hosted Bun update after this configuration reaches the default branch must preserve lockfile version 2, install with the pinned Bun version and pass CI.
+Use `npm outdated` to review pinned packages. On a feature branch, run `npm install --save-exact <package>@<version>` for the selected update. Keep related React, Lexical and type packages aligned. Verify a clean `npm ci`, run `npm audit`, `npm run check` and `npm run build`, and review the lockfile diff.
 
-For application dependencies, run `bun outdated` in this checkout against the single root manifest. Preview a full update with `bun update --latest --exact --ignore-scripts --dry-run`, then remove `--dry-run` to update the manifests and lockfile on a feature branch. Inspect prerelease channels separately: `--latest` intentionally does not downgrade an installed release candidate to an older stable release. Keep coupled packages, such as the tRPC client/server or React/type packages, aligned. Verify `bun install --frozen-lockfile --ignore-scripts`, run `bun audit` and all documented checks before opening a PR.
-
-Dependabot reads its configuration from the default branch, so re-enabling version updates takes effect after this change is merged. The weekly schedules, labels and separate major/minor groups are unchanged. Bun application/build dependency updates keep `chore(deps)`. Release Please includes exactly that type and scope in the Dependencies changelog section, so their squash merges propose a patch release. Ordinary `chore` commits remain hidden and do not trigger a release alone. GitHub Actions retain `ci(deps)` and do not trigger a release by themselves.
+Release Please includes `chore(deps)` in the Dependencies changelog section. Ordinary chores remain hidden. GitHub Actions use `ci(deps)`.
 
 `CHANGELOG.md` is generated and maintained by Release Please. It is excluded from formatting so every generated release PR does not require a separate manual formatting commit. Source, configuration and manually maintained documentation remain checked.
-
-## Evidence
-
-- [Initial hosted Bun updater result](https://github.com/rajohan/homelab/actions/runs/34860291696)
-- [Dependabot ecosystem support](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories)
-- [Hosted Bun 1.4 support announcement](https://github.blog/changelog/2026-10-20-dependabot-now-supports-npm-12-pnpm-11-and-12-and-bun-1-4/)
-- [Merged Bun lockfile-v2/v3 support](https://github.com/dependabot/dependabot-core/pull/16485)
-- [Updater Bun version](https://github.com/dependabot/dependabot-core/blob/main/bun/Dockerfile)
-- [Pausing version updates does not disable security updates](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#open-pull-requests-limit)
 
 ## Current audit follow-up
 
@@ -46,8 +35,7 @@ application and proxy base images. Installed images update through Homelab relea
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
 including their checksum, publisher and official update feed. Skill source versions,
 revisions and source paths live under `config.skills`. The updater checks all these
-entries and the root `packageManager` stable Bun channel every hour; no manual search
-for new upstream releases is required. Dependabot continues to own npm dependencies,
+entries, the pinned Node LTS release and Rust toolchain feeds every hour. Dependabot continues to own npm dependencies,
 GitHub Actions and both Dockerfiles. The installed companion
 continues to use the standard Homelab release updater; no locally installed helper is introduced.
 
@@ -61,8 +49,7 @@ Homelab release verification. The snapshot is bound to the exact manifest, so a 
 release or rollback cannot show another version's pins as current.
 
 Impeccable and Intent use their official stable GitHub releases. Inno Setup uses its
-official GitHub release tags; WebView2 uses the stable NuGet SDK feed. Bun follows
-the stable npm channel and requires matching Linux/Windows package versions.
+official GitHub release tags; WebView2 uses the stable NuGet SDK feed. Node follows the official LTS release index.
 All reads
 are bounded, and GitHub uses the existing release credential/cache/backoff.
 
@@ -79,7 +66,7 @@ plan feeds the code checks and PR publication. A mixed batch can include the
 other dependencies’ edit plan in this step.
 
 An available source update still needs the appropriate code/content/checksum change,
-review and Homelab release. For skills, `bun run skills:sync` imports the complete original source trees at the
+review and Homelab release. For skills, `npm run skills:sync` imports the complete original source trees at the
 root pins and updates their content fingerprint. Normal checks reject metadata-only
 version/revision bumps or changed original text. See [Mira skills](mira-skills.md).
 No remote skill installer or upstream executable runs during discovery. Existing

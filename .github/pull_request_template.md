@@ -4,9 +4,9 @@ Describe the problem, resulting behavior and relevant tradeoffs.
 
 ## Validation
 
-- [ ] `bun run check`
-- [ ] Native baseline verification and `bun run db:check:dashboard`
-- [ ] `bun run build`
+- [ ] `npm run check`
+- [ ] Native PostgreSQL baseline initialization and inspection for identity and dashboard
+- [ ] `npm run build`
 
 Record relevant manual checks and any limitations. Do not include credentials or
 private production data. The project intentionally has no automated test suite.

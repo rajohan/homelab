@@ -176,9 +176,9 @@ pub(super) async fn drain(pool: &PgPool, id: Uuid) -> Result<Value, Error> {
         'runtime',EXISTS(SELECT 1 FROM mira_runtime_status WHERE heartbeat_at>clock_timestamp()-interval '30 seconds'),
         'mira',EXISTS(SELECT 1 FROM mira_runtime_status WHERE heartbeat_at>clock_timestamp()-interval '30 seconds' AND deployment_drained_for IS DISTINCT FROM $1::uuid)
             OR EXISTS(SELECT 1 FROM mira_runs WHERE state='running' AND lease_expires_at>clock_timestamp())
-            OR EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE lease_expires_at>clock_timestamp()),
+            OR EXISTS(SELECT 1 FROM mira_code_jobs WHERE lease_expires_at>clock_timestamp()),
         'browsers',EXISTS(SELECT 1 FROM mira_browser_processes WHERE state<>'removed'),
-        'code',EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE execution_target='main' AND (state='running' OR cleanup='pending')))")
+        'code',EXISTS(SELECT 1 FROM mira_code_jobs WHERE state='running' OR cleanup='pending'))")
         .bind(id).fetch_one(pool).await?)
 }
 pub(super) fn failure(r: &Value, progress: &Value, recovered: bool) -> String {

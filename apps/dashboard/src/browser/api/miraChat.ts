@@ -221,7 +221,6 @@ export const miraChat = {
                                   serviceTier: string | null;
                                   useMemory?: boolean | undefined;
                                   useHistory?: boolean | undefined;
-                                  executionTarget?: "main" | undefined;
                               },
                               "effort" | "model" | "serviceTier"
                           > & {
@@ -256,7 +255,6 @@ export const miraChat = {
                     serviceTier: string | null;
                     useMemory?: boolean | undefined;
                     useHistory?: boolean | undefined;
-                    executionTarget?: "daytona" | "main" | undefined;
                 };
             },
             RecordId

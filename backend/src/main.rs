@@ -284,18 +284,6 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         println!("{}", serde_json::to_string(&status)?);
         return Ok(());
     }
-    if let [command, action] = args.as_slice()
-        && command == "daytona"
-        && matches!(action.as_str(), "qualification" | "preflight")
-    {
-        println!(
-            "{}",
-            mira::integrations::qualify_daytona(action == "preflight")
-                .await
-                .map_err(|e| e.1)?
-        );
-        return Ok(());
-    }
     events::check_configuration()?;
     let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
     let options: PgConnectOptions = if configured.is_none() {
@@ -325,10 +313,16 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         .connect_with(options)
         .await?;
     {
-        let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM homelab_meta.schema_revision WHERE singleton AND component='dashboard' AND version=1)").fetch_one(&pool).await?;
+        let revisions: serde_json::Value =
+            serde_json::from_str(include_str!("../sql/baseline/signatures.json"))?;
+        let expected = revisions["dashboard"]["revision"]
+            .as_i64()
+            .ok_or("Missing dashboard schema revision.")?;
+        let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM homelab_meta.schema_revision WHERE singleton AND component='dashboard' AND version::bigint=$1)").bind(expected).fetch_one(&pool).await?;
         if !ready {
             return Err(
-                "The dashboard requires its initialized or adopted 1.0 database.".into(),
+                "The dashboard requires the schema revision shipped with this release."
+                    .into(),
             );
         }
     }
@@ -359,6 +353,6 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         }
         Some("worker") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => return worker::run(&pool, args.len()==2).await,
         Some("web") if args.len() == 1 => return web::serve(pool).await,
-        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG | daytona qualification | daytona preflight]".into()),
+        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG]".into()),
     }
 }

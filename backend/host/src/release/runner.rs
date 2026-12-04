@@ -134,7 +134,7 @@ async fn pull(target: &Recipe, release: &Release<'_>) -> Result<(Value, Value)> 
         apps.insert("mira-browser");
     }
     if target.local_code_config_file.is_some() {
-        apps.insert("daytona-check");
+        apps.insert("code-check");
     }
     let mut identities = Map::new();
     for app in apps {
@@ -206,7 +206,7 @@ impl<'a> Change<'a> {
                     previous.insert(k.into(), c[k].clone());
                 }
                 c["releasePreviousBinding"] = previous.into();
-                c["imageId"] = images["daytona-check"].clone();
+                c["imageId"] = images["code-check"].clone();
             }
         }
         Ok(Self {

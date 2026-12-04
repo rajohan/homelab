@@ -29,13 +29,6 @@ struct Edit {
     version: i32,
     settings: Settings,
 }
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Target {
-    Main,
-    Daytona,
-}
-
 fn required_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Option::<String>::deserialize(d)
 }
@@ -52,8 +45,6 @@ pub(super) struct Settings {
     use_memory: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     use_history: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    execution_target: Option<Target>,
 }
 impl Settings {
     pub(super) fn value(&self) -> Result<Value, Error> {
@@ -65,11 +56,7 @@ impl Settings {
                 return Err(Error::bad("Invalid model, effort or service tier."));
             }
         }
-        let mut result = json!(self);
-        if self.execution_target.is_some() {
-            result["executionTarget"] = json!("main");
-        }
-        Ok(result)
+        Ok(json!(self))
     }
 }
 fn identifier(s: &str) -> bool {

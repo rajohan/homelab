@@ -28,15 +28,14 @@ pub(super) async fn code_action_allowed(
       LEFT JOIN mira_switches u ON u.owner=i.owner AND u.key='autonomy'
       JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
       JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner
-      JOIN mira_daytona_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.cloud_hash
+      JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.check_hash
       LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner AND p.content_hash=i.publication_hash
       WHERE i.id=$1 AND i.owner=$2 AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND i.created_at>clock_timestamp()-interval '1 hour'
       AND g.enabled AND g.version=i.grant_version AND g.binding_hash=i.binding_hash AND a.kind='improvement' AND a.version=g.automation_version AND a.deleted_at IS NULL
       AND s.enabled AND s.version=i.automation_control AND coalesce(u.enabled,true) AND coalesce(u.version,1)=i.autonomy_control
       AND NOT r.cancel_requested AND r.state IN ('running','completed','failed','interrupted','needs_attention') AND c.deleted_at IS NULL
-      AND j.execution_target=coalesce(r.settings->>'executionTarget','daytona') AND
-      (j.execution_target='daytona' OR EXISTS(SELECT FROM mira_integration_receivers h WHERE h.key='code:main' AND h.binding_hash=j.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'))
-      AND EXISTS(SELECT FROM mira_switches d WHERE d.owner=i.owner AND d.key=CASE WHEN j.execution_target='main' THEN 'code:main' ELSE 'integration:daytona' END AND d.enabled AND d.version=i.daytona_control)
+      AND EXISTS(SELECT FROM mira_integration_receivers h WHERE h.key='code:main' AND h.binding_hash=j.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds')
+      AND EXISTS(SELECT FROM mira_switches d WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control)
       AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))")
        .bind(id).bind(owner).bind(version).bind(publishing).fetch_one(db).await?)
 }
@@ -118,12 +117,12 @@ async fn block(
     let row=sqlx::query_as::<_,(Uuid,bool,bool,bool)>("SELECT i.id,coalesce(j.cleanup='pending' OR j.state IN ('queued','running'),false),
         coalesce(p.state IN ('queued','publishing'),false),
         coalesce(p.id IS NULL OR p.state<>'needs_attention' OR p.observed_at>clock_timestamp()-interval '15 minutes',false)
-        FROM mira_improvements i LEFT JOIN mira_daytona_jobs j ON j.id=i.id AND j.owner=i.owner
+        FROM mira_improvements i LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner
         LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner
         WHERE i.owner=$1 AND i.automation_id=$2 AND i.state='needs_attention' ORDER BY i.id LIMIT 1")
         .bind(owner).bind(id).fetch_optional(db).await?;
-    Ok(row.map(|(id,cloud,publishing,inspected)|Block{id,can_close:!cloud&&!publishing&&inspected,
-        reason:if cloud {"Sandbox cleanup must be confirmed or resolved in Code jobs first."} else if publishing {
+    Ok(row.map(|(id,cleanup_pending,publishing,inspected)|Block{id,can_close:!cleanup_pending&&!publishing&&inspected,
+        reason:if cleanup_pending {"Sandbox cleanup must be confirmed or resolved in Code jobs first."} else if publishing {
             "Publication is still running. Wait for its recorded outcome."
         } else if !inspected {
             "Use Inspect GitHub on the existing code proposal first; the observation must be less than 15 minutes old."

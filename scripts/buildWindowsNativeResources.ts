@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { version } from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 
 /**
  * Compile the shared PE version resource and optionally link a Visual C++ response file.
@@ -40,6 +40,7 @@ export async function buildWindowsNativeResources(
     ) {
         throw new Error("Unsupported compiler path.");
     }
+    const { version } = manifest;
     if (!/^\d+\.\d+\.\d+$/.test(version))
         throw new Error("Invalid Homelab release version.");
     const template = await readFile(

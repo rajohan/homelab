@@ -55,7 +55,6 @@ async fn tail<R: AsyncRead + Unpin>(
     }
     Ok((data.into(), truncated))
 }
-#[derive(Clone)]
 pub struct Commands {
     vars: BTreeMap<&'static str, String>,
     until: Instant,
@@ -92,20 +91,6 @@ impl Commands {
             vars,
             until: Instant::now() + Duration::from_secs(600),
         })
-    }
-    pub fn private_rust(&mut self, work: &Path) {
-        self.vars.insert(
-            "RUSTUP_HOME",
-            work.join("home/.rustup").display().to_string(),
-        );
-        self.prepend_bin(&work.join("home/.cargo/bin"));
-    }
-    pub fn prepend_bin(&mut self, tools: &Path) {
-        let path = self
-            .vars
-            .get_mut("PATH")
-            .expect("fixed process environment");
-        path.insert_str(0, &format!("{}:", tools.display()));
     }
     pub async fn run(
         &self,

@@ -1,0 +1,79 @@
+name: Linux release binaries
+
+on:
+    push:
+        branches: [main]
+        paths:
+            - "backend/**"
+            - "packages/contracts/**"
+            - "apps/dashboard/config/**"
+            - "apps/mira/src/server/skills/packages.json"
+            - "Cargo.*"
+            - "rust-toolchain.toml"
+            - ".node-version"
+            - "package.json"
+            - "scripts/build-linux.sh"
+            - ".github/workflows/linux-binaries.yml"
+    workflow_call:
+        inputs:
+            arm-host:
+                description: Build the host archive on a native ARM64 runner
+                type: boolean
+                default: false
+
+permissions:
+    contents: read
+
+jobs:
+    compile:
+        runs-on: ${{ inputs.arm-host && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+        container: rust:1.100.1-bookworm
+        env:
+            TARGET_ARCH: ${{ inputs.arm-host && 'arm64' || 'amd64' }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  shared-key: linux-release-${{ env.TARGET_ARCH }}
+                  save-if: ${{ github.ref == 'refs/heads/main' }}
+            - run: sh scripts/build-linux.sh /tmp/homelab-linux "${{ inputs.arm-host && 'host' || 'all' }}"
+            - if: github.event_name == 'release' && !inputs.arm-host
+              run: tar -C /tmp/homelab-linux -cf linux-binaries.tar .
+            - if: github.event_name == 'release' && !inputs.arm-host
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: linux-binaries-${{ github.sha }}
+                  overwrite: true
+                  path: linux-binaries.tar
+                  if-no-files-found: error
+                  retention-days: 1
+            - name: Qualify and package the native Linux host
+              if: github.event_name == 'release'
+              env:
+                  RELEASE_TAG: ${{ github.event.release.tag_name }}
+              run: |
+                  set -eu
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  test "$(dpkg --print-architecture)" = "$TARGET_ARCH"
+                  cd /tmp/homelab-linux
+                  version="$(./homelab-host --version)"
+                  test "$RELEASE_TAG" = "v$version"
+                  if ./homelab-core-restart 2>/tmp/observer-usage; then exit 1; fi
+                  grep -Fx 'Use required or clear.' /tmp/observer-usage
+                  readelf -lW homelab-core-restart > /tmp/observer-headers
+                  if grep -q INTERP /tmp/observer-headers; then exit 1; fi
+                  sha256sum homelab-host homelab-core-restart > SHA256SUMS
+                  mkdir /tmp/host-release
+                  tar --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "/tmp/host-release/homelab-host-$version-linux-$TARGET_ARCH.tar.gz" homelab-core-restart homelab-host SHA256SUMS
+                  if [ "$TARGET_ARCH" = amd64 ]; then cp homelab-release /tmp/host-release/; fi
+            - if: github.event_name == 'release'
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: linux-host-${{ env.TARGET_ARCH }}-${{ github.sha }}
+                  path: /tmp/host-release/
+                  compression-level: 0
+                  if-no-files-found: error
+                  overwrite: true
+                  retention-days: 1

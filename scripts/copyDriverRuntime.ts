@@ -1,8 +1,9 @@
 import { cp, mkdir, readdir, readFile, realpath } from "node:fs/promises";
+import { findPackageJSON } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { dependencies } from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 
 /**
  * Copy the locked CUA runtime for Windows or Linux from installed root dependencies.
@@ -13,7 +14,7 @@ export async function copyDriverRuntime(outputRoot: string): Promise<void> {
     if (process.arch !== "x64" || !["win32", "linux"].includes(process.platform))
         throw new Error("The native driver package requires Windows or Linux x64.");
     const root = fileURLToPath(new URL("..", import.meta.url));
-    const computerDriverVersion = dependencies["@trycua/cua-driver"];
+    const computerDriverVersion = manifest.dependencies["@trycua/cua-driver"];
     const sdk = await packageRoot("@trycua/cua-driver", root);
     const sdkMetadata = JSON.parse(
         await readFile(path.join(sdk, "package.json"), "utf8")
@@ -43,14 +44,10 @@ export async function copyDriverRuntime(outputRoot: string): Promise<void> {
         ["@trycua/cua-driver", sdk, computerDriverVersion],
         [
             `@trycua/cua-driver-${platform}`,
-            await packageRoot(`@trycua/cua-driver-${platform}/package.json`, sdk),
+            await packageRoot(`@trycua/cua-driver-${platform}`, sdk),
             computerDriverVersion,
         ],
-        [
-            nodeAddon,
-            await packageRoot(nodeAddon + "/package.json", node),
-            nodeAddonVersion,
-        ],
+        [nodeAddon, await packageRoot(nodeAddon, node), nodeAddonVersion],
         ...(await Promise.all(
             Object.entries(sdkMetadata.dependencies).map(async ([name, version]) => [
                 name,
@@ -70,22 +67,12 @@ export async function copyDriverRuntime(outputRoot: string): Promise<void> {
 }
 
 async function packageRoot(name: string, from: string) {
-    let directory = path.dirname(Bun.resolveSync(name, from));
-    const expected = name.replace(/\/package\.json$/, "");
-    while (true) {
-        try {
-            const metadata = JSON.parse(
-                await readFile(path.join(directory, "package.json"), "utf8")
-            ) as { name: string };
-            if (metadata.name === expected) return await realpath(directory);
-        } catch {
-            /* Package entrypoints can be nested below their metadata. */
-        }
-        const parent = path.dirname(directory);
-        if (parent === directory)
-            throw new Error("Computer dependency metadata is missing.");
-        directory = parent;
-    }
+    const metadata = findPackageJSON(
+        name,
+        pathToFileURL(path.join(from, "package.json"))
+    );
+    if (!metadata) throw new Error("Computer dependency metadata is missing.");
+    return realpath(path.dirname(metadata));
 }
 
 async function copyPackage(source: string, destination: string): Promise<void> {

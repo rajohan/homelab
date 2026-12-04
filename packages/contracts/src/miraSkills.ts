@@ -5,7 +5,6 @@ import type { MiraSwitch } from "./mira";
 export const miraSkillIds = [
     "task-tracking",
     "agentmail",
-    "daytona",
     "github",
     "here-now",
     "moltbook",

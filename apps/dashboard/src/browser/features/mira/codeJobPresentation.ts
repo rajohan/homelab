@@ -1,6 +1,6 @@
-import type { MiraDaytonaJob } from "@homelab/contracts/miraDaytona";
-export const daytonaTones: Record<
-    MiraDaytonaJob["state"],
+import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
+export const codeJobTones: Record<
+    MiraCodeJob["state"],
     "neutral" | "info" | "positive" | "warning" | "danger"
 > = {
     draft: "neutral",
@@ -11,20 +11,18 @@ export const daytonaTones: Record<
     cancelled: "neutral",
     needs_attention: "warning",
 };
-export const daytonaCleanupLabels = {
+export const codeJobCleanupLabels = {
     confirmed: "Confirmed",
-    operator_confirmed: "Confirmed by operator",
     pending: "Pending",
     not_needed: "No sandbox requested",
 } as const;
-export const daytonaCleanupDescriptions = {
+export const codeJobCleanupDescriptions = {
     confirmed: "Sandbox cleanup confirmed",
-    operator_confirmed: "Cleanup confirmed by operator",
     pending: "Sandbox cleanup pending",
     not_needed: "No sandbox requested",
 } as const;
 
-export const daytonaPhaseLabels: Record<string, string> = {
+export const codeJobPhaseLabels: Record<string, string> = {
     idle: "Awaiting review",
     admitted: "Preparing job",
     creating: "Starting sandbox",

@@ -50,10 +50,7 @@ impl Claim {
     ) -> Result<(), Error> {
         let mut tx = pool.begin().await?;
         let changed = sqlx::query(
-            "UPDATE mira_runs r SET source_computer=i.source_computer,
-                daytona_requested=i.daytona_requested AND NOT EXISTS (
-                    SELECT 1 FROM mira_chat_inputs n WHERE n.owner=i.owner
-                    AND n.conversation_id=i.conversation_id AND n.id>i.id AND n.state IN ('pending','sending'))
+            "UPDATE mira_runs r SET source_computer=i.source_computer
              FROM mira_chat_inputs i
              WHERE r.id=$1 AND r.lease_token=$2 AND r.provider_turn=$3 AND r.state='running'
                 AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()

@@ -32,12 +32,6 @@ struct Review {
     run_id: Uuid,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Target {
-    Main,
-    Daytona,
-}
-#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Start {
     id: Uuid,
@@ -48,8 +42,6 @@ struct Start {
     #[schemars(length(max = 4000))]
     instructions: String,
     reviewed_run_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    execution_target: Option<Target>,
 }
 
 async fn lock(tx: &mut Tx<'_>, owner: &str, task: Uuid) -> Result<(), Error> {
@@ -68,7 +60,7 @@ pub(super) async fn resume_source(
     request_id: Uuid,
     selection: Uuid,
 ) -> Result<Value, Error> {
-    let input=Start{id,version,request_id,instructions:"Continue with the updated source versions I approved in the task description.".into(),reviewed_run_id:None,execution_target:None};
+    let input=Start{id,version,request_id,instructions:"Continue with the updated source versions I approved in the task description.".into(),reviewed_run_id:None};
     start(tx, owner, input, Some(selection)).await
 }
 
@@ -192,7 +184,6 @@ async fn start(
             manual: true,
             task: Some(q.id),
             existing_message: None,
-            daytona: turns::requested_daytona(&q.instructions),
         },
     )
     .await?;

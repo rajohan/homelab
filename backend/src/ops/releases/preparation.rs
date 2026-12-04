@@ -118,6 +118,12 @@ pub(super) fn manifest(
     {
         return Err(invalid());
     }
+    // The separately installed 1.0.1 host accepts only the original deployment plan role.
+    for image in &mut images {
+        if image["app"] == "code-check" {
+            image["app"] = json!(homelab_versions::LEGACY_CODE_CHECK_ROLE);
+        }
+    }
     let mut release = json!({"repository":published["repository"],"version":published["version"],"revision":published["revision"],"images":images});
     for key in ["authSchema", "dashboardSchema"] {
         if let Some(v) = published.get(key) {

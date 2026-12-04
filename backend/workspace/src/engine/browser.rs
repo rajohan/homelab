@@ -27,14 +27,14 @@ impl Engine {
         }
         let kind = ContainerKind::Browser;
         let name = format!("{}-{owner}", kind.prefix());
-        let mut env = vec!["HOME=/home/bun".to_owned()];
+        let mut env = vec!["HOME=/home/mira".to_owned()];
         let mut host = json!({
             "AutoRemove":true, "Init":true, "NetworkMode":"none", "ReadonlyRootfs":true,
             "CapDrop":["ALL"], "SecurityOpt":["no-new-privileges:true"],
             "Memory":1536_u64*1024*1024, "NanoCpus":2_000_000_000_u64, "PidsLimit":256,
             "Tmpfs":{
                 "/tmp":"rw,nosuid,nodev,size=256m",
-                "/home/bun":"rw,nosuid,nodev,size=128m,uid=1000,gid=1000"
+                "/home/mira":"rw,nosuid,nodev,size=128m,uid=1000,gid=1000"
             },
             "LogConfig":{"Type":"none","Config":{}}, "RestartPolicy":{"Name":"no","MaximumRetryCount":0},
             "Binds":[], "PortBindings":{}

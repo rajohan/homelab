@@ -5,7 +5,7 @@ WITH chat AS (SELECT id,owner FROM mira_conversations WHERE id=$2 AND owner=$1 A
             JOIN mira_tool_receipts t ON t.run_id=r.id AND t.tool='mira_workspace_edit' AND t.file_change IS NOT NULL
             UNION ALL
             SELECT (f->>'id')::uuid,'check',(f->>'id')::uuid,NULL,NULL FROM chat
-            JOIN mira_daytona_jobs j ON j.conversation_id=chat.id AND j.owner=chat.owner
+            JOIN mira_code_jobs j ON j.conversation_id=chat.id AND j.owner=chat.owner
             CROSS JOIN LATERAL jsonb_array_elements(j.files) f
             UNION ALL
             SELECT f::uuid,'attachment',f::uuid,NULL,NULL FROM chat

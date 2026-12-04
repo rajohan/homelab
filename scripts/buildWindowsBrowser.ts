@@ -1,12 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import * as fileScripts from "@homelab/contracts/miraBrowserFileScripts";
-
-import { config } from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 import { buildWindowsBrowserChrome } from "./buildWindowsBrowserChrome";
 import { compileWindowsAssembly } from "./compileWindowsAssembly";
 
@@ -29,12 +27,26 @@ export async function buildWindowsBrowser(directory: string) {
     const root = fileURLToPath(new URL("..", import.meta.url));
     const source = path.join(root, "apps/mira/native/windows");
     const scratch = await mkdtemp(path.join(tmpdir(), "homelab-browser-build-"));
-    const version = config.windows.browserRuntime.version;
+    const version = manifest.config.windows.browserRuntime.version;
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(version))
         throw new Error("Invalid fixed WebView2 runtime version.");
     try {
         const stamp = path.join(scratch, "BrowserBuild.cs");
         const fileProtocol = path.join(scratch, "browser-files.json");
+        const fileScripts: Record<string, string> = {};
+        for (const name of [
+            "sampleBrowserFileGesture",
+            "checkBrowserFileInput",
+            "fetchBrowserFileLink",
+        ]) {
+            const file = path.join(
+                root,
+                "packages/contracts/src/browser",
+                name + ".js.txt"
+            );
+            const contents = await readFile(file, "utf8");
+            fileScripts[name] = contents.trimEnd();
+        }
         await writeFile(fileProtocol, JSON.stringify(fileScripts));
         await writeFile(
             stamp,

@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
-import { SQL } from "bun";
+import postgres from "postgres";
 
 import { buildIdentityWeb } from "./buildIdentityWeb";
 import { buildWeb } from "./buildWeb";
@@ -23,24 +26,17 @@ import {
 } from "./development/rustPreview";
 
 async function docker(...arguments_: string[]): Promise<string> {
-    const child = Bun.spawn(["docker", ...arguments_], {
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const [output, errors, code] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-    ]);
-    if (code !== 0) {
-        // Docker errors can repeat environment arguments; never print them.
-        void errors;
+    try {
+        const { stdout } = await promisify(execFile)("docker", arguments_, {
+            windowsHide: true,
+        });
+        return stdout.trim();
+    } catch {
+        // Docker errors can repeat the ephemeral database password.
         throw new Error(
             "Disposable development database operation failed; check Docker availability."
         );
     }
-    return output.trim();
 }
 
 /**
@@ -48,8 +44,8 @@ async function docker(...arguments_: string[]): Promise<string> {
  * @returns Completion after shutdown and cleanup of this run's owned resources.
  */
 export async function main(): Promise<void> {
-    const live = Bun.argv.includes("--live");
-    const devicePort = Bun.argv
+    const live = process.argv.includes("--live");
+    const devicePort = process.argv
         .find((argument) => argument.startsWith("--computer-port="))
         ?.slice("--computer-port=".length);
     if (
@@ -59,7 +55,7 @@ export async function main(): Promise<void> {
             Number(devicePort) > 65_535)
     )
         throw new Error("--computer-port requires a valid private preview port.");
-    const postgresBin = Bun.argv
+    const postgresBin = process.argv
         .find((argument) => argument.startsWith("--postgres-bin="))
         ?.slice("--postgres-bin=".length);
     const dashboardPort = Number(process.env.HOMELAB_PREVIEW_PORT ?? "3100");
@@ -72,12 +68,12 @@ export async function main(): Promise<void> {
         throw new Error(
             `The preview requires a loopback port between 1024 and ${maximumPort}.`
         );
-    const browserHost = Bun.argv
+    const browserHost = process.argv
         .find((argument) => argument.startsWith("--browser-host="))
         ?.slice("--browser-host=".length);
     if (
         browserHost !== undefined &&
-        (!browserHost || dashboardPort !== 3100 || !Bun.argv.includes("--live"))
+        (!browserHost || dashboardPort !== 3100 || !process.argv.includes("--live"))
     )
         throw new Error(
             "Browser preview uses --live, ports 3100/3101/8400 and an explicit Docker bridge gateway."
@@ -98,7 +94,7 @@ export async function main(): Promise<void> {
     let closeRust: (() => Promise<void>) | undefined;
     let closeRustAuth: (() => Promise<void>) | undefined;
     let created = false;
-    let mail: ReturnType<typeof startPreviewMail> | undefined;
+    let mail: Awaited<ReturnType<typeof startPreviewMail>> | undefined;
     let stopRequested = false;
     let serverShutdownFailed: boolean;
     let requestStop: (() => void) | undefined;
@@ -113,7 +109,7 @@ export async function main(): Promise<void> {
     process.once("SIGTERM", stop);
 
     async function prepareDatabase(url: string): Promise<void> {
-        const db = new SQL(url, { max: 2, connectionTimeout: 5 });
+        const db = postgres(url, { max: 2, connect_timeout: 5 });
         try {
             let ready = false;
             for (let attempt = 0; attempt < 30 && !stopRequested; attempt += 1) {
@@ -122,7 +118,7 @@ export async function main(): Promise<void> {
                     ready = true;
                     break;
                 } catch {
-                    await Bun.sleep(300);
+                    await sleep(300);
                 }
             }
             if (!ready) throw new Error("Disposable database did not become ready");
@@ -130,7 +126,7 @@ export async function main(): Promise<void> {
             await seedPreviewIdentity(db, userId, encryptionKey);
             await db`CREATE DATABASE homelab_dashboard_dev`;
         } finally {
-            await db.close();
+            await db.end();
         }
     }
 
@@ -173,7 +169,7 @@ export async function main(): Promise<void> {
         const dashboardUrl = new URL(databaseUrl);
         dashboardUrl.pathname = "/homelab_dashboard_dev";
         await initializeRustDatabase("dashboard", dashboardUrl.href);
-        const db = new SQL(dashboardUrl.href);
+        const db = postgres(dashboardUrl.href);
         try {
             if (process.env.HOMELAB_PREVIEW_MCP_TOKEN_FILE) {
                 clearToken = await issuePreviewToken(
@@ -186,7 +182,7 @@ export async function main(): Promise<void> {
             if (devicePort)
                 await db`INSERT INTO mira_switches(owner,key,enabled) VALUES(${userId},'computer:browser',true)`;
         } finally {
-            await db.close();
+            await db.end();
         }
         if (!stopRequested) {
             const clientSecret = randomBytes(32).toString("base64url");
@@ -240,14 +236,14 @@ export async function main(): Promise<void> {
                         ([name]) => name.startsWith(prefix) || name === "NODE_ENV"
                     )
                 );
-            mail = startPreviewMail();
+            mail = await startPreviewMail();
             closeRustAuth = await startRustServices(
                 "homelab-auth",
                 {
                     ...forService("HOMELAB_AUTH_"),
                     HOMELAB_AUTH_PORT: String(authPort),
                     HOMELAB_AUTH_UI_DIR: uiDir,
-                    HOMELAB_AUTH_DEVELOPMENT_MAIL_ORIGIN: mail.url.origin,
+                    HOMELAB_AUTH_DEVELOPMENT_MAIL_ORIGIN: mail.origin,
                 },
                 [["serve"]],
                 `${authOrigin}/health/ready`
@@ -283,9 +279,7 @@ export async function main(): Promise<void> {
                 `Disposable identity and operations preview: ${dashboardOrigin}`
             );
             console.info("Synthetic account: developer / Development-only-password-123!");
-            console.info(
-                "Preview authenticator code: bun --no-env-file scripts/devIdentity.ts --code"
-            );
+            console.info("Preview authenticator code: npm run dev -- --code");
             console.info(
                 "Use synthetic data only. Ctrl+C removes the temporary database and identities."
             );
@@ -294,7 +288,7 @@ export async function main(): Promise<void> {
     } finally {
         const servers = await Promise.allSettled([
             closeBrowserBridge?.(),
-            mail?.stop(true),
+            mail?.close(),
             closeRust?.(),
             closeRustAuth?.(),
             clearToken?.(),
@@ -312,6 +306,6 @@ export async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-    if (Bun.argv.includes("--code")) console.info(developmentTotpCode());
+    if (process.argv.includes("--code")) console.info(developmentTotpCode());
     else await main();
 }

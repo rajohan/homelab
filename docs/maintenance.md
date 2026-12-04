@@ -1,6 +1,6 @@
 # Maintenance operations
 
-The existing Bun worker owns job execution. With concurrency 3, one existing slot
+The Rust worker executes jobs. With concurrency 3, one existing slot
 is reserved for light/network control jobs and two slots accept general work.
 Scheduled and human-started checks have identical access to the reservation.
 Only light/network jobs with a deadline of at most sixty seconds qualify. Broad
@@ -234,7 +234,7 @@ temporarily removed target can recover its existing schedule when reintroduced.
 
 ## Release qualification and rollout
 
-1. Run the repository's Bun checks, migration metadata checks and application
+1. Run the repository's Rust and frontend checks, database baseline checks and application
    builds. Manually verify the affected behavior in the development applications.
 2. Review the additive dashboard migration: `job_runs.results` retains bounded safe
    receipts, and `workers.reserved_capacity` reports actual registered reservations.

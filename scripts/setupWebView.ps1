@@ -6,8 +6,8 @@ $target = [IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 $download = Join-Path $target 'webview2.nupkg'
 try {
-    Invoke-WebRequest -UseBasicParsing -Uri ('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/' + $config.version + '/microsoft.web.webview2.' + $config.version + '.nupkg') -OutFile $download
-    if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $config.sha256) { throw 'WebView2 SDK checksum mismatch.' }
+    . (Join-Path $PSScriptRoot 'getWindowsBuildDownload.ps1')
+    Get-WindowsBuildDownload -Uri ('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/' + $config.version + '/microsoft.web.webview2.' + $config.version + '.nupkg') -Destination $download -Sha256 $config.sha256
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($download)
     try {

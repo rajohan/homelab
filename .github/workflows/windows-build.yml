@@ -19,12 +19,43 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: ./.github/actions/setup-bun
-            - run: bun install --frozen-lockfile --ignore-scripts
-            - run: ./scripts/setupInno.ps1 -Destination "${{ runner.temp }}/mira-inno"
-            - name: Compile the Windows package without launching or installing it
-              run: bun --no-env-file scripts/buildComputerRelease.ts "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
+                  fetch-depth: 2
+            - name: Compare Windows package inputs with the PR base
+              id: inputs
+              shell: bash
+              env:
+                  PR_BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  # Everything outside these independent server, deployment and documentation paths
+                  # rebuilds the package. Keep the merge revision and both sides of renames in the diff.
+                  if [[ "$PR_BASE" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$PR_BASE" ]] &&
+                      git diff --quiet --no-ext-diff --no-renames "$PR_BASE" HEAD -- . \
+                          ':(exclude)docs' ':(top,exclude,glob)*.md' \
+                          ':(exclude).github/ISSUE_TEMPLATE' ':(exclude).github/dependabot.yml' \
+                          ':(exclude)apps/auth/src' ':(exclude)apps/mira/src/server' \
+                          ':(exclude)backend/src' ':(exclude)backend/sql' \
+                          ':(exclude)backend/auth/src' ':(exclude)backend/browser/src' \
+                          ':(exclude)backend/database/src' ':(exclude)backend/host/src' \
+                          ':(exclude)backend/mcp-client/src' ':(exclude)backend/proxy/src' \
+                          ':(exclude)backend/release/src' ':(exclude)backend/versions/src' \
+                          ':(exclude)backend/workspace/src' ':(exclude)deploy/compose*.yaml' \
+                          ':(exclude)deploy/monitoring' ':(exclude)deploy/nginx'; then
+                      echo "changed=false" >> "$GITHUB_OUTPUT"
+                      echo "Windows package inputs match the PR base." >> "$GITHUB_STEP_SUMMARY"
+                  else
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                  fi
+            - if: steps.inputs.outputs.changed != 'false'
+              uses: ./.github/actions/setup-node
+            - if: steps.inputs.outputs.changed != 'false'
+              uses: ./.github/actions/windows-downloads
+            - if: steps.inputs.outputs.changed != 'false'
+              run: ./scripts/setupInno.ps1 -Destination "${{ runner.temp }}/mira-inno"
+            - name: Compile the Windows package and qualify the extracted native worker
+              if: steps.inputs.outputs.changed != 'false'
+              run: node --import tsx scripts/buildComputerRelease.ts "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
             - name: Check versions on packaged Homelab executables
+              if: steps.inputs.outputs.changed != 'false'
               run: |
                   $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
                   $root = "$env:RUNNER_TEMP/computer-release"

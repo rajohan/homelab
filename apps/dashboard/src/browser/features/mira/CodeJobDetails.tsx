@@ -1,4 +1,4 @@
-import type { MiraDaytonaJob } from "@homelab/contracts/miraDaytona";
+import type { MiraCodeJob } from "@homelab/contracts/miraCodeJobs";
 import {
     ActionGroup,
     Badge,
@@ -10,58 +10,46 @@ import {
     SectionHeader,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import {
-    ClipboardCheck,
-    Cloud,
-    File,
-    Play,
-    ScrollText,
-    Server,
-    Square,
-} from "lucide-react";
-import { useState } from "react";
+import { File, Play, ScrollText, Server, Square } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import {
-    daytonaCleanupLabels,
-    daytonaPhaseLabels,
-    daytonaTones,
-} from "./daytonaPresentation";
-import { DaytonaRecovery } from "./DaytonaRecovery";
+    codeJobCleanupLabels,
+    codeJobPhaseLabels,
+    codeJobTones,
+} from "./codeJobPresentation";
 import { MessageAttachments } from "./MessageAttachments";
 
 /**
  * Review exact code execution or follow its durable status after reconnecting.
  * @returns Bounded status, logs, results and cancellation controls.
  */
-export function DaytonaDetails({
+export function CodeJobDetails({
     job: initial,
     onClose,
 }: {
-    readonly job: MiraDaytonaJob;
+    readonly job: MiraCodeJob;
     readonly onClose: () => void;
 }) {
-    const [recovering, setRecovering] = useState(false);
     const query = useQuery({
-        queryKey: ["operations", "mira", "daytona", initial.id],
-        queryFn: () => api.mira.daytona.read.query({ id: initial.id }),
+        queryKey: ["operations", "mira", "code_jobs", initial.id],
+        queryFn: () => api.mira.codeJobs.read.query({ id: initial.id }),
         initialData: initial,
         refetchInterval: 3000,
     });
     const job = initial.state === "draft" ? initial : query.data;
     const changed = initial.state === "draft" && query.data.version !== initial.version;
     const approve = useOperation(() =>
-        api.mira.daytona.approve.mutate({
+        api.mira.codeJobs.approve.mutate({
             id: job.id,
             version: job.version,
             contentHash: job.contentHash,
-            executionTarget: job.executionTarget,
             reviewedContent: job.content,
         })
     );
     const cancel = useOperation(() =>
-        api.mira.daytona.cancel.mutate({ id: job.id, version: job.version })
+        api.mira.codeJobs.cancel.mutate({ id: job.id, version: job.version })
     );
     const cancelJob = async () => {
         await cancel.mutateAsync(undefined);
@@ -73,12 +61,6 @@ export function DaytonaDetails({
         !job.cancelRequested &&
         ["not_needed", "pending"].includes(job.cleanup) &&
         ["draft", "queued", "running", "needs_attention"].includes(job.state);
-    const canRecover =
-        job.executionTarget === "daytona" &&
-        ((job.cleanup === "pending" &&
-            job.state === "needs_attention" &&
-            job.phase === "cleaning") ||
-            job.cleanup === "operator_confirmed");
     return (
         <Modal
             title={
@@ -94,9 +76,9 @@ export function DaytonaDetails({
                 <Card className="space-y-4">
                     <SectionHeader
                         title={job.content.title}
-                        icon={job.executionTarget === "main" ? Server : Cloud}
+                        icon={Server}
                         badge={
-                            <Badge tone={daytonaTones[job.state]}>
+                            <Badge tone={codeJobTones[job.state]}>
                                 {job.state.replaceAll("_", " ")}
                             </Badge>
                         }
@@ -104,19 +86,15 @@ export function DaytonaDetails({
                     <dl className="grid gap-3 text-sm sm:grid-cols-2">
                         <div>
                             <dt className="text-primary-400">Code execution</dt>
-                            <dd>
-                                {job.executionTarget === "main"
-                                    ? "Main · local"
-                                    : "Daytona · cloud"}
-                            </dd>
+                            <dd>Main · local</dd>
                         </div>
                         <div>
                             <dt className="text-primary-400">Progress</dt>
-                            <dd>{daytonaPhaseLabels[job.phase] ?? "Unknown"}</dd>
+                            <dd>{codeJobPhaseLabels[job.phase] ?? "Unknown"}</dd>
                         </div>
                         <div>
                             <dt className="text-primary-400">Sandbox cleanup</dt>
-                            <dd>{daytonaCleanupLabels[job.cleanup]}</dd>
+                            <dd>{codeJobCleanupLabels[job.cleanup]}</dd>
                         </div>
                         {job.exitCode !== null && (
                             <div>
@@ -129,11 +107,6 @@ export function DaytonaDetails({
                             <dd>{formatDateTime(job.createdAt)}</dd>
                         </div>
                     </dl>
-                    {job.content.cloudReason && (
-                        <p className="text-sm wrap-anywhere text-primary-300">
-                            {job.content.cloudReason}
-                        </p>
-                    )}
                     {job.cancelRequested && job.cleanup === "pending" && (
                         <p className="text-sm text-primary-300">
                             Cancellation requested. Waiting for sandbox cleanup.
@@ -148,18 +121,9 @@ export function DaytonaDetails({
                 </Card>
                 {job.state === "draft" && (
                     <p className="text-sm text-primary-300">
-                        {job.executionTarget === "main" ? (
-                            "Start this fixed Homelab profile on Main in an isolated container. It receives only the selected files and public source, with no host credentials or production directories. The job shares one code slot with Daytona; its checks stop after ten minutes and cleanup follows."
-                        ) : (
-                            <>
-                                Start this exact command in Daytona with the selected
-                                files. Cloud usage may be billed. Each sandbox has 4 CPUs,
-                                8 GiB memory, 10 GiB disk. Mira closes finished jobs; five
-                                idle minutes trigger automatic cleanup. Mira allows one
-                                active sandbox and four attempts per rolling 24 hours.
-                                Provider network access is enabled.
-                            </>
-                        )}
+                        Run the fixed Homelab checks on Main in an isolated container with
+                        the selected files and public source. Checks stop after ten
+                        minutes, then the container is removed.
                     </p>
                 )}
                 {(job.content.inputs.length > 0 || job.content.outputs.length > 0) && (
@@ -215,7 +179,7 @@ export function DaytonaDetails({
                 {(query.error || approve.error || cancel.error) && (
                     <ErrorNotice error={query.error ?? approve.error ?? cancel.error} />
                 )}
-                {(canRecover || job.state === "draft" || canCancel) && (
+                {(job.state === "draft" || canCancel) && (
                     <ActionGroup>
                         {canCancel && (
                             <Button
@@ -226,18 +190,6 @@ export function DaytonaDetails({
                                 onClick={() => void cancelJob().catch(() => {})}
                             >
                                 Cancel job
-                            </Button>
-                        )}
-                        {canRecover && (
-                            <Button
-                                icon={ClipboardCheck}
-                                variant="secondary"
-                                disabled={busy}
-                                onClick={() => setRecovering(true)}
-                            >
-                                {job.cleanup === "operator_confirmed"
-                                    ? "View cleanup record"
-                                    : "Resolve cleanup"}
                             </Button>
                         )}
                         {job.state === "draft" && (
@@ -252,16 +204,12 @@ export function DaytonaDetails({
                                         .catch(() => {})
                                 }
                             >
-                                Approve and run on{" "}
-                                {job.executionTarget === "main" ? "Main" : "Daytona"}
+                                Approve and run on Main
                             </Button>
                         )}
                     </ActionGroup>
                 )}
             </div>
-            {recovering && (
-                <DaytonaRecovery id={job.id} onClose={() => setRecovering(false)} />
-            )}
         </Modal>
     );
 }

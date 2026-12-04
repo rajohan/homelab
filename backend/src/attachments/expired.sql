@@ -5,7 +5,7 @@ AND NOT EXISTS (
     AND (r.state IN ('queued','running') OR r.finished_at IS NULL OR r.finished_at > (now() - interval '7 days'))
 )
 AND NOT EXISTS (
-    SELECT 1 FROM mira_daytona_jobs j WHERE j.owner=a.owner
+    SELECT 1 FROM mira_code_jobs j WHERE j.owner=a.owner
     AND (j.id=a.work_job_id OR j.content->'inputs' @> jsonb_build_array(jsonb_build_object('id',a.id::text)))
     AND (j.state IN ('draft','queued','running') OR j.cleanup='pending' OR j.updated_at > (now() - interval '7 days'))
 )

@@ -165,6 +165,14 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
             )
             .await
         }
+        action if action.starts_with("updates.restart.") => {
+            super::maintenance::worker::inspect_source(
+                pool,
+                claim,
+                &action["updates.restart.".len()..],
+            )
+            .await
+        }
         "applications.discover" => {
             super::applications::worker::discover(pool, claim).await
         }
@@ -173,7 +181,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         }
         "homelab.dependencies" => {
             super::empty(&claim.payload)?;
-            claim.progress(pool,"Check skill, Windows tool and Bun channel updates from the root manifest.").await?;
+            claim.progress(pool,"Check skill, Windows tool and runtime updates from the root manifest.").await?;
             collectors::store(
                 pool,
                 claim,

@@ -77,7 +77,7 @@ interface ReleaseRuntime {
     revision: string;
     platform: "linux/amd64";
     images: {
-        app: "daytona-check" | "mira-browser" | "mira-browser-proxy";
+        app: "code-check" | "daytona-check" | "mira-browser" | "mira-browser-proxy";
         reference: string;
     }[];
 }

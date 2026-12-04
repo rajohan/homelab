@@ -1213,9 +1213,15 @@
             "/usr/bin/docker",
             "exec",
             "homelab-dashboard-mira-1",
-            "bun",
-            "-e",
-            "const r = await fetch('http://127.0.0.1:3440/health/ready'); process.exit(r.ok ? 0 : 1)"
+            "/usr/bin/curl",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "5",
+            "--output",
+            "/dev/null",
+            "http://127.0.0.1:3440/health/ready"
         ],
         "workerIndependent": true
     },
@@ -1230,9 +1236,15 @@
             "/usr/bin/docker",
             "exec",
             "homelab-dashboard-mira-browser-host-1",
-            "bun",
-            "-e",
-            "const r = await fetch('http://127.0.0.1:3441/health/ready'); process.exit(r.ok ? 0 : 1)"
+            "/usr/bin/curl",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--max-time",
+            "5",
+            "--output",
+            "/dev/null",
+            "http://127.0.0.1:3441/health/ready"
         ],
         "workerIndependent": true
     },

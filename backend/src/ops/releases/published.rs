@@ -214,6 +214,19 @@ impl<A: Api> Candidate<'_, A> {
             json!({"platform":m.platform,"version":m.version,"revision":m.revision,"images":m.images}),
         )
     }
+    async fn code(&self) -> Result<Value, Error> {
+        if self
+            .publication
+            .assets
+            .iter()
+            .any(|a| a.name == "code-check-image.json")
+        {
+            self.runtime("code-check", &["code-check"]).await
+        } else {
+            self.runtime("daytona", &[homelab_versions::LEGACY_CODE_CHECK_ROLE])
+                .await
+        }
+    }
     async fn computer(&self) -> Result<Value, Error> {
         let version = self.version;
         let stem = format!("mira-computer-{version}-windows-x64");
@@ -359,7 +372,7 @@ async fn read(api: &impl Api, repo: &str) -> Result<Value, Error> {
             result["verified"] = json!(true);
             let (browser, code, computer) = tokio::join!(
                 candidate.runtime("browser", &["mira-browser", "mira-browser-proxy"]),
-                candidate.runtime("daytona", &["daytona-check"]),
+                candidate.code(),
                 candidate.computer()
             );
             result["browser"] = browser.unwrap_or(Value::Null);

@@ -31,8 +31,7 @@ The earlier missing local CLI login was not evidence of a known token-expiration
 
 Provision a dedicated auth database and owner, not PostgreSQL superuser access or an app's
 existing database. Production requires `sslmode=verify-full`, trusted CA roots and matching
-server name. Native Bun SQL uses up to eight connections. Prepared statements remain enabled:
-`prepare:false` with this Drizzle RC failed JSONB array writes in a real test.
+server name. The Rust identity service uses a SQLx pool of up to seven connections.
 
 Prefer direct PostgreSQL for this small identity pool. If using PgBouncer, separately test
 prepared-statement support/session pooling, ownership, migrations and reconnection. Do not
@@ -141,7 +140,7 @@ tokens. The existing external Healthchecks/Sentinel arrangement remains unchange
 
 ## Production gates (not executed by this PR)
 
-1. Review this PR, then qualify Bun/library compatibility and the built images.
+1. Review this PR, then qualify runtime and library compatibility and the built images.
 2. Finish scoped Doppler references, verified sender, private database/TLS, migration and PBS
    restore test. Build from the reviewed commit; no floating production tag.
 3. Use private staging origins and synthetic accounts. Verify password, email, TOTP,
@@ -251,8 +250,7 @@ requires operational attention, not a claim that the remote application logged o
 
 Only registered exact logout endpoints may receive outbound OIDC POSTs. Redirects are not
 followed. Dynamic registration and remote client metadata/JWKS are not enabled. Private LAN
-destinations are intentionally allowed only through this operator-managed endpoint inventory;
-the Node-specific undici SSRF dispatcher is not relied upon under Bun.
+destinations are allowed only through this operator-managed endpoint inventory.
 
 The dashboard BFF has no independently authorized server-side session: it checks central
 state on every protected request. It does not need a redundant logout receiver or local

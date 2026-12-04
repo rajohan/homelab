@@ -93,7 +93,7 @@ async fn require_external_editable(
             "SELECT t.assignee='operator' AND NOT t.auto_start AND t.conversation_id IS NULL
             AND t.preparation_key IS NULL AND t.preparation_updates IS NULL
             AND NOT EXISTS (SELECT 1 FROM mira_runs r WHERE r.task_id=t.id AND r.owner=t.owner)
-            AND NOT EXISTS (SELECT 1 FROM mira_daytona_jobs j WHERE j.task_id=t.id AND j.owner=t.owner)
+            AND NOT EXISTS (SELECT 1 FROM mira_code_jobs j WHERE j.task_id=t.id AND j.owner=t.owner)
             FROM mira_tasks t WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL FOR UPDATE"
         ).bind(id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(|| Error::missing("Task not found."))?;
         if !allowed {
@@ -375,7 +375,7 @@ pub(super) async fn delete(
     }
     require_external_editable(&mut tx, owner, id).await?;
     let (cloud,running):(bool,bool)=sqlx::query_as("SELECT
-        EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE task_id=$1 AND owner=$2 AND (state='queued' OR cleanup='pending')),
+        EXISTS(SELECT 1 FROM mira_code_jobs WHERE task_id=$1 AND owner=$2 AND (state='queued' OR cleanup='pending')),
         EXISTS(SELECT 1 FROM mira_runs WHERE task_id=$1 AND owner=$2 AND state IN ('queued','running'))")
         .bind(id).bind(owner).fetch_one(&mut *tx).await?;
     if cloud {
@@ -409,7 +409,7 @@ pub(super) async fn delete(
     .bind(id.to_string())
     .execute(&mut *tx)
     .await?;
-    sqlx::query(r#"UPDATE mira_daytona_jobs SET
+    sqlx::query(r#"UPDATE mira_code_jobs SET
         content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,
         content_hash='', stdout='', stderr='', output='', files='[]'::jsonb, message=NULL,
         state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END, version=version+1
@@ -422,7 +422,7 @@ pub(super) async fn delete(
     sqlx::query(
         "UPDATE mira_tool_receipts t SET command_record=NULL FROM mira_runs r
         WHERE t.run_id=r.id AND r.owner=$1 AND t.command_record IS NOT NULL
-        AND (r.task_id=$2 OR EXISTS(SELECT 1 FROM mira_daytona_jobs j
+        AND (r.task_id=$2 OR EXISTS(SELECT 1 FROM mira_code_jobs j
             WHERE j.owner=r.owner AND j.task_id=$2 AND j.source_receipt_id=t.id
             AND j.conversation_id=r.conversation_id))",
     )

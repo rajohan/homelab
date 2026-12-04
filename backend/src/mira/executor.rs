@@ -68,18 +68,16 @@ impl Integrations {
             }
             Ok::<(), Error>(())
         };
-        let (delivery, intake, publications, cloud, sites, social) = tokio::join!(
+        let (delivery, intake, publications, sites, social) = tokio::join!(
             delivery,
             intake,
             publications,
-            super::integrations::reconcile_daytona(pool),
             super::integration_records::publication::cycle(pool, self.herenow),
             super::integration_records::social::cycle(pool, self.moltbook)
         );
         delivery
             .and(intake)
             .and(publications)
-            .and(cloud)
             .and(sites)
             .and(social)
     }
@@ -144,18 +142,22 @@ async fn heartbeat(
     // A separate check below records a drained window only after owned work has actually stopped.
     sqlx::query("INSERT INTO mira_runtime_status(id,worker_id,version,model,ready,message,heartbeat_at,models,skill_catalog_hash,skill_catalog_worker_id,quotas,chatgpt,integrations) VALUES(1,$1,$2,$3,$4,$5,now(),$6,$7,$1,$8,$9,$10)
       ON CONFLICT(id) DO UPDATE SET worker_id=EXCLUDED.worker_id,version=EXCLUDED.version,model=EXCLUDED.model,ready=EXCLUDED.ready,message=EXCLUDED.message,heartbeat_at=now(),models=EXCLUDED.models,integrations=EXCLUDED.integrations,skill_catalog_hash=EXCLUDED.skill_catalog_hash,skill_catalog_worker_id=EXCLUDED.worker_id,quotas=EXCLUDED.quotas,chatgpt=EXCLUDED.chatgpt,deployment_drained_for=NULL")
-        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(models).bind(skills::catalog_hash()?).bind(quotas).bind(provider).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.moltbook.into_iter().flat_map(super::integrations::moltbook::Provider::heartbeat)).chain(integrations.herenow.map(super::integrations::herenow::Provider::heartbeat)).chain(super::integrations::daytona_heartbeat()).collect::<Vec<_>>())).execute(&mut *tx).await?;
-    if let Some(drain) = drain
+        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(models).bind(skills::catalog_hash()?).bind(quotas).bind(provider).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.moltbook.into_iter().flat_map(super::integrations::moltbook::Provider::heartbeat)).chain(integrations.herenow.map(super::integrations::herenow::Provider::heartbeat)).collect::<Vec<_>>())).execute(&mut *tx).await?;
+    let drained = if let Some(drain) = drain
         && let Ok(_drained) = integrations.active.try_write()
     {
         sqlx::query("UPDATE mira_runtime_status SET deployment_drained_for=$2 WHERE id=1 AND worker_id=$1 AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE state='running') AND NOT EXISTS(SELECT 1 FROM mira_chatgpt_login WHERE state IN ('starting','waiting') AND expires_at>now())")
-            .bind(worker).bind(drain).execute(&mut *tx).await?;
-    }
+            .bind(worker).bind(drain).execute(&mut *tx).await?.rows_affected() == 1
+    } else {
+        false
+    };
     let waiting =
         (observed.state != "connected").then(|| connection::message(observed.state));
     sqlx::query("UPDATE mira_runs SET message=$1 WHERE state='queued' AND NOT cancel_requested AND message IS DISTINCT FROM $1 AND (message IS NULL OR message LIKE 'ChatGPT %')").bind(waiting).execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(ready)
+    // The host verifies the new service while deployment still holds the work queue.
+    // Only acknowledge health after the executor has persisted its own drain receipt.
+    Ok(ready || drained)
 }
 
 async fn expire_logins(pool: &PgPool, worker: Uuid) -> Result<(), Error> {

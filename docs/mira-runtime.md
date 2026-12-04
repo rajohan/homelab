@@ -9,7 +9,7 @@ independent. This document describes the runtime and its qualification procedure
 
 Chat and operator-initiated tasks use Codex's native web search. When repository work needs a terminal or file edits, Mira opens the conversation's isolated checkout with `mira_code_workspace_open`. The same provider thread continues with its native tools bound exclusively to the workspace on Main. A delegated coding agent uses the same isolated checkout and Codex terminal as its parent. File assignments coordinate edits within that checkout. The parent checks the combined result and keeps the credentials and publication tools. Ordinary messages and read-only reports leave the workspace asleep. The host prepares the repository and its dependencies before disconnecting the guest from the network. Official-source readers can supply additional upstream release material.
 
-The Main host verifies the run lease and owner. The app-server receives a per-run loopback connection. Dashboard credentials, the Docker socket and the run lease stay outside the workspace. On completion the host saves the conversation's changes and removes its container. Publication uses `mira_code_workspace_snapshot` and the existing check and GitHub integration. Daytona requires an operator request or approval for that individual job.
+The Main host verifies the run lease and owner. The app-server receives a per-run loopback connection. Dashboard credentials, the Docker socket and the run lease stay outside the workspace. On completion the host saves the conversation's changes and removes its container. Publication uses `mira_code_workspace_snapshot` and the existing check and GitHub integration.
 
 ## ChatGPT model selection
 
@@ -41,9 +41,9 @@ credentials or rely on undocumented endpoints.
 
 ## Run the pilot
 
-Use Bun from `.bun-version` and `bun install --frozen-lockfile`. Mira pins the official
+Use Node from `.node-version` and install the root lockfile with `npm ci`. Mira pins the official
 `@openai/codex` package, including its native platform package, in the root manifest.
-Run `bun run build mira` and use `apps/mira/dist/runtime/codex` directly; the build
+Run `npm run build -- mira` and use `apps/mira/dist/runtime/codex` directly; the build
 extracts system-skill fingerprints and installs the complete release-owned upstream
 skill trees beside the executable. Work runs register only enabled packages with
 native Codex discovery; see [Mira skills](mira-skills.md). System wrappers may change the user
@@ -171,7 +171,7 @@ filesystem/network restrictions and scoped service adapters.
 
 Initialization must return the canonical dedicated `codexHome` before account inspection. Effective configuration must retain every disabled capability, web search disabled by default, file-only credentials, the OpenAI provider and no custom provider definitions or MCP servers. Direct manual Chat enables live provider web search at thread start and resume. Tasks and automations keep their existing tool sets. Thread start and resume must also report `modelProvider: openai`.
 
-The root `package.json` and `bun.lock` select the Codex version. The Mira build starts that exact native executable in a temporary unauthenticated profile, extracts its bundled system skills and writes their SHA-256 fingerprints beside the packaged executable. No second version or hand-maintained hash list is committed. The native runtime refreshes its own generated cache during initialization; Mira checks its contents and effective catalog before creating a thread. Extra, missing, altered or linked entries still fail closed. Dependency PRs update the package and lockfile; the build regenerates the skill metadata automatically.
+The root `package.json` and `package-lock.json` select the Codex version. The Mira build starts that exact native executable in a temporary unauthenticated profile, extracts its bundled system skills and writes their SHA-256 fingerprints beside the packaged executable. No second version or hand-maintained hash list is committed. The native runtime refreshes its own generated cache during initialization; Mira checks its contents and effective catalog before creating a thread. Extra, missing, altered or linked entries still fail closed. Dependency PRs update the package and lockfile; the build regenerates the skill metadata automatically.
 
 The follow-up qualification passed with the stricter checks on 2026-10-24: streamed response, registered tool call, resume after process replacement, interruption and recovery using the isolated Mira login.
 

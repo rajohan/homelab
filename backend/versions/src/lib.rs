@@ -188,11 +188,14 @@ pub fn change(item: &Value) -> &'static str {
     }
 }
 
-/// The registry package that supplies a role in a qualified 1.0 release manifest.
+/// The code image role accepted by version 1.0.1 hosts and stored deployment plans.
+pub const LEGACY_CODE_CHECK_ROLE: &str = "daytona-check";
+
+/// The registry package that supplies the current or legacy release role.
 pub fn release_package(role: &str) -> &str {
     match role {
         "mira" | "mira-browser" => "dashboard",
-        "daytona-check" => "code-check",
+        LEGACY_CODE_CHECK_ROLE => "code-check",
         other => other,
     }
 }

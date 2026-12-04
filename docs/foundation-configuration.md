@@ -7,10 +7,10 @@ keyframes and typography. Both apps load it through Tailwind 4's `@config` direc
 source discovery includes shared UI and identity UI, excluding test files. The shared `cn`
 helper combines clsx and tailwind-merge. There is no second CSS reset framework.
 
-Bun reads the lint and formatting policy from `bunfig.toml`. Browser, server and
-Happy DOM test types are checked separately. Boundary rules prevent server internals leaking
-into browser/shared packages. Only the disposable integration-style development harness may
-compose both app entrypoints; production apps remain independent.
+Oxfmt reads `.oxfmtrc.json`. Oxlint reads the type-aware rules, JSDoc requirements
+and import restrictions in `.oxlintrc.json`. TypeScript checks browser and Node
+sources with separate global types. Rspack resolves shared packages from the root
+TypeScript aliases and compiles each application's Tailwind entry point.
 
 ## PostgreSQL
 

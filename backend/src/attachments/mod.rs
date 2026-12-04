@@ -335,7 +335,7 @@ pub(crate) async fn delete(
     let conflict:Option<String>=sqlx::query_scalar("SELECT CASE
         WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE id=$1 AND owner=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before deleting its edit file.'
         WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$2 AND state IN ('queued','publishing') AND content->'edits'->>'id'=$1::text) THEN 'Cancel or finish code publication before deleting its tested input.'
-        WHEN EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE owner=$2 AND (state='queued' OR cleanup='pending') AND content->'inputs' @> $3) THEN 'Cancel or finish the cloud job before deleting its input file.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$2 AND (state='queued' OR cleanup='pending') AND content->'inputs' @> $3) THEN 'Cancel or finish the cloud job before deleting its input file.'
         WHEN EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id WHERE r.owner=$2 AND r.state IN ('queued','running') AND m.attachment_ids @> $4) THEN 'Stop or finish the queued or running conversation before deleting this file.' END")
         .bind(id).bind(owner).bind(json!([{"id":id}])).bind(json!([id])).fetch_one(&mut *tx).await?;
     if let Some(reason) = conflict {

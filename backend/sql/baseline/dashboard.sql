@@ -295,7 +295,7 @@ CREATE TABLE public.mira_automations (
     next_run_at timestamp with time zone,
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null, "executionTarget": "main"}'::jsonb NOT NULL,
+    settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
     CONSTRAINT mira_automations_budget CHECK (((budget_seconds >= 30) AND (budget_seconds <= 3600))),
     CONSTRAINT mira_automations_delivery CHECK ((delivery = ANY (ARRAY['reports'::text, 'changes'::text, 'silent'::text])))
 );
@@ -444,7 +444,6 @@ CREATE TABLE public.mira_chat_inputs (
     lease_token uuid,
     next_attempt_at timestamp with time zone DEFAULT now() NOT NULL,
     source_computer text,
-    daytona_requested boolean DEFAULT false NOT NULL,
     CONSTRAINT mira_chat_inputs_state CHECK ((state = ANY (ARRAY['pending'::text, 'sending'::text, 'delivered'::text, 'continued'::text, 'stopped'::text])))
 );
 
@@ -466,7 +465,7 @@ CREATE TABLE public.mira_code_publications (
     id uuid NOT NULL,
     owner text NOT NULL,
     conversation_id uuid,
-    check_id uuid NOT NULL,
+    check_id uuid,
     binding_hash text NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     state text DEFAULT 'draft'::text NOT NULL,
@@ -493,6 +492,7 @@ CREATE TABLE public.mira_code_publications (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     approval_run_id uuid,
+    CONSTRAINT mira_code_check_reference CHECK (((check_id IS NOT NULL) OR (state = ANY (ARRAY['published'::text, 'cancelled'::text])))),
     CONSTRAINT mira_code_approval CHECK (((state <> ALL (ARRAY['queued'::text, 'publishing'::text, 'published'::text, 'needs_attention'::text])) OR ((approved_version IS NOT NULL) AND (approved_by IS NOT NULL) AND (approved_at IS NOT NULL) AND (control_version IS NOT NULL)))),
     CONSTRAINT mira_code_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'publishing'::text, 'published'::text, 'needs_attention'::text, 'cancelled'::text]))),
     CONSTRAINT mira_code_version CHECK ((version >= 1))
@@ -590,14 +590,14 @@ CREATE TABLE public.mira_conversations (
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null, "executionTarget": "main"}'::jsonb NOT NULL,
+    settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
     provider_context_ready boolean DEFAULT false NOT NULL,
     provider_purge_retry_at timestamp with time zone,
     provider_policy_hash text,
     provider_retired_threads jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
-CREATE TABLE public.mira_daytona_jobs (
+CREATE TABLE public.mira_code_jobs (
     id uuid NOT NULL,
     owner text NOT NULL,
     conversation_id uuid,
@@ -619,10 +619,6 @@ CREATE TABLE public.mira_daytona_jobs (
     lease_token uuid,
     lease_expires_at timestamp with time zone,
     retry_at timestamp with time zone,
-    sandbox_id text,
-    command_id text,
-    upload_index integer DEFAULT 0 NOT NULL,
-    delete_attempted boolean DEFAULT false NOT NULL,
     exit_code integer,
     stdout text DEFAULT ''::text NOT NULL,
     stderr text DEFAULT ''::text NOT NULL,
@@ -631,21 +627,16 @@ CREATE TABLE public.mira_daytona_jobs (
     message text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    cleanup_resolution jsonb,
-    execution_target text DEFAULT 'daytona'::text NOT NULL,
     local_container_id text,
     local_creation_settled boolean DEFAULT false NOT NULL,
     approval_run_id uuid,
     source_receipt_id uuid,
-    CONSTRAINT mira_code_local_receipt CHECK ((((local_container_id IS NULL) OR (local_container_id ~ '^[a-f0-9]{64}$'::text)) AND ((execution_target = 'main'::text) OR ((local_container_id IS NULL) AND (NOT local_creation_settled))))),
-    CONSTRAINT mira_code_target CHECK ((execution_target = ANY (ARRAY['daytona'::text, 'main'::text]))),
-    CONSTRAINT mira_daytona_cleanup CHECK ((cleanup = ANY (ARRAY['not_needed'::text, 'pending'::text, 'confirmed'::text, 'operator_confirmed'::text]))),
-    CONSTRAINT mira_daytona_logs CHECK ((((octet_length(stdout) + octet_length(stderr)) + octet_length(output)) <= 131072)),
-    CONSTRAINT mira_daytona_outcome CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text])))),
-    CONSTRAINT mira_daytona_resolution CHECK ((((cleanup = 'operator_confirmed'::text) = (cleanup_resolution IS NOT NULL)) AND ((cleanup <> 'operator_confirmed'::text) OR ((phase = 'closed'::text) AND (state = ANY (ARRAY['cancelled'::text, 'needs_attention'::text])))))),
-    CONSTRAINT mira_daytona_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text]))),
-    CONSTRAINT mira_daytona_upload CHECK (((upload_index >= 0) AND (upload_index <= 4))),
-    CONSTRAINT mira_daytona_version CHECK ((version > 0))
+    CONSTRAINT mira_code_local_receipt CHECK (((local_container_id IS NULL) OR (local_container_id ~ '^[a-f0-9]{64}$'::text))),
+    CONSTRAINT mira_code_jobs_cleanup CHECK ((cleanup = ANY (ARRAY['not_needed'::text, 'pending'::text, 'confirmed'::text]))),
+    CONSTRAINT mira_code_jobs_logs CHECK ((((octet_length(stdout) + octet_length(stderr)) + octet_length(output)) <= 131072)),
+    CONSTRAINT mira_code_jobs_outcome CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text])))),
+    CONSTRAINT mira_code_jobs_state CHECK ((state = ANY (ARRAY['draft'::text, 'queued'::text, 'running'::text, 'completed'::text, 'failed'::text, 'cancelled'::text, 'needs_attention'::text]))),
+    CONSTRAINT mira_code_jobs_version CHECK ((version > 0))
 );
 
 CREATE TABLE public.mira_event_deliveries (
@@ -691,12 +682,12 @@ CREATE TABLE public.mira_improvements (
     automation_control integer NOT NULL,
     autonomy_control integer NOT NULL,
     policy_version integer NOT NULL,
-    daytona_control integer NOT NULL,
+    code_control integer NOT NULL,
     github_control integer NOT NULL,
     state text DEFAULT 'queued'::text NOT NULL,
     content jsonb NOT NULL,
     content_hash text NOT NULL,
-    cloud_hash text,
+    check_hash text,
     publication_hash text,
     lease_token uuid,
     lease_expires_at timestamp with time zone,
@@ -883,7 +874,7 @@ CREATE TABLE public.mira_runs (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     started_at timestamp with time zone,
     finished_at timestamp with time zone,
-    settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null, "executionTarget": "main"}'::jsonb NOT NULL,
+    settings jsonb DEFAULT '{"model": null, "effort": null, "serviceTier": null}'::jsonb NOT NULL,
     activity jsonb,
     effective_settings jsonb,
     reviewed_run_id uuid,
@@ -894,7 +885,6 @@ CREATE TABLE public.mira_runs (
     task_auto_started boolean DEFAULT false NOT NULL,
     followup_resolution jsonb,
     source_computer text,
-    daytona_requested boolean DEFAULT false NOT NULL,
     workspace_request jsonb,
     CONSTRAINT mira_runs_state CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'completed'::text, 'interrupted'::text, 'failed'::text, 'needs_attention'::text])))
 );
@@ -1283,8 +1273,8 @@ ALTER TABLE ONLY public.mira_control_windows
 ALTER TABLE ONLY public.mira_conversations
     ADD CONSTRAINT mira_conversations_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY public.mira_daytona_jobs
-    ADD CONSTRAINT mira_daytona_jobs_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.mira_event_deliveries
     ADD CONSTRAINT mira_event_deliveries_pkey PRIMARY KEY (event_id, automation_id);
@@ -1526,13 +1516,11 @@ CREATE INDEX mira_conversations_activity ON public.mira_conversations USING btre
 
 CREATE INDEX mira_conversations_owner ON public.mira_conversations USING btree (owner, id);
 
-CREATE INDEX mira_daytona_admission ON public.mira_daytona_jobs USING btree (started_at);
+CREATE INDEX mira_code_jobs_dispatch ON public.mira_code_jobs USING btree (cleanup, state, retry_at);
 
-CREATE INDEX mira_daytona_dispatch ON public.mira_daytona_jobs USING btree (cleanup, state, retry_at);
+CREATE INDEX mira_code_jobs_owner ON public.mira_code_jobs USING btree (owner, created_at, id);
 
-CREATE INDEX mira_daytona_owner ON public.mira_daytona_jobs USING btree (owner, created_at, id);
-
-CREATE UNIQUE INDEX mira_daytona_single_active ON public.mira_daytona_jobs USING btree ((true)) WHERE (cleanup = 'pending'::text);
+CREATE UNIQUE INDEX mira_code_jobs_single_active ON public.mira_code_jobs USING btree ((true)) WHERE (cleanup = 'pending'::text);
 
 CREATE INDEX mira_events_pending ON public.mira_event_deliveries USING btree (state, next_attempt_at);
 
@@ -1705,7 +1693,7 @@ ALTER TABLE ONLY public.mira_code_publications
     ADD CONSTRAINT mira_code_publications_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
 
 ALTER TABLE ONLY public.mira_code_publications
-    ADD CONSTRAINT mira_code_publications_check_id_mira_daytona_jobs_id_fkey FOREIGN KEY (check_id) REFERENCES public.mira_daytona_jobs(id);
+    ADD CONSTRAINT mira_code_publications_check_id_mira_code_jobs_id_fkey FOREIGN KEY (check_id) REFERENCES public.mira_code_jobs(id);
 
 ALTER TABLE ONLY public.mira_code_publications
     ADD CONSTRAINT "mira_code_publications_rYj2ZKQMF2dK_fkey" FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
@@ -1725,17 +1713,17 @@ ALTER TABLE ONLY public.mira_computer_commands
 ALTER TABLE ONLY public.mira_computer_commands
     ADD CONSTRAINT mira_computer_commands_run_id_mira_runs_id_fkey FOREIGN KEY (run_id) REFERENCES public.mira_runs(id);
 
-ALTER TABLE ONLY public.mira_daytona_jobs
-    ADD CONSTRAINT mira_daytona_jobs_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_approval_run_id_mira_runs_id_fkey FOREIGN KEY (approval_run_id) REFERENCES public.mira_runs(id);
 
-ALTER TABLE ONLY public.mira_daytona_jobs
-    ADD CONSTRAINT mira_daytona_jobs_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_conversation_id_mira_conversations_id_fkey FOREIGN KEY (conversation_id) REFERENCES public.mira_conversations(id);
 
-ALTER TABLE ONLY public.mira_daytona_jobs
-    ADD CONSTRAINT mira_daytona_jobs_source_receipt_id_mira_tool_receipts_id_fkey FOREIGN KEY (source_receipt_id) REFERENCES public.mira_tool_receipts(id) ON DELETE SET NULL;
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_source_receipt_id_mira_tool_receipts_id_fkey FOREIGN KEY (source_receipt_id) REFERENCES public.mira_tool_receipts(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY public.mira_daytona_jobs
-    ADD CONSTRAINT mira_daytona_jobs_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
+ALTER TABLE ONLY public.mira_code_jobs
+    ADD CONSTRAINT mira_code_jobs_task_id_mira_tasks_id_fkey FOREIGN KEY (task_id) REFERENCES public.mira_tasks(id);
 
 ALTER TABLE ONLY public.mira_event_deliveries
     ADD CONSTRAINT mira_event_deliveries_automation_id_mira_automations_id_fkey FOREIGN KEY (automation_id) REFERENCES public.mira_automations(id);

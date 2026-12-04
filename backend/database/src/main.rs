@@ -8,11 +8,27 @@ const SIGNATURES: &str = include_str!("../../sql/baseline/signatures.json");
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Signature {
+    revision: i32,
+    #[serde(default)]
+    previous: Vec<String>,
     legacy: String,
     legacy_restored: String,
     journal: String,
     adopted: String,
     fresh: String,
+}
+
+impl Signature {
+    fn current(&self, hash: &str) -> bool {
+        self.adopted == hash || self.fresh == hash
+    }
+}
+
+async fn upgrade_dashboard(db: &mut PgConnection) -> Result<()> {
+    sqlx::raw_sql(include_str!("../../sql/dashboard-v2.sql"))
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 async fn fingerprint(db: &mut PgConnection) -> Result<String> {
@@ -45,12 +61,32 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
     let before = fingerprint(&mut tx).await?;
     let versioned = has_revision(&mut tx).await?;
     if versioned {
-        let matches:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM homelab_meta.schema_revision WHERE singleton AND component=$1 AND version=1)")
-            .bind(kind).fetch_one(&mut *tx).await?;
-        if !matches || (before != sig.adopted && before != sig.fresh) {
-            return Err("Unexpected 1.0 database schema or component.".into());
+        let revision: Option<i32> = sqlx::query_scalar("SELECT version FROM homelab_meta.schema_revision WHERE singleton AND component=$1")
+            .bind(kind).fetch_optional(&mut *tx).await?;
+        if revision == Some(sig.revision) && sig.current(&before) {
+            println!("{kind}: verified schema revision {}", sig.revision);
+            return Ok(());
         }
-        println!("{kind}: verified 1.0 schema");
+        if kind != "dashboard" || revision != Some(1) || !sig.previous.contains(&before) {
+            return Err("Unexpected database revision, schema or component.".into());
+        }
+        if action == "inspect" {
+            println!("{kind}: verified revision 1; revision 2 is available");
+            return Ok(());
+        }
+        if action != "adopt" {
+            return Err(
+                "Use adopt during the release write pause to upgrade revision 1.".into(),
+            );
+        }
+        upgrade_dashboard(&mut tx).await?;
+        if !sig.current(&fingerprint(&mut tx).await?) {
+            return Err("Upgraded dashboard schema failed verification.".into());
+        }
+        sqlx::query("UPDATE homelab_meta.schema_revision SET version=$1,applied_at=now() WHERE singleton AND component=$2 AND version=1")
+            .bind(sig.revision).bind(kind).execute(&mut *tx).await?;
+        tx.commit().await?;
+        println!("{kind}: upgraded to revision {}", sig.revision);
         return Ok(());
     }
     let legacy = before == sig.legacy || before == sig.legacy_restored;
@@ -70,6 +106,10 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
             if kind=="dashboard"{
                 sqlx::raw_sql(include_str!("../../sql/events.sql")).execute(&mut *tx).await?;
                 sqlx::raw_sql(include_str!("../../sql/access.sql")).execute(&mut *tx).await?;
+                if !sig.previous.contains(&fingerprint(&mut tx).await?) {
+                    return Err("Legacy dashboard did not match its expected intermediate revision.".into());
+                }
+                upgrade_dashboard(&mut tx).await?;
             }
         }
         "adopt"=>return Err("Existing database differs from the verified legacy schema. No conversion was applied.".into()),
@@ -85,7 +125,7 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         _=>return Err("Choose inspect, init or adopt.".into()),
     }
     let after = fingerprint(&mut tx).await?;
-    if after != sig.fresh && after != sig.adopted {
+    if !sig.current(&after) {
         return Err(
             "Converted schema failed verification. The transaction was rolled back."
                 .into(),
@@ -100,9 +140,12 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
     sqlx::raw_sql("CREATE SCHEMA homelab_meta;
         CREATE TABLE homelab_meta.schema_revision(singleton boolean PRIMARY KEY CHECK(singleton),
         component text NOT NULL,version integer NOT NULL,applied_at timestamptz NOT NULL DEFAULT now());").execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO homelab_meta.schema_revision(singleton,component,version) VALUES (true,$1,1)").bind(kind).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO homelab_meta.schema_revision(singleton,component,version) VALUES (true,$1,$2)").bind(kind).bind(sig.revision).execute(&mut *tx).await?;
     tx.commit().await?;
-    println!("{kind}: verified and recorded 1.0 schema");
+    println!(
+        "{kind}: verified and recorded schema revision {}",
+        sig.revision
+    );
     Ok(())
 }
 

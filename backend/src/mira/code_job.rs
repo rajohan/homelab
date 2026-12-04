@@ -27,25 +27,11 @@ pub(super) struct Content {
     pub command: String,
     pub inputs: Vec<Input>,
     pub outputs: Vec<String>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        default,
-        deserialize_with = "present_reason"
-    )]
-    pub cloud_reason: Option<String>,
-}
-fn present_reason<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<String>, D::Error> {
-    String::deserialize(d).map(Some)
 }
 
 impl Content {
     pub(super) fn normalize(&mut self) -> Result<(), Error> {
         self.title = bounded(&self.title, 1, 160)?.to_owned();
-        if let Some(reason) = &mut self.cloud_reason {
-            *reason = bounded(reason, 1, 1000)?.to_owned()
-        }
         if self.command.trim().is_empty()
             || self.command.contains('\0')
             || self.command.len() > 16384
@@ -103,12 +89,13 @@ impl Content {
 }
 
 /// Recheck the human approval or its originating chat before an executor uses it.
+#[cfg(unix)]
 pub(super) async fn origin_allowed(
     db: &mut sqlx::PgConnection,
     owner: &str,
     id: Uuid,
 ) -> Result<bool, Error> {
-    let valid=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_daytona_jobs j WHERE j.id=$1 AND j.owner=$2 AND NOT j.cancel_requested AND
+    let valid=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_code_jobs j WHERE j.id=$1 AND j.owner=$2 AND NOT j.cancel_requested AND
       (j.approval_run_id IS NULL OR EXISTS(SELECT FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
       WHERE r.id=j.approval_run_id AND r.owner=j.owner AND r.conversation_id=j.conversation_id AND r.manual AND r.automation_id IS NULL AND NOT r.cancel_requested
       AND (r.approval_revoked_at IS NULL OR j.approved_at>r.approval_revoked_at) AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()))
@@ -117,6 +104,7 @@ pub(super) async fn origin_allowed(
     Ok(valid)
 }
 /// Hold the same capacity lock as deploy and maintenance until the admission commits.
+#[cfg(unix)]
 pub(super) async fn capacity(db: &mut sqlx::PgConnection) -> Result<bool, Error> {
     if !sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(1869440354,1)")
         .fetch_one(&mut *db)
@@ -124,15 +112,16 @@ pub(super) async fn capacity(db: &mut sqlx::PgConnection) -> Result<bool, Error>
     {
         return Ok(false);
     }
-    Ok(!sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM release_deployments WHERE finished_at IS NULL UNION ALL SELECT FROM operation_snapshots WHERE key='maintenance.proxmox.active' UNION ALL SELECT FROM mira_daytona_jobs WHERE cleanup='pending')").fetch_one(db).await?)
+    Ok(!sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM release_deployments WHERE finished_at IS NULL UNION ALL SELECT FROM operation_snapshots WHERE key='maintenance.proxmox.active' UNION ALL SELECT FROM mira_code_jobs WHERE cleanup='pending')").fetch_one(db).await?)
 }
 
+#[cfg(unix)]
 pub(super) async fn record_command(
     tx: &mut turns::Tx<'_>,
     owner: &str,
     id: Uuid,
     record: Value,
 ) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_tool_receipts t SET command_record=$3 FROM mira_daytona_jobs j JOIN mira_runs r ON r.owner=j.owner AND r.conversation_id=j.conversation_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL WHERE j.id=$1 AND j.owner=$2 AND t.run_id=r.id AND r.manual AND r.automation_id IS NULL AND t.id=j.source_receipt_id AND t.tool IN ('mira_code_run','mira_code_check','mira_code_edit','mira_code_read_sources')").bind(id).bind(owner).bind(record).execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_tool_receipts t SET command_record=$3 FROM mira_code_jobs j JOIN mira_runs r ON r.owner=j.owner AND r.conversation_id=j.conversation_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL WHERE j.id=$1 AND j.owner=$2 AND t.run_id=r.id AND r.manual AND r.automation_id IS NULL AND t.id=j.source_receipt_id AND t.tool IN ('mira_code_check','mira_code_edit','mira_code_read_sources')").bind(id).bind(owner).bind(record).execute(&mut **tx).await?;
     Ok(())
 }

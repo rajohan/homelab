@@ -1,33 +1,29 @@
-FROM oven/bun:1.4.5 AS bun-build
+ARG NODE_VERSION=24.19.0
+FROM node:${NODE_VERSION}-bookworm-slim AS node-build
 WORKDIR /source
-COPY .bun-version .bun-revision ./
-COPY scripts/installBun.ts ./scripts/installBun.ts
-RUN bun --no-env-file scripts/installBun.ts /opt/bun
-ENV PATH=/opt/bun/bin:$PATH
-COPY package.json bun.lock bunfig.toml ./
-RUN bun install --frozen-lockfile --ignore-scripts
+COPY package.json package-lock.json .npmrc .node-version ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY . .
 
-FROM bun-build AS identity-ui
-RUN bun --no-env-file apps/auth/buildFrontend.ts /output
+FROM node-build AS identity-ui
+RUN node --import tsx apps/auth/buildFrontend.ts /output
 
 FROM rust:1.100.1-bookworm AS rust-build
 WORKDIR /source
-COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json bun.lock ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json .node-version ./
 COPY packages/contracts/src/*.json packages/contracts/src/
 COPY packages/contracts/src/browser/ packages/contracts/src/browser/
 COPY apps/mira/src/server/skills/packages.json apps/mira/src/server/skills/
 COPY apps/dashboard/config/maintenance-targets.homelab.json apps/dashboard/config/
-COPY .bun-version .bun-revision ./
 COPY backend/ backend/
 
-FROM rust-build AS host-build
-# Archives can normalize mtimes. Rebuild workspace packages on a changed layer while keeping third-party crates cached.
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/source/target,sharing=locked \
-    cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-workspace && \
-    cargo build --locked --release --package homelab-workspace && \
-    install -Dt /output target/release/homelab-workspace target/release/homelab-check
+FROM rust-build AS native-build
+COPY scripts/build-linux.sh scripts/
+RUN sh scripts/build-linux.sh /output
+
+# The release workflow supplies the same files from its single cached Linux build.
+FROM scratch AS release-binaries
+COPY --from=native-build /output/ /
 
 # Core runs in its own Linux distribution. The observer needs only the kernel and /run.
 FROM rust-build AS ha-observer-build
@@ -37,17 +33,19 @@ RUN rustc --edition 2024 -C opt-level=s -C strip=symbols -C target-feature=+crt-
 FROM scratch AS native-ha-observer
 COPY --from=ha-observer-build /homelab-core-restart /homelab-core-restart
 
-FROM bun-build AS codex-runtime
-RUN bun --no-env-file scripts/buildMiraRuntime.ts /output
+FROM node-build AS codex-runtime
+RUN node --import tsx scripts/buildMiraRuntime.ts /output
 
 # Code jobs execute approved repository checks in a separate disposable container.
 FROM rust:1.100.1-bookworm AS native-code-check
 RUN rustup component add rustfmt clippy && \
     if ! getent passwd 1000 >/dev/null; then useradd --uid 1000 --no-create-home --home-dir /tmp homelab; fi
 COPY --from=codex-runtime /output/codex /output/codex-code-mode-host /app/mira/runtime/
-COPY --from=host-build /output/homelab-workspace /opt/homelab/workspace
-COPY --from=bun-build /opt/bun/bin/bun /usr/local/bin/bun
-COPY --from=host-build /output/homelab-check /opt/homelab/check
+COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace
+COPY --from=node-build /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-build /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+COPY --from=release-binaries /homelab-check /opt/homelab/check
 ENV HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v3
 WORKDIR /tmp
 USER 65534:65534
@@ -65,17 +63,10 @@ FROM scratch AS native-host
 COPY --from=maintenance-build /output/homelab-host /usr/local/libexec/homelab-host
 COPY --from=ha-observer-build /homelab-core-restart /usr/local/libexec/homelab-core-restart
 
-FROM rust-build AS identity-build
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/source/target,sharing=locked \
-    cargo clean --release -p homelab-auth -p homelab-db && \
-    cargo build --locked --release --package homelab-auth --package homelab-db && \
-    install -Dt /output target/release/homelab-auth target/release/homelab-db
-
 FROM debian:bookworm-slim AS native-auth
 ARG PACKAGES_WEEK
 RUN echo "$PACKAGES_WEEK" >/dev/null && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libssl3 && rm -rf /var/lib/apt/lists/*
-COPY --from=identity-build /output/ /usr/local/bin/
+COPY --from=release-binaries /homelab-auth /homelab-db /usr/local/bin/
 COPY --from=identity-ui /output/ /app/web/
 ENV NODE_ENV=production HOMELAB_AUTH_UI_DIR=/app/web
 WORKDIR /app
@@ -83,26 +74,19 @@ USER 1000:1000
 ENTRYPOINT ["homelab-auth"]
 CMD ["serve"]
 
-FROM bun-build AS dashboard-ui
-RUN bun --no-env-file scripts/buildWeb.ts
-
-FROM rust-build AS backend-build
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/source/target,sharing=locked \
-    cargo clean --release -p homelab-mcp-client -p homelab-backend -p homelab-browser -p homelab-versions -p homelab-workspace -p homelab-db && \
-    cargo build --locked --release --package homelab-backend --package homelab-db && \
-    install -Dt /output target/release/homelab-backend target/release/homelab-db
+FROM node-build AS dashboard-ui
+RUN node --import tsx scripts/buildWeb.ts
 
 # Browser capture requires the Chromium/X11 tools from the Debian 13 runtime.
 FROM debian:trixie-slim AS native-backend
 ARG PACKAGES_WEEK
 RUN echo "$PACKAGES_WEEK" >/dev/null && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client libssl3t64 \
     chromium fonts-noto-color-emoji x11vnc xvfb openbox xauth x11-utils x11-xserver-utils xdotool scrot xclip && rm -rf /var/lib/apt/lists/*
-COPY --from=backend-build /output/ /usr/local/bin/
-COPY --from=maintenance-build /output/mira-browser /usr/local/bin/mira-browser
+COPY --from=release-binaries /homelab-backend /homelab-db /usr/local/bin/
+COPY --from=release-binaries /mira-browser /usr/local/bin/mira-browser
 COPY deploy/browser/proxy-policy.json /opt/mira-browser/
-COPY --from=host-build /output/homelab-check /opt/homelab/check
-COPY --from=host-build /output/homelab-workspace /opt/homelab/workspace
+COPY --from=release-binaries /homelab-check /opt/homelab/check
+COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace
 COPY --from=dashboard-ui /source/apps/dashboard/dist/web/ /app/web/
 COPY apps/dashboard/config/update-targets.json /app/config/update-targets.json
 COPY --from=codex-runtime /output/ /app/mira/runtime/

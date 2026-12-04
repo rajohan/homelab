@@ -1738,10 +1738,8 @@ name = "homelab-release"
 version = "1.0.1"
 dependencies = [
  "hex",
- "serde",
  "serde_json",
  "sha2 0.11.3",
- "tar",
  "tempfile",
  "tokio",
 ]

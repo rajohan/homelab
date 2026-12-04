@@ -91,8 +91,7 @@ export async function runComputerWorker(args: readonly string[]): Promise<void> 
                     driver: metadata.driverVersion,
                     embedded: true,
                     nativeAddons: true,
-                    bun: Bun.version,
-                    bunRevision: Bun.revision,
+                    node: process.versions.node,
                 }) + "\n"
             );
         } finally {

@@ -9,7 +9,7 @@ const manifest = await globalThis.fetch(new globalThis.URL("manifest.json", modu
 if (!manifest.ok) throw new Error("Cannot load dashboard card manifest");
 const name = new RegExp(`^${card}-\\d+\\.\\d+\\.\\d+\\.js$`);
 const records = /** @type {unknown} */ (await manifest.json());
-if (!Array.isArray(records)) throw new Error("Invalid dashboard card manifest");
+if (!Array.isArray(records)) throw new TypeError("Invalid dashboard card manifest");
 const files = [];
 for (const entry of /** @type {unknown[]} */ (records)) {
     if (

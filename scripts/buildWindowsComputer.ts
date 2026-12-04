@@ -18,12 +18,21 @@ export async function buildWindowsComputer(outputRoot: string) {
         throw new Error("Computer output must be absolute.");
     const directory = path.join(outputRoot, "windows-x64");
     const worker = await buildWindowsWorker(directory);
-    const companion = await buildComputer("windows-x64", outputRoot);
-    await buildWindowsDialogHosts(directory);
-    await buildWindowsBrowser(directory);
+    const [companion, browser] = await Promise.allSettled([
+        buildComputer("windows-x64", outputRoot),
+        buildWindowsDialogHosts(directory).then(() => buildWindowsBrowser(directory)),
+    ]);
+    if (companion.status === "rejected")
+        throw new Error("Could not build the Windows companion.", {
+            cause: companion.reason,
+        });
+    if (browser.status === "rejected")
+        throw new Error("Could not build the Windows WebViews.", {
+            cause: browser.reason,
+        });
     return {
         directory,
-        companion,
+        companion: companion.value,
         consent: path.join(directory, windowsDialogExecutables.consent),
         desktop: path.join(directory, windowsDialogExecutables.desktop),
         ...worker,

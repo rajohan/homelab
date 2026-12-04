@@ -38,10 +38,12 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 1. Provision the dedicated role/database and scoped configuration separately.
 2. Stop old dashboard workers before a schema-changing deployment.
-3. Run `homelab-db dashboard init` for a new database. For the first 1.0 deployment, adopt the existing schema with `homelab-db dashboard adopt` during the approved write pause. Set `DATABASE_URL` to the selected database.
+3. Run `homelab-db dashboard init` for a new database. For an existing database, the release host runs `homelab-db dashboard adopt` during the write pause. The command recognizes supported revisions, upgrades them in one transaction and verifies the resulting schema. Set `DATABASE_URL` to the selected database.
 4. Start dashboard and worker from the **same pinned dashboard image digest**.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
+
+Dashboard revision 2 retires Daytona. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
 
 Neither process applies migrations automatically. Worker startup and web readiness fail
 closed on a schema mismatch. No production service is enabled by checking out this code.
@@ -168,7 +170,7 @@ real process/database faults. `homelab_schedule_enabled{action}` reports schedul
 paused. Use these intent gauges to gate schedule-freshness alerts; do not alert merely
 because the last successful run grows old while a schedule is deliberately disabled.
 
-`bun run dev` starts the real Auth, Dashboard and worker with a temporary database
+`npm run dev` starts the real Auth, Dashboard and worker with a temporary database
 and synthetic development account on loopback. Application and integration code
 is shared with production; unconfigured integrations remain unavailable. It has
 no production control credentials. Stop with Ctrl+C to remove the temporary

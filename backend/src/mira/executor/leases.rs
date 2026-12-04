@@ -166,7 +166,7 @@ pub(super) async fn claim(
         Some(notifications::fingerprint(&mut tx, &owner, id).await?)
     };
     let settings: Value = r.get("settings");
-    let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"],"executionTarget":"main"});
+    let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
     sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=clock_timestamp(),observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
       .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
     let assistant: Uuid = r.get("assistant_message_id");

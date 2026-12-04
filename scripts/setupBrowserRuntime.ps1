@@ -8,9 +8,8 @@ if ($pin.version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $pin.sha256 -notmatch '^[a
 $cab = Join-Path $Scratch 'fixed-webview2.cab'
 $engine = Join-Path $Scratch ('Microsoft.WebView2.FixedVersionRuntime.' + $pin.version + '.x64')
 $target = Join-Path $Destination 'browser-runtime'
-& (Join-Path $env:SystemRoot 'System32/curl.exe') --fail --silent --show-error --max-time 210 --output $cab $pin.url
-if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the pinned browser engine from Microsoft.' }
-if ((Get-FileHash -LiteralPath $cab -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pin.sha256) { throw 'Browser engine CAB checksum mismatch.' }
+. (Join-Path $PSScriptRoot 'getWindowsBuildDownload.ps1')
+Get-WindowsBuildDownload -Uri $pin.url -Destination $cab -Sha256 $pin.sha256
 $signature = Get-AuthenticodeSignature -LiteralPath $cab
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -ne $settings.webview2.publisher) { throw 'Browser engine CAB publisher mismatch.' }
 & (Join-Path $env:SystemRoot 'system32/expand.exe') '-F:*' $cab $Scratch | Out-Null

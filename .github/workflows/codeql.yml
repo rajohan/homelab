@@ -78,20 +78,23 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Set up Bun
-              uses: ./.github/actions/setup-bun
+            - name: Set up Node
+              uses: ./.github/actions/setup-node
+              with:
+                  install-dependencies: "false"
+            - uses: ./.github/actions/windows-downloads
+              with:
+                  sdk-only: "true"
             - name: Initialize C# analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
                   languages: csharp
                   build-mode: manual
                   queries: security-extended
-            - name: Install locked dependencies for the shared desktop UI
-              run: bun install --frozen-lockfile --ignore-scripts
-            - name: Compile the Windows app and consent host with the shared dialog
-              run: bun --no-env-file scripts/buildWindowsDialogHost.ts
+            - name: Compile the Windows app and consent host against the verified SDK
+              run: node scripts/buildWindowsDialogHost.ts --codeql
             - name: Compile the actual Windows worker supervisor without third-party restore
-              run: bun --no-env-file scripts/buildWindowsWorkerHost.ts
+              run: node scripts/buildWindowsWorkerHost.ts
             - name: Analyze and upload results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
@@ -110,8 +113,10 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Set up Bun
-              uses: ./.github/actions/setup-bun
+            - name: Set up Node
+              uses: ./.github/actions/setup-node
+              with:
+                  install-dependencies: "false"
             - name: Initialize C++ analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
@@ -119,7 +124,7 @@ jobs:
                   build-mode: manual
                   queries: security-extended
             - name: Compile the window-only capture candidate without third-party restore
-              run: bun --no-env-file scripts/buildWindowsCapture.ts "${{ runner.temp }}/mira-window-capture-analysis"
+              run: node scripts/buildWindowsCapture.ts "${{ runner.temp }}/mira-window-capture-analysis"
             - name: Analyze and upload results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { config } from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 import {
     computerReleaseNames,
     hashComputerFile,
@@ -31,7 +31,7 @@ export async function buildComputerInstaller(options: {
         throw new Error("Installer builds require absolute Windows paths.");
     const release = readComputerRelease(options.manifest);
     await verifyComputerPackage(options.directory, release);
-    const pinned = config.windows.inno;
+    const pinned = manifest.config.windows.inno;
     const compilerVersion = execFileSync(options.compiler, ["--version"], {
         windowsHide: true,
         encoding: "utf8",
@@ -53,7 +53,7 @@ export async function buildComputerInstaller(options: {
                     );
                     const target =
                         "{app}\\browser-engines\\" +
-                        config.windows.browserRuntime.version +
+                        manifest.config.windows.browserRuntime.version +
                         (folder === "." ? "" : "\\" + folder);
                     return `Source: "${path.join(options.directory, file.path)}"; DestDir: "${target}"; Flags: onlyifdoesntexist`;
                 }
@@ -81,7 +81,7 @@ export async function buildComputerInstaller(options: {
     );
     for (const [key, value] of Object.entries({
         VERSION: release.version,
-        ENGINE: config.windows.browserRuntime.version,
+        ENGINE: manifest.config.windows.browserRuntime.version,
         ICON: fileURLToPath(
             new URL("../packages/ui/src/assets/rajohan.ico", import.meta.url)
         ),

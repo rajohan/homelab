@@ -14,25 +14,12 @@
             name="description"
             content="Manage your Homelab account and infrastructure."
         />
-        <link
-            rel="icon"
-            type="image/svg+xml"
-            href="../../../packages/ui/src/assets/rajohan.svg"
-        />
-        <link
-            rel="manifest"
-            href="./manifest.webmanifest"
-            crossorigin="use-credentials"
-        />
-        <link
-            rel="apple-touch-icon"
-            sizes="180x180"
-            href="../../../packages/ui/src/assets/rajohan-180.png"
-        />
+        <link rel="icon" type="image/svg+xml" href="<%= icon %>" />
+        <link rel="manifest" href="<%= manifest %>" crossorigin="use-credentials" />
+        <link rel="apple-touch-icon" sizes="180x180" href="<%= touchIcon %>" />
         <title>Homelab</title>
     </head>
     <body>
         <div id="root"></div>
-        <script type="module" src="./browser/main.tsx"></script>
     </body>
 </html>

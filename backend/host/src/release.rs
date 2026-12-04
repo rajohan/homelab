@@ -119,6 +119,11 @@ impl<'a> Release<'a> {
         let mut images = BTreeMap::new();
         for im in value["images"].as_array().ok_or("release_invalid")? {
             let role = im["app"].as_str().ok_or("release_invalid")?;
+            let role = if role == homelab_versions::LEGACY_CODE_CHECK_ROLE {
+                "code-check"
+            } else {
+                role
+            };
             let reference = im["reference"].as_str().ok_or("release_invalid")?;
             if !matches!(
                 role,
@@ -127,7 +132,7 @@ impl<'a> Release<'a> {
                     | "mira"
                     | "mira-browser"
                     | "mira-browser-proxy"
-                    | "daytona-check"
+                    | "code-check"
             ) || image_version(repo, role, reference) != Some(version)
                 || images.insert(role, reference).is_some()
             {
@@ -264,7 +269,7 @@ pub async fn inspect(req: Request) -> Result<Value> {
         let browser: Value = serde_json::from_slice(&bytes)?;
         result["browserHash"] = bytes_hash(&bytes).into();
         let code = if let Some(file) = &recipe.local_code_config_file {
-            if !release.images.contains_key("daytona-check") {
+            if !release.images.contains_key("code-check") {
                 return Err("release_incomplete".into());
             }
             let bytes = files::read(file, 2_000_000)?;

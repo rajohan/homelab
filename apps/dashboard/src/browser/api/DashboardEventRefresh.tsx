@@ -19,6 +19,8 @@ const operations: Readonly<Record<string, string>> = {
     deployment: "releases",
 };
 const miraViews: Readonly<Record<string, string>> = {
+    code_jobs: "code_jobs",
+    "code-checks": "code_jobs",
     tasks: "task",
     task: "task",
     "task-number": "task",

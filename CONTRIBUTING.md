@@ -1,7 +1,7 @@
 # Contributing to Homelab
 
 Follow [AGENTS.md](AGENTS.md) and the [README](README.md) setup. Code, comments,
-documentation and UI are English. Use the pinned Bun runtime and root lockfile.
+documentation and UI are English. Use the Node version in `.node-version` and the root npm lockfile.
 
 ## Keep it small
 
@@ -19,11 +19,11 @@ own file. Use the shared Rust MCP operations for dashboard data and actions.
 ## Verify
 
 ```sh
-bun run check
+npm run check
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
-bun run build
+npm run build
 ```
 
 There is deliberately no automated test suite. Run relevant manual checks for the
@@ -41,5 +41,4 @@ publishable artifacts directly, without rerunning PR checks or transferring larg
 images through workflow artifacts. Publication is separate from deployment.
 See [releases](docs/releases.md) and [deployment](docs/release-deployment.md).
 
-Windows package changes also compile the installer on a Windows runner. UI-only
-changes skip that workflow; it runs no acceptance or test suite.
+Every pull request compiles the Windows installer on a Windows runner.

@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
 import {
     skillSourceText,
     validateMiraSkillPackages,
@@ -10,14 +13,17 @@ import * as v from "valibot";
  * @returns All release-owned packages after verifying the upstream root-manifest pins.
  */
 export async function verifySkills() {
-    const manifest: unknown = await Bun.file(
-        new URL("../package.json", import.meta.url)
-    ).json();
+    const manifest: unknown = JSON.parse(
+        await readFile(new URL("../package.json", import.meta.url), "utf8")
+    );
     const root = v.parse(v.object({ config: sourceDependencyConfigSchema }), manifest);
     const packages = validateMiraSkillPackages(
-        await Bun.file(
-            new URL("../apps/mira/src/server/skills/packages.json", import.meta.url)
-        ).json()
+        JSON.parse(
+            await readFile(
+                new URL("../apps/mira/src/server/skills/packages.json", import.meta.url),
+                "utf8"
+            )
+        )
     );
     for (const [id, source] of Object.entries(root.config.skills)) {
         const entry = packages.find((item) => item.id === id);
@@ -26,12 +32,11 @@ export async function verifySkills() {
             entry.version !== source.version ||
             entry.revision !== source.revision ||
             entry.entrypoint !== source.entrypoint ||
-            new Bun.CryptoHasher("sha256")
-                .update(skillSourceText(entry.files))
-                .digest("hex") !== source.contentHash
+            createHash("sha256").update(skillSourceText(entry.files)).digest("hex") !==
+                source.contentHash
         )
             throw new Error(
-                "Bundled skill sources do not match package.json. Run bun run skills:sync."
+                "Bundled skill sources do not match package.json. Run npm run skills:sync."
             );
     }
     console.info("Verified original skill sources and manifest pins.");

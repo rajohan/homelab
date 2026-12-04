@@ -5,8 +5,8 @@ $target = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $target) { throw 'Compiler destination must be new.' }
 New-Item -ItemType Directory -Path $target | Out-Null
 $download = Join-Path $target 'inno-setup.exe'
-Invoke-WebRequest -Uri $config.url -OutFile $download
-if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $config.sha256) { throw 'Compiler checksum mismatch.' }
+. (Join-Path $PSScriptRoot 'getWindowsBuildDownload.ps1')
+Get-WindowsBuildDownload -Uri $config.url -Destination $download -Sha256 $config.sha256
 $signature = Get-AuthenticodeSignature -LiteralPath $download
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -ne $config.publisher) { throw 'Compiler publisher mismatch.' }
 $portable = Join-Path $target 'portable'

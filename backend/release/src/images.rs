@@ -1,7 +1,5 @@
 use super::*;
-use serde::Deserialize;
 use serde_json::json;
-use std::fs::File;
 
 const AUTH: Image = Image {
     local: "homelab-release/auth:built",
@@ -20,7 +18,7 @@ const MAIN: Image = Image {
 const CHECK: Image = Image {
     local: "homelab-release/code-check:built",
     package: "code-check",
-    roles: &["daytona-check"],
+    roles: &["code-check"],
     entrypoint: "/opt/homelab/check",
     user: "65534:65534",
 };
@@ -45,48 +43,6 @@ struct Built {
     config: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Saved {
-    config: String,
-    repo_tags: Option<Vec<String>>,
-}
-fn entry<T>(
-    archive: &Path,
-    member: &Path,
-    limit: u64,
-    read: impl FnOnce(tar::Entry<'_, File>) -> Result<T>,
-) -> Result<T> {
-    let mut tar = tar::Archive::new(File::open(archive)?);
-    for entry in tar.entries_with_seek()? {
-        let entry = entry?;
-        if entry.path()?.as_ref() == member {
-            if !entry.header().entry_type().is_file() || entry.size() > limit {
-                return Err("Invalid member in saved image.".into());
-            }
-            return read(entry);
-        }
-    }
-    Err("Missing member in saved image.".into())
-}
-fn saved_config(archive: &Path, local: &str) -> Result<String> {
-    let records: Vec<Saved> =
-        entry(archive, Path::new("manifest.json"), 8 << 20, |file| {
-            Ok(serde_json::from_reader(file)?)
-        })?;
-    let item = records
-        .into_iter()
-        .find(|i| {
-            i.repo_tags
-                .as_ref()
-                .is_some_and(|tags| tags.iter().any(|s| s == local))
-        })
-        .ok_or("Image tag missing from saved archive.")?;
-    let hash = entry(archive, Path::new(&item.config), 32 << 20, |file| {
-        Ok(sum(file)?)
-    })?;
-    Ok(format!("sha256:{hash}"))
-}
 async fn verify(r: &Release, repo: &str, spec: &'static Image) -> Result<Built> {
     let native = read_json("docker", &["image", "inspect", spec.local]).await?;
     let config = &native[0]["Config"];
@@ -103,14 +59,17 @@ async fn verify(r: &Release, repo: &str, spec: &'static Image) -> Result<Built> 
     {
         return Err("Built image identity does not match the release.".into());
     }
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("image.tar");
-    run("docker", &["save", "--output", arg(&path)?, spec.local]).await?;
+    // Docker addresses the local OCI configuration by its SHA-256. The registry
+    // must report this same digest before a reference is included in a release.
+    let digest = native[0]["Id"]
+        .as_str()
+        .filter(|id| id.strip_prefix("sha256:").is_some_and(|h| hex(h, 64)))
+        .ok_or("Invalid local image configuration digest.")?;
     Ok(Built {
         spec,
         labels: labels.clone(),
         tag: format!("ghcr.io/{repo}/{}:{}", spec.package, r.version),
-        config: saved_config(&path, spec.local)?,
+        config: digest.to_owned(),
     })
 }
 async fn manifest(tag: &str, attempts: u32) -> Result<Option<Value>> {
@@ -195,21 +154,31 @@ pub(super) async fn publish(r: &Release) -> Result<()> {
     if !digits(&attempt) {
         return Err("Invalid release attempt.".into());
     }
-    let auth = verify(r, &repo, &AUTH).await?;
-    let dashboard = verify(r, &repo, &MAIN).await?;
-    let check = verify(r, &repo, &CHECK).await?;
-    let proxy = verify(r, &repo, &PROXY).await?;
+    let (auth, dashboard, check, proxy) = tokio::try_join!(
+        verify(r, &repo, &AUTH),
+        verify(r, &repo, &MAIN),
+        verify(r, &repo, &CHECK),
+        verify(r, &repo, &PROXY)
+    )?;
     let auth_schema = fingerprint(&auth.labels, "io.homelab.auth-schema")?;
     let dashboard_schema = fingerprint(&dashboard.labels, "io.homelab.dashboard-schema")?;
-    let mut auth_images = push(&auth).await?;
-    let main_images = push(&dashboard).await?;
+    let (mut auth_images, main_images, check_images, proxy_images) =
+        tokio::try_join!(push(&auth), push(&dashboard), push(&check), push(&proxy))?;
     let mut browser_images = vec![main_images[2].clone()];
-    browser_images.extend(push(&proxy).await?);
+    browser_images.extend(proxy_images);
     auth_images.extend(main_images[..2].iter().cloned());
+    // 1.0.1 requires the original asset, role and workflow evidence to deploy this release.
+    // Both documents describe the same verified digest from the single push above.
+    let mut legacy_check_images = check_images.clone();
+    for image in &mut legacy_check_images {
+        image["app"] = json!("daytona-check");
+    }
+    let mut assets = Vec::new();
     for (file, evidence, images) in [
         ("container-images.json", "release", auth_images),
         ("browser-image.json", "browser", browser_images),
-        ("daytona-image.json", "daytona", push(&check).await?),
+        ("code-check-image.json", "code-check", check_images),
+        ("daytona-image.json", "daytona", legacy_check_images),
     ] {
         let mut doc = json!({"version":r.version,"revision":r.revision,"platform":"linux/amd64","images":images});
         if evidence == "release" {
@@ -219,7 +188,7 @@ pub(super) async fn publish(r: &Release) -> Result<()> {
         let text = serde_json::to_string_pretty(&doc)? + "\n";
         fs::write(file, &text)?;
         fs::write(format!("{evidence}-manifest-{attempt}.json"), text)?;
-        run("gh", &["release", "upload", &r.tag, file, "--clobber"]).await?;
+        assets.push(PathBuf::from(file));
     }
-    Ok(())
+    publish_assets(r, &assets).await
 }

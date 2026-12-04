@@ -1,7 +1,17 @@
-import { createCipheriv, randomBytes } from "node:crypto";
+import {
+    argon2Sync,
+    createCipheriv,
+    createHash,
+    randomBytes,
+    randomUUID,
+} from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 
-import type { SQL } from "bun";
 import { TOTP } from "otpauth";
+import type postgres from "postgres";
+
+const encode = (bytes: Buffer) => bytes.toString("base64").replace(/=+$/u, "");
 
 // Synthetic account for a newly created disposable database.
 const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
@@ -18,7 +28,11 @@ export function developmentTotpCode(): string {
  * @param user - UUID shared with the dashboard's sample records.
  * @param key - Encryption key generated for this preview only.
  */
-export async function seedPreviewIdentity(db: SQL, user: string, key: Uint8Array) {
+export async function seedPreviewIdentity(
+    db: postgres.Sql,
+    user: string,
+    key: Uint8Array
+) {
     const factor = crypto.randomUUID();
     const nonce = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -33,11 +47,16 @@ export async function seedPreviewIdentity(db: SQL, user: string, key: Uint8Array
         cipher.getAuthTag().toString("base64url"),
         bytes.toString("base64url"),
     ].join(".");
-    const password = await Bun.password.hash("Development-only-password-123!", {
-        algorithm: "argon2id",
-        memoryCost: 65_536,
-        timeCost: 3,
+    const salt = randomBytes(16);
+    const tag = argon2Sync("argon2id", {
+        message: "Development-only-password-123!",
+        nonce: salt,
+        memory: 65_536,
+        passes: 3,
+        parallelism: 1,
+        tagLength: 32,
     });
+    const password = `$argon2id$v=19$m=65536,t=3,p=1$${encode(salt)}$${encode(tag)}`;
     await db.begin(async (tx) => {
         await tx`INSERT INTO auth_users(id, username, email, password_hash, groups, created_at)
             VALUES (${user}, 'developer', 'developer@example.test', ${password}, '["admins"]'::jsonb, now())`;
@@ -49,7 +68,7 @@ export async function seedPreviewIdentity(db: SQL, user: string, key: Uint8Array
 /** Seed the sample inbox in the disposable dashboard database.
  * @param db - Newly initialized loopback dashboard database.
  */
-export async function seedPreviewNotifications(db: SQL) {
+export async function seedPreviewNotifications(db: postgres.Sql) {
     const examples = [
         ["success", "Application restart completed"],
         ["warning", "Application host unavailable"],
@@ -59,7 +78,7 @@ export async function seedPreviewNotifications(db: SQL) {
     await db.begin(async (tx) => {
         for (const [index, [severity, title]] of examples.entries()) {
             await tx`INSERT INTO dashboard_notifications(id,source,source_key,title,message,severity,destination)
-                VALUES (${Bun.randomUUIDv7()},'preview',${String(index)},${title},
+                VALUES (${randomUUID()},'preview',${String(index)},${title},
                     'This is a synthetic preview notification.',${severity},'applications')`;
         }
     });
@@ -70,17 +89,20 @@ export async function seedPreviewNotifications(db: SQL) {
  * @param owner - Synthetic dashboard user whose sample records are accessible.
  * @returns A one-time bearer supplied only through the private preview file.
  */
-export async function seedPreviewMachine(db: SQL, owner: string): Promise<string> {
-    const id = Bun.randomUUIDv7();
-    const prefix = Bun.randomUUIDv7();
+export async function seedPreviewMachine(
+    db: postgres.Sql,
+    owner: string
+): Promise<string> {
+    const id = randomUUID();
+    const prefix = randomUUID();
     const token = `hlb_${prefix}.${randomBytes(32).toString("base64url")}`;
-    const digest = new Bun.CryptoHasher("sha256").update(token).digest("hex");
+    const digest = createHash("sha256").update(token).digest("hex");
     await db.begin(async (tx) => {
         await tx`INSERT INTO automation_accounts(id,label,capabilities)
             VALUES (${id},'Codex MCP demo','["tasks:read","tasks:write","calendar:read","calendar:write"]'::jsonb)`;
         await tx`INSERT INTO automation_personal_owners(account_id,owner) VALUES (${id},${owner})`;
         await tx`INSERT INTO automation_credentials(id,account_id,prefix,digest,expires_at)
-            VALUES (${Bun.randomUUIDv7()},${id},${prefix},${digest},now()+interval '7 days')`;
+            VALUES (${randomUUID()},${id},${prefix},${digest},now()+interval '7 days')`;
     });
     return token;
 }
@@ -88,29 +110,63 @@ export async function seedPreviewMachine(db: SQL, owner: string): Promise<string
 /** Print synthetic preview mail locally so the ordinary identity links can be exercised.
  * @returns A loopback-only sink with an ephemeral port, owned by this launch.
  */
-export function startPreviewMail() {
-    return Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        maxRequestBodySize: 16_384,
-        async fetch(request) {
-            if (
-                request.method !== "POST" ||
-                request.headers.has("origin") ||
-                request.headers.get("content-type") !== "application/json" ||
-                new URL(request.url).pathname !== "/"
-            )
-                return new Response(null, { status: 404 });
-            const message: unknown = await request.json().catch(() => null);
-            if (
-                !message ||
-                typeof message !== "object" ||
-                !("text" in message) ||
-                typeof message.text !== "string"
-            )
-                return new Response(null, { status: 400 });
-            console.info("DEVELOPMENT MAIL (not sent):", JSON.stringify(message.text));
-            return new Response(null, { status: 204 });
-        },
+export async function startPreviewMail() {
+    const server = createServer((request, response) => {
+        if (
+            request.method !== "POST" ||
+            request.headers.origin !== undefined ||
+            request.headers["content-type"] !== "application/json" ||
+            request.url !== "/"
+        ) {
+            response.writeHead(404).end();
+            return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        request.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size <= 16_384) chunks.push(chunk);
+            else if (!response.writableEnded) response.writeHead(413).end();
+        });
+        request.on("end", () => {
+            if (response.writableEnded) return;
+            try {
+                const message: unknown = JSON.parse(
+                    Buffer.concat(chunks).toString("utf8")
+                );
+                if (
+                    !message ||
+                    typeof message !== "object" ||
+                    !("text" in message) ||
+                    typeof message.text !== "string"
+                ) {
+                    response.writeHead(400).end();
+                    return;
+                }
+                console.info(
+                    "DEVELOPMENT MAIL (not sent):",
+                    JSON.stringify(message.text)
+                );
+                response.writeHead(204).end();
+            } catch {
+                response.writeHead(400).end();
+            }
+        });
+        request.on("error", () => response.destroy());
     });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string")
+        throw new Error("Missing mail sink port.");
+    return {
+        origin: `http://127.0.0.1:${address.port}`,
+        close() {
+            const closed = new Promise<void>((resolve, reject) =>
+                server.close((error) => (error ? reject(error) : resolve()))
+            );
+            server.closeAllConnections();
+            return closed;
+        },
+    };
 }

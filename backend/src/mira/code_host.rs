@@ -162,7 +162,7 @@ async fn store(pool: &PgPool, job: &Job, outcome: Outcome) -> Result<(), Error> 
     } else {
         "failed"
     };
-    let saved=sqlx::query("UPDATE mira_daytona_jobs SET exit_code=$3,state=$4,outcome=$4,files=$5,phase='closed',message=NULL,version=version+1,updated_at=now() WHERE id=$1 AND lease_token=$2 AND phase='collecting' AND cleanup='confirmed' AND lease_expires_at>clock_timestamp()").bind(job.id).bind(job.token).bind(outcome.exit_code).bind(state).bind(json!(files)).execute(&mut *tx).await?;
+    let saved=sqlx::query("UPDATE mira_code_jobs SET exit_code=$3,state=$4,outcome=$4,files=$5,phase='closed',message=NULL,version=version+1,updated_at=now() WHERE id=$1 AND lease_token=$2 AND phase='collecting' AND cleanup='confirmed' AND lease_expires_at>clock_timestamp()").bind(job.id).bind(job.token).bind(outcome.exit_code).bind(state).bind(json!(files)).execute(&mut *tx).await?;
     if saved.rows_affected() != 1 {
         return Err(Error::conflict("Local result collection changed."));
     }
@@ -171,7 +171,7 @@ async fn store(pool: &PgPool, job: &Job, outcome: Outcome) -> Result<(), Error> 
         &mut tx,
         owner,
         "worker:main-code",
-        "daytona.finished",
+        "code_jobs.finished",
         &job.id.to_string(),
     )
     .await?;
@@ -198,7 +198,7 @@ async fn cycle(
     };
     // Before creation, the job can safely return to review. Once creating is journaled it is never replayed.
     let reset = if result.is_none() && !job.recovery {
-        sqlx::query("UPDATE mira_daytona_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'draft' END,outcome=CASE WHEN cancel_requested THEN 'cancelled' END,phase=CASE WHEN cancel_requested THEN 'closed' ELSE 'idle' END,cleanup='not_needed',approval_run_id=NULL,approved_at=NULL,control_version=NULL,started_at=NULL,deadline=NULL,retry_at=NULL,message='Local execution did not start. Review this job again.',version=version+1,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp() AND state='running' AND phase='admitted' AND local_container_id IS NULL AND NOT local_creation_settled")
+        sqlx::query("UPDATE mira_code_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'draft' END,outcome=CASE WHEN cancel_requested THEN 'cancelled' END,phase=CASE WHEN cancel_requested THEN 'closed' ELSE 'idle' END,cleanup='not_needed',approval_run_id=NULL,approved_at=NULL,control_version=NULL,started_at=NULL,deadline=NULL,retry_at=NULL,message='Local execution did not start. Review this job again.',version=version+1,updated_at=now() WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp() AND state='running' AND phase='admitted' AND local_container_id IS NULL AND NOT local_creation_settled")
            .bind(job.id).bind(job.token).execute(pool).await.map(|r|r.rows_affected()==1).unwrap_or(false)
     } else {
         false
@@ -213,7 +213,7 @@ async fn cycle(
             job.interrupt(pool).await?;
         }
     }
-    sqlx::query("UPDATE mira_daytona_jobs SET lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND lease_token=$2").bind(job.id).bind(job.token).execute(pool).await?;
+    sqlx::query("UPDATE mira_code_jobs SET lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND lease_token=$2").bind(job.id).bind(job.token).execute(pool).await?;
     Ok(())
 }
 async fn heartbeat(pool: &PgPool, target: &Target, hash: &str) -> Result<String, Error> {

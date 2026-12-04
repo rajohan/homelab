@@ -44,10 +44,10 @@ pub(in crate::mira) async fn read(
         let Record { id } = serde_json::from_value(input)?;
         let mut result=sqlx::query_scalar::<_,Value>(r#"
             SELECT to_jsonb(job) FROM (
-                SELECT id,version,content_hash AS "contentHash",content,execution_target AS "executionTarget",
+                SELECT id,version,content_hash AS "contentHash",content,
                     state,cleanup,exit_code AS "exitCode",files,message,
                     left(stdout,16001) AS stdout,left(stderr,16001) AS stderr,left(output,16001) AS output
-                FROM mira_daytona_jobs WHERE owner=$1 AND conversation_id=$2 AND id=$3
+                FROM mira_code_jobs WHERE owner=$1 AND conversation_id=$2 AND id=$3
             ) job"#).bind(run.owner()).bind(run.chat()).bind(id).fetch_optional(pool).await?
             .ok_or_else(||Error::missing("Code job not found in this conversation."))?;
         let mut truncated = false;
@@ -59,7 +59,7 @@ pub(in crate::mira) async fn read(
             result[key] = json!(page.text);
         }
         result["truncated"] = json!(truncated);
-        result["trust"] = json!("untrusted_cloud_output");
+        result["trust"] = json!("untrusted_sandbox_output");
         return Ok(result);
     }
     let Before { before } = serde_json::from_value(input)?;
@@ -75,8 +75,8 @@ pub(in crate::mira) async fn read(
             Collection::for_tool("mira_code_list").expect("code collection")
         }
         "mira_code_executions" => collection!(
-            "mira_daytona_jobs",
-            r#"id, version,content_hash AS "contentHash",execution_target AS "executionTarget",
+            "mira_code_jobs",
+            r#"id, version,content_hash AS "contentHash",
             content->>'title' AS title,state,phase,cleanup,exit_code AS "exitCode",files,message"#
         ),
         _ => return Err(Error::missing("Unknown code history operation.")),

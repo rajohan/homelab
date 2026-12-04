@@ -15,7 +15,6 @@ pub(in crate::mira) const OPS: &[Operation] = &[
 const KEYS: &[&str] = &[
     "autonomy",
     "integration:agentmail",
-    "integration:daytona",
     "code:main",
     "integration:here-now",
     "integration:github",
@@ -94,7 +93,7 @@ async fn binding(
         };
         return Ok(sqlx::query_scalar("SELECT binding_hash FROM mira_integration_receivers WHERE key='code:main' AND binding_hash=$1 AND heartbeat_at>clock_timestamp()-interval '45 seconds' FOR SHARE").bind(digest).fetch_optional(&mut **tx).await?);
     };
-    Ok(sqlx::query_scalar("SELECT receiver.binding_hash FROM mira_integration_receivers receiver JOIN mira_runtime_status r ON r.id=1 WHERE receiver.key=$2 AND length(receiver.binding_hash)=64 AND receiver.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',receiver.binding_hash) || CASE WHEN $2 IN ('daytona','github') THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END) FOR SHARE OF receiver").bind(owner).bind(integration).fetch_optional(&mut **tx).await?)
+    Ok(sqlx::query_scalar("SELECT receiver.binding_hash FROM mira_integration_receivers receiver JOIN mira_runtime_status r ON r.id=1 WHERE receiver.key=$2 AND length(receiver.binding_hash)=64 AND receiver.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',receiver.binding_hash) || CASE WHEN $2='github' THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END) FOR SHARE OF receiver").bind(owner).bind(integration).fetch_optional(&mut **tx).await?)
 }
 fn requires_binding(key: &str) -> bool {
     key.starts_with("integration:") || key == "code:main"

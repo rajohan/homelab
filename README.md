@@ -3,7 +3,7 @@
 [![Pull request checks](https://github.com/rajohan/homelab/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/rajohan/homelab/actions/workflows/ci.yml?query=event%3Apull_request)
 [![CodeQL on main](https://github.com/rajohan/homelab/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rajohan/homelab/actions/workflows/codeql.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/rajohan/homelab)](https://github.com/rajohan/homelab/releases/latest)
-[![Bun runtime](https://img.shields.io/badge/runtime-Bun-black?logo=bun)](.bun-version)
+[![Node LTS](https://img.shields.io/badge/toolchain-Node_LTS-339933?logo=nodedotjs)](.node-version)
 [![License](https://img.shields.io/github/license/rajohan/homelab)](LICENSE)
 
 A home infrastructure dashboard, independent Auth service and Mira assistant.
@@ -11,21 +11,20 @@ The web app and Windows client share the same React UI and server workflows.
 
 ## Develop
 
-Use the Bun package and revision in `.bun-version` and `.bun-revision`:
+Install the Node LTS version in `.node-version` and use its bundled npm. From the
+repository root, run
 
 ```sh
-bun --no-env-file scripts/installBun.ts "$PWD/.cache/bun"
-export PATH="$PWD/.cache/bun/bin:$PATH"
-bun install --frozen-lockfile
-bun run setup
-bun run dev
+npm ci
+npm run setup
+npm run dev
 ```
 
 Open `http://localhost:3100`. Sign in as **developer** with
 **Development-only-password-123!**. For the temporary authenticator, run
-`bun run dev --code`. Docker is needed for one disposable PostgreSQL container.
+`npm run dev -- --code`. The preview starts a disposable PostgreSQL container with Docker. To use local PostgreSQL binaries, pass `npm run dev -- --postgres-bin=<absolute-bin-directory>`.
 The command builds the Rust services with the repository toolchain and serves the existing Auth and dashboard interfaces.
-Restart the preview after editing Auth. The dashboard supports Bun hot reload.
+Restart the preview after editing either application. Rspack reuses the dashboard build cache between runs.
 Ctrl+C stops the processes and removes the temporary database.
 No production credentials or data are needed, and there are no mock service APIs.
 
@@ -35,10 +34,10 @@ When developing on Main, forward both application ports:
 ssh -N -L localhost:3100:127.0.0.1:3100 -L localhost:3101:127.0.0.1:3101 main
 ```
 
-For Impeccable Live, use `bun run dev --live` and the original helper from the
+For Impeccable Live, use `npm run dev -- --live` and the original helper from the
 normal Mira build. See [the Live workflow](docs/mira-skills.md#impeccable-live-in-development).
 
-For an already configured development database, `bun run dev:services`
+For an already configured development database, `npm run dev:services`
 starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 `mira` or `worker` to select services. Configuration is described in
 [identity operations](docs/identity-operations.md).
@@ -46,18 +45,18 @@ starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 ## Check and build
 
 ```sh
-bun run check
+npm run check
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
-bun run build
+npm run build
 ```
 
 `check` uses the existing formatting, lint and TypeScript rules. There is no
 automated test suite or coverage pipeline. Review behavior manually where needed,
 particularly when changing authentication, external actions or deployment.
 
-The root `package.json` and `bun.lock` own all JavaScript dependencies. Shared
+The root `package.json` and `package-lock.json` own all JavaScript dependencies. Shared
 source directories use TypeScript aliases; they are not separately installed packages.
 
 ```text
@@ -91,5 +90,7 @@ and [application controls](docs/applications.md).
 
 English code, documentation and UI. Developed with AI assistance. MIT licensed.
 
-Every pull request must pass the Windows package build. A Windows runner compiles
-the package and installer without installing or launching them.
+Every pull request runs the required Windows package check. Changes confined
+to independent server, deployment or documentation files finish after comparison
+with the PR base. Other changes build the installer and verify the extracted
+package and native driver. Stable releases always build and qualify their own assets.

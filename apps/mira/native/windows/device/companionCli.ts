@@ -4,13 +4,17 @@ import type { Readable } from "node:stream";
 import * as v from "valibot";
 
 import { ComputerCompanion, ComputerConnectionError, computerOrigin } from "./companion";
-import { readLocalDeviceCredential } from "./companionStore";
 import { computerConnectionWork } from "./companionWork";
+import { readComputerCredential } from "./credentials";
 import { installedComputerHost } from "./installedComputer";
 
 const generation = v.strictObject({
     connectionId: v.pipe(v.string(), v.uuid()),
     desktop: v.boolean(),
+    credential: v.pipe(
+        v.string(),
+        v.check((value) => readComputerCredential(value, "device") !== null)
+    ),
 });
 
 /** Keep the consent and browser SDKs alive only until their native parent retires this generation. */
@@ -40,11 +44,10 @@ async function run(input: Readable, origin: string) {
             input.resume();
             if (input.readableEnded || input.destroyed || stopped.signal.aborted) return;
             const createHost = await installedComputerHost(origin, process.execPath);
-            const credential = await readLocalDeviceCredential(origin);
             if (stopped.signal.aborted) return;
             const work = computerConnectionWork({
                 companion: new ComputerCompanion(origin),
-                credential,
+                credential: binding.credential,
                 createHost,
                 ...(binding.desktop
                     ? { browserDirectory: path.dirname(process.execPath) }
@@ -63,8 +66,10 @@ async function run(input: Readable, origin: string) {
         await chunks.return?.();
     }
 }
-if (import.meta.main) {
-    const args = process.argv.slice(2);
+/** Start the installed adapter with the native companion's private input pipe.
+ * @param args - The fixed device-work command and owner's server origin.
+ */
+export async function runDeviceWork(args: readonly string[]): Promise<void> {
     try {
         if (
             process.platform !== "win32" ||
@@ -80,3 +85,5 @@ if (import.meta.main) {
             error instanceof ComputerConnectionError && error.retryable ? 75 : 1;
     }
 }
+
+if (import.meta.main) await runDeviceWork(process.argv.slice(2));

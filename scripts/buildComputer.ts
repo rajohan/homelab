@@ -1,11 +1,13 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { copyFile, mkdir, mkdtempDisposable, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { version } from "../package.json";
 import { buildWindowsNativeResources } from "./buildWindowsNativeResources";
-import { verifyBun } from "./verifyBun";
+import { buildWindowsNodeExecutable } from "./buildWindowsNodeExecutable";
+import { verifyNode } from "./verifyNode";
 
 /**
  * Build the native companion, plus the local Windows device SDK adapter when required.
@@ -22,7 +24,7 @@ export async function buildComputer(
         throw new Error(
             "Build the companion on a matching Linux x64 or Windows x64 runner."
         );
-    await verifyBun();
+    verifyNode();
     const root = await realpath(fileURLToPath(new URL("..", import.meta.url)));
     const directory = path.join(
         outputRoot ?? path.join(root, "apps/mira/dist/computer"),
@@ -45,9 +47,9 @@ export async function buildComputer(
     const resource = scratch
         ? await buildWindowsNativeResources(scratch.path)
         : undefined;
-    const native = Bun.spawn(
+    const native = spawn(
+        "cargo",
         [
-            "cargo",
             resource ? "rustc" : "build",
             "--release",
             "--locked",
@@ -61,43 +63,17 @@ export async function buildComputer(
         ],
         {
             cwd: root,
-            stdin: "ignore",
-            stdout: "inherit",
-            stderr: "inherit",
+            stdio: ["ignore", "inherit", "inherit"],
             windowsHide: true,
         }
     );
-    if ((await native.exited) !== 0)
-        throw new Error("Native computer companion build failed.");
+    await once(native, "close");
+    if (native.exitCode !== 0) throw new Error("Native computer companion build failed.");
     const binary =
         platform === "windows-x64" ? "homelab-computer.exe" : "homelab-computer";
     await copyFile(path.join(targetDir, target, "release", binary), outfile);
     if (platform === "linux-x64") return outfile;
-    const build = Bun.spawn(
-        [
-            process.execPath,
-            "build",
-            "--compile",
-            `--target=bun-${platform}`,
-            `--compile-executable-path=${process.execPath}`,
-            `--windows-version=${version}`,
-            "--windows-icon=" + path.join(root, "packages/ui/src/assets/rajohan.ico"),
-            "--no-compile-autoload-dotenv",
-            "--no-compile-autoload-bunfig",
-            "--no-compile-autoload-tsconfig",
-            "--no-compile-autoload-package-json",
-            `--outfile=${path.join(directory, "mira-device-work.exe")}`,
-            path.join(root, "apps/mira/native/windows/device/companionCli.ts"),
-        ],
-        {
-            cwd: root,
-            stdout: "ignore",
-            stderr: "inherit",
-            timeout: 120_000,
-            windowsHide: true,
-        }
-    );
-    if ((await build.exited) !== 0) throw new Error("Computer companion build failed.");
+    await buildWindowsNodeExecutable(directory, "mira-device-work");
     return outfile;
 }
 
@@ -105,7 +81,7 @@ if (import.meta.main) {
     const [platform, ...extra] = process.argv.slice(2);
     if (extra.length > 0 || (platform !== "linux-x64" && platform !== "windows-x64"))
         throw new Error(
-            "Usage: bun --no-env-file scripts/buildComputer.ts <linux-x64|windows-x64>"
+            "Usage: node --import tsx scripts/buildComputer.ts <linux-x64|windows-x64>"
         );
     console.info(await buildComputer(platform));
 }

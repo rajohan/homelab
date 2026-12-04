@@ -107,7 +107,6 @@ pub(super) async fn dispatch(
                 manual: true,
                 task: Some(task),
                 existing_message: None,
-                daytona: false,
             },
         )
         .await?;
