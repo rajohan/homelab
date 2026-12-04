@@ -1661,7 +1661,7 @@ dependencies = [
  "aes-gcm 0.10.3",
  "argon2 0.5.3",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "getrandom 0.4.3",
  "hex",
@@ -1694,7 +1694,7 @@ name = "homelab-backend"
 version = "1.0.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "chrono-tz",
  "croner",
@@ -1779,7 +1779,7 @@ dependencies = [
 name = "homelab-host"
 version = "1.0.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "flate2",
  "getrandom 0.4.3",
@@ -1845,7 +1845,7 @@ dependencies = [
 name = "homelab-workspace"
 version = "1.0.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "flate2",
  "hex",
  "http-body-util",
@@ -2953,7 +2953,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.21.7",
  "chrono",
  "getrandom 0.2.17",
  "http",
