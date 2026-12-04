@@ -81,9 +81,7 @@ pub fn engine() -> Result<PathBuf> {
 }
 pub fn environment(path: &Path) -> Result<ICoreWebView2Environment> {
     let engine = engine()?;
-    let pac = STANDARD.encode(include_bytes!(
-        "../../../../apps/mira/native/windows/browser-network.pac"
-    ));
+    let pac = STANDARD.encode(include_bytes!("../../assets/browser-network.pac"));
     let settings = CoreWebView2EnvironmentOptions::default();
     unsafe {
         settings.set_allow_single_sign_on_using_os_primary_account(false);

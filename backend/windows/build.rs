@@ -56,7 +56,7 @@ fn main() -> Result<()> {
     let output =
         PathBuf::from(env::var_os("OUT_DIR").ok_or("Missing resource directory")?);
     let assets = env::var_os("HOMELAB_WINDOWS_WEB_ASSETS").map(PathBuf::from);
-    let native = root.join("../../apps/mira/native/windows");
+    let native = root.join("../windows/assets");
     let icon = root.join("../../packages/ui/src/assets/rajohan.ico");
     let template = native.join("version.rc.in");
     let manifest = native.join("app.manifest.in");
