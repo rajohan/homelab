@@ -87,7 +87,7 @@ subtle = "2"
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3"
 tokio = { version = "1", features = ["macros"] }
-totp-rs = { version = "5", features = ["otpauth"] }
+totp-rs = { version = "6", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["fs"] }
 url = "2"
 uuid = { version = "1", features = ["serde"] }
