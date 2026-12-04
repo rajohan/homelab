@@ -6,6 +6,6 @@ runs:
         - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
           with:
               shared-key: windows-xtask
-              save-if: ${{ github.ref == 'refs/heads/main' }}
+              save-if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
         - shell: pwsh
           run: cargo build --locked -p homelab-xtask --no-default-features --features windows-build
