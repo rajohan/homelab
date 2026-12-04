@@ -223,6 +223,10 @@ pub struct OwnedContainer<'a> {
     image: &'a str,
 }
 impl OwnedContainer<'_> {
+    fn owns(&self, item: &Value) -> bool {
+        item["Image"] == self.image
+            && item["Config"]["Labels"][self.kind.label()] == self.owner.to_string()
+    }
     pub async fn inspect(&self, id: Option<&str>) -> io::Result<Option<String>> {
         if id.is_some_and(|id| !crate::valid_hash(id)) {
             return Err(invalid());
@@ -242,8 +246,7 @@ impl OwnedContainer<'_> {
             .ok_or_else(invalid)?;
         if status != StatusCode::OK
             || id.is_some_and(|id| id != actual)
-            || body["Image"] != self.image
-            || body["Config"]["Labels"][self.kind.label()] != self.owner.to_string()
+            || !self.owns(&body)
         {
             return Err(invalid());
         }

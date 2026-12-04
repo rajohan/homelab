@@ -72,18 +72,29 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         .await
         .map_err(unavailable)?;
     let receiving = CheckStream::from(stream).execute(&input);
-    tokio::pin!(receiving);
-    let mut tick = time::interval(Duration::from_secs(2));
-    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    loop {
-        tokio::select! {
-            result=&mut receiving=>return result.map_err(unavailable),
-            _=tick.tick()=>{
-                job.renew(pool).await?;
-                engine.verify_slot(slot,Some(&id),None).await.map_err(unavailable)?;
-            }
+    let monitor = async {
+        let period = Duration::from_secs(2);
+        let mut tick = time::interval_at(time::Instant::now() + period, period);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            job.renew(pool).await?;
+            container
+                .verify_check_output(slot, &id)
+                .await
+                .map_err(unavailable)?;
         }
-    }
+    };
+    let outcome = tokio::select! {
+        biased;
+        result = receiving => result.map_err(unavailable)?,
+        error = monitor => return error,
+    };
+    container
+        .verify_check_output(slot, &id)
+        .await
+        .map_err(unavailable)?;
+    Ok(outcome)
 }
 async fn cleanup(pool: &PgPool, engine: &Engine, job: &Job) -> Result<(), Error> {
     let Some((id, settled)) = job.cleaning(pool).await? else {

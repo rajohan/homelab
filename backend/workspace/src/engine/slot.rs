@@ -1,4 +1,4 @@
-use super::{Engine, invalid};
+use super::{ContainerKind, Engine, OwnedContainer, invalid};
 use crate::check::Egress;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, io};
@@ -19,6 +19,16 @@ impl Engine {
         guest: Option<&str>,
         mode: Option<&str>,
     ) -> io::Result<()> {
+        self.verify_slot_state(slot, guest, mode, None).await
+    }
+
+    async fn verify_slot_state(
+        &self,
+        slot: &Egress,
+        guest: Option<&str>,
+        mode: Option<&str>,
+        collecting: Option<&OwnedContainer<'_>>,
+    ) -> io::Result<()> {
         if !slot.valid()
             || guest.is_some_and(|s| !crate::valid_hash(s))
             || mode.is_some_and(|s| !matches!(s, "connected" | "internet"))
@@ -36,19 +46,21 @@ impl Engine {
         let expected = std::iter::once(slot.proxy_id.as_str())
             .chain(guest)
             .collect::<BTreeSet<_>>();
+        let peers = network["Containers"]
+            .as_object()
+            .ok_or_else(invalid)?
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let attached = peers == expected;
+        let proxy_only = peers == BTreeSet::from([slot.proxy_id.as_str()]);
         if network["Id"] != slot.network_id
             || network["Driver"] != "bridge"
             || network["Internal"] != true
             || network["EnableIPv6"] != false
             || network["Options"]["com.docker.network.bridge.gateway_mode_ipv4"]
                 != "isolated"
-            || network["Containers"]
-                .as_object()
-                .ok_or_else(invalid)?
-                .keys()
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>()
-                != expected
+            || !(attached || collecting.is_some() && proxy_only)
         {
             return Err(invalid());
         }
@@ -120,15 +132,36 @@ impl Engine {
             let networks = item["NetworkSettings"]["Networks"]
                 .as_object()
                 .ok_or_else(invalid)?;
+            let has_network = networks.len() == 1
+                && networks.values().all(|n| n["NetworkID"] == slot.network_id);
+            // Docker may detach an exited checker before its last stdout frame is collected.
+            let exited_check = collecting.is_some()
+                && item["State"]["Running"] == false
+                && item["State"]["Status"] == "exited"
+                && networks.len() <= 1
+                && networks
+                    .values()
+                    .all(|n| n["NetworkID"] == "" || n["NetworkID"] == slot.network_id);
             if item["Id"] != id
                 || item["HostConfig"]["NetworkMode"] != slot.network_id
                 || item["HostConfig"]["Dns"] != json!(["127.0.0.1"])
-                || networks.len() != 1
-                || networks.values().any(|n| n["NetworkID"] != slot.network_id)
+                || collecting.is_some_and(|container| !container.owns(&item))
+                || !(exited_check || attached && has_network)
             {
                 return Err(invalid());
             }
         }
         Ok(())
+    }
+}
+
+impl OwnedContainer<'_> {
+    pub async fn verify_check_output(&self, slot: &Egress, id: &str) -> io::Result<()> {
+        if !matches!(self.kind, ContainerKind::Code) {
+            return Err(invalid());
+        }
+        self.engine
+            .verify_slot_state(slot, Some(id), None, Some(self))
+            .await
     }
 }
