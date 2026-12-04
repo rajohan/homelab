@@ -71,7 +71,7 @@ export async function buildNativeSkills(command: string): Promise<void> {
         if (!engine) continue;
         const bytes = await download(engine.url);
         if (
-            !bytes.length ||
+            bytes.length === 0 ||
             createHash("sha256").update(bytes).digest("hex") !== engine.sha256
         )
             throw new Error(
