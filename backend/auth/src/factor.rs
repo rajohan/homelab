@@ -7,7 +7,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
-use totp_rs::{Algorithm, Secret, TOTP};
+use totp_rs::{Algorithm, Builder, Secret, Totp};
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
@@ -20,20 +20,17 @@ struct Enrollment {
     secret: String,
 }
 
-fn totp(secret: &str, user: &str) -> Result<TOTP, Failure> {
-    let bytes = Secret::Encoded(secret.to_owned())
-        .to_bytes()
-        .map_err(|_| Failure::unavailable())?;
-    TOTP::new(
-        Algorithm::SHA1,
-        6,
-        0,
-        30,
-        bytes,
-        Some("Homelab".into()),
-        user.to_owned(),
-    )
-    .map_err(|_| Failure::unavailable())
+fn totp(secret: &str, user: &str) -> Result<Totp, Failure> {
+    Builder::new()
+        .with_algorithm(Algorithm::SHA1)
+        .with_digits(6)
+        .with_skew(0)
+        .with_step_duration(30)
+        .with_secret(Secret::try_from_base32(secret).map_err(|_| Failure::unavailable())?)
+        .with_issuer(Some("Homelab"))
+        .with_account_name(user)
+        .build()
+        .map_err(|_| Failure::unavailable())
 }
 
 fn counter(secret: &str, user: &str, code: &str) -> Result<Option<i64>, Failure> {
@@ -41,7 +38,7 @@ fn counter(secret: &str, user: &str, code: &str) -> Result<Option<i64>, Failure>
     let otp = totp(secret, user)?;
     Ok([clock, clock - 1, clock + 1]
         .into_iter()
-        .find(|step| otp.check(code, (*step * 30) as u64)))
+        .find(|step| otp.check(code, (*step * 30) as u64).is_some()))
 }
 
 pub async fn codes(db: &mut PgConnection, user: Uuid) -> Result<Vec<String>, Failure> {
@@ -94,15 +91,17 @@ pub async fn proof(
             if let Some(step) =
                 counter(&data.secret, &p.username, code)?.filter(|step| *step > last)
             {
-                sqlx::query(
-                    "UPDATE auth_factors SET counter=$2,last_used_at=now() WHERE id=$1",
+                let updated = sqlx::query(
+                    "UPDATE auth_factors SET counter=$2,last_used_at=now() WHERE id=$1 AND counter<$2",
                 )
                 .bind(id)
                 .bind(step)
                 .execute(&mut *db)
                 .await?;
-                verified = true;
-                break;
+                if updated.rows_affected() == 1 {
+                    verified = true;
+                    break;
+                }
             }
         }
         if !verified {
@@ -145,9 +144,7 @@ pub async fn begin_totp(
     label: String,
 ) -> Result<Value, Failure> {
     ensure_room(db, p.user).await?;
-    let secret = Secret::Raw(crypto::random::<20>()?.to_vec())
-        .to_encoded()
-        .to_string();
+    let secret = Secret::new_stack(crypto::random::<20>()?).to_base32();
     let token = crate::challenges::issue(
         db,
         key,
@@ -161,7 +158,10 @@ pub async fn begin_totp(
         },
     )
     .await?;
-    Ok(json!({"token":token,"secret":secret,"uri":totp(&secret,&p.username)?.get_url()}))
+    let uri = totp(&secret, &p.username)?
+        .to_url()
+        .map_err(|_| Failure::unavailable())?;
+    Ok(json!({"token":token,"secret":secret,"uri":uri}))
 }
 
 pub async fn finish_totp(

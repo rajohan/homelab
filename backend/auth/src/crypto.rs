@@ -1,11 +1,10 @@
 use crate::http::Failure;
 use aes_gcm::{
-    Aes256Gcm, KeyInit, Nonce,
+    Aes256Gcm, KeyInit,
     aead::{Aead, Payload},
 };
 use argon2::{
     Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version,
-    password_hash::SaltString,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::{Serialize, de::DeserializeOwned};
@@ -24,15 +23,13 @@ pub fn digest(value: &str) -> String {
 }
 
 pub fn hash(password: &str) -> Result<String, Failure> {
-    let salt =
-        SaltString::encode_b64(&random::<16>()?).map_err(|_| Failure::unavailable())?;
     let argon = Argon2::new(
         Algorithm::Argon2id,
         Version::V0x13,
         Params::new(65_536, 3, 1, None).map_err(|_| Failure::unavailable())?,
     );
     Ok(argon
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password_with_salt(password.as_bytes(), &random::<16>()?)
         .map_err(|_| Failure::unavailable())?
         .to_string())
 }
@@ -56,16 +53,16 @@ pub fn open<T: DeserializeOwned>(
         B64.decode(parts.next().ok_or(Failure::unavailable())?)
             .map_err(|_| Failure::unavailable())
     };
-    let nonce = part()?;
+    let nonce: [u8; 12] = part()?.try_into().map_err(|_| Failure::unavailable())?;
     let tag = part()?;
     let mut ciphertext = part()?;
-    if parts.next().is_some() || nonce.len() != 12 || tag.len() != 16 {
+    if parts.next().is_some() || tag.len() != 16 {
         return Err(Failure::unavailable());
     }
     ciphertext.extend(tag);
     let plain = Aes256Gcm::new(key.into())
         .decrypt(
-            Nonce::from_slice(&nonce),
+            (&nonce).into(),
             Payload {
                 msg: &ciphertext,
                 aad: purpose.as_bytes(),
@@ -83,7 +80,7 @@ pub fn seal<T: Serialize>(
     let nonce = random::<12>()?;
     let encoded = Aes256Gcm::new(key.into())
         .encrypt(
-            Nonce::from_slice(&nonce),
+            (&nonce).into(),
             Payload {
                 msg: &plain,
                 aad: purpose.as_bytes(),
