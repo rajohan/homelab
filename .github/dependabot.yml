@@ -9,6 +9,18 @@ updates:
           timezone: Europe/Oslo
       commit-message:
           prefix: chore(deps)
+      groups:
+          rust-major:
+              patterns:
+                  - "*"
+              update-types:
+                  - major
+          rust-minor-and-patch:
+              patterns:
+                  - "*"
+              update-types:
+                  - minor
+                  - patch
 
     - package-ecosystem: bun
       directory: /
