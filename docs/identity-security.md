@@ -66,6 +66,11 @@ challenge, credential ownership, user presence and required user verification. E
 belongs to one user and session. The database retains counters and the advertised transports.
 Both security-key buttons suggest an external key and support USB and NFC.
 
+For an older Ed25519 registration, verify with a recovery code or another enrolled
+method, then use **Settings → Security keys → Add** to register the same device
+again. Verify the replacement before removing the old entry. Existing supported
+credentials stay available during replacement.
+
 Choose an RP ID covering **only domains you control**, before enrollment. With separate auth
 and dashboard origins, a common parent RP ID permits modal ceremonies from both. The backend
 accepts only those two configured origins. Moving to another RP ID requires re-enrollment;

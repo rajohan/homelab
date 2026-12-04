@@ -52,7 +52,8 @@ impl Factor {
             Ok(key) => key,
             Err(
                 WebauthnError::COSEKeyInvalidAlgorithm
-                | WebauthnError::COSEKeyInvalidType,
+                | WebauthnError::COSEKeyInvalidType
+                | WebauthnError::SshPublicKeyEDUnsupported,
             ) => return Ok(None),
             Err(_) => return Err(Failure::unavailable()),
         };
@@ -120,11 +121,9 @@ pub async fn registration(
     origin: &str,
 ) -> Result<Value, Failure> {
     factor::ensure_room(db, p.user).await?;
-    let ids:Vec<String>=sqlx::query_scalar("SELECT credential_id FROM auth_factors WHERE user_id=$1 AND credential_id IS NOT NULL").bind(p.user).fetch_all(&mut *db).await?;
-    let excluded = ids
-        .into_iter()
-        .map(|id| B64.decode(id).map_err(|_| Failure::unavailable()))
-        .collect::<Result<_, _>>()?;
+    // A key that can no longer sign in must be able to register a replacement.
+    let (usable, _) = registered_keys(db, p.user, &cfg.encryption_key).await?;
+    let excluded = usable.iter().map(|key| key.cred_id().clone()).collect();
     let (options, state) = site(cfg, origin)?
         .start_passkey_registration(p.user, &p.username, &p.username, Some(excluded))
         .map_err(|_| Failure::unavailable())?;
@@ -199,20 +198,17 @@ pub async fn enroll(
     factor::after_enroll(db, p).await
 }
 
-pub async fn authentication(
+async fn registered_keys(
     db: &mut PgConnection,
-    p: &Principal,
-    cfg: &Configuration,
-    origin: &str,
-) -> Result<Value, Failure> {
-    let rows=sqlx::query("SELECT id,credential_id,encrypted_data,counter FROM auth_factors WHERE user_id=$1 AND kind='webauthn' ORDER BY created_at").bind(p.user).fetch_all(&mut *db).await?;
-    if rows.is_empty() {
-        return Err(Failure::proof());
-    }
+    user: Uuid,
+    encryption_key: &[u8; 32],
+) -> Result<(Vec<Passkey>, usize), Failure> {
+    let rows=sqlx::query("SELECT id,credential_id,encrypted_data,counter FROM auth_factors WHERE user_id=$1 AND kind='webauthn' ORDER BY created_at").bind(user).fetch_all(&mut *db).await?;
+    let count = rows.len();
     let mut keys = Vec::new();
     for row in rows {
         let factor: Factor = crypto::open(
-            &cfg.encryption_key,
+            encryption_key,
             &format!("factor:{}", row.try_get::<Uuid, _>("id")?),
             row.try_get("encrypted_data")?,
         )?;
@@ -220,11 +216,24 @@ pub async fn authentication(
             factor.credential(row.try_get("credential_id")?, row.try_get("counter")?)?,
         );
     }
+    Ok((keys, count))
+}
+
+pub async fn authentication(
+    db: &mut PgConnection,
+    p: &Principal,
+    cfg: &Configuration,
+    origin: &str,
+) -> Result<Value, Failure> {
+    let (keys, count) = registered_keys(db, p.user, &cfg.encryption_key).await?;
+    if count == 0 {
+        return Err(Failure::proof());
+    }
     if keys.is_empty() {
         return Err(Failure(
             409,
             "SECURITY_KEY_SETUP_REQUIRED",
-            "Use another sign-in method and register a supported security key in Settings.",
+            "Use a recovery code or another verification method, then register your security key again in Settings.",
         ));
     }
     let (options, state) = site(cfg, origin)?
