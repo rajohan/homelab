@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -28,7 +28,7 @@ async function download(url: string): Promise<Buffer> {
                         );
                     chunks.push(chunk);
                 }
-                return Buffer.concat(chunks, size);
+                return Buffer.concat(chunks);
             }
             await response.body?.cancel();
             if (
@@ -47,35 +47,6 @@ async function download(url: string): Promise<Buffer> {
         }
         await delay(attempt * 500);
     }
-}
-
-async function engineBytes(url: string, sha256: string): Promise<Buffer> {
-    const cache = path.resolve(
-        import.meta.dirname,
-        "../.cache/native-skill-engines",
-        sha256
-    );
-    const matches = (bytes: Buffer) =>
-        bytes.length > 0 && createHash("sha256").update(bytes).digest("hex") === sha256;
-    const cached = await lstat(cache).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-    });
-    if (cached?.isFile() && cached.size <= skillEngineMaxBytes) {
-        const bytes = await readFile(cache);
-        if (matches(bytes)) return bytes;
-    }
-    const bytes = await download(url);
-    if (!matches(bytes))
-        throw new Error("The native skill engine differs from its upstream checksum.");
-    await mkdir(path.dirname(cache), { recursive: true });
-    const temporary = cache + "." + randomUUID();
-    try {
-        await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
-        await rename(temporary, cache);
-    } finally {
-        await rm(temporary, { force: true });
-    }
-    return bytes;
 }
 
 /**
@@ -98,7 +69,14 @@ export async function buildNativeSkills(command: string): Promise<void> {
             });
         }
         if (!engine) continue;
-        const bytes = await engineBytes(engine.url, engine.sha256);
+        const bytes = await download(engine.url);
+        if (
+            !bytes.length ||
+            createHash("sha256").update(bytes).digest("hex") !== engine.sha256
+        )
+            throw new Error(
+                "The native skill engine differs from its upstream checksum."
+            );
         const target = path.join(root, engine.path);
         await mkdir(path.dirname(target), { recursive: true });
         await writeFile(target, bytes, { flag: "wx", mode: 0o555 });
