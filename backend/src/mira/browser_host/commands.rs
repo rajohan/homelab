@@ -103,6 +103,9 @@ impl Command {
         if self.payload["method"] == "save_attachment" {
             files::approval(&mut tx, l, &self.payload).await?;
         }
+        if let Some(grant) = preview.as_ref().and_then(|p| p.get("downloadGrant")) {
+            files::approval(&mut tx, l, grant).await?;
+        }
         if let Some(file) = file {
             let run = if row.try_get::<bool, _>("retained")? {
                 None
@@ -219,7 +222,7 @@ pub(super) async fn step(
                 strip
             }
             "observe" | "tabs" => {
-                let params =
+                let mut params =
                     if method == "tabs" {
                         if !matches!(
                             input["action"].as_str(),
@@ -233,6 +236,19 @@ pub(super) async fn step(
                     } else {
                         json!({"operator":c.human})
                     };
+                let site = if windows_model && method == "observe" && l.mode == "control"
+                {
+                    let mut tx = pool.begin().await?;
+                    l.authority(&mut tx).await?;
+                    let grant = files::permitted_site(&mut tx, l).await?;
+                    tx.commit().await?;
+                    grant
+                } else {
+                    None
+                };
+                if let Some(site) = &site {
+                    params["chatDownload"] = site.clone();
+                }
                 let mut result =
                     channel.request(method, params).await.map_err(unavailable)?;
                 let pending = if human_preview {
@@ -244,10 +260,13 @@ pub(super) async fn step(
                 } else {
                     None
                 };
-                let (result, frame) =
-                    observation::validate(result, &l.scope, windows_model)?;
+                let (result, frame) = observation::validate(
+                    result,
+                    &l.scope,
+                    windows_model,
+                    site.as_ref(),
+                )?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
-                // Only an interactive image observation can authorize later input or file transfers.
                 if let Some(frame) = frame {
                     preview =
                         Some(files.preview(c.epoch, c.human, frame, pending, started)?);
@@ -274,6 +293,7 @@ pub(super) async fn step(
                 let frame = frame.ok_or_else(lost)?;
                 if frame["observationId"] != input["observationId"]
                     || frame.get("fileRequest").is_some()
+                    || frame.get("downloadGrant").is_some()
                     || input.get("ref").is_some_and(|r| {
                         !frame["refs"].as_array().is_some_and(|all| {
                             all.iter().any(|e| {
@@ -309,6 +329,9 @@ pub(super) async fn step(
                     files::approval(&mut tx, l, &c.payload).await?;
                     tx.commit().await?;
                     input["chatOrigin"] = c.payload["origin"].clone();
+                    if windows_model {
+                        input["chatApproval"] = c.payload["approval"].clone();
+                    }
                 }
                 let device = c.payload["destination"] == "device";
                 if device && (!c.human || !downloads.waiting(c.id, l, c.epoch)) {

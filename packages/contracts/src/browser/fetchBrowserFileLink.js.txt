@@ -1,4 +1,4 @@
-async function(origin, limit, originalHref, documentOnly) {
+async function(origin, limit, originalHref, documentOnly, publicDocument = false) {
                 if (location.origin !== origin || !(this instanceof HTMLAnchorElement) ||
                     !this.isConnected || !this.checkVisibility()) return null;
                 const url = new URL(this.href);
@@ -12,10 +12,12 @@ async function(origin, limit, originalHref, documentOnly) {
                         })) return null;
                 }
                 if (originalHref !== null && originalHref !== url.href) return null;
+                if (publicDocument && (url.search || url.hash || navigator.serviceWorker?.controller)) return null;
                 if (url.origin !== origin || !["http:", "https:"].includes(url.protocol) ||
                     url.username || url.password) return null;
                 const response = await fetch(url.href, {
-                    credentials: "include", redirect: "error", signal: AbortSignal.timeout(10000)
+                    credentials: publicDocument ? "omit" : "include", redirect: "error", signal: AbortSignal.timeout(10000),
+                    ...(publicDocument ? {referrerPolicy:"no-referrer",cache:"no-store"} : {})
                 });
                 if (documentOnly) {
                     const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
@@ -39,6 +41,7 @@ async function(origin, limit, originalHref, documentOnly) {
                         for (let start = 0; start < value.length; start += 16384)
                             chunks.push(String.fromCharCode(...value.subarray(start, start + 16384)));
                     }
-                    return size ? btoa(chunks.join("")) : null;
+                    return size && this.isConnected && this.href === url.href && location.origin === origin
+                        ? btoa(chunks.join("")) : null;
                 } finally { reader.releaseLock(); }
             }

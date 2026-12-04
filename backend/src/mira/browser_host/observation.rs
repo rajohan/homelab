@@ -38,6 +38,14 @@ struct Frame<'a> {
     #[serde(borrow)]
     content: Option<Content<'a>>,
     tabs: Option<Value>,
+    download_links: Option<Vec<DownloadLink<'a>>>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DownloadLink<'a> {
+    #[serde(rename = "ref")]
+    reference: &'a str,
+    label: &'a str,
 }
 fn invalid() -> Error {
     Error::precondition("The browser returned an invalid observation.")
@@ -46,6 +54,7 @@ pub(super) fn validate(
     mut result: Value,
     scope: &str,
     allow_text: bool,
+    download_grant: Option<&Value>,
 ) -> Result<(Value, Option<Value>), Error> {
     let frame = Frame::deserialize(&result)?;
     if frame.refs.len() > 300
@@ -113,7 +122,37 @@ pub(super) fn validate(
         return Err(invalid());
     }
     let title = if frame.url.is_some() { frame.title } else { "" };
-    let preview = frame.representation.is_none().then(||json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]}));
+    let preview = if let Some(links) = frame.download_links {
+        let grant = download_grant.ok_or_else(invalid)?;
+        let site = frame
+            .url
+            .and_then(|u| url::Url::parse(u).ok())
+            .ok_or_else(invalid)?;
+        if frame.representation != Some("text")
+            || site.scheme() != "https"
+            || grant["origin"] != site.origin().ascii_serialization()
+            || !(1..=100).contains(&links.len())
+        {
+            return Err(invalid());
+        }
+        for link in links {
+            let prefix = link.reference.split_once(':').map(|p| p.0);
+            if !valid_reference(link.reference)
+                || !seen.insert(link.reference)
+                || document.is_some() && prefix != document
+                || link.label.trim().is_empty()
+                || link.label.encode_utf16().count() > 256
+            {
+                return Err(invalid());
+            }
+            document = prefix;
+        }
+        Some(
+            json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":[],"downloadGrant":grant,"downloadLinks":result["downloadLinks"]}),
+        )
+    } else {
+        frame.representation.is_none().then(||json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]}))
+    };
     if frame.url.is_none() {
         result["title"] = json!("")
     }

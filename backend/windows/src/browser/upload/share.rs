@@ -1,4 +1,4 @@
-//! Send the specific link chosen from the packaged window and confirmed by the operator in chat.
+//! Transfer the selected, still-visible file from its original document.
 use super::*;
 use homelab_browser::renderer::FILE_LINK;
 #[derive(Default)]
@@ -24,6 +24,15 @@ impl Outgoing {
     pub(super) fn clear(&mut self) {
         self.current = None;
     }
+    pub(super) fn expire(&mut self) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|file| Instant::now() >= file.target.until)
+        {
+            self.clear();
+        }
+    }
     pub(super) fn transfer(
         &mut self,
         p: &Page,
@@ -35,11 +44,7 @@ impl Outgoing {
         let result = (|| -> Result<Value> {
             match method {
                 "downloadBegin" => {
-                    if self.busy()
-                        || self.count >= 16
-                        || self.total >= 4 * LIMIT
-                        || data.get("chatOrigin").is_some()
-                    {
+                    if self.busy() || self.count >= 16 || self.total >= 4 * LIMIT {
                         return Err("No operator file selection".into());
                     }
                     let target = choice.take().ok_or("No operator file selection")?;
@@ -61,7 +66,7 @@ impl Outgoing {
                         check(&target)?;
                         let response = call(
                             p,
-                            json!({"objectId":object,"functionDeclaration":FILE_LINK,"arguments":[value(json!(target.origin)),value(json!(cap)),value(json!(href)),value(true.into())],"awaitPromise":true,"returnByValue":true}),
+                            json!({"objectId":object,"functionDeclaration":FILE_LINK,"arguments":[value(json!(target.origin)),value(json!(cap)),value(json!(href)),value(true.into()),value(json!(data.get("chatApproval").is_some()))],"awaitPromise":true,"returnByValue":true}),
                         )?;
                         let data = response["value"]
                             .as_str()

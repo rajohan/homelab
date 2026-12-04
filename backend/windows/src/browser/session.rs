@@ -525,9 +525,15 @@ impl Session {
             .unwrap_or(false);
         let listing = method == "tabs";
         if by_operator != self.human
-            || !params
-                .keys()
-                .all(|key| key == "operator" || listing && key == "input")
+            || !params.keys().all(|key| {
+                key == "operator"
+                    || listing && key == "input"
+                    || !listing
+                        && !by_operator
+                        && self.downloads
+                        && self.writable
+                        && key == "chatDownload"
+            })
             || listing && data["input"] != json!({"action":"list"})
             || self.verification.is_some()
             || self.files.busy()
@@ -585,7 +591,10 @@ impl Session {
             }
             result
         } else {
-            super::readable::response(tabs, outline)?
+            let mut result = super::readable::response(tabs, outline)?;
+            self.files
+                .document_menu(page, &mut result, data.get("chatDownload"))?;
+            result
         };
         if page.source()? != source
             || !current()
@@ -597,13 +606,18 @@ impl Session {
         Ok(result)
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
+        if self.files.busy() {
+            return Err(UNAVAILABLE.into());
+        }
+        self.model_session(queued, version)
+    }
+    fn model_session(&mut self, queued: Instant, version: u64) -> Result<()> {
         if self.human
             || !self.writable
             || self.stopped.get()
             || self.changes.load(std::sync::atomic::Ordering::Acquire) != version
             || Instant::now() >= queued + Duration::from_secs(10)
             || self.verification.is_some()
-            || self.files.busy()
             || self.auth_pending()
             || ready_desktop()? != self.desktop
         {
@@ -711,6 +725,7 @@ impl Session {
             return result;
         }
         self.selected()?;
+        self.files.expire();
         if self.files.busy()
             && !matches!(
                 method,
@@ -737,6 +752,7 @@ impl Session {
                     return Err(UNAVAILABLE.into());
                 }
                 if self.human != next {
+                    self.files.reset();
                     self.operator_files = next.then(Uuid::new_v4);
                 }
                 self.human = next;
@@ -775,7 +791,26 @@ impl Session {
             }
             "uploadBegin" | "uploadPart" | "uploadFinish" | "downloadBegin"
             | "downloadPart" | "downloadFinish" => {
-                self.granted()?;
+                let approval = if !self.human && method.starts_with("download") {
+                    self.model_session(queued, version)?;
+                    let origin = data["chatOrigin"].as_str().ok_or(UNAVAILABLE)?;
+                    let url = url::Url::parse(&self.selected()?.source()?)?;
+                    if url.scheme() != "https"
+                        || url.origin().ascii_serialization() != origin
+                    {
+                        self.files.reset();
+                        return Err(UNAVAILABLE.into());
+                    }
+                    Some(guid(&data["chatApproval"])?)
+                } else {
+                    if data.get("chatOrigin").is_some()
+                        || data.get("chatApproval").is_some()
+                    {
+                        return Err(UNAVAILABLE.into());
+                    }
+                    self.granted()?;
+                    None
+                };
                 if (if method.starts_with("download") {
                     !self.downloads
                 } else {
@@ -785,8 +820,10 @@ impl Session {
                     self.files.reset();
                     return Err(UNAVAILABLE.into());
                 }
-                let epoch = self.epoch().or(self.operator_files).ok_or(UNAVAILABLE)?;
-                let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
+                let epoch = approval
+                    .or(self.epoch())
+                    .or(self.operator_files)
+                    .ok_or(UNAVAILABLE)?;
                 let desktop = self.desktop;
                 let changes = self.changes.clone();
                 self.files.transfer(
@@ -795,7 +832,8 @@ impl Session {
                     method,
                     data,
                     || {
-                        ready_desktop().ok() == Some(desktop)
+                        !self.stopped.get()
+                            && ready_desktop().ok() == Some(desktop)
                             && changes.load(std::sync::atomic::Ordering::Acquire)
                                 == version
                     },

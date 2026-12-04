@@ -107,6 +107,11 @@ impl Transfers {
         if o.epoch != epoch || Instant::now() >= o.expires || origin.len() > 2048 {
             return Err(lost());
         }
+        if let Some(grant) = o.frame.get("downloadGrant")
+            && (grant["approval"] != payload["approval"] || grant["origin"] != origin)
+        {
+            return Err(lost());
+        }
         confirm_element(
             &o.frame,
             &l.grant(),
@@ -127,6 +132,11 @@ impl Transfers {
             ));
         }
         self.downloads += 1;
+        let grant = if let Some(approval) = input.get("chatApproval") {
+            json!({"chatOrigin":input["chatOrigin"],"chatApproval":approval})
+        } else {
+            json!({})
+        };
         let head: Header = serde_json::from_value(
             io.request("downloadBegin", input)
                 .await
@@ -141,8 +151,10 @@ impl Transfers {
         self.bytes += head.size;
         let mut bytes = Vec::with_capacity(head.size);
         while bytes.len() < head.size {
+            let mut params = grant.clone();
+            params["offset"] = json!(bytes.len());
             let part: Part = serde_json::from_value(
-                io.request("downloadPart", json!({"offset":bytes.len()}))
+                io.request("downloadPart", params)
                     .await
                     .map_err(unavailable)?,
             )?;
@@ -163,7 +175,7 @@ impl Transfers {
         if crate::ops::sha256(&bytes) != head.sha256 {
             return Err(lost());
         }
-        accepted(io, "downloadFinish", json!({})).await?;
+        accepted(io, "downloadFinish", grant).await?;
         Ok(bytes)
     }
 }
@@ -173,6 +185,14 @@ async fn accepted(io: &mut Channel, method: &str, value: Value) -> Result<(), Er
     }
     Ok(())
 }
+pub(super) async fn permitted_site(
+    db: &mut PgConnection,
+    l: &Lease,
+) -> Result<Option<Value>, Error> {
+    let found: Option<(String,Uuid)> = sqlx::query_as("SELECT g.download_origin,g.download_approval FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner AND r.lease_token=g.run_lease WHERE g.id=$1 AND g.owner=$2 AND g.download_origin IS NOT NULL AND g.download_approval IS NOT NULL AND g.state='active' AND g.mode='control' AND r.manual AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()")
+        .bind(l.access).bind(&l.owner).fetch_optional(db).await?;
+    Ok(found.map(|(origin, approval)| json!({"origin":origin,"approval":approval})))
+}
 pub(super) async fn approval(
     db: &mut PgConnection,
     l: &Lease,
@@ -180,8 +200,8 @@ pub(super) async fn approval(
 ) -> Result<(), Error> {
     let origin = payload["origin"].as_str().ok_or_else(lost)?;
     let approval: Uuid = serde_json::from_value(payload["approval"].clone())?;
-    let ok:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.lease_token=g.run_lease WHERE g.id=$1 AND g.owner=$2 AND g.download_origin=$3 AND g.download_approval=$4 AND g.state='active' AND g.mode='control' AND r.manual AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp())").bind(l.access).bind(&l.owner).bind(origin).bind(approval).fetch_one(&mut *db).await?;
-    if !ok {
+    if permitted_site(db, l).await? != Some(json!({"origin":origin,"approval":approval}))
+    {
         return Err(lost());
     }
     Ok(())

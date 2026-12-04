@@ -115,6 +115,7 @@ struct Chooser {
 #[derive(Default)]
 pub struct Uploads {
     menu: Option<manual::Menu>,
+    documents: Option<manual::Menu>,
     armed: Option<Armed>,
     chooser: Rc<RefCell<Option<Chooser>>>,
     picker: Option<Instant>,
@@ -244,8 +245,12 @@ impl Uploads {
     pub fn busy(&self) -> bool {
         self.transfer.is_some() || self.outbound.busy()
     }
+    pub fn expire(&mut self) {
+        self.outbound.expire();
+    }
     pub fn reset(&mut self) {
         self.menu = None;
+        self.documents = None;
         self.picker = None;
         self.outbound.clear();
         self.armed = None;
@@ -368,9 +373,40 @@ impl Uploads {
             self.generation,
             uploads,
             downloads,
+            None,
         )?;
         self.menu = Some(menu);
         preview["refs"] = refs;
+        Ok(())
+    }
+    pub(super) fn document_menu(
+        &mut self,
+        p: &Page,
+        preview: &mut Value,
+        grant: Option<&Value>,
+    ) -> Result<()> {
+        self.documents = None;
+        let Some(grant) = grant else { return Ok(()) };
+        let approval = runtime::guid(&grant["approval"])?;
+        let origin = grant["origin"].as_str().ok_or("Invalid attachment site")?;
+        let site = url::Url::parse(&p.source()?)?;
+        if site.scheme() != "https" || site.origin().ascii_serialization() != origin {
+            return Ok(());
+        }
+        self.generation += 1;
+        let (menu, links) = manual::Menu::observe(
+            p,
+            approval,
+            runtime::guid(&preview["observationId"])?,
+            self.generation,
+            false,
+            true,
+            Some(origin),
+        )?;
+        if links.as_array().is_some_and(|links| !links.is_empty()) {
+            preview["downloadLinks"] = links;
+            self.documents = Some(menu);
+        }
         Ok(())
     }
     pub fn sample(&mut self, p: &Page, epoch: Uuid, uploads: bool) -> Result<Value> {
@@ -528,6 +564,19 @@ impl Uploads {
         data: &Value,
         valid: impl Fn() -> bool,
     ) -> Result<Value> {
+        if method == "downloadBegin" && data.get("chatOrigin").is_some() {
+            if !valid() || self.busy() {
+                return Err("Attachment permission changed".into());
+            }
+            let menu = self.documents.take().ok_or("Refresh the file choices")?;
+            let target = menu.select(p, epoch, data, false)?;
+            if data["chatOrigin"] != target.origin
+                || runtime::guid(&data["chatApproval"])? != target.epoch
+            {
+                return Err("Attachment permission changed".into());
+            }
+            self.target = Some(target);
+        }
         if data.get("chatOrigin").is_none()
             && matches!(method, "uploadBegin" | "downloadBegin")
         {

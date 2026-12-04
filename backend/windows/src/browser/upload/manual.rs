@@ -1,7 +1,8 @@
 //! A human selects one visible file field or link in the chat menu and confirms the transfer.
 use super::*;
 
-const LIST: &str = r#"function(observation, uploads, downloads) {
+const LIST: &str = r#"function(observation, uploads, downloads, approvedOrigin) {
+    if (approvedOrigin !== null && location.origin !== approvedOrigin) return [];
     const entries = [];
     const rows = [];
     const visible = element => !element.closest('[inert],[aria-hidden="true" i],[aria-disabled="true" i]') &&
@@ -27,10 +28,13 @@ const LIST: &str = r#"function(observation, uploads, downloads) {
             if (!url || url.protocol!=='https:' || url.origin!==location.origin || url.username || url.password) continue;
             href=url.href;
             if (href.length>2048) continue;
+            if (approvedOrigin !== null && (url.search || url.hash)) continue;
         }
         const label=(el.getAttribute('aria-label') || (upload
             ? [...el.labels].find(label=>label.checkVisibility())?.innerText : el.innerText) ||
-            el.title || (upload?'Choose file':'Download link')).trim();
+            el.title || (approvedOrigin !== null ? el.download : upload?'Choose file':'Download link')).trim();
+        if (approvedOrigin !== null && (upload || !label || !(el.hasAttribute('download') ||
+            /\.(?:pdf|txt|md|markdown|csv|png|jpe?g|webp)$/i.test(URL.parse(href).pathname)))) continue;
         entries.push({el,href,form});
         rows.push({upload,label:Array.from(label).slice(0,256).join(''),href});
     }
@@ -79,6 +83,7 @@ impl Menu {
         generation: u64,
         uploads: bool,
         downloads: bool,
+        approved_origin: Option<&str>,
     ) -> Result<(Self, Value)> {
         let doc = p.document.get();
         let origin = url::Url::parse(&p.source()?)?
@@ -88,7 +93,7 @@ impl Menu {
         let rows = call(
             p,
             json!({"executionContextId":context, "functionDeclaration":LIST,
-            "arguments":[value(json!(observation)),value(json!(uploads)),value(json!(downloads))],"returnByValue":true}),
+            "arguments":[value(json!(observation)),value(json!(uploads)),value(json!(downloads)),value(json!(approved_origin))],"returnByValue":true}),
         )?;
         let rows = rows["value"]
             .as_array()
@@ -117,7 +122,11 @@ impl Menu {
                 256,
             );
             let reference = format!("p{generation}:{i}");
-            refs.push(json!({"ref":reference,"role":if upload{"button"}else{"link"},"label":label,"actions":[if upload{"upload"}else{"click"}]}));
+            refs.push(if approved_origin.is_some() {
+                json!({"ref":reference,"label":label})
+            } else {
+                json!({"ref":reference,"role":if upload{"button"}else{"link"},"label":label,"actions":[if upload{"upload"}else{"click"}]})
+            });
             choices.push((reference, link.map(str::to_owned)));
         }
         Ok((
@@ -128,7 +137,12 @@ impl Menu {
                 observation,
                 origin,
                 choices,
-                until: Instant::now() + Duration::from_secs(60),
+                until: Instant::now()
+                    + Duration::from_secs(if approved_origin.is_some() {
+                        10
+                    } else {
+                        60
+                    }),
             },
             Value::Array(refs),
         ))

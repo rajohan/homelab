@@ -188,6 +188,7 @@ async fn enqueue(
             let seen = frame(&mut tx).await?;
             if seen["observationId"] != json!(observation)
                 || !seen["fileRequest"].is_null()
+                || seen.get("downloadGrant").is_some()
                 || input.get("ref").is_some_and(|r| {
                     !seen["refs"].as_array().is_some_and(|all| {
                         all.iter().any(|e| {
@@ -215,8 +216,14 @@ async fn enqueue(
                 )
             })?;
             let element = json!({"observationId":d.observation_id,"ref":d.reference});
+            let seen = frame(&mut tx).await?;
+            if let Some(grant) = seen.get("downloadGrant")
+                && grant != &json!({"origin":origin,"approval":approval})
+            {
+                return Err(expired());
+            }
             commands::confirm_element(
-                &frame(&mut tx).await?,
+                &seen,
                 &policy,
                 &origin,
                 &serde_json::from_value(element.clone())?,
