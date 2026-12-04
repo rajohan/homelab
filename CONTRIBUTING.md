@@ -36,7 +36,10 @@ coverage jobs or repeated full verification runs to a small change.
 
 Use a focused branch and a Conventional Commit PR title. Describe the behavior,
 validation and relevant rollout implications. Resolve CI and review findings;
-never bypass branch protection. CodeQL runs on pull requests and pushes to `main`, weekly, and on manual dispatch.
+never bypass branch protection. Every PR runs JavaScript/TypeScript CodeQL.
+PRs run native CodeQL for the affected products. Documentation and frontend-only
+changes can skip both native jobs. Shared code, build inputs and unclassified
+paths select both. Pushes to `main`, weekly scans and manual runs analyze all platforms.
 
 Release Please owns version/changelog changes. The release workflow builds the
 publishable artifacts directly, without rerunning PR checks or transferring large

@@ -16,7 +16,7 @@ Improvement runs have a restricted tool surface for repository, task and operati
 
 ## Untrusted code and CI
 
-A model-generated draft is untrusted executable code. The operator-reviewed repository policy includes `.github/` workflows and local actions in automatic draft publication. Workflow changes can alter PR-time execution, so retain their existing token and permission boundaries. PR verification runs formatting, lint, types, migration metadata and builds with a read-only repository token. CodeQL remains enabled for pull requests, pushes to `main`, scheduled runs and manual dispatch: JavaScript/TypeScript uses static extraction, while the Windows analyses compile the native C#/C++ sources. Container publication remains release-only. There is no automated test or coverage pipeline.
+A model-generated draft is untrusted executable code. The operator-reviewed repository policy includes `.github/` workflows and local actions in automatic draft publication. Workflow changes can alter PR-time execution, so retain their existing token and permission boundaries. PR verification runs formatting, lint, types, migration metadata and builds with a read-only repository token. See the [CodeQL policy](../CONTRIBUTING.md#review-and-release) for PR and full-platform scans. Container publication remains release-only. There is no automated test or coverage pipeline.
 
 Keep this CI boundary when adding automation or new credentials: draft status and a successful sandbox test do not make generated code trusted. Human review and branch protection still control merge and release. See [GitHub's untrusted-code guidance](https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/).
 

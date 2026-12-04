@@ -13,9 +13,52 @@ permissions:
 
 concurrency:
     group: codeql-${{ github.ref }}
-    cancel-in-progress: true
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    scope:
+        name: Select native analyses
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        outputs:
+            linux: ${{ steps.changes.outputs.linux }}
+            windows: ${{ steps.changes.outputs.windows }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - id: changes
+              name: Compare the PR merge result to its base
+              shell: bash
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  linux=true
+                  windows=true
+                  changes="$RUNNER_TEMP/codeql-changes"
+                  if [[ "$(git rev-parse --verify 'HEAD^1')" == "$BASE" ]] &&
+                      git diff --no-ext-diff --no-renames --ignore-submodules=none --name-only -z "$BASE" HEAD -- > "$changes"; then
+                      linux=false
+                      windows=false
+                      while IFS= read -r -d '' path; do
+                          case "$path" in
+                              README.md|CONTRIBUTING.md|SECURITY.md|CHANGELOG.md|docs/*.md|.github/dependabot.yml) ;;
+                              apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css|packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/markdown/src/*.ts|packages/markdown/src/*.tsx) ;;
+                              # Both files are included by another workspace crate.
+                              backend/windows/src/installation.rs|backend/src/ops/source_pin.rs) linux=true; windows=true ;;
+                              backend/windows/src/*.rs) windows=true ;;
+                              backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
+                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
+                              *) linux=true; windows=true ;;
+                          esac
+                          if [[ "$linux" == true && "$windows" == true ]]; then break; fi
+                      done < "$changes"
+                  fi
+                  printf 'linux=%s\nwindows=%s\n' "$linux" "$windows" >> "$GITHUB_OUTPUT"
+                  printf 'Native CodeQL selected: Linux=%s, Windows=%s\n' "$linux" "$windows"
+
     analyze:
         name: Analyze JavaScript and TypeScript
         runs-on: ubuntu-latest
@@ -43,6 +86,8 @@ jobs:
 
     analyze-rust:
         name: Analyze Rust services
+        needs: scope
+        if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.linux != 'false') }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
@@ -72,6 +117,8 @@ jobs:
 
     analyze-windows:
         name: Analyze Windows consent host
+        needs: scope
+        if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.windows != 'false') }}
         runs-on: windows-latest
         timeout-minutes: 30
         permissions:
@@ -94,15 +141,6 @@ jobs:
                   build-mode: none
                   queries: security-extended
                   db-location: ${{ runner.temp }}/windows-codeql
-                  # The Linux job scans these standalone server binaries. Keep shared libraries,
-                  # all desktop and packaging code, and the backend's Windows-specific branches.
-                  config: |
-                      paths-ignore:
-                        - backend/auth
-                        - backend/database
-                        - backend/host
-                        - backend/proxy
-                        - backend/release
             - name: Analyze and upload Windows results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               env:
@@ -119,7 +157,7 @@ jobs:
     analyze-window-capture:
         name: Analyze Windows window capture
         needs: analyze-windows
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.analyze-windows.result != 'skipped' }}
         runs-on: ubuntu-latest
         timeout-minutes: 2
         steps:
