@@ -122,6 +122,7 @@ export function readComputerRelease(input: unknown): ComputerRelease {
         total > maximumExpandedBytes ||
         ![
             "mira-computer-desktop.exe",
+            "mira-device-work.exe",
             "mira-computer.exe",
             "mira-computer-consent.exe",
             "mira-computer-worker-host.exe",

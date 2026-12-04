@@ -1,4 +1,5 @@
 import type { MiraReport } from "@homelab/contracts/mira";
+import { reportPreviews } from "@homelab/markdown/preview";
 import {
     Badge,
     Button,
@@ -77,10 +78,12 @@ export function Reports() {
         queryKey: ["operations", "mira", "reports", "history", filter],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam, signal }) =>
-            api.mira.reports.history.query(
-                { ...filter, ...(pageParam ? { before: pageParam } : {}) },
-                { signal }
-            ),
+            api.mira.reports.list
+                .query(
+                    { ...filter, ...(pageParam ? { before: pageParam } : {}) },
+                    { signal }
+                )
+                .then(reportPreviews),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];

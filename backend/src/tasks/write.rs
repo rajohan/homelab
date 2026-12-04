@@ -1,0 +1,436 @@
+use super::{
+    ASSIGNEES, Error, NewProgress, PRIORITIES, Revision, STATUSES, bounded_text,
+};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use uuid::Uuid;
+
+type Tx<'a> = Transaction<'a, Postgres>;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Edit {
+    id: Option<Uuid>,
+    version: Option<i32>,
+    title: String,
+    description: String,
+    status: String,
+    assignee: String,
+    priority: String,
+    labels: Vec<String>,
+    due_at: Option<DateTime<Utc>>,
+    completion_criteria: String,
+    conversation_id: Option<Uuid>,
+    auto_start: Option<bool>,
+}
+
+impl Edit {
+    fn validate(&mut self, update: bool) -> Result<(), Error> {
+        if self.id.is_some() != update
+            || self.version.is_some() != update
+            || self.version.is_some_and(|v| v < 1)
+        {
+            return Err(Error::bad(
+                "Provide an ID and current version only when updating a task.",
+            ));
+        }
+        if !STATUSES.contains(&self.status.as_str())
+            || !ASSIGNEES.contains(&self.assignee.as_str())
+            || !PRIORITIES.contains(&self.priority.as_str())
+            || self.labels.len() > 12
+        {
+            return Err(Error::bad(
+                "Invalid task status, assignment, priority or labels.",
+            ));
+        }
+        self.title = bounded_text(&self.title, 1, 160)?.to_owned();
+        self.description = bounded_text(&self.description, 0, 32_000)?.to_owned();
+        self.completion_criteria =
+            bounded_text(&self.completion_criteria, 0, 4000)?.to_owned();
+        for label in &mut self.labels {
+            *label = bounded_text(label, 1, 40)?.to_owned();
+        }
+        if crate::is_machine()
+            && (self.assignee != "operator"
+                || self.auto_start == Some(true)
+                || self.conversation_id.is_some())
+        {
+            return Err(external_work());
+        }
+        Ok(())
+    }
+}
+
+fn external_work() -> Error {
+    Error::forbidden("Use the dashboard to change a task connected to Mira work.")
+}
+
+async fn require_task_lock(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
+    let acquired: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!("mira:task:{owner}:{id}"))
+            .fetch_one(&mut **tx)
+            .await?;
+    if !acquired {
+        return Err(Error::conflict(
+            "Task admission is busy. Retry after the current task action finishes.",
+        ));
+    }
+    Ok(())
+}
+
+// Internal writers coordinate through task-row locks. Validate the current association while that
+// lock is held so an external edit cannot unlink or silently steer previously approved Mira work.
+async fn require_external_editable(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+) -> Result<(), Error> {
+    if crate::is_machine() {
+        let allowed: bool = sqlx::query_scalar(
+            "SELECT t.assignee='operator' AND NOT t.auto_start AND t.conversation_id IS NULL
+            AND t.preparation_key IS NULL AND t.preparation_updates IS NULL
+            AND NOT EXISTS (SELECT 1 FROM mira_runs r WHERE r.task_id=t.id AND r.owner=t.owner)
+            AND NOT EXISTS (SELECT 1 FROM mira_daytona_jobs j WHERE j.task_id=t.id AND j.owner=t.owner)
+            FROM mira_tasks t WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL FOR UPDATE"
+        ).bind(id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(|| Error::missing("Task not found."))?;
+        if !allowed {
+            return Err(external_work());
+        }
+    }
+    Ok(())
+}
+
+async fn link_conversation(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+    conversation: Uuid,
+) -> Result<(), Error> {
+    let row = sqlx::query("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
+        .bind(conversation).bind(owner).fetch_optional(&mut **tx).await?;
+    if row.is_none() {
+        return Err(Error::missing("Conversation not found."));
+    }
+    let conflict: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.owner=$1 AND t.id<>$2
+        AND ((t.deleted_at IS NULL AND t.conversation_id=$3) OR EXISTS
+        (SELECT 1 FROM mira_runs r WHERE r.owner=$1 AND r.conversation_id=$3 AND r.task_id=t.id)))"
+    ).bind(owner).bind(id).bind(conversation).fetch_one(&mut **tx).await?;
+    if conflict {
+        return Err(Error::conflict(
+            "This conversation already belongs to another task. Choose a separate conversation.",
+        ));
+    }
+    let multiple: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND state IN ('queued','running')
+        AND (task_id=$2 OR (conversation_id=$3 AND task_id IS NULL)) OFFSET 1)"
+    ).bind(owner).bind(id).bind(conversation).fetch_one(&mut **tx).await?;
+    if multiple {
+        return Err(Error::conflict(
+            "Stop or finish active work before linking these conversations to the same task.",
+        ));
+    }
+    Ok(())
+}
+
+struct Previous {
+    status: String,
+    assignee: String,
+    auto_start: bool,
+    work_changed: bool,
+}
+
+async fn previous(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+    edit: &Edit,
+) -> Result<Previous, Error> {
+    let row = sqlx::query(
+        "SELECT status, assignee, auto_start, NOT (title=$4 AND description=$5 AND status=$6
+         AND assignee=$7 AND priority=$8 AND labels=$9 AND due_at IS NOT DISTINCT FROM $10::timestamptz
+         AND completion_criteria=$11 AND conversation_id IS NOT DISTINCT FROM $12::uuid) AS changed
+         FROM mira_tasks WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE"
+    ).bind(id).bind(owner).bind(edit.version).bind(&edit.title).bind(&edit.description).bind(&edit.status)
+     .bind(&edit.assignee).bind(&edit.priority).bind(json!(edit.labels)).bind(edit.due_at)
+     .bind(&edit.completion_criteria).bind(edit.conversation_id)
+     .fetch_optional(&mut **tx).await?.ok_or_else(|| Error::conflict("The task changed. Refresh before saving."))?;
+    Ok(Previous {
+        status: row.try_get("status")?,
+        assignee: row.try_get("assignee")?,
+        auto_start: row.try_get("auto_start")?,
+        work_changed: row.try_get("changed")?,
+    })
+}
+
+fn ready(assignee: &str, status: &str) -> bool {
+    assignee == "mira" && !matches!(status, "blocked" | "done")
+}
+
+async fn cancel_queued_starts(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    task_id: Uuid,
+) -> Result<(), Error> {
+    let revoked: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE mira_runs SET state='interrupted', cancel_requested=true,
+         message='Automatic task start was disabled before execution.', finished_at=now()
+         WHERE owner=$1 AND task_id=$2 AND task_auto_started AND state='queued'
+         RETURNING id, assistant_message_id",
+    )
+    .bind(owner)
+    .bind(task_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for (run, message) in revoked {
+        sqlx::query("UPDATE mira_messages SET state='interrupted' WHERE id=$1")
+            .bind(message)
+            .execute(&mut **tx)
+            .await?;
+        crate::event(tx, owner, "run.cancel_requested", &run.to_string()).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn prepare_source(
+    mut tx: Tx<'_>,
+    owner: &str,
+    key: Uuid,
+    updates: Value,
+    input: Value,
+) -> Result<Value, Error> {
+    let result = save_in(
+        &mut tx,
+        owner,
+        serde_json::from_value(input)?,
+        false,
+        Some((key, updates)),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub(super) async fn save_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    mut edit: Edit,
+    update: bool,
+    selection: Option<(Uuid, Value)>,
+) -> Result<Value, Error> {
+    edit.validate(update)?;
+    let mut id = edit.id.unwrap_or_else(Uuid::now_v7);
+    if let Some((key, _)) = &selection {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!("mira:task:{owner}:{key}"))
+            .execute(&mut **tx)
+            .await?;
+        let previous=sqlx::query_as::<_,(Uuid,i32,bool)>("SELECT id,task_number,deleted_at IS NULL AND coalesce(preparation_key,id)=$2 AS matches FROM mira_tasks WHERE owner=$1 AND (id=$2 OR (preparation_key=$2 AND deleted_at IS NULL)) ORDER BY matches DESC LIMIT 1 FOR SHARE")
+            .bind(owner).bind(key).fetch_optional(&mut **tx).await?;
+        match previous {
+            Some((id, number, true)) => {
+                return Ok(json!({"id":id,"number":number,"created":false}));
+            }
+            None => id = *key,
+            _ => {}
+        }
+    }
+    require_task_lock(tx, owner, id).await?;
+    if let Some(conversation) = edit.conversation_id {
+        link_conversation(tx, owner, id, conversation).await?;
+    }
+    let old = if update {
+        let old = previous(tx, owner, id, &edit).await?;
+        require_external_editable(tx, owner, id).await?;
+        Some(old)
+    } else {
+        None
+    };
+    let old_auto = old.as_ref().is_some_and(|p| p.auto_start);
+    let auto_start = edit.auto_start.unwrap_or(old_auto);
+    let revoke = old_auto && !auto_start;
+    if revoke {
+        let acquired: bool = sqlx::query_scalar(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))",
+        )
+        .fetch_one(&mut **tx)
+        .await?;
+        if !acquired {
+            return Err(Error::conflict(
+                "Task admission is busy. Retry after the current task action finishes.",
+            ));
+        }
+    }
+
+    let was_ready = old.as_ref().is_some_and(|p| ready(&p.assignee, &p.status));
+    let now_ready = ready(&edit.assignee, &edit.status);
+    let mut request_start =
+        !crate::is_external() && auto_start && now_ready && (!old_auto || !was_ready);
+    if request_start && was_ready {
+        let active: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND task_id=$2 AND manual
+             AND state IN ('queued','running') AND NOT cancel_requested AND (state='running' OR NOT task_auto_started OR $3))"
+        ).bind(owner).bind(id).bind(old_auto).fetch_one(&mut **tx).await?;
+        request_start = !active;
+    }
+    let number: i32 = if update {
+        sqlx::query_scalar(
+            "UPDATE mira_tasks SET title=$4, description=$5, status=$6, assignee=$7, priority=$8,
+             labels=$9, due_at=$10, completion_criteria=$11, conversation_id=$12, auto_start=$13,
+             auto_start_revoked_at=CASE WHEN $14 THEN clock_timestamp() ELSE auto_start_revoked_at END,
+             work_stopped_at=CASE WHEN $15 THEN clock_timestamp() ELSE work_stopped_at END,
+             version=version+1, updated_at=now() WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL RETURNING task_number"
+        ).bind(id).bind(owner).bind(edit.version).bind(&edit.title).bind(&edit.description)
+        .bind(&edit.status).bind(&edit.assignee).bind(&edit.priority).bind(json!(edit.labels))
+        .bind(edit.due_at).bind(&edit.completion_criteria).bind(edit.conversation_id)
+        .bind(auto_start).bind(revoke).bind(!crate::is_external() && !now_ready).fetch_one(&mut **tx).await?
+    } else {
+        sqlx::query_scalar(
+            "INSERT INTO mira_tasks (id,owner,title,description,status,assignee,priority,labels,
+             due_at,completion_criteria,conversation_id,auto_start,preparation_key,preparation_updates) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+             RETURNING task_number"
+        ).bind(id).bind(owner).bind(&edit.title).bind(&edit.description).bind(&edit.status)
+        .bind(&edit.assignee).bind(&edit.priority).bind(json!(edit.labels)).bind(edit.due_at)
+        .bind(&edit.completion_criteria).bind(edit.conversation_id).bind(auto_start)
+        .bind(selection.as_ref().map(|(key,_)|key)).bind(selection.as_ref().map(|(_,rows)|rows)).fetch_one(&mut **tx).await?
+    };
+    if let Some(conversation) = edit.conversation_id {
+        sqlx::query("UPDATE mira_runs SET task_id=$1 WHERE owner=$2 AND conversation_id=$3 AND task_id IS NULL")
+            .bind(id).bind(owner).bind(conversation).execute(&mut **tx).await?;
+    }
+    if revoke {
+        cancel_queued_starts(tx, owner, id).await?;
+    }
+    let change = match old.as_ref() {
+        None => "task.created",
+        Some(p) if p.work_changed => "task.updated",
+        Some(p) if p.auto_start != auto_start => "task.start_mode_changed",
+        _ => "task.saved",
+    };
+    let target = id.to_string();
+    crate::event(tx, owner, change, &target).await?;
+    if request_start {
+        crate::event(tx, owner, "task.auto_start_requested", &target).await?;
+    } else if !crate::is_external()
+        && old.as_ref().is_some_and(|p| p.status == "blocked")
+        && edit.status == "in_progress"
+        && edit.assignee == "mira"
+    {
+        crate::event(tx, owner, "task.resume_requested", &target).await?;
+    }
+    Ok(json!({"id":id,"number":number,"created":!update}))
+}
+
+pub(super) async fn add_progress(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    input: NewProgress,
+) -> Result<Value, Error> {
+    let text = bounded_text(&input.text, 1, 4000)?;
+    let task = sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
+        .bind(input.task_id).bind(owner).fetch_optional(&mut **tx).await?;
+    if task.is_none() {
+        return Err(Error::missing("Task not found."));
+    }
+    require_external_editable(tx, owner, input.task_id).await?;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO mira_progress (id,task_id,actor,content) VALUES ($1,$2,$3,$4)",
+    )
+    .bind(id)
+    .bind(input.task_id)
+    .bind(crate::actor(owner))
+    .bind(text)
+    .execute(&mut **tx)
+    .await?;
+    crate::event(tx, owner, "task.progress_added", &input.task_id.to_string()).await?;
+    Ok(json!({"id":id}))
+}
+
+pub(super) async fn delete(
+    pool: &PgPool,
+    owner: &str,
+    input: Revision,
+) -> Result<Value, Error> {
+    if input.version < 1 {
+        return Err(Error::bad("Invalid task revision."));
+    }
+    let mut tx = pool.begin().await?;
+    for scope in ["controls", "proposals"] {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!("mira:{scope}:{owner}"))
+            .execute(&mut *tx)
+            .await?;
+    }
+    let id = input.id;
+    let task = sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE")
+        .bind(id).bind(owner).bind(input.version).fetch_optional(&mut *tx).await?;
+    if task.is_none() {
+        return Err(Error::conflict(
+            "The task changed. Refresh before deleting.",
+        ));
+    }
+    require_external_editable(&mut tx, owner, id).await?;
+    let (cloud,running):(bool,bool)=sqlx::query_as("SELECT
+        EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE task_id=$1 AND owner=$2 AND (state='queued' OR cleanup='pending')),
+        EXISTS(SELECT 1 FROM mira_runs WHERE task_id=$1 AND owner=$2 AND state IN ('queued','running'))")
+        .bind(id).bind(owner).fetch_one(&mut *tx).await?;
+    if cloud {
+        return Err(Error::conflict(
+            "Cancel or finish the cloud jobs before deleting this task.",
+        ));
+    }
+    if running {
+        return Err(Error::conflict(
+            "Stop or finish task work before deleting the task.",
+        ));
+    }
+    sqlx::query(
+        "UPDATE mira_tasks SET deleted_at=now(), title='Deleted task',
+        description='', completion_criteria='', labels='[]'::jsonb, version=version+1
+        WHERE id=$1 AND owner=$2",
+    )
+    .bind(id)
+    .bind(owner)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE mira_tool_receipts t SET proposal=NULL,
+        state=CASE WHEN t.state='awaiting_approval' THEN 'rejected' ELSE t.state END,
+        message='The referenced task was deleted.', finished_at=now() FROM mira_runs r
+        WHERE r.id=t.run_id AND r.owner=$1 AND t.proposal IS NOT NULL
+        AND ((t.tool='mira_task_update' AND t.proposal->>'id'=$2)
+          OR (t.tool='mira_task_progress' AND t.proposal->>'taskId'=$2))",
+    )
+    .bind(owner)
+    .bind(id.to_string())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(r#"UPDATE mira_daytona_jobs SET
+        content='{"title":"Deleted job","command":"true","inputs":[],"outputs":[]}'::jsonb,
+        content_hash='', stdout='', stderr='', output='', files='[]'::jsonb, message=NULL,
+        state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END, version=version+1
+        WHERE owner=$1 AND task_id=$2"#)
+        .bind(owner).bind(id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM mira_progress WHERE task_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE mira_tool_receipts t SET command_record=NULL FROM mira_runs r
+        WHERE t.run_id=r.id AND r.owner=$1 AND t.command_record IS NOT NULL
+        AND (r.task_id=$2 OR EXISTS(SELECT 1 FROM mira_daytona_jobs j
+            WHERE j.owner=r.owner AND j.task_id=$2 AND j.source_receipt_id=t.id
+            AND j.conversation_id=r.conversation_id))",
+    )
+    .bind(owner)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    crate::event(&mut tx, owner, "task.deleted", &id.to_string()).await?;
+    tx.commit().await?;
+    Ok(Value::Null)
+}

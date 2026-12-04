@@ -6,7 +6,6 @@ import type {
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
 import {
     ExternalLink,
     Globe,
@@ -18,7 +17,7 @@ import {
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import type * as v from "valibot";
 
-import { api } from "../../api/client";
+import { api, dashboardErrorStatus } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { BrowserDeviceDownload } from "./BrowserDeviceDownload";
 import { BrowserDownloadAccess } from "./BrowserDownloadAccess";
@@ -170,9 +169,7 @@ export function BrowserWorkspace({
             error && !(error instanceof IdentityError && error.code === "CANCELLED")
     );
     const fresh = !query.error && !query.isPending && now - query.dataUpdatedAt < 5000;
-    const response: unknown =
-        query.error instanceof TRPCClientError ? query.error.meta?.response : null;
-    const status = response instanceof Response ? response.status : undefined;
+    const status = dashboardErrorStatus(query.error);
     // Console metadata and the display have independent authorization and lifetimes.
     const displayAvailable =
         !!state &&

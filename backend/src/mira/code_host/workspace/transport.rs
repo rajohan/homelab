@@ -1,0 +1,142 @@
+use super::*;
+use crate::mira::socket::{SocketFile, listen};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State, ws::WebSocketUpgrade},
+    http::{HeaderMap, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use homelab_workspace::{bridge::BROKER, commit_id, retained::DIRECTORY};
+use serde::Deserialize;
+use std::{io, path::Path};
+use tokio::net::UnixListener;
+type Queue = mpsc::Sender<Request>;
+
+async fn request(queue: Queue, headers: HeaderMap, action: Action) -> ResultReply {
+    let key = Key::read(&headers)?;
+    let (reply, receiver) = oneshot::channel();
+    queue
+        .try_send(Request { key, action, reply })
+        .map_err(|_| UNAVAILABLE)?;
+    receiver.await.unwrap_or(Err(UNAVAILABLE))
+}
+impl IntoResponse for Reply {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Closed => StatusCode::NO_CONTENT.into_response(),
+            Self::Json(status, bytes) => (
+                status,
+                [
+                    (header::CONTENT_TYPE, "application/json"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Self::Channel(_) => UNAVAILABLE.into_response(),
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Capture {
+    commit: String,
+}
+async fn snapshot(
+    State(queue): State<Queue>,
+    headers: HeaderMap,
+    Json(body): Json<Capture>,
+) -> ResultReply {
+    if !commit_id(&body.commit) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    request(queue, headers, Action::Snapshot(body.commit)).await
+}
+async fn exec(
+    State(queue): State<Queue>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, StatusCode> {
+    let Reply::Channel(channel) = request(queue, headers, Action::Exec).await? else {
+        return Err(UNAVAILABLE);
+    };
+    Ok(ws
+        .max_message_size(relay::MAX)
+        .max_frame_size(relay::MAX)
+        .max_write_buffer_size(relay::MAX + 65536)
+        .on_upgrade(move |socket| async move {
+            let Channel {
+                stream,
+                stop,
+                _permit,
+            } = channel;
+            relay::serve(socket, stream, stop).await;
+            drop(_permit);
+        }))
+}
+pub(in crate::mira::code_host) struct Broker {
+    listener: UnixListener,
+    _file: SocketFile,
+    actor: HostState,
+}
+impl Broker {
+    pub(in crate::mira::code_host) async fn bind(
+        pool: PgPool,
+        target: Arc<Target>,
+        hash: String,
+        engine: Engine,
+        slot: Arc<Semaphore>,
+    ) -> io::Result<Self> {
+        let (listener, file) = listen(Path::new(BROKER)).await?;
+        let store = Store::open(Path::new(DIRECTORY))?;
+        store.sweep()?;
+        engine.recover_workspace(target.host_id).await?;
+        let ctx = Context {
+            pool,
+            target,
+            hash,
+            engine,
+            store: Arc::new(store),
+            slot,
+        };
+        Ok(Self {
+            listener,
+            _file: file,
+            actor: HostState {
+                ctx,
+                live: None,
+                last_close: None,
+            },
+        })
+    }
+    pub(in crate::mira::code_host) async fn serve(
+        self,
+        mut stop: watch::Receiver<bool>,
+    ) -> io::Result<()> {
+        let (tx, rx) = mpsc::channel(16);
+        let app = Router::new()
+            .route(
+                "/prepare",
+                post(|State(q): State<Queue>, h: HeaderMap| {
+                    request(q, h, Action::Prepare)
+                }),
+            )
+            .route(
+                "/close",
+                post(|State(q): State<Queue>, h: HeaderMap| request(q, h, Action::Close)),
+            )
+            .route("/snapshot", post(snapshot))
+            .route("/exec", get(exec))
+            .layer(DefaultBodyLimit::max(256))
+            .with_state(tx);
+        let (cancel, stopped) = watch::channel(false);
+        let actor = self.actor.run(rx, stopped);
+        let http = axum::serve(self.listener, app).with_graceful_shutdown(async move {
+            let _ = stop.wait_for(|v| *v).await;
+            cancel.send_replace(true);
+        });
+        let (result, ()) = tokio::join!(http, actor);
+        result
+    }
+}

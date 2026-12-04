@@ -356,14 +356,7 @@ The service loop, command queue, network egress, operator controls and productio
 
 ## Identity and instructions
 
-Mira's release-owned persona lives in `apps/mira/src/server/persona/`:
-
-- `IDENTITY.md`: the name and role shared by every model provider.
-- `SOUL.md`: voice, initiative, honesty and working style, adapted from Mira-Workspace.
-- `USER.md`: rules for applying the current account's preferences, without a shared private profile.
-- `AGENTS.md`: runtime tools, permissions, continuity and memory behavior. The root `AGENTS.md` remains development guidance.
-
-Static text imports embed these files in the server artifact. ChatGPT receives this foundation. All four files contribute to the existing instructions hash, so a changed release renews provider instructions and reconstructs context from product history instead of resuming an obsolete policy. Updates use the normal Homelab build, review and deployment flow; there is no remote instruction fetch or mutable host-directory override.
+Mira's release-owned [agent instructions](../backend/src/mira/codex/AGENTS.md) are compiled into the Rust executor. The instructions, registered tools, selected skills and Codex version contribute to the conversation policy hash. The executor reconstructs context from dashboard history when that policy changes. Account preferences and memories remain scoped to their owner.
 
 Saved memories and conversation history remain in the owner-scoped database with the existing recall controls. Old daily journals, private profiles and legacy VPS/OpenClaw paths are not imported. Changes to memory do not modify these reviewed instructions or grant additional permissions.
 

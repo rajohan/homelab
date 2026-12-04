@@ -36,11 +36,7 @@ export function FileLibrary({
         queryKey: ["operations", "mira", "files"],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
-            api.mira.files.list.query({
-                search: "",
-                archived: false,
-                ...(pageParam ? { before: pageParam } : {}),
-            }),
+            api.mira.files.list.query(pageParam ? { before: pageParam } : {}),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
     const remove = useOperation(async (file: MiraAttachment, signal) => {

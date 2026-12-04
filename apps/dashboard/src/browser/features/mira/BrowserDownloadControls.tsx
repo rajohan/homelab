@@ -53,7 +53,8 @@ export function BrowserDownloadControls({
     const timedOut = receipt && now - receipt.at >= 60_000;
     const files = useQuery({
         queryKey: ["operations", "mira", "browser-download-file", receipt?.id],
-        queryFn: ({ signal }) => api.mira.files.metadata.query([receipt!.id], { signal }),
+        queryFn: ({ signal }) =>
+            api.mira.files.metadata.query({ ids: [receipt!.id] }, { signal }),
         enabled: Boolean(receipt),
         retry: false,
         gcTime: 0,

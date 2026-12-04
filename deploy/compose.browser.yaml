@@ -52,7 +52,7 @@ services:
     mira-browser-host:
         image: ${HOMELAB_MIRA_IMAGE:?Set the tested Mira digest from container-images.json}
         pull_policy: always
-        command: [bun, --no-env-file, hostCli.js]
+        command: [browser-host]
         environment:
             NODE_ENV: production
             HOMELAB_DASHBOARD_DATABASE_URL:
@@ -91,6 +91,8 @@ services:
         init: true
         restart: unless-stopped
         stop_grace_period: 35s
+        ulimits:
+            core: 0
         cpus: 1
         mem_limit: 512m
         pids_limit: 64
@@ -99,9 +101,12 @@ services:
             test:
                 [
                     CMD,
-                    bun,
-                    -e,
-                    "const r = await fetch('http://127.0.0.1:3441/health/ready'); process.exit(r.ok ? 0 : 1)",
+                    curl,
+                    --fail,
+                    --silent,
+                    --output,
+                    /dev/null,
+                    "http://127.0.0.1:3441/health/ready",
                 ]
             interval: 10s
             timeout: 5s

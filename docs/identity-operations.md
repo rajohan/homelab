@@ -38,7 +38,7 @@ Prefer direct PostgreSQL for this small identity pool. If using PgBouncer, separ
 prepared-statement support/session pooling, ownership, migrations and reconnection. Do not
 silently change the project's SQL driver options to accommodate an unqualified pool.
 
-Generate independent random material with `bun run auth:admin generate-keys` **only in a private
+Generate independent random material with `homelab-auth generate-keys` **only in a private
 operator terminal or a protected pipe to the secret manager**. Its JSON output contains private
 keys; never paste it into an issue, chat or CI log. It generates the data key, cookie key, proxy
 key, RSA JWKS and dashboard session key. Set `HOMELAB_DASHBOARD_OIDC_AUTH_METHOD` to match the dashboard client's
@@ -48,15 +48,16 @@ key, RSA JWKS and dashboard session key. Set `HOMELAB_DASHBOARD_OIDC_AUTH_METHOD
 Each OIDC client also needs its own random secret
 (at least 32 characters). Do not reuse the shared human web password.
 
-Apply reviewed migrations explicitly:
+Initialize an empty identity database with its scoped connection in `DATABASE_URL`:
 
 ```sh
-bun run auth:admin migrate
+homelab-db identity init
 ```
 
-Inside the auth image, the equivalent is `bun --no-env-file admin.js migrate`. The image includes
-its migration artifacts. Web startup never applies schema changes. Create the first operator
-with `auth:admin create-user`, supplying private JSON on stdin:
+During the approved first deployment, run `homelab-db identity inspect` and
+`homelab-db identity adopt` against the existing database while writers are stopped.
+The Auth image contains both executables. Supply private JSON on standard input
+to `homelab-auth create-user` to create the first operator.
 
 ```json
 {
@@ -77,7 +78,7 @@ submits the proof in the browser and returns to the auth entry page with a succe
 no additional Verify button is required.
 
 Recovery uses the same private-stdin pattern with `username` and `password`:
-`auth:admin recover-user`; add `--reset-mfa` only when approved. It revokes sessions and pending
+`homelab-auth recover-user`; add `--reset-mfa` only when approved. It revokes sessions and pending
 proofs and records an operator recovery event. It does not silently disable MFA.
 
 ## Backup, recovery and rotation
@@ -105,10 +106,10 @@ one batch, every encrypted column, rollback and rotation back to the original ke
 3. Keep the current `HOMELAB_AUTH_ENCRYPTION_KEY` injected. Supply private JSON on stdin:
    `{ "nextEncryptionKey": "<new random 32-byte base64 key>" }`.
    Do not put keys in command arguments, repository files, chat or logs.
-4. Run `bun run auth:admin rotate-data-key --check`. It verifies every candidate without
+4. Run `homelab-auth rotate-data-key --check`. It verifies every candidate without
    modifying records.
 5. With services still stopped, supply the same private input to
-   `bun run auth:admin rotate-data-key --service-stopped`. This commits the verified
+   `homelab-auth rotate-data-key --service-stopped`. This commits the verified
    re-encryption atomically and reports only per-table counts.
 6. Update the canonical Doppler data key to the new value **before restarting any auth
    process**, then verify readiness, TOTP/WebAuthn and normal login. These are two operational
@@ -237,8 +238,7 @@ Deploy the generated schema migration before starting the updated service.
 
 Clients opt in with both `backchannel_logout_uri` (exact HTTPS endpoint) and
 `backchannel_logout_session_required: true`. Optional `groups` defaults to `["admins"]`.
-A fresh grant gets a fresh protocol SID. Signed logout tokens are produced by the pinned
-oidc-provider implementation with issuer, audience, issued time, event, JTI, subject and SID;
+A fresh grant gets a fresh protocol SID. Signed logout tokens are produced by the Rust identity service with issuer, audience, issued time, event, JTI, subject and SID;
 they contain no nonce. Settings revocation, recovery, expiry and confirmed RP logout revoke
 central grants and atomically enqueue encrypted notifications.
 

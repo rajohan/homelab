@@ -1,0 +1,77 @@
+use super::leases::Claim;
+use crate::Error;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+impl Claim {
+    /// Keep the oldest outstanding message at the head of the queue. Attachments go
+    /// through the ordinary turn input pipeline, which owns their temporary files.
+    pub(in crate::mira) async fn claim_message(
+        &self,
+        pool: &PgPool,
+        turn: &str,
+    ) -> Result<Option<(Uuid, String)>, Error> {
+        let mut tx = pool.begin().await?;
+        let live = sqlx::query_scalar::<_, Uuid>(
+            "SELECT r.id FROM mira_runs r JOIN mira_conversations c
+                ON c.id=r.conversation_id AND c.owner=r.owner
+             WHERE r.id=$1 AND r.lease_token=$2 AND r.provider_turn=$3 AND r.manual
+                AND r.automation_id IS NULL AND r.state='running' AND NOT r.cancel_requested
+                AND r.lease_expires_at>clock_timestamp() AND c.archived_at IS NULL AND c.deleted_at IS NULL
+             FOR UPDATE OF r"
+        ).bind(self.id).bind(self.token).bind(turn).fetch_optional(&mut *tx).await?;
+        if live.is_none() {
+            return Ok(None);
+        }
+        let message = sqlx::query_as::<_, (Uuid, String)>(
+            "WITH oldest AS (
+                SELECT i.id,i.state,i.run_id FROM mira_chat_inputs i
+                WHERE i.owner=$1 AND i.conversation_id=$2 AND i.state IN ('pending','sending')
+                ORDER BY i.id LIMIT 1 FOR UPDATE
+             )
+             UPDATE mira_chat_inputs i SET state='sending',run_id=$3,lease_token=$4
+             FROM oldest o, mira_messages m, mira_runs prior
+             WHERE i.id=o.id AND o.state='pending' AND m.id=i.id AND m.conversation_id=$2
+                AND m.role='user' AND m.state='queued' AND jsonb_array_length(m.attachment_ids)=0
+                AND prior.id=o.run_id AND prior.owner=i.owner AND prior.conversation_id=i.conversation_id
+                AND (prior.id=$3 OR (prior.state='completed' AND NOT prior.cancel_requested))
+             RETURNING i.id,m.content"
+        ).bind(&self.owner).bind(self.chat).bind(self.id).bind(self.token)
+            .fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(message)
+    }
+
+    pub(in crate::mira) async fn ack_message(
+        &self,
+        pool: &PgPool,
+        turn: &str,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let mut tx = pool.begin().await?;
+        let changed = sqlx::query(
+            "UPDATE mira_runs r SET source_computer=i.source_computer,
+                daytona_requested=i.daytona_requested AND NOT EXISTS (
+                    SELECT 1 FROM mira_chat_inputs n WHERE n.owner=i.owner
+                    AND n.conversation_id=i.conversation_id AND n.id>i.id AND n.state IN ('pending','sending'))
+             FROM mira_chat_inputs i
+             WHERE r.id=$1 AND r.lease_token=$2 AND r.provider_turn=$3 AND r.state='running'
+                AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
+                AND i.id=$4 AND i.owner=r.owner AND i.conversation_id=r.conversation_id
+                AND i.run_id=r.id AND i.state='sending' AND i.lease_token=r.lease_token"
+        ).bind(self.id).bind(self.token).bind(turn).bind(id).execute(&mut *tx).await?;
+        if changed.rows_affected() != 1 {
+            return Err(Error::conflict("The run no longer owns this message."));
+        }
+        sqlx::query(
+            "UPDATE mira_chat_inputs SET state='delivered',lease_token=NULL WHERE id=$1",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE mira_messages SET state='completed' WHERE id=$1 AND conversation_id=$2")
+            .bind(id).bind(self.chat).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

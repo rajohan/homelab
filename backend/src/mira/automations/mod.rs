@@ -1,0 +1,331 @@
+mod continuations;
+pub(super) mod controls;
+pub(in crate::mira) mod events;
+mod schedule;
+use super::{
+    turns::{Turn, Tx},
+    *,
+};
+use chrono::{DateTime, Utc};
+pub(crate) use schedule::tick;
+use serde::Serialize;
+use sqlx::Row;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct List {
+    before: Option<Uuid>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Run {
+    id: Uuid,
+    request_id: Uuid,
+}
+
+macro_rules! values {
+    ($name:ident { $($v:ident => $value:literal),+ }) => {
+        #[derive(Serialize,Deserialize,JsonSchema)]
+        #[serde(rename_all="snake_case")]
+        enum $name{$($v),+}
+        impl $name { fn value(&self)->&'static str{match self{$(Self::$v=>$value),+}} }
+    }
+}
+values!(Kind{Brief=>"brief",Summary=>"summary",Improvement=>"improvement",Custom=>"custom"});
+values!(Delivery{Reports=>"reports",Changes=>"changes",Silent=>"silent"});
+fn changes() -> Delivery {
+    Delivery::Changes
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Definition {
+    #[schemars(length(min = 1, max = 160))]
+    title: String,
+    #[schemars(length(min = 1, max = 32000))]
+    prompt: String,
+    kind: Kind,
+    #[serde(default = "changes")]
+    delivery: Delivery,
+    schedule: schedule::MiraSchedule,
+    settings: Option<settings::Settings>,
+    #[schemars(range(min = 30, max = 3600))]
+    budget_seconds: i32,
+}
+#[derive(Deserialize, JsonSchema)]
+struct Update {
+    id: Uuid,
+    version: i32,
+    #[serde(flatten)]
+    definition: Definition,
+}
+
+pub(super) const OPS: &[Operation] = &[
+    Operation::new::<List>(
+        "mira_automations_list",
+        "List the owner's automation definitions, model choices and next scheduled run.",
+        "mira:automations:read",
+    ),
+    Operation::operator::<Definition>(
+        "mira_automations_create",
+        "Create a paused automation with a saved prompt and schedule.",
+    ),
+    Operation::operator::<Update>(
+        "mira_automations_update",
+        "Update the automation at its current version.",
+    ),
+    Operation::operator::<Versioned>(
+        "mira_automations_delete",
+        "Retire an automation and interrupt its queued runs.",
+    ),
+    Operation::operator::<Run>(
+        "mira_automations_run",
+        "Run an owned automation once while preserving its recurring schedule and switches.",
+    ),
+    Operation::operator::<Empty>(
+        "mira_automations_presets",
+        "Install the five default automations in an empty collection, initially paused.",
+    ),
+];
+pub(in crate::mira) async fn try_controls(
+    tx: &mut Tx<'_>,
+    owner: &str,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))",
+    )
+    .bind(owner)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+pub(in crate::mira) async fn controls(tx: &mut Tx<'_>, owner: &str) -> Result<(), Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:'||$1,0))")
+        .bind(owner)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+async fn has_improvement(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
+    let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_improvements WHERE owner=$1 AND automation_id=$2 AND state IN ('queued','checking','publishing','needs_attention'))")
+      .bind(owner).bind(id).fetch_one(&mut **tx).await?;
+    if active {
+        return Err(Error::conflict(
+            "Finish or review automatic code work first.",
+        ));
+    }
+    Ok(())
+}
+async fn insert(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: Uuid,
+    d: &Definition,
+    next: Option<DateTime<Utc>>,
+    settings: Value,
+    reason: &str,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,'automation:'||$2,false,$3)").bind(owner).bind(id.to_string()).bind(reason).execute(&mut **tx).await?;
+    Ok(())
+}
+fn defaults() -> Value {
+    json!({"model":null,"effort":null,"serviceTier":null,"executionTarget":"main"})
+}
+async fn save(
+    pool: &PgPool,
+    owner: &str,
+    d: Definition,
+    current: Option<(Uuid, i32)>,
+) -> Result<Value, Error> {
+    let mut tx = pool.begin().await?;
+    controls(&mut tx, owner).await?;
+    if !(30..=3600).contains(&d.budget_seconds) {
+        return Err(Error::bad("Use a run limit between 30 and 3600 seconds."));
+    }
+    let now = Utc::now();
+    let next = d.schedule.next(now, now)?;
+    if d.schedule.once() && next.is_none() {
+        return Err(Error::bad("Choose a future time for this automation."));
+    }
+    let settings = if let Some(s) = &d.settings {
+        Some(settings::validate(&mut tx, s, false).await?)
+    } else {
+        None
+    };
+    let id = if let Some((id, version)) = current {
+        if !matches!(d.kind, Kind::Improvement) {
+            has_improvement(&mut tx, owner, id).await?
+        }
+        let old=sqlx::query_scalar::<_,Value>("SELECT schedule FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
+        let schedule = json!(d.schedule);
+        sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,next_run_at=$8,version=version+1,settings=COALESCE($9,settings) WHERE id=$1")
+          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).execute(&mut *tx).await?;
+        if old["event"] != schedule["event"] {
+            sqlx::query("WITH changed AS (UPDATE mira_runs r SET state='interrupted',message='Automation trigger changed before execution.',finished_at=now() WHERE r.owner=$1 AND r.automation_id=$2 AND NOT r.manual AND r.state='queued' AND EXISTS(SELECT 1 FROM mira_event_deliveries d WHERE d.run_id=r.id) RETURNING assistant_message_id) UPDATE mira_messages SET state='interrupted' FROM changed WHERE id=changed.assistant_message_id").bind(owner).bind(id).execute(&mut *tx).await?;
+            let key = format!("automation:{id}");
+            sqlx::query("DELETE FROM mira_control_windows WHERE owner=$1 AND key=$2")
+                .bind(owner)
+                .bind(&key)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("WITH changed AS (UPDATE mira_switches SET version=version+1,changed_at=clock_timestamp() WHERE owner=$1 AND key=$2 RETURNING owner,key,version,changed_at,enabled) INSERT INTO mira_control_windows(owner,key,version,started_at) SELECT owner,key,version,changed_at FROM changed WHERE enabled").bind(owner).bind(key).execute(&mut *tx).await?;
+            sqlx::query("UPDATE mira_event_deliveries SET state='skipped' WHERE automation_id=$1 AND state='pending'").bind(id).execute(&mut *tx).await?;
+        }
+        id
+    } else {
+        let id = Uuid::now_v7();
+        insert(
+            &mut tx,
+            owner,
+            id,
+            &d,
+            next,
+            settings.unwrap_or_else(defaults),
+            "Not enabled yet.",
+        )
+        .await?;
+        id
+    };
+    crate::event(
+        &mut tx,
+        owner,
+        if current.is_some() {
+            "automation.updated"
+        } else {
+            "automation.created"
+        },
+        &id.to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!({"id":id}))
+}
+async fn launch(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    actor: &str,
+    id: Uuid,
+    request: Uuid,
+    manual: bool,
+) -> Result<Value, Error> {
+    let config=sqlx::query("SELECT title,prompt,settings,kind,budget_seconds,schedule->>'event' AS event FROM mira_automations WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
+       .bind(id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Automation not found."))?;
+    if config.get::<Option<String>,_>("event").as_deref()==Some("agentmail")&&!sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_switches WHERE owner=$1 AND key='integration:agentmail' AND enabled)").bind(owner).fetch_one(&mut **tx).await?{return Err(Error::precondition("A required integration is disabled."))}
+    let chat = Uuid::now_v7();
+    let text: String = config.get("prompt");
+    let kind: String = config.get("kind");
+    sqlx::query(
+        "INSERT INTO mira_conversations(id,owner,title,settings) VALUES($1,$2,$3,$4)",
+    )
+    .bind(chat)
+    .bind(owner)
+    .bind(config.get::<String, _>("title"))
+    .bind(config.get::<Value, _>("settings"))
+    .execute(&mut **tx)
+    .await?;
+    let hash = turns::fingerprint(&(chat, request, &text))?;
+    let run = turns::enqueue_for(
+        tx,
+        owner,
+        actor,
+        Turn {
+            chat,
+            request,
+            hash: &hash,
+            text: &text,
+            files: &[],
+            device: None,
+            manual,
+            task: None,
+            existing_message: None,
+            daytona: false,
+        },
+        Some((id, &kind, config.get("budget_seconds"))),
+    )
+    .await?;
+    Ok(json!({"id":run,"conversationId":chat}))
+}
+pub(super) async fn call(
+    pool: &PgPool,
+    owner: &str,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    match op {
+        "mira_automations_list" => {
+            let q: List = serde_json::from_value(input)?;
+            let rows=sqlx::query_scalar::<_,Value>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings-'executionTarget' AS settings,budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 30) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
+            Ok(page(rows, 30))
+        }
+        "mira_automations_create" => {
+            save(pool, owner, serde_json::from_value(input)?, None).await
+        }
+        "mira_automations_update" => {
+            let q: Update = serde_json::from_value(input)?;
+            save(pool, owner, q.definition, Some((q.id, q.version))).await
+        }
+        "mira_automations_run" => {
+            let q: Run = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            controls(&mut tx, owner).await?;
+            let key = format!("{owner}:{}", q.request_id);
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:automation-request:'||$1,0))").bind(&key).execute(&mut *tx).await?;
+            if let Some((run,chat,a))=sqlx::query_as::<_,(Uuid,Uuid,Option<Uuid>)>("SELECT id,conversation_id,automation_id FROM mira_runs WHERE owner=$1 AND request_key=$2").bind(owner).bind(&key).fetch_optional(&mut *tx).await?{
+                if a!=Some(q.id){return Err(Error::conflict("This request belongs to another operation."))}
+                return Ok(json!({"id":run,"conversationId":chat}))
+            }
+            let out = launch(
+                &mut tx,
+                owner,
+                &crate::actor(owner),
+                q.id,
+                q.request_id,
+                true,
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(out)
+        }
+        "mira_automations_delete" => {
+            let q: Versioned = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            controls(&mut tx, owner).await?;
+            has_improvement(&mut tx, owner, q.id).await?;
+            require_changed(sqlx::query("UPDATE mira_automations SET deleted_at=now(),prompt='',title='Deleted automation',version=version+1,next_run_at=NULL WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL").bind(q.id).bind(owner).bind(q.version).execute(&mut *tx).await?.rows_affected())?;
+            sqlx::query("UPDATE mira_switches SET enabled=false,reason='Automation deleted.',until=NULL,version=version+1 WHERE owner=$1 AND key=$2").bind(owner).bind(format!("automation:{}",q.id)).execute(&mut *tx).await?;
+            sqlx::query("WITH stopped AS (UPDATE mira_runs SET state='interrupted',message='Automation deleted before execution.',finished_at=now() WHERE automation_id=$1 AND owner=$2 AND state='queued' RETURNING assistant_message_id) UPDATE mira_messages SET state='interrupted' FROM stopped WHERE id=stopped.assistant_message_id").bind(q.id).bind(owner).execute(&mut *tx).await?;
+            crate::event(&mut tx, owner, "automation.deleted", &q.id.to_string()).await?;
+            tx.commit().await?;
+            Ok(Value::Null)
+        }
+        "mira_automations_presets" => {
+            let _: Empty = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            controls(&mut tx, owner).await?;
+            if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL)").bind(owner).fetch_one(&mut *tx).await?{return Ok(json!({"created":0}))}
+            let presets: Vec<Definition> =
+                serde_json::from_str(include_str!("presets.json"))?;
+            let now = Utc::now();
+            for d in &presets {
+                insert(
+                    &mut tx,
+                    owner,
+                    Uuid::now_v7(),
+                    d,
+                    d.schedule.next(now, now)?,
+                    defaults(),
+                    "Awaiting migration review and integration qualification.",
+                )
+                .await?;
+            }
+            crate::event(&mut tx, owner, "presets.installed", "mira").await?;
+            tx.commit().await?;
+            Ok(json!({"created":presets.len()}))
+        }
+        _ => Err(Error::missing("Unknown Mira automation operation.")),
+    }
+}

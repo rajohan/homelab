@@ -116,7 +116,7 @@ If the historical monitor is unavailable, saved daily observations remain readab
   directory exposes that numeric output without granting write access to other
   monitoring files. It exports
   `homelab_native_*` numeric metrics through the same node-exporter textfile endpoint.
-  The collector source, configuration and unit files are in `deploy/monitoring`.
+  The Rust collector runs as `homelab-host native-metrics`. Its configuration and systemd units are in `deploy/monitoring`.
   No process command lines, environments, application credentials or log content
   are read. Network and I/O accounting are enabled only on the selected units;
   resource limits and firewall policy are unchanged.

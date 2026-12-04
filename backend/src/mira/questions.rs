@@ -1,0 +1,223 @@
+use super::*;
+use chrono::{SecondsFormat, Utc};
+use serde::Serialize;
+use sqlx::Row;
+use std::collections::{BTreeMap, HashSet};
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Question {
+    #[schemars(regex(pattern = "^[a-z][a-z0-9_]{0,63}$"))]
+    id: String,
+    #[schemars(length(min = 1, max = 1000))]
+    title: String,
+    #[serde(default)]
+    #[schemars(length(max = 6))]
+    options: Vec<String>,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    #[schemars(length(min = 1, max = 3))]
+    questions: Vec<Question>,
+}
+impl Request {
+    fn normalize(input: Value) -> Result<Self, Error> {
+        let mut q: Self = serde_json::from_value(input)?;
+        if !(1..=3).contains(&q.questions.len()) {
+            return Err(Error::bad("Provide one to three questions."));
+        }
+        let mut ids = HashSet::new();
+        for item in &mut q.questions {
+            let id = item.id.as_bytes();
+            if !(1..=64).contains(&id.len())
+                || !id[0].is_ascii_lowercase()
+                || !id
+                    .iter()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+                || !ids.insert(&item.id)
+            {
+                return Err(Error::bad("Use a unique identifier for each question."));
+            }
+            item.title = bounded(&item.title, 1, 1000)?.to_owned();
+            if item.options.len() > 6 {
+                return Err(Error::bad("Supply at most six choices per question."));
+            }
+            for option in &mut item.options {
+                *option = bounded(option, 1, 240)?.to_owned();
+            }
+        }
+        Ok(q)
+    }
+    fn activity(&self, answered: bool) -> Value {
+        let n = self.questions.len();
+        let log = if answered {
+            format!("Request\nQuestions: {n}\n\nResult\nState: answered\nCount: {n}")
+        } else {
+            format!("Questions: {n}")
+        };
+        json!({"kind":"tool","text":"Ask a question","target":"","exitCode":null,"hasOutput":true,"withheld":false,"truncated":false,"log":log,"stdout":"","stderr":""})
+    }
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Answer {
+    id: Uuid,
+    input_hash: String,
+    answers: BTreeMap<String, String>,
+}
+
+pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<Request>(
+        "mira_request_user_input",
+        "Ask the operator one to three questions that affect this work. Continue independent work while awaiting answers. Use the relevant approval flow for actions.",
+    ),
+    Operation::operator::<Record>(
+        "mira_proposals_list",
+        "Read pending questions and proposed changes in an active conversation.",
+    ),
+    Operation::operator::<Answer>(
+        "mira_proposals_answer",
+        "Answer a displayed question and resume the conversation.",
+    ),
+];
+
+pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
+    let principal = super::active_run()?;
+    let rid = RECEIPT
+        .try_with(|id| *id)
+        .map_err(|_| Error::forbidden("An active tool call is required."))?;
+    let q = Request::normalize(input)?;
+    let mut tx = pool.begin().await?;
+    proposals::lock_owner(&mut tx, principal.owner()).await?;
+    let total:i64=sqlx::query_scalar("SELECT count(*) FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE r.owner=$1 AND r.conversation_id=$2 AND t.state='awaiting_approval' AND t.created_at>now()-interval '24 hours'").bind(principal.owner()).bind(principal.chat()).fetch_one(&mut *tx).await?;
+    if total >= 20 {
+        return Err(Error::precondition(
+            "There are already twenty pending requests. Wait for an answer.",
+        ));
+    }
+    let saved=sqlx::query("UPDATE mira_tool_receipts t SET state='awaiting_approval',proposal=$4,input_hash=$5,command_record=$6,message='Waiting for your answer.',finished_at=clock_timestamp()
+        WHERE id=$1 AND tool='mira_request_user_input' AND state='running' AND run_id IN (
+          SELECT id FROM mira_runs WHERE id=$2 AND lease_token=$3 AND manual AND automation_id IS NULL AND owner=$7 AND conversation_id=$8
+          AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() FOR UPDATE)")
+        .bind(rid).bind(principal.id()).bind(principal.lease()).bind(json!(q)).bind(turns::fingerprint(&q)?).bind(q.activity(false)).bind(principal.owner()).bind(principal.chat()).execute(&mut *tx).await?;
+    if saved.rows_affected() != 1 {
+        return Err(Error::conflict("The question lost its run lease."));
+    }
+    crate::events::append(
+        &mut tx,
+        principal.owner(),
+        "conversation.question_requested",
+        &principal.chat().to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(
+        json!({"requestId":rid,"state":"awaiting_answer","message":"The questions are visible above the chat composer. The operator's answer resumes this conversation."}),
+    )
+}
+
+pub(super) async fn list(
+    pool: &PgPool,
+    owner: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let q: Record = serde_json::from_value(input)?;
+    let rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(p) FROM (
+       SELECT t.id,t.tool,t.input_hash AS \"inputHash\",t.proposal AS input,t.created_at::text AS \"createdAt\",t.message
+       FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
+       WHERE r.owner=$1 AND c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+       AND (t.tool NOT IN ('mira_homelab_command','mira_request_user_input') OR (r.state IN ('running','completed') AND NOT r.cancel_requested
+         AND (t.tool='mira_request_user_input' OR r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch')
+         AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))))
+       AND t.state='awaiting_approval' AND t.proposal IS NOT NULL AND t.created_at>now()-interval '24 hours' ORDER BY t.id LIMIT 20) p")
+       .bind(owner).bind(q.id).fetch_all(pool).await?;
+    Ok(Value::Array(rows))
+}
+
+pub(super) async fn answer(
+    pool: &PgPool,
+    owner: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let mut q: Answer = serde_json::from_value(input)?;
+    if !proposals::valid_hash(&q.input_hash) || q.answers.len() > 3 {
+        return Err(Error::bad("Invalid question response."));
+    }
+    for (key, value) in &mut q.answers {
+        if key.len() > 64 {
+            return Err(Error::bad("Invalid question identifier."));
+        }
+        *value = bounded(value, 1, 4000)?.to_owned();
+    }
+    let mut tx = pool.begin().await?;
+    let key = format!("{owner}:{}", q.id);
+    proposals::lock_request(&mut tx, owner, q.id).await?;
+    let chat:Uuid=sqlx::query_scalar("SELECT c.id FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        WHERE t.id=$1 AND r.owner=$2 AND t.tool='mira_request_user_input' AND c.deleted_at IS NULL AND c.archived_at IS NULL FOR UPDATE OF c")
+        .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Question or active conversation not found."))?;
+    let row=sqlx::query("SELECT t.state,t.input_hash,t.proposal,t.message,t.created_at>clock_timestamp()-interval '24 hours' AS fresh,
+        (r.state IN ('running','completed') AND NOT r.cancel_requested AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))) AS allowed
+        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE t.id=$1 FOR UPDATE OF t,r").bind(q.id).fetch_one(&mut *tx).await?;
+    if row.try_get::<String, _>("input_hash")? != q.input_hash {
+        return Err(Error::conflict(
+            "The question differs from the displayed request.",
+        ));
+    }
+    let state: String = row.try_get("state")?;
+    let response = json!({"state":"answered"});
+    if state == "succeeded" {
+        let previous: Option<String> = row.try_get("message")?;
+        if previous
+            .and_then(|s| serde_json::from_str::<Vec<(String, String)>>(&s).ok())
+            .is_some_and(|pairs| {
+                pairs.into_iter().collect::<BTreeMap<_, _>>() == q.answers
+            })
+        {
+            tx.commit().await?;
+            return Ok(response);
+        }
+    }
+    if state != "awaiting_approval"
+        || !row.try_get::<bool, _>("fresh")?
+        || !row.try_get::<bool, _>("allowed")?
+    {
+        return Err(Error::conflict(
+            "This question was already answered or is no longer active.",
+        ));
+    }
+    let request = Request::normalize(row.try_get("proposal")?)?;
+    if q.answers.len() != request.questions.len() {
+        return Err(Error::bad("Answer every question before submitting."));
+    }
+    let mut text = String::from("Answers to Mira's questions:\n\n");
+    let mut parts = Vec::new();
+    for item in &request.questions {
+        let answer = q
+            .answers
+            .get(&item.id)
+            .ok_or_else(|| Error::bad("Answer every question before submitting."))?;
+        for (role, body) in [("assistant", &item.title), ("user", answer)] {
+            parts.push(json!({"id":Uuid::now_v7(),"offset":text.chars().count(),"createdAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"role":role}));
+            text.push_str(body);
+            text.push_str("\n\n");
+        }
+    }
+    steering::send_response(&mut tx, owner, chat, q.id, text).await?;
+    sqlx::query("UPDATE mira_messages SET parts=$1 WHERE conversation_id=$2 AND id IN
+             (SELECT user_message_id FROM mira_runs WHERE request_key=$3 AND owner=$4 UNION SELECT id FROM mira_chat_inputs WHERE request_key=$3 AND owner=$4)")
+        .bind(json!(parts)).bind(chat).bind(&key).bind(owner).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM mira_messages WHERE conversation_id=$1 AND id=$2 AND role='assistant' AND attachment_ids='[]'::jsonb").bind(chat).bind(q.id).execute(&mut *tx).await?;
+    let answers = serde_json::to_string(&q.answers.iter().collect::<Vec<_>>())?;
+    sqlx::query("UPDATE mira_tool_receipts SET state='succeeded',message=$2,command_record=$3,proposal=NULL,finished_at=clock_timestamp() WHERE id=$1").bind(q.id).bind(answers).bind(request.activity(true)).execute(&mut *tx).await?;
+    crate::event(&mut tx, owner, "question.answered", &q.id.to_string()).await?;
+    crate::events::append(
+        &mut tx,
+        owner,
+        "conversation.question_answered",
+        &chat.to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(response)
+}

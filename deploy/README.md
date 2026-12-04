@@ -20,7 +20,7 @@ Unprovided variables remain absent; runtime validation fails closed. Do not prin
 `docker compose config` with real secrets or store its expanded output in Git.
 
 This Compose file is a single-host verification definition, not a multi-host orchestrator.
-Dashboard maps to loopback 3110 and auth to loopback 3111. Both run as Bun's unprivileged user,
+Dashboard maps to loopback 3110 and auth to loopback 3111. Both Rust services run as UID 1000,
 with read-only root filesystems, dropped capabilities, bounded logs and no source mounts.
 Auth mounts only the reviewed policy file read-only at `/etc/homelab-auth/access-policy.yml`.
 That is also the default host path; `HOMELAB_AUTH_POLICY_FILE` may override the host path.
@@ -86,7 +86,7 @@ HTTP proxy or a shared NAT gateway that hides peer identity. The TLS SNI and HTT
 host must both match the private name. Only machine protocol paths reach the
 loopback receiver. Browser headers remain intact, access logging is disabled,
 early data and proxy retries are disabled, and the 3 MiB limit accommodates command
-results. The private Bun listener uses the same 3 MiB ceiling; the receiver still
+results. The private Rust receiver uses the same 3 MiB ceiling; the receiver still
 limits control routes to 2 KiB. Request/response
 buffering and caching are disabled; do not override these in inherited includes.
 
@@ -99,15 +99,13 @@ separate operator actions; the example and tests do not modify live nginx or DNS
 
 ## Built artifact
 
-Each application's complete `dist` directory is its runtime artifact. Start from that directory
-with `bun --no-env-file index.js` and `NODE_ENV=production`. From the repository root,
-use `NODE_ENV=production bun --cwd apps/auth/dist --no-env-file index.js` (or
-`apps/dashboard/dist` / `apps/mira/dist`). HTML assets resolve relative to the working directory.
-Auth also contains `admin.js` and reviewed `migrations/`.
+The Auth release packages `homelab-auth`, `homelab-db` and the built identity UI.
+Its default entrypoint serves the UI and identity endpoints. Use `homelab-db identity init`
+on an empty database. At the first 1.0 deployment, inspect and adopt the existing
+identity database during the approved write pause. Pass the scoped connection in
+`DATABASE_URL` to the schema command. [Identity operations](../docs/identity-operations.md)
 
-Migrate with the same scoped auth environment and an explicit operator invocation:
-`bun --no-env-file admin.js migrate`. Startup does not migrate. Build/tag from a reviewed commit;
-the example image tags are not a production update policy.
+The dashboard image starts `homelab-backend web`. Worker and Mira use the same image with the `worker` and `mira` commands.
 
 ## TLS and trusted proxy
 
@@ -141,11 +139,7 @@ monitoring and the explicit production cutover gate.
 ## Published images
 
 For production, wait for the release's **Container images** workflow and download its
-`container-images.json`, `browser-image.json` and `daytona-image.json`. Only three GHCR
-packages are published: `auth`, `dashboard` and `mira-browser-proxy`. Dashboard,
-worker, Mira, browser and code execution all use the same immutable `dashboard`
-reference. Their logical roles and Compose overrides still select separate service
-commands and scoped environments; they do not imply separate registry packages.
+`container-images.json`, `browser-image.json` and `daytona-image.json`. The `dashboard` image contains the dashboard, worker, Mira and the browser host. Their Compose commands select the process. The `auth` and `mira-browser-proxy` packages supply the identity service and network proxy. The `code-check` package supplies the isolated code environment with Cargo, Bun and Codex. Its logical manifest role is `daytona-check`.
 Use the complete tag-and-digest reference from the verified manifest:
 
 ```sh

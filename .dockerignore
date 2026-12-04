@@ -3,18 +3,17 @@
 .env.*
 !.env.example
 **/node_modules
+/target
 **/dist
 **/coverage
 **/.secrets
 **/data
-!apps/mira/src/server/data
-!apps/mira/src/server/data/**
 **/appdata
 **/backups
-!apps/dashboard/src/server/integrations/backups
-!apps/dashboard/src/server/integrations/backups/**
 !apps/dashboard/src/browser/features/backups
 !apps/dashboard/src/browser/features/backups/**
+!backend/src/ops/**/backups
+!backend/src/ops/**/backups/**
 .github
 docs
 

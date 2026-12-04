@@ -1,0 +1,364 @@
+mod access;
+mod attachments;
+mod automation;
+mod browser;
+mod calendar;
+mod companion;
+mod events;
+mod mail;
+mod mcp;
+mod mira;
+mod ops;
+mod skill_resources;
+mod ssh;
+mod system;
+mod tasks;
+mod web;
+mod worker;
+
+use axum::http::StatusCode;
+use serde_json::Value;
+use sqlx::{PgPool, Postgres, Transaction, postgres::PgConnectOptions};
+use std::{env, error::Error as StdError};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct App {
+    pool: PgPool,
+}
+
+#[derive(Debug)]
+pub struct Error(StatusCode, String);
+
+impl Error {
+    pub fn precondition(message: &str) -> Self {
+        Self(StatusCode::PRECONDITION_FAILED, message.to_owned())
+    }
+    pub fn bad(message: &str) -> Self {
+        Self(StatusCode::BAD_REQUEST, message.into())
+    }
+    pub fn conflict(message: &str) -> Self {
+        Self(StatusCode::CONFLICT, message.into())
+    }
+    pub fn missing(message: &str) -> Self {
+        Self(StatusCode::NOT_FOUND, message.into())
+    }
+    pub fn forbidden(message: &str) -> Self {
+        Self(StatusCode::FORBIDDEN, message.into())
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(_: serde_json::Error) -> Self {
+        Self::bad("Invalid input for this operation.")
+    }
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
+            eprintln!("Database operation failed (SQLSTATE {code})");
+        }
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The database operation could not be completed.".into(),
+        )
+    }
+}
+
+#[derive(Clone)]
+enum Caller {
+    Browser(web::Browser),
+    MiraRun(mira::authority::RunPrincipal),
+    Automation(access::Machine),
+}
+
+impl Caller {
+    fn owner(&self) -> &str {
+        match self {
+            Self::Browser(browser) => &browser.owner,
+            Self::MiraRun(run) => run.owner(),
+            Self::Automation(machine) => &machine.subject,
+        }
+    }
+
+    fn allows(&self, operation: &str) -> bool {
+        if ops::human_control(operation) {
+            return matches!(self, Self::Browser(_));
+        }
+        match self {
+            Self::Browser(_) => {
+                !matches!(
+                    operation,
+                    "automation_access"
+                        | "browser_request"
+                        | "ops_notifications_publish"
+                        | "ops_updates_publish"
+                ) && !mira::run_only(operation)
+            }
+            Self::Automation(machine) => machine.allows(operation),
+            Self::MiraRun(run) => run.allows(operation),
+        }
+    }
+    fn actor_id(&self) -> String {
+        match self {
+            Self::Automation(machine) => format!("automation:{}", machine.id),
+            Self::MiraRun(run) => format!("mira:{}", run.id()),
+            Self::Browser(_) => format!("human:{}", self.owner()),
+        }
+    }
+}
+
+tokio::task_local! { static CALLER: Caller; }
+
+pub(crate) fn is_machine() -> bool {
+    CALLER.with(|caller| matches!(caller, Caller::Automation(_)))
+}
+
+pub fn is_external() -> bool {
+    CALLER.with(|caller| matches!(caller, Caller::Automation(_) | Caller::MiraRun(_)))
+}
+
+pub fn has_grant(grant: &str) -> bool {
+    CALLER.with(|caller| match caller {
+        Caller::Browser(_) => true,
+        Caller::Automation(machine) => machine.has_grant(grant),
+        Caller::MiraRun(run) => run.has_grant(grant),
+    })
+}
+
+pub fn actor(owner: &str) -> String {
+    CALLER.with(|caller| {
+        debug_assert_eq!(caller.owner(), owner);
+        caller.actor_id()
+    })
+}
+
+/// Store an audit record and publish a content-free change in the mutation transaction.
+pub async fn event(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    kind: &str,
+    id: &str,
+) -> Result<(), Error> {
+    event_as(tx, owner, &actor(owner), kind, id).await
+}
+
+pub(crate) async fn event_as(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    actor: &str,
+    kind: &str,
+    id: &str,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO mira_audit (id,owner,actor,action,target,created_at) VALUES ($1,$2,$3,$4,$5,clock_timestamp())")
+        .bind(Uuid::now_v7()).bind(owner).bind(actor).bind(kind).bind(id).execute(&mut **tx).await?;
+    events::append(tx, owner, kind, id).await?;
+    Ok(())
+}
+
+impl App {
+    async fn call(&self, caller: Caller, op: &str, input: Value) -> Result<Value, Error> {
+        let caller = match caller {
+            Caller::MiraRun(run) => {
+                Caller::MiraRun(run.refresh_for(&self.pool, op).await?)
+            }
+            principal => principal,
+        };
+        if !caller.allows(op) {
+            return Err(Error::forbidden(
+                "This caller does not have permission for the action.",
+            ));
+        }
+        // Use the dashboard's operational configuration and grants from the same MCP receiver as external clients.
+        if let Caller::MiraRun(run) = &caller
+            && mira::dashboard::operation(op)
+        {
+            return mira::dashboard::call(&self.pool, run, op, input).await;
+        }
+        let owner = caller.owner().to_owned();
+        if let Caller::MiraRun(run) = &caller
+            && mira::product::change(op)
+        {
+            return CALLER
+                .scope(
+                    caller.clone(),
+                    mira::product::write(&self.pool, run, op, input),
+                )
+                .await;
+        }
+        if let Caller::Browser(browser) = &caller {
+            browser.authorize(op, &input).await?;
+        }
+        CALLER
+            .scope(caller, async {
+                if op.starts_with("browser_") {
+                    return browser::call(&self.pool, &owner, op, input).await;
+                }
+                if op.starts_with("computers_") {
+                    return companion::call(&self.pool, &owner, op, input).await;
+                }
+                if op.starts_with("automation_") {
+                    return automation::call(&self.pool, &owner, op, input).await;
+                }
+                if op.starts_with("system_") {
+                    return system::call(op, input).await;
+                }
+                if op.starts_with("ops_") {
+                    return ops::call(&self.pool, &owner, op, input).await;
+                }
+                if op.starts_with("mira_") {
+                    return mira::call(&self.pool, &owner, op, input).await;
+                }
+                match op.split_once('.').map(|(area, _)| area) {
+                    Some("calendar") => {
+                        calendar::call(&self.pool, &owner, op, input).await
+                    }
+                    Some("tasks") => tasks::call(&self.pool, &owner, op, input).await,
+                    _ => Err(Error::missing("Unknown operation.")),
+                }
+            })
+            .await
+    }
+}
+
+pub(crate) async fn dispatch_run(
+    pool: &PgPool,
+    principal: &mira::authority::RunPrincipal,
+    tool: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let op =
+        mcp::operation(tool).ok_or_else(|| Error::missing("Unknown Homelab tool."))?;
+    App { pool: pool.clone() }
+        .call(Caller::MiraRun(principal.clone()), op, input)
+        .await
+}
+
+fn main() -> Result<(), Box<dyn StdError>> {
+    if env::args().skip(1).eq(["pdf-text"]) {
+        return attachments::preview::extract();
+    }
+    run()
+}
+
+#[tokio::main]
+async fn run() -> Result<(), Box<dyn StdError>> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if let [command, connection] = args.as_slice()
+        && matches!(
+            command.as_str(),
+            "release-host-config"
+                | "maintenance-host-config"
+                | "maintenance-local-config"
+                | "maintenance-ha-config"
+                | "software-host-config"
+        )
+    {
+        let config = if command == "software-host-config" {
+            ops::host_installers(connection)
+        } else if command == "release-host-config" {
+            ops::releases::host_authorities(connection)
+        } else if command == "maintenance-ha-config" {
+            ops::maintenance::ha_authorities(connection)
+        } else if command == "maintenance-local-config" {
+            ops::maintenance::local_authorities(connection)
+        } else {
+            ops::maintenance::host_authorities(connection)
+        }
+        .map_err(|e| e.1)?;
+        println!("{}", serde_json::to_string(&config)?);
+        return Ok(());
+    }
+    if let [command, action, path] = args.as_slice()
+        && command == "codex"
+        && matches!(action.as_str(), "probe" | "qualify" | "qualify-visual")
+    {
+        let path = std::path::Path::new(path);
+        let status = if action == "probe" {
+            mira::codex::probe(path).await
+        } else {
+            mira::codex::qualify(path, action == "qualify-visual").await
+        }
+        .map_err(|error| error.1)?;
+        println!("{}", serde_json::to_string(&status)?);
+        return Ok(());
+    }
+    if let [command, action] = args.as_slice()
+        && command == "daytona"
+        && matches!(action.as_str(), "qualification" | "preflight")
+    {
+        println!(
+            "{}",
+            mira::integrations::qualify_daytona(action == "preflight")
+                .await
+                .map_err(|e| e.1)?
+        );
+        return Ok(());
+    }
+    events::check_configuration()?;
+    let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
+    let options: PgConnectOptions = if configured.is_none() {
+        let options: PgConnectOptions = env::var("DATABASE_URL")?.parse()?;
+        if !matches!(options.get_host(), "localhost" | "127.0.0.1" | "::1")
+            || options.get_database() != Some("homelab_dashboard_dev")
+        {
+            return Err(
+                "The preview requires a disposable loopback dashboard database.".into(),
+            );
+        }
+        options
+    } else {
+        configured
+            .as_deref()
+            .expect("configured dashboard database")
+            .parse()?
+    };
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(if args.first().is_some_and(|s| s == "browser-host") {
+            8
+        } else {
+            4
+        })
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .idle_timeout(std::time::Duration::from_secs(20))
+        .connect_with(options)
+        .await?;
+    {
+        let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM homelab_meta.schema_revision WHERE singleton AND component='dashboard' AND version=1)").fetch_one(&pool).await?;
+        if !ready {
+            return Err(
+                "The dashboard requires its initialized or adopted 1.0 database.".into(),
+            );
+        }
+    }
+    match args.first().map(String::as_str) {
+        #[cfg(unix)]
+        Some("browser-host") if args.get(1).is_some_and(|arg| arg == "recover") && args.len() == 2 => {
+            return mira::browser_host::recover(&pool).await.map_err(|e| e.1.into());
+        }
+        #[cfg(unix)]
+        Some("browser-host") if args.len()==1 || (args.len()==2 && args[1]=="--once") => {
+            if args.len()==1 { return mira::host::serve(&pool).await.map_err(|e|e.1.into()); }
+            return mira::browser_host::serve(&pool,true,worker::shutdown(),None).await.map_err(|e|e.1.into());
+        }
+        #[cfg(unix)]
+        Some("code-host") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => {
+            return mira::code_host::serve(&pool,args.len()==2,worker::shutdown(),None).await.map_err(|e|e.1.into());
+        }
+        Some("mira") => {
+            let (path, once) = match &args[1..] {
+                [] => (env::var("HOMELAB_MIRA_CONFIG")?, false),
+                [flag] if flag == "--once" => (env::var("HOMELAB_MIRA_CONFIG")?, true),
+                [path] => (path.clone(), false),
+                [path, flag] if flag == "--once" => (path.clone(), true),
+                _ => return Err("Usage: homelab-backend mira [CONFIG] [--once]".into()),
+            };
+            mira::executor::run(&pool, std::path::Path::new(&path), once).await.map_err(|error|error.1)?;
+            return Ok(());
+        }
+        Some("worker") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => return worker::run(&pool, args.len()==2).await,
+        Some("web") if args.len() == 1 => return web::serve(pool).await,
+        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG | daytona qualification | daytona preflight]".into()),
+    }
+}

@@ -71,3 +71,35 @@ export function releasePublicationState(release: { verified: boolean; tests: str
         return "failed";
     return "unverified";
 }
+
+interface ReleaseRuntime {
+    version: string;
+    revision: string;
+    platform: "linux/amd64";
+    images: {
+        app: "daytona-check" | "mira-browser" | "mira-browser-proxy";
+        reference: string;
+    }[];
+}
+
+export interface HomelabRelease {
+    repository: string;
+    version: string;
+    revision: string;
+    images: { app: "auth" | "dashboard" | "mira"; reference: string }[];
+    tests: string;
+    verified: boolean;
+    url: string;
+    buildUrl: string | null;
+    authSchema?: string | undefined;
+    dashboardSchema?: string | undefined;
+    browser: ReleaseRuntime | null;
+    code: ReleaseRuntime | null;
+    computer: {
+        version: string;
+        revision: string;
+        size: number;
+        sha256: string;
+        url: string;
+    } | null;
+}

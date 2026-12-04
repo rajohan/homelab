@@ -38,16 +38,14 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 1. Provision the dedicated role/database and scoped configuration separately.
 2. Stop old dashboard workers before a schema-changing deployment.
-3. Apply the shipped schema explicitly: `bun --no-env-file apps/dashboard/src/worker/migrate.ts --apply`, or
-   `bun --no-env-file migrate.js --apply` from the built dashboard artifact.
+3. Run `homelab-db dashboard init` for a new database. For the first 1.0 deployment, adopt the existing schema with `homelab-db dashboard adopt` during the approved write pause. Set `DATABASE_URL` to the selected database.
 4. Start dashboard and worker from the **same pinned dashboard image digest**.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
 Neither process applies migrations automatically. Worker startup and web readiness fail
 closed on a schema mismatch. No production service is enabled by checking out this code.
-The existing release publishes the dashboard image; `worker.js` and `migrate.js` are
-included in that artifact, so there is no independent worker image/version stream.
+The dashboard image contains `homelab-backend` and `homelab-db`. Start its worker with the `worker` command.
 
 ## Queue behavior
 

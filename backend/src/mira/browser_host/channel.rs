@@ -1,0 +1,293 @@
+//! Single-flight guest JSONL over Docker's multiplexed stdout. Dropping a pending call retires its channel.
+use homelab_workspace::engine::Duplex;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{io, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    time::timeout,
+};
+
+const FRAME: usize = 4 << 20;
+const PROFILE: usize = 25 << 20;
+const PART: usize = 32 << 10;
+
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "Invalid private browser reply.")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    id: u64,
+    result: Value,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    checkpoint: Part,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    data: String,
+    last: bool,
+}
+
+pub(super) struct ServerChannel {
+    io: BufReader<Duplex>,
+    remaining: usize,
+    sequence: u64,
+    pending: Option<u64>,
+}
+impl ServerChannel {
+    pub(super) fn new(io: Duplex) -> Self {
+        Self {
+            io: BufReader::new(io),
+            remaining: 0,
+            sequence: 0,
+            pending: None,
+        }
+    }
+    async fn line(&mut self, max: usize) -> io::Result<Vec<u8>> {
+        let mut line = Vec::new();
+        loop {
+            if self.remaining == 0 {
+                let mut header = [0; 8];
+                self.io.read_exact(&mut header).await?;
+                let length =
+                    u32::from_be_bytes(header[4..].try_into().expect("Docker length"))
+                        as usize;
+                if header[..4] != [1, 0, 0, 0] || !(1..=FRAME).contains(&length) {
+                    return Err(invalid());
+                }
+                self.remaining = length;
+            }
+            let bytes = self.io.fill_buf().await?;
+            if bytes.is_empty() {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            let available = &bytes[..bytes.len().min(self.remaining)];
+            let newline = available.iter().position(|b| *b == b'\n');
+            let used = newline.unwrap_or(available.len());
+            if used + line.len() > max {
+                return Err(invalid());
+            }
+            line.extend_from_slice(&available[..used]);
+            let consumed = used + usize::from(newline.is_some());
+            self.io.consume(consumed);
+            self.remaining -= consumed;
+            if newline.is_some() {
+                return Ok(line);
+            }
+        }
+    }
+    pub(super) async fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> io::Result<Value> {
+        if self.pending.is_some() {
+            return Err(invalid());
+        }
+        self.sequence = self.sequence.checked_add(1).ok_or_else(invalid)?;
+        let id = self.sequence;
+        let mut request = serde_json::to_vec(
+            &json!({"id":id,"body":{"method":method,"params":params}}),
+        )?;
+        request.push(b'\n');
+        if request.len() > 64 << 10 {
+            return Err(invalid());
+        }
+        self.pending = Some(id);
+        let limit = if method == "initialize" { 60 } else { 30 };
+        timeout(Duration::from_secs(limit), async {
+            self.io.get_mut().write_all(&request).await?;
+            self.io.get_mut().flush().await?;
+            let reply: Reply = serde_json::from_slice(&self.line(FRAME).await?)?;
+            if reply.id != id || self.remaining != 0 {
+                return Err(invalid());
+            }
+            self.pending = None;
+            Ok(reply.result)
+        })
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+    }
+    pub(super) async fn restore(&mut self, snapshot: Option<&str>) -> io::Result<()> {
+        let data = snapshot.unwrap_or_default();
+        if snapshot.is_some() {
+            validate_profile(data).await?;
+        }
+        if data.is_empty() {
+            if self
+                .request("profile", json!({"data":"","last":true}))
+                .await?
+                != json!({"accepted":true})
+            {
+                return Err(invalid());
+            }
+        } else {
+            let mut parts = data.as_bytes().chunks(PART).peekable();
+            while let Some(bytes) = parts.next() {
+                let value = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+                if self
+                    .request(
+                        "profile",
+                        json!({"data":value,"last":parts.peek().is_none()}),
+                    )
+                    .await?
+                    != json!({"accepted":true})
+                {
+                    return Err(invalid());
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) async fn close(mut self, saved: bool) -> io::Result<Option<String>> {
+        timeout(Duration::from_millis(4500), async {
+            self.io.get_mut().shutdown().await?;
+            if !saved {
+                return Ok(None);
+            }
+            let mut data = String::new();
+            loop {
+                // A request cancelled mid-read may have consumed part of a reply. Invalid or
+                // incomplete output must leave the last durable checkpoint intact.
+                let bytes = self
+                    .line(if self.pending.is_some() {
+                        FRAME
+                    } else {
+                        PART + 256
+                    })
+                    .await?;
+                if let Some(id) = self.pending.take()
+                    && let Ok(reply) = serde_json::from_slice::<Reply>(&bytes)
+                {
+                    if reply.id != id {
+                        return Err(invalid());
+                    }
+                    continue;
+                }
+                let part = serde_json::from_slice::<Checkpoint>(&bytes)?.checkpoint;
+                if part.data.len() > PART
+                    || data.len() + part.data.len() > PROFILE
+                    || (!part.last && part.data.is_empty())
+                {
+                    return Err(invalid());
+                }
+                data.push_str(&part.data);
+                if part.last {
+                    validate_profile(&data).await?;
+                    return Ok(Some(data));
+                }
+            }
+        })
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
+    }
+}
+pub(super) enum Channel {
+    Local(ServerChannel),
+    Windows {
+        link: super::desktop::Link,
+        pool: sqlx::PgPool,
+        lease: Box<super::lease::Lease>,
+        human: bool,
+    },
+}
+impl Channel {
+    pub fn local(io: Duplex) -> Self {
+        Self::Local(ServerChannel::new(io))
+    }
+    pub fn windows(
+        link: super::desktop::Link,
+        pool: &sqlx::PgPool,
+        lease: &super::lease::Lease,
+    ) -> Self {
+        Self::Windows {
+            link,
+            pool: pool.clone(),
+            lease: Box::new(lease.clone()),
+            human: false,
+        }
+    }
+    pub fn chunk_size(&self) -> usize {
+        match self {
+            Self::Local(_) => 24 * 1024,
+            Self::Windows { .. } => 192 * 1024,
+        }
+    }
+    pub async fn request(&mut self, method: &str, params: Value) -> io::Result<Value> {
+        match self {
+            Self::Local(local) => local.request(method, params).await,
+            Self::Windows {
+                link,
+                pool,
+                lease,
+                human,
+            } => {
+                use sqlx::Row;
+                if !link.alive() {
+                    return Err(invalid());
+                }
+                let mut tx = pool.begin().await.map_err(|_| invalid())?;
+                let row = lease.authority(&mut tx).await.map_err(|_| invalid())?;
+                let current = row
+                    .try_get::<String, _>("controller")
+                    .map_err(|_| invalid())?
+                    == "human";
+                tx.commit().await.map_err(|_| invalid())?;
+                let limit = match method {
+                    "initialize" => 30,
+                    "operatorDevTools" => 7,
+                    m if m.starts_with("operator") || m == "preview" => 4,
+                    _ => 10,
+                };
+                if method != "initialize" && *human != current {
+                    link.send(
+                        "control",
+                        json!({"human":current}),
+                        Duration::from_secs(4),
+                    )
+                    .await
+                    .map_err(|_| invalid())?;
+                    *human = current;
+                }
+                if method == "synchronize" {
+                    return Ok(Value::Null);
+                }
+                link.send(method, params, Duration::from_secs(limit))
+                    .await
+                    .map_err(|_| invalid())
+            }
+        }
+    }
+    pub async fn close(self, saved: bool) -> io::Result<Option<String>> {
+        match self {
+            Self::Local(local) => local.close(saved).await,
+            Self::Windows { .. } => Ok(None),
+        }
+    }
+}
+async fn validate_profile(data: &str) -> io::Result<()> {
+    if data.is_empty() || data.len() > PROFILE || !data.is_ascii() {
+        return Err(invalid());
+    }
+    let mut child = Command::new("/usr/local/bin/mira-browser")
+        .args(["profile", "validate"])
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut stdin = child.stdin.take().ok_or_else(invalid)?;
+    stdin.write_all(data.as_bytes()).await?;
+    drop(stdin);
+    if !child.wait().await?.success() {
+        return Err(invalid());
+    }
+    Ok(())
+}

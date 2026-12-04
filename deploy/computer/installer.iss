@@ -271,20 +271,18 @@ begin
   end;
 end;
 
-{ WebView2 v120+ on Windows 10 needs read/execute access for its renderer AppContainer. }
+{ The Fixed Version renderer needs both AppContainer identities on Windows 10 and 11.
+  Setup also runs for app updates and same-version repairs, including reused engines. }
 procedure CurStepChanged(CurStep: TSetupStep);
-var Windows: TWindowsVersion; EngineDir: String; Code: Integer;
+var EngineDir: String; Code: Integer;
 begin
   if CurStep <> ssPostInstall then Exit;
-  GetWindowsVersionEx(Windows);
-  if Windows.Build < 22000 then begin
-    EngineDir := ExpandConstant('{app}\browser-engines\{#Engine}');
-    CheckLocalPath(EngineDir);
-    if not Exec(ExpandConstant('{sys}\icacls.exe'),
-      '"' + EngineDir + '" /grant *S-1-15-2-1:(OI)(CI)(RX) *S-1-15-2-2:(OI)(CI)(RX)',
-      '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-      RaiseException('Could not grant the browser renderer access to its installed engine.');
-  end;
+  EngineDir := ExpandConstant('{app}\browser-engines\{#Engine}');
+  CheckLocalPath(EngineDir);
+  if not Exec(ExpandConstant('{sys}\icacls.exe'),
+    '"' + EngineDir + '" /grant *S-1-15-2-1:(OI)(CI)(RX) *S-1-15-2-2:(OI)(CI)(RX)',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('Could not grant the browser renderer access to its installed engine. Run Homelab setup again to repair it.');
   PruneVersions;
 end;
 

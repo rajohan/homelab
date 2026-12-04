@@ -76,7 +76,7 @@ verification logic, not hardware/browser UX.
 
 ## OIDC
 
-The maintained oidc-provider engine owns authorization code, S256 PKCE, claims, discovery,
+The Rust issuer owns authorization code, S256 PKCE, claims, discovery,
 JWKS, userinfo, refresh rotation, token introspection/revocation and confirmed RP logout.
 Confidential clients and exact redirect/logout URIs are statically configured; no dynamic
 registration, implicit flow, wildcard callback or arbitrary OAuth origin is accepted.
@@ -181,5 +181,4 @@ Authorization, proxy credentials and sensitive callback query strings. TLS insid
 deployment network and firewall boundaries must be reviewed separately.
 
 Maintained libraries reduce protocol/crypto risk, but this custom integration is not an
-independently audited or OpenID-certified product. Bun compatibility is tested locally;
-oidc-provider still officially targets Node LTS. Do not hide that distinction.
+independently audited or OpenID-certified product. The Rust service has been exercised with independent OIDC clients in an isolated environment.

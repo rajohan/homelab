@@ -1,0 +1,393 @@
+pub(in crate::ops) mod bulk;
+mod containers;
+use super::{
+    config::{self, Config, Driver, Target},
+    report, selection,
+};
+use crate::{
+    Error,
+    ops::{
+        Publication, host,
+        maintenance::batch,
+        publish_notification,
+        registry::{self, Definition},
+        runtime::{Registry, claims::Claim},
+    },
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgPool, Postgres, Transaction};
+use std::{collections::BTreeSet, time::Duration};
+
+fn sources(t: &Target, c: &Config) -> Result<BTreeSet<String>, Error> {
+    if matches!(t.driver, Driver::Docker { .. }) {
+        crate::ops::applications::control::update_sources(&t.source, &c.targets)
+    } else {
+        Ok(BTreeSet::from([t.source.clone()]))
+    }
+}
+fn scope(t: &Target, c: &Config) -> Result<Vec<String>, Error> {
+    let sources = sources(t, c)?;
+    Ok(c.targets
+        .iter()
+        .filter(|other| sources.contains(&other.source))
+        .flat_map(Target::resource_keys)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect())
+}
+pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
+    let config = config::load()?;
+    for t in &config.targets {
+        let description = if t.latest() {
+            "Install the latest release after individual operator confirmation."
+        } else if matches!(&t.driver,Driver::HomeAssistant{item,..} if item=="ha:os") {
+            "Install the approved Home Assistant OS version, restart its VM and verify the active boot slot."
+        } else {
+            "Install an explicitly approved version and verify the result without rebooting the host."
+        };
+        Definition {
+            key: format!("updates.install.{}", t.id),
+            label: format!("Update {}", t.label),
+            description: description.into(),
+            resource_class: "interactive".into(),
+            capability: "updates:apply".into(),
+            resource_keys: scope(t, &config)?,
+            timeout_ms: 1_500_000,
+            attempt_limit: 1,
+            retry_safe: false,
+            interval_seconds: None,
+            admission: Some("integration".into()),
+        }
+        .register(entries)?;
+    }
+    bulk::register(entries, &config)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Input {
+    target: String,
+    item: String,
+    revision: String,
+    automatic: bool,
+    install_latest: Option<bool>,
+    policy_version: Option<i32>,
+}
+fn changed() -> Error {
+    Error::conflict("The approved update or its host configuration has changed.")
+}
+type Tx<'a> = Transaction<'a, Postgres>;
+
+/// Read the confirmation and enqueue the post-install inventory before contacting the host.
+/// Its resource keys hold the refresh until the worker releases this host.
+async fn prepare(
+    claim: &Claim,
+    pool: &PgPool,
+    t: &Target,
+    keys: &[String],
+    input: &Input,
+) -> Result<Value, Error> {
+    let mut tx = claim.queue_transaction(pool).await?;
+    let (active,actor,locks):(bool,String,Vec<String>)=sqlx::query_as("SELECT created_at>=now()-interval '5 minutes',requested_by,resource_keys FROM job_runs WHERE id=$1")
+        .bind(claim.id).fetch_one(&mut *tx).await?;
+    let single = claim.action.starts_with("updates.install.");
+    let needs_human =
+        t.latest() || matches!(&t.driver,Driver::HomeAssistant{item,..} if item=="ha:os");
+    if needs_human && (!single || !actor.starts_with("human:") || input.automatic)
+        || input.install_latest != t.latest().then_some(true)
+        || single && !active
+        || !keys.iter().all(|k| locks.contains(k))
+        || input.automatic != (actor == "system:automatic-updates")
+    {
+        return Err(changed());
+    }
+    let data = report::read(&mut *tx, &t.source)
+        .await?
+        .ok_or_else(changed)?;
+    let item = data["items"]
+        .as_array()
+        .and_then(|v| v.iter().find(|i| i["id"] == input.item))
+        .ok_or_else(changed)?;
+    let control = selection::control(t, &data, item);
+    if matches!(t.driver, Driver::Apt) && single && !report::apt_fresh(&data)
+        || control["allowed"] != true
+        || control["revision"] != input.revision
+        || !single && (input.automatic || control["change"] == "major")
+    {
+        return Err(changed());
+    }
+    if input.automatic {
+        let policy=sqlx::query_as::<_,(bool,bool)>("SELECT enabled,allow_digest FROM update_policies WHERE target=$1 AND version=$2 AND configuration=$3 FOR SHARE")
+            .bind(&t.id).bind(input.policy_version.ok_or_else(changed)?).bind(t.revision()).fetch_optional(&mut *tx).await?;
+        if !policy.is_some_and(|(enabled, digest)| {
+            enabled
+                && (matches!(control["change"].as_str(), Some("minor" | "patch"))
+                    || (control["change"] == "digest" && t.digest_policy() && digest))
+        }) {
+            return Err(changed());
+        }
+    } else if input.policy_version.is_some() {
+        return Err(changed());
+    }
+    let more = matches!(t.driver, Driver::Apt)
+        && input.automatic
+        && data["items"].as_array().is_some_and(|rows| {
+            rows.iter().any(|r| {
+                r["kind"] == "os" && r["id"] != input.item && r["status"] == "available"
+            })
+        });
+    let follow_action = if more {
+        "updates.apt-continue"
+    } else {
+        "updates.releases"
+    };
+    let (mut follow, _) = registry::definition(&mut tx, follow_action).await?;
+    for key in locks {
+        if !follow.resource_keys.contains(&key) {
+            follow.resource_keys.push(key)
+        }
+    }
+    let raw = serde_json::to_string(&follow)?;
+    let key = format!("updates-installed:{}:{}", claim.id, t.source);
+    if more {
+        registry::enqueue_integration(
+            &mut tx,
+            &follow,
+            &raw,
+            "system:updates",
+            &key,
+            &super::automatic::Continuation {
+                source: t.source.clone(),
+                parent: claim.id,
+            },
+            &follow.label,
+        )
+        .await?;
+    } else {
+        registry::enqueue(
+            &mut tx,
+            &follow,
+            &raw,
+            "system:updates",
+            &key,
+            json!({"source":t.source}),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(item.clone())
+}
+
+async fn warning(
+    tx: &mut Tx<'_>,
+    key: String,
+    title: String,
+    message: &str,
+) -> Result<(), Error> {
+    let notice = Publication {
+        key,
+        title,
+        message: message.into(),
+        severity: "warning".into(),
+        destination: Some("jobs".into()),
+    };
+    publish_notification(tx, "updates", &notice, None).await?;
+    Ok(())
+}
+async fn record(
+    claim: &Claim,
+    pool: &PgPool,
+    target: &Target,
+    item: &Value,
+    receipt: Value,
+) -> Result<usize, Error> {
+    let version = receipt["installed"]
+        .as_str()
+        .filter(|v| {
+            item["available"] == *v
+                || target.latest()
+                    && *v != item["installed"].as_str().unwrap_or("")
+                    && v.len() <= 100
+                    && v.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                    && v.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".+_~-".contains(&b))
+        })
+        .ok_or_else(changed)?;
+    let reboot = receipt["rebootRequired"].as_bool();
+    let health = match &target.driver {
+        Driver::Apt if reboot.is_some() => "not-checked",
+        Driver::Native { .. } => receipt["health"]
+            .as_str()
+            .filter(|s| matches!(*s, "passed" | "not-checked" | "preserved-stopped"))
+            .ok_or_else(changed)?,
+        Driver::Docker { .. } if receipt.get("restartChanges").is_none() => {
+            receipt["health"]
+                .as_str()
+                .filter(|s| matches!(*s, "passed" | "not-checked" | "preserved-stopped"))
+                .ok_or_else(changed)?
+        }
+        Driver::HomeAssistant { .. } => receipt["health"]
+            .as_str()
+            .filter(|s| matches!(*s, "passed" | "preserved-stopped"))
+            .ok_or_else(changed)?,
+        _ => return Err(changed()),
+    };
+    let mut tx = claim.queue_transaction(pool).await?;
+    let observed: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut *tx)
+        .await?;
+    let source = &target.source;
+    if matches!(target.driver, Driver::Docker { .. }) {
+        containers::record(&mut tx, claim, target, item, &receipt, observed).await?;
+    } else {
+        for key in [
+            format!("updates:{source}"),
+            format!("updates.resolved:{source}"),
+        ] {
+            let Some(mut data) = sqlx::query_scalar::<_, Value>(
+                "SELECT value FROM operation_snapshots WHERE key=$1 FOR UPDATE",
+            )
+            .bind(&key)
+            .fetch_optional(&mut *tx)
+            .await?
+            else {
+                continue;
+            };
+            let Some(row) = data["items"].as_array_mut().and_then(|items| {
+                items.iter_mut().find(|r| {
+                    r["id"] == item["id"] && r["installed"] == item["installed"]
+                })
+            }) else {
+                continue;
+            };
+            row["installed"] = version.into();
+            if row["available"] == item["available"] || row["available"].is_null() {
+                row["available"] = version.into();
+                row["status"] = "current".into();
+            }
+            if let Some(reboot) = reboot {
+                data["rebootRequired"] = reboot.into();
+                data["rebootObservedAt"] =
+                    observed.to_rfc3339_opts(SecondsFormat::Millis, true).into();
+            }
+            sqlx::query("UPDATE operation_snapshots SET value=$2,captured_at=greatest(captured_at,$3) WHERE key=$1").bind(key).bind(data).bind(observed).execute(&mut *tx).await?;
+        }
+    }
+    let mut warnings = Vec::new();
+    if matches!(&target.driver,Driver::Native{release,..} if release=="openclaw") {
+        warnings.push("OpenClaw-specific advisories are retained in its native update report; version and health verification do not clear those advisories.");
+    }
+    let mut count = 0;
+    match receipt.get("restartChanges") {
+        Some(Value::Null) => {
+            let message = "The update was installed, but its service restart requirements could not be measured. Check Restarts for this host.";
+            warnings.push(message);
+            warning(
+                &mut tx,
+                format!(
+                    "observation-failed:{}:service-restarts:{}",
+                    claim.id,
+                    crate::ops::sha256(source.as_bytes())
+                ),
+                format!("{source}: check service restarts"),
+                message,
+            )
+            .await?;
+        }
+        Some(value) => {
+            count = batch::stage(
+                &mut tx,
+                claim.id,
+                target,
+                serde_json::from_value(value.clone())?,
+                observed.timestamp_millis(),
+            )
+            .await?
+        }
+        None => (),
+    }
+    let result = json!([{"label":item["name"],"operation":"update","installed":version,"health":health,"rebootRequired":reboot,"warnings":warnings}]);
+    sqlx::query("UPDATE job_runs SET results=results||$2 WHERE id=$1 AND jsonb_array_length(results)<400").bind(claim.id).bind(result).execute(&mut *tx).await?;
+    if let Some(reboot) = reboot {
+        report::restart(&mut tx, source, reboot.into(), observed).await?;
+    }
+    if reboot == Some(true)
+        && matches!(target.driver, Driver::Apt | Driver::HomeAssistant { .. })
+    {
+        warning(&mut tx,format!("reboot:{}",claim.id),format!("{}: restart required",target.label),"The update completed. A host restart is required and has not been performed automatically.").await?;
+    }
+    tx.commit().await?;
+    Ok(count)
+}
+
+pub(in crate::ops) async fn install(
+    pool: &PgPool,
+    claim: &Claim,
+) -> Result<&'static str, Error> {
+    let input: Input = serde_json::from_value(claim.payload.clone())?;
+    let config = config::load()?;
+    let target = config
+        .targets
+        .iter()
+        .find(|t| {
+            t.id == input.target && claim.action == format!("updates.install.{}", t.id)
+        })
+        .ok_or_else(changed)?;
+    apply(pool, claim, target, &scope(target, &config)?, &input, "").await
+}
+
+async fn apply(
+    pool: &PgPool,
+    claim: &Claim,
+    target: &Target,
+    keys: &[String],
+    input: &Input,
+    prefix: &str,
+) -> Result<&'static str, Error> {
+    let item = prepare(claim, pool, target, keys, input).await?;
+    let name = item["name"].as_str().unwrap_or(&input.item);
+    claim
+        .progress(
+            pool,
+            &format!("{prefix}Preparing the approved update for {name}."),
+        )
+        .await?;
+    let (operation, request) = match &target.driver {
+        Driver::Apt => (
+            "apt-install",
+            json!({"item":{"name":input.item.strip_prefix("apt:").ok_or_else(changed)?,"installed":item["installed"],"available":item["available"]},"automatic":input.automatic}),
+        ),
+        Driver::Native { release, .. } => (
+            "native-install",
+            json!({"recipe":target.revision(),"item":input.item,"installed":item["installed"],"available":item["available"],"release":release,"automatic":input.automatic,"githubToken":crate::ops::http::github_token().await?}),
+        ),
+        Driver::Docker { .. } => (
+            "docker-install",
+            json!({"recipe":target.revision(),"mode":if !input.automatic{"manual"}else if selection::change(&item)=="digest"{"digest"}else{"automatic"},"item":{"id":item["id"],"image":item["image"],"installed":item["installed"],"available":item["available"],"availableImage":item["availableImage"]}}),
+        ),
+        Driver::HomeAssistant {
+            guest,
+            vmid,
+            tls_server_name,
+            ..
+        } => (
+            "ha-install",
+            json!({"guest":{"guest":guest,"vmid":vmid},"item":input.item,"installed":item["installed"],"available":item["available"],"mode":if target.latest(){"latest"}else if input.automatic{"automatic"}else{"manual"},"tlsServerName":tls_server_name,"checksum":item["availableChecksum"]}),
+        ),
+    };
+    let receipt =
+        host::call(target, operation, &request, Duration::from_secs(1480)).await?;
+    if let Some(refusal) = receipt.get("refused") {
+        if input.automatic && refusal == "apt_dependency_review" {
+            claim.progress(pool, super::APT_REVIEW).await?;
+            return Ok("manual_review");
+        }
+        return Err(changed());
+    }
+    let count = record(claim, pool, target, &item, receipt).await?;
+    let message=match count {0=>"The installed version has been verified.".into(),1=>"The installed version has been verified. Restart follow-up recorded for 1 service.".into(),_=>format!("The installed version has been verified. Restart follow-up recorded for {count} services.")};
+    claim.progress(pool, &format!("{prefix}{message}")).await?;
+    Ok("succeeded")
+}

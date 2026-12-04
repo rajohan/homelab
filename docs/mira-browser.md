@@ -81,7 +81,7 @@ Navigation invalidates observations. Input delivery remains `unverified`; it is 
 
 ## Trusted host lifecycle
 
-`hostCli.js` is built with Mira but runs as a separate host process. It needs the product database and a canonical local Docker Unix socket. The agent, dashboard and browser container receive no socket or general Docker API. The host fixes the installed immutable image and all resource settings. Its only HTTP surface is a loopback health endpoint; commands move through the private database.
+`homelab-backend browser-host` runs as a separate host process. It needs the product database and a canonical local Docker Unix socket. The agent, dashboard and browser container receive no socket or general Docker API. The host fixes the installed immutable image and all resource settings. Its only HTTP surface is a loopback health endpoint; commands move through the private database.
 
 The service checks the exact migration set before startup, performs startup/periodic recovery, runs at most two local sessions and drains owned sessions on SIGTERM/SIGINT. Each session independently polls its grant while idle, starting or executing. Authority queries have their own five-second ceilings; a healthy view query cannot extend a hung control query. Cancellation permanently retires the session.
 
@@ -91,7 +91,7 @@ Create intent commits before Docker dispatch; the returned ID commits before sta
 
 ## Fixed runtime boundary
 
-The browser worker uses the root-pinned `puppeteer-core` adapter; the shared viewer uses root-pinned `@novnc/novnc` and its type declarations. The Windows companion retains `@trycua/cua-driver` and `copyDriverRuntime.ts`; the browser no longer copies or calls that SDK. `deploy/Dockerfile` packages Chromium, Xvfb/Openbox, x11vnc and Python in the Main image. Packaged browser files explicitly remain readable by UID 1000. `browser-image.json` points its logical `mira-browser` role to the shared `dashboard` registry package and its proxy role to `mira-browser-proxy`; no separate `mira-browser` package is published. Chromium and OS packages refresh through the normal release build; there is no separate driver download or installation during deployment. Browser containers contain no host profiles or model credentials.
+The Rust browser worker controls Chromium over a private pipe. The shared viewer uses `@novnc/novnc`. The Windows companion retains `@trycua/cua-driver` and `copyDriverRuntime.ts`; the browser no longer copies or calls that SDK. `deploy/Dockerfile` packages Chromium, Xvfb/Openbox, x11vnc and Python in the Main image. Packaged browser files explicitly remain readable by UID 1000. `browser-image.json` points its logical `mira-browser` role to the shared `dashboard` registry package and its proxy role to `mira-browser-proxy`; no separate `mira-browser` package is published. Chromium and OS packages refresh through the normal release build; there is no separate driver download or installation during deployment. Browser containers contain no host profiles or model credentials.
 
 The fixed container runs as UID/GID 1000 with a read-only root, no host mounts or published ports, no capabilities, no-new-privileges, bounded temporary filesystems, 1536 MiB RAM, two CPUs and 256 PIDs. Broad sessions use the packaged worker directly under Docker init and the host supervisor; EOF, cancellation and durable recovery clean up its process tree. Automatic container removal and ownership-verified host cleanup remain enabled. The upstream browser no-sandbox setting is confined to this outer container boundary; do not run the worker outside it.
 
@@ -149,7 +149,7 @@ The host reads only explicitly provisioned settings:
 - `HOMELAB_MIRA_BROWSER_CONFIG`: absolute path to a nonsecret JSON file containing `hostId` (stable UUID), `socketPath` (canonical local Unix socket) and `imageId` (`sha256:` configuration digest of the installed image).
 - `HOMELAB_MIRA_BROWSER_HEALTH_PORT`: loopback-only health port, default 3441.
 
-Build with `bun run build mira`; the host entry point is `bun --no-env-file apps/mira/dist/hostCli.js`. This documents the package, not authorization to activate it in production. The host uses no model login or provider credential. Deployment must give only the trusted host its required engine/database access and preserve the host UUID across upgrades.
+Build with `cargo build --locked -p homelab-backend`. Start the host with `homelab-backend browser-host`. This documents the package, not authorization to activate it in production. The host uses no model login or provider credential. Deployment must give only the trusted host its required engine/database access and preserve the host UUID across upgrades.
 
 Use the real development applications for manual browser checks. The repository has no automated test suite; inspect the affected browser operations when changing their implementation.
 

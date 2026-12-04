@@ -1,0 +1,96 @@
+//! Share the same installation.lock as the Windows shell and the Inno installer.
+use crate::Result;
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    os::windows::{
+        ffi::OsStringExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
+    path::{Component, Path, PathBuf, Prefix},
+    ptr,
+};
+use windows_sys::Win32::{
+    Foundation::GENERIC_READ,
+    Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        GetDriveTypeW,
+    },
+    System::Com::CoTaskMemFree,
+    UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath},
+};
+
+const UNAVAILABLE: &str =
+    "The installed Windows package is unavailable or being maintained.";
+pub(super) fn data_directory() -> Result<PathBuf> {
+    let mut raw = ptr::null_mut();
+    if unsafe {
+        SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, ptr::null_mut(), &mut raw)
+    } < 0
+        || raw.is_null()
+    {
+        return Err(UNAVAILABLE);
+    }
+    let mut len = 0;
+    // SHGetKnownFolderPath returns a newly allocated, NUL-terminated UTF-16 path.
+    while unsafe { *raw.add(len) } != 0 {
+        len += 1;
+    }
+    let path = OsString::from_wide(unsafe { std::slice::from_raw_parts(raw, len) });
+    unsafe {
+        CoTaskMemFree(raw.cast());
+    }
+    Ok(PathBuf::from(path).join("Homelab").join("MiraComputer"))
+}
+
+fn local_path(path: &Path, settings: bool) -> Result<()> {
+    let drive = match path.components().next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => d,
+            _ => return Err(UNAVAILABLE),
+        },
+        _ => return Err(UNAVAILABLE),
+    };
+    let root = [u16::from(drive), 58, 92, 0];
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    if (settings && kind != 3) || !matches!(kind, 2 | 3 | 5 | 6) {
+        return Err(UNAVAILABLE);
+    }
+    for ancestor in path.ancestors() {
+        match fs::symlink_metadata(ancestor) {
+            Ok(m) if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+                return Err(UNAVAILABLE);
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(UNAVAILABLE),
+        }
+    }
+    Ok(())
+}
+pub(super) fn open() -> Result<File> {
+    let exe = std::env::current_exe().map_err(|_| UNAVAILABLE)?;
+    local_path(&exe, false)?;
+    open_at(&data_directory()?)
+}
+
+fn open_at(directory: &Path) -> Result<File> {
+    let path = directory.join("installation.lock");
+    local_path(&path, true)?;
+    fs::create_dir_all(directory).map_err(|_| UNAVAILABLE)?;
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .access_mode(GENERIC_READ)
+        .share_mode(FILE_SHARE_READ)
+        .create(true)
+        .truncate(false)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)
+        .map_err(|_| UNAVAILABLE)?;
+    let m = file.metadata().map_err(|_| UNAVAILABLE)?;
+    if !m.is_file() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(UNAVAILABLE);
+    }
+    Ok(file)
+}

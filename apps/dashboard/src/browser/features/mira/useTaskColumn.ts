@@ -29,6 +29,6 @@ export function useTaskColumn(
                 { signal }
             ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
-        refetchInterval: 15_000,
+        refetchInterval: 120_000,
     });
 }

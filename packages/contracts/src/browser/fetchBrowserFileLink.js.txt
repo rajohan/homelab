@@ -1,0 +1,44 @@
+async function(origin, limit, originalHref, documentOnly) {
+                if (location.origin !== origin || !(this instanceof HTMLAnchorElement) ||
+                    !this.isConnected || !this.checkVisibility()) return null;
+                const url = new URL(this.href);
+                if (documentOnly) {
+                    if (url.protocol!=="https:" || !this.checkVisibility({opacityProperty:true, visibilityProperty:true}) ||
+                        ![...this.getClientRects()].some(rect => {
+                            const left=Math.max(rect.left,0), top=Math.max(rect.top,0);
+                            const right=Math.min(rect.right,innerWidth), bottom=Math.min(rect.bottom,innerHeight);
+                            return right>left && bottom>top &&
+                                this.contains(document.elementFromPoint((left+right)/2,(top+bottom)/2));
+                        })) return null;
+                }
+                if (originalHref !== null && originalHref !== url.href) return null;
+                if (url.origin !== origin || !["http:", "https:"].includes(url.protocol) ||
+                    url.username || url.password) return null;
+                const response = await fetch(url.href, {
+                    credentials: "include", redirect: "error", signal: AbortSignal.timeout(10000)
+                });
+                if (documentOnly) {
+                    const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+                    const document=["application/pdf","text/plain","text/markdown","text/csv","image/png","image/jpeg","image/webp"].includes(type);
+                    const attached=type==="application/octet-stream"&&/^attachment(?:;|$)/i.test(response.headers.get("content-disposition")||"");
+                    if ((!document&&!attached) || new URL(response.url).origin!==origin) {await response.body?.cancel();return null;}
+                }
+                if (!response.ok || !response.body || Number(response.headers.get("content-length")) > limit) {
+                    await response.body?.cancel();
+                    return null;
+                }
+                const reader = response.body.getReader();
+                const chunks = [];
+                let size = 0;
+                try {
+                    for (;;) {
+                        const {value, done} = await reader.read();
+                        if (done) break;
+                        size += value.length;
+                        if (size > limit) { await reader.cancel(); return null; }
+                        for (let start = 0; start < value.length; start += 16384)
+                            chunks.push(String.fromCharCode(...value.subarray(start, start + 16384)));
+                    }
+                    return size ? btoa(chunks.join("")) : null;
+                } finally { reader.releaseLock(); }
+            }

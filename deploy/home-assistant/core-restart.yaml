@@ -1,6 +1,6 @@
 shell_command:
     homelab_write_core_restart: >-
-        python3 -I -B /config/homelab/write_core_restart.py
+        /config/homelab/homelab-core-restart
         {{ 'required' if required is sameas true else 'clear' if required is sameas false else 'unknown' }}
 
 automation:

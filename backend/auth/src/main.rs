@@ -1,0 +1,99 @@
+mod account;
+mod activity;
+mod admin;
+mod challenges;
+mod config;
+mod crypto;
+mod email;
+mod factor;
+mod forward;
+mod http;
+mod maintenance;
+mod oidc;
+mod rotation;
+mod sessions;
+mod tokens;
+mod webauthn;
+
+use std::sync::Arc;
+
+#[tokio::main]
+async fn main() -> std::process::ExitCode {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if !args.is_empty() && args != ["serve"] {
+        if admin::run(&args).await.is_err() {
+            eprintln!(
+                "Administrative command failed. Use generate-keys, create-user, recover-user [--reset-mfa], or rotate-data-key --check|--service-stopped. Check scoped configuration and private input."
+            );
+            return std::process::ExitCode::FAILURE;
+        }
+    } else if serve().await.is_err() {
+        // Error chains from configuration, certificates and SQL may repeat secret values.
+        eprintln!(
+            "Identity service failed. Check listener, database, access policy and scoped credentials."
+        );
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+    let config = config::Configuration::load()?;
+    let database = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(7)
+        .connect_with(config.database.clone())
+        .await?;
+    if !config.development {
+        let adopted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM homelab_meta.schema_revision
+             WHERE singleton AND component='identity' AND version=1)",
+        )
+        .fetch_one(&database)
+        .await?;
+        if !adopted {
+            return Err("Initialize or adopt the identity schema with homelab-db".into());
+        }
+    }
+    let mut data_key_lease = database.acquire().await?;
+    sqlx::query(rotation::READER_LOCK)
+        .execute(&mut *data_key_lease)
+        .await?;
+    let bind = config.bind;
+    let auth = Arc::new(http::Auth::new(config, database)?);
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    let background = Arc::clone(&auth);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! { _ = interval.tick() => (), _ = background.maintenance_wake.notified() => () }
+            if let Err(e) = background.maintenance(&client).await {
+                eprintln!("Identity maintenance failed: {}", e.1);
+            }
+        }
+    });
+    axum::serve(
+        listener,
+        http::router(auth).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
+    Ok(())
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! { _ = terminate.recv() => (), _ = tokio::signal::ctrl_c() => () }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}

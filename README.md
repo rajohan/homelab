@@ -24,8 +24,8 @@ bun run dev
 Open `http://localhost:3100`. Sign in as **developer** with
 **Development-only-password-123!**. For the temporary authenticator, run
 `bun run dev --code`. Docker is needed for one disposable PostgreSQL container.
-The command starts the real Auth and Dashboard applications with development
-configuration. UI changes use Bun hot reload; restart for server changes.
+The command builds the Rust services with the repository toolchain and serves the existing Auth and dashboard interfaces.
+Restart the preview after editing Auth. The dashboard supports Bun hot reload.
 Ctrl+C stops the processes and removes the temporary database.
 No production credentials or data are needed, and there are no mock service APIs.
 
@@ -39,7 +39,7 @@ For Impeccable Live, use `bun run dev --live` and the original helper from the
 normal Mira build. See [the Live workflow](docs/mira-skills.md#impeccable-live-in-development).
 
 For an already configured development database, `bun run dev:services`
-starts Auth and Dashboard with Bun server hot reload. Pass `auth`, `dashboard`,
+starts the Rust identity service and the dashboard. Pass `auth`, `dashboard`,
 `mira` or `worker` to select services. Configuration is described in
 [identity operations](docs/identity-operations.md).
 
@@ -47,8 +47,9 @@ starts Auth and Dashboard with Bun server hot reload. Pass `auth`, `dashboard`,
 
 ```sh
 bun run check
-bun run db:check:auth
-bun run db:check:dashboard
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
 bun run build
 ```
 
@@ -60,17 +61,21 @@ The root `package.json` and `bun.lock` own all JavaScript dependencies. Shared
 source directories use TypeScript aliases; they are not separately installed packages.
 
 ```text
-apps/auth/          Sign-in, OIDC, ForwardAuth, identity API and migrations
-apps/dashboard/     Shared web UI, private API, operations and worker
-apps/mira/          Assistant execution, integrations and computer/browser access
-packages/           Shared UI, contracts, scheduling and notifications
+apps/auth/          Identity UI, sign-in and sign-out presentation
+backend/auth/       Rust identity API, OIDC issuer and ForwardAuth
+backend/database/   Native database initialization and conversion
+apps/dashboard/     Dashboard frontend and typed MCP client
+backend/src/        Dashboard MCP, events, workers and Mira executor
+backend/computer/   Native PC pairing, presence and update client
+apps/mira/          Windows presentation, local device adapter and bundled skills
+packages/           Shared UI, types and browser contracts
 scripts/            Setup, development, checks, build and publication
 deploy/            Container definitions and deployment configuration
 ```
 
 ## Release and deployment
 
-PRs run formatting, lint, types, migration metadata checks and application builds.
+PRs run formatting, lint, types, native PostgreSQL baseline checks and application builds.
 Release Please manages the version and changelog. The release workflow builds
 **Auth**, **Main** and the small **network proxy** once, plus the Windows installer.
 Main's Dashboard, worker, Mira, browser and code execution use the same image.

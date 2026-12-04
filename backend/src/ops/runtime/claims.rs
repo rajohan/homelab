@@ -1,0 +1,268 @@
+use crate::{
+    Error,
+    ops::{Publication, audit, lock_queue, publish_notification},
+};
+use serde_json::Value;
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use uuid::Uuid;
+
+pub(in crate::ops) struct Claim {
+    pub id: Uuid,
+    pub token: Uuid,
+    pub action: String,
+    pub payload: Value,
+    pub timeout_ms: i32,
+}
+
+pub(in crate::ops) async fn notify(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<(), Error> {
+    let row=sqlx::query("SELECT left(label,120) AS label,state,requested_by, (action='updates.releases' AND payload->>'purpose'='prepare') IS TRUE AS preparation FROM job_runs WHERE id=$1")
+        .bind(id).fetch_optional(&mut **tx).await?;
+    let Some(r) = row else { return Ok(()) };
+    let state: &str = r.try_get("state")?;
+    if matches!(state, "queued" | "running") {
+        return Ok(());
+    }
+    let failed = matches!(state, "failed" | "timed_out");
+    if !failed
+        && (!r.try_get::<&str, _>("requested_by")?.starts_with("human:")
+            || r.try_get::<bool, _>("preparation")?)
+    {
+        return Ok(());
+    }
+    let outcome = if state == "timed_out" {
+        "timed out"
+    } else {
+        state
+    };
+    let p = Publication {
+        key: id.to_string(),
+        title: format!("{}: {outcome}", r.try_get::<&str, _>("label")?),
+        message: if failed {
+            "The job did not complete successfully. Open Jobs to inspect its status and recorded events.".into()
+        } else {
+            format!("The job {outcome}. Open Jobs to inspect its recorded events.")
+        },
+        severity: if failed {
+            "error"
+        } else if state == "succeeded" {
+            "success"
+        } else {
+            "info"
+        }
+        .into(),
+        destination: Some("jobs".into()),
+    };
+    publish_notification(tx, "jobs", &p, None).await?;
+    Ok(())
+}
+
+pub(super) async fn journal(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    state: &str,
+    id: Uuid,
+    message: Option<&str>,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO operation_audit(id,actor,action,target,message) VALUES($1,$2,$3,$4,$5)").bind(Uuid::now_v7()).bind(actor).bind(state).bind(id.to_string()).bind(message).execute(&mut **tx).await?;
+    crate::events::append(tx, "system:operations", state, &id.to_string()).await
+}
+
+async fn recover(tx: &mut Transaction<'_, Postgres>) -> Result<(), Error> {
+    let rows=sqlx::query("SELECT id,cancel_requested, retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs queued WHERE queued.action='updates.releases' AND queued.state='queued' AND NOT queued.cancel_requested AND queued.id!=lost.id AND (queued.payload->>'source' IS NULL OR queued.payload->>'source'=lost.payload->>'source'))) AS retry FROM job_runs lost WHERE state='running' AND lease_expires_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED").fetch_all(&mut **tx).await?;
+    for row in rows {
+        let id: Uuid = row.try_get("id")?;
+        let state = if row.try_get("cancel_requested")? {
+            "cancelled"
+        } else if row.try_get("retry")? {
+            "queued"
+        } else {
+            "failed"
+        };
+        let message = "Worker ownership expired; external outcome may be unknown.";
+        sqlx::query("DELETE FROM resource_leases WHERE run_id=$1")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("UPDATE job_runs SET state=$2,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,available_at=now()+interval '5 seconds',finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,message=$3 WHERE id=$1")
+            .bind(id).bind(state).bind(message).execute(&mut **tx).await?;
+        journal(
+            tx,
+            "system:recovery",
+            &format!("jobs.{state}"),
+            id,
+            Some(message),
+        )
+        .await?;
+        notify(tx, id).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn claim(
+    pool: &PgPool,
+    worker: Uuid,
+    keys: &[String],
+    control_only: bool,
+) -> Result<Option<Claim>, Error> {
+    let mut tx = pool.begin().await?;
+    lock_queue(&mut tx).await?;
+    let (capacity,general):(i32,i32)=sqlx::query_as("SELECT capacity,capacity-reserved_capacity FROM workers WHERE id=$1 AND NOT draining AND heartbeat_at>now()-interval '30 seconds' FOR UPDATE").bind(worker).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("Worker registration is not live."))?;
+    recover(&mut tx).await?;
+    let paused:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM worker_control WHERE id=1 AND paused) OR EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL) OR EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')").fetch_one(&mut *tx).await?;
+    if paused {
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let row=sqlx::query(r#"WITH occupancy AS (
+            SELECT count(*) AS busy,count(*) FILTER(WHERE NOT(resource_class IN('light','network') AND timeout_ms<=60000)) AS general
+            FROM job_runs WHERE state='running' AND worker_id=$1)
+        SELECT id,action,payload,timeout_ms,resource_keys,resource_class IN('light','network') AND timeout_ms<=60000 AS reserved
+        FROM job_runs,occupancy WHERE state='queued' AND available_at<=now() AND action=ANY($2)
+          AND busy<$3 AND ((resource_class IN('light','network') AND timeout_ms<=60000) OR general<$4)
+          AND (NOT $5 OR (resource_class IN('light','network') AND timeout_ms<=60000) OR busy<$4)
+          AND NOT EXISTS(SELECT 1 FROM resource_leases WHERE key=ANY(job_runs.resource_keys))
+          AND NOT EXISTS(SELECT 1 FROM job_runs active WHERE active.state='running' AND(active.resource_class='exclusive'
+             OR job_runs.resource_class='exclusive' OR(active.resource_class='host-heavy' AND job_runs.resource_class='host-heavy')))
+        ORDER BY priority DESC, CASE WHEN available_at<=now()-interval '2 minutes' THEN 2 WHEN starts_with(requested_by,'human:')
+             OR(requested_by='system:updates' AND resource_class='interactive' AND starts_with(action,'maintenance.')) THEN 1 ELSE 0 END DESC,id
+        LIMIT 1 FOR UPDATE OF job_runs SKIP LOCKED"#).bind(worker).bind(keys).bind(capacity).bind(general).bind(control_only).fetch_optional(&mut *tx).await?;
+    let Some(row) = row else {
+        tx.commit().await?;
+        return Ok(None);
+    };
+    if control_only && !row.try_get::<bool, _>("reserved")? {
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let claim = Claim {
+        id: row.try_get("id")?,
+        token: Uuid::now_v7(),
+        action: row.try_get("action")?,
+        payload: row.try_get("payload")?,
+        timeout_ms: row.try_get("timeout_ms")?,
+    };
+    sqlx::query("UPDATE job_runs SET state='running',attempt=attempt+1,started_at=now(),worker_id=$2,lease_token=$3,lease_expires_at=now()+interval '30 seconds',message=NULL WHERE id=$1")
+        .bind(claim.id).bind(worker).bind(claim.token).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO resource_leases(key,run_id,lease_token) SELECT key,$1,$2 FROM unnest($3::text[]) key")
+        .bind(claim.id).bind(claim.token).bind(row.try_get::<Vec<String>,_>("resource_keys")?).execute(&mut *tx).await?;
+    audit(
+        &mut tx,
+        &format!("worker:{worker}"),
+        "jobs.started",
+        &claim.id.to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Some(claim))
+}
+
+impl Claim {
+    pub async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
+        Ok(sqlx::query("UPDATE job_runs SET lease_expires_at=now()+interval '30 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
+            .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
+    }
+    /// Obtain a database-only transaction whose writes are fenced by this live claim.
+    pub async fn transaction<'p>(
+        &self,
+        pool: &'p PgPool,
+    ) -> Result<Transaction<'p, Postgres>, Error> {
+        self.fenced(pool, false).await
+    }
+    pub async fn queue_transaction<'p>(
+        &self,
+        pool: &'p PgPool,
+    ) -> Result<Transaction<'p, Postgres>, Error> {
+        self.fenced(pool, true).await
+    }
+    async fn fenced<'p>(
+        &self,
+        pool: &'p PgPool,
+        queue: bool,
+    ) -> Result<Transaction<'p, Postgres>, Error> {
+        let mut tx = pool.begin().await?;
+        if queue {
+            lock_queue(&mut tx).await?;
+        }
+        let found:Option<Uuid>=sqlx::query_scalar("SELECT id FROM job_runs WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested FOR UPDATE")
+            .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
+        if found.is_none() {
+            return Err(Error::conflict("Worker ownership changed."));
+        }
+        Ok(tx)
+    }
+    pub async fn progress(&self, pool: &PgPool, message: &str) -> Result<(), Error> {
+        let mut tx = self.transaction(pool).await?;
+        let changed = sqlx::query(
+            "UPDATE job_runs SET message=$2 WHERE id=$1 AND message IS DISTINCT FROM $2",
+        )
+        .bind(self.id)
+        .bind(message)
+        .execute(&mut *tx)
+        .await?;
+        if changed.rows_affected() != 0 {
+            sqlx::query("INSERT INTO operation_audit(id,actor,action,target,message) SELECT $1,'system:worker','jobs.progress',$2,$3 WHERE (SELECT count(*) FROM operation_audit WHERE target=$2 AND action='jobs.progress')<1000")
+                .bind(Uuid::now_v7()).bind(self.id.to_string()).bind(message).execute(&mut *tx).await?;
+            crate::events::append(
+                &mut tx,
+                "system:operations",
+                "jobs.progress",
+                &self.id.to_string(),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    pub async fn settle(&self, pool: &PgPool, outcome: &str) -> Result<(), Error> {
+        let mut tx = pool.begin().await?;
+        lock_queue(&mut tx).await?;
+        let run=sqlx::query("SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs q WHERE q.action='updates.releases' AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id AND(q.payload->>'source' IS NULL OR q.payload->>'source'=r.payload->>'source'))) AS retry FROM job_runs r WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() FOR UPDATE")
+            .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
+        if let Some(r) = run {
+            let cancelled = r.try_get::<bool, _>("cancel_requested")?;
+            let state = if cancelled || outcome == "manual_review" {
+                "cancelled"
+            } else if outcome == "succeeded" {
+                "succeeded"
+            } else if r.try_get("retry")? {
+                "queued"
+            } else if outcome == "timed_out" {
+                "timed_out"
+            } else {
+                "failed"
+            };
+            let message = match outcome {
+                "succeeded" => None,
+                "manual_review" => Some(crate::ops::updates::REVIEW),
+                "timed_out" => Some("Execution exceeded its time limit."),
+                "interrupted" => Some("Execution was interrupted."),
+                _ => Some(
+                    "Execution failed; inspect the integration's health and configuration.",
+                ),
+            };
+            let attempt: i32 = r.try_get("attempt")?;
+            let backoff = (1i32 << attempt.clamp(0, 6)).min(60);
+            sqlx::query("UPDATE job_runs SET state=$2,lease_token=NULL,lease_expires_at=NULL,worker_id=NULL,finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,available_at=now()+$3*interval '1 second',message=$4 WHERE id=$1")
+                .bind(self.id).bind(state).bind(f64::from(backoff)).bind(message).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM resource_leases WHERE run_id=$1 AND lease_token=$2")
+                .bind(self.id)
+                .bind(self.token)
+                .execute(&mut *tx)
+                .await?;
+            journal(
+                &mut tx,
+                "system:worker",
+                &format!("jobs.{state}"),
+                self.id,
+                message,
+            )
+            .await?;
+            notify(&mut tx, self.id).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}

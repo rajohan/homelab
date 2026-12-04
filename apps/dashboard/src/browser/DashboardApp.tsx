@@ -2,6 +2,7 @@ import { AppErrorBoundary, useOverlayScrollbars } from "@homelab/ui";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 
+import { DashboardEventRefresh } from "./api/DashboardEventRefresh";
 import { BrowserVerificationDialog } from "./features/mira/BrowserVerificationDialog";
 import { BrowserVerificationSignIn } from "./features/mira/BrowserVerificationSignIn";
 import { IdentityBoundary } from "./identity/IdentityBoundary";
@@ -39,7 +40,10 @@ export function DashboardApp({
                             standalone
                         />
                     ) : (
-                        <RouterProvider router={router} />
+                        <>
+                            <DashboardEventRefresh />
+                            <RouterProvider router={router} />
+                        </>
                     )}
                 </IdentityBoundary>
             </QueryClientProvider>

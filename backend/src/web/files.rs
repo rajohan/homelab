@@ -1,0 +1,178 @@
+use super::{Failure, Identity, principal};
+use crate::{App, attachments};
+use axum::{
+    Json, Router,
+    body::to_bytes,
+    extract::{Path, Query, Request, State},
+    http::{HeaderMap, Method, StatusCode, header},
+    middleware,
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use serde::Deserialize;
+use std::sync::Arc;
+use uuid::Uuid;
+
+type Web = (Arc<App>, Arc<Identity>);
+impl IntoResponse for crate::Error {
+    fn into_response(self) -> Response {
+        let code = match self.0 {
+            StatusCode::BAD_REQUEST => "BAD_REQUEST",
+            StatusCode::UNAUTHORIZED => "UNAUTHORIZED",
+            StatusCode::FORBIDDEN => "FORBIDDEN",
+            StatusCode::NOT_FOUND => "NOT_FOUND",
+            StatusCode::CONFLICT => "CONFLICT",
+            StatusCode::PRECONDITION_FAILED => "PRECONDITION_FAILED",
+            StatusCode::PAYLOAD_TOO_LARGE => "PAYLOAD_TOO_LARGE",
+            _ => "UNAVAILABLE",
+        };
+        (
+            self.0,
+            Json(serde_json::json!({"code":code,"message":self.1})),
+        )
+            .into_response()
+    }
+}
+
+fn accessible(method: &Method, headers: &HeaderMap, identity: &Identity) -> bool {
+    let origin = headers.get(header::ORIGIN);
+    let site = headers.get("sec-fetch-site");
+    if headers.contains_key(header::AUTHORIZATION)
+        || site.is_some_and(|s| s != "same-origin")
+        || origin.is_some() && !super::same_origin(headers, identity)
+    {
+        return false;
+    }
+    super::same_origin(headers, identity)
+        || (method == Method::GET && site.is_some_and(|s| s == "same-origin"))
+}
+async fn authorize(
+    State((_, identity)): State<Web>,
+    mut request: Request,
+    next: middleware::Next,
+) -> Result<Response, Failure> {
+    if !accessible(request.method(), request.headers(), &identity) {
+        return Err(Failure::forbidden());
+    }
+    let session = identity.session(request.headers())?;
+    let activity = request.method() != Method::GET
+        || request
+            .headers()
+            .get("x-homelab-passive")
+            .is_none_or(|v| v != "1");
+    let owner = principal(&identity, &session.token, false, activity).await?;
+    request.extensions_mut().insert(Owner(owner));
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        header::HeaderValue::from_static(
+            "default-src 'none'; sandbox; frame-ancestors 'self'",
+        ),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
+}
+#[derive(Clone)]
+struct Owner(String);
+async fn upload(
+    State((app, _)): State<Web>,
+    axum::Extension(Owner(owner)): axum::Extension<Owner>,
+    req: Request,
+) -> Result<Response, crate::Error> {
+    let id = req
+        .headers()
+        .get("x-file-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Uuid::parse_str(v).ok())
+        .ok_or_else(|| crate::Error::bad("Invalid attachment ID."))?;
+    let encoded = req
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| crate::Error::bad("Invalid filename."))?;
+    let mut escaped = encoded.as_bytes().iter();
+    while let Some(b) = escaped.next() {
+        if *b == b'%'
+            && !(escaped.next().is_some_and(u8::is_ascii_hexdigit)
+                && escaped.next().is_some_and(u8::is_ascii_hexdigit))
+        {
+            return Err(crate::Error::bad("Invalid filename."));
+        }
+    }
+    let name = percent_decode_str(encoded)
+        .decode_utf8()
+        .map_err(|_| crate::Error::bad("Invalid filename."))?
+        .into_owned();
+    let bytes = to_bytes(req.into_body(), attachments::LIMIT)
+        .await
+        .map_err(|_| {
+            crate::Error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Files must be 25 MiB or smaller.".into(),
+            )
+        })?;
+    let file = attachments::save(
+        &app.pool,
+        &owner,
+        &format!("human:{owner}"),
+        id,
+        name,
+        &bytes,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(file)).into_response())
+}
+#[derive(Deserialize)]
+struct Options {
+    preview: Option<String>,
+}
+async fn read(
+    State((app, _)): State<Web>,
+    axum::Extension(Owner(owner)): axum::Extension<Owner>,
+    Path(id): Path<Uuid>,
+    Query(opts): Query<Options>,
+) -> Result<Response, crate::Error> {
+    let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
+    if opts.preview.as_deref() == Some("text") {
+        return Ok(Json(attachments::preview::text(&file, &bytes).await?).into_response());
+    }
+    let inline = opts.preview.as_deref() == Some("1")
+        && (matches!(
+            file.media_type.as_str(),
+            "image/png" | "image/jpeg" | "image/webp"
+        ) || file.media_type.starts_with("text/plain"));
+    let disposition = format!(
+        "{}; filename*=UTF-8''{}",
+        if inline { "inline" } else { "attachment" },
+        utf8_percent_encode(&file.name, NON_ALPHANUMERIC)
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, file.media_type),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+async fn delete(
+    State((app, _)): State<Web>,
+    axum::Extension(Owner(owner)): axum::Extension<Owner>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, crate::Error> {
+    attachments::delete(&app.pool, &owner, &format!("human:{owner}"), id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+pub(super) fn router(app: Arc<App>, identity: Arc<Identity>) -> Router {
+    let state = (app, identity);
+    Router::new()
+        .route("/api/mira/files", post(upload))
+        .route("/api/mira/files/{id}", get(read).delete(delete))
+        .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
+        .with_state(state)
+}

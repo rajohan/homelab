@@ -14,24 +14,11 @@ compose both app entrypoints; production apps remain independent.
 
 ## PostgreSQL
 
-Drizzle ORM and Kit are pinned together to `1.0.0-rc.5-5935859`. Schema and reviewed migration artifacts
-belong to auth. Schema generation does not connect to a database:
-
-```sh
-bun run --bun drizzle-kit generate --config apps/auth/drizzle.config.ts
-bun run db:check:auth
-```
-
-Applying migrations is an explicit operator command, never a web-startup side effect:
-
-```sh
-bun run auth:admin migrate
-```
-
-It requires auth's scoped environment. Use only an isolated database during development.
-Native Bun SQL prepared statements remain enabled: disabling preparation with this RC failed
-JSONB serialization in integration testing. Production connections require verified TLS and
-either direct PostgreSQL or a separately qualified PgBouncer configuration. See
-[operations](identity-operations.md).
+Auth uses the PostgreSQL schema in `backend/sql/baseline/identity.sql`. The native
+`homelab-db` command takes the scoped connection from `DATABASE_URL`.
+Run `homelab-db identity init` for an empty database or `homelab-db identity inspect`
+to check an existing one. CI initializes and inspects both native baselines in a disposable
+PostgreSQL 18 instance. The operator performs the first conversion of existing data
+during the approved write pause. [Identity operations](identity-operations.md)
 
 ## Native tests

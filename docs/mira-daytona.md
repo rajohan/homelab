@@ -90,10 +90,7 @@ alter its own sandbox, so reports remain explicitly **untrusted sandbox results*
 never evidence that authorizes automatic GitHub writes, merge or deployment.
 The profile does not run image builds or provider qualification inside itself.
 
-`deploy/Dockerfile` builds the shared Main image, including the fixed code harness.
-The release workflow publishes this image once in the `dashboard` registry package.
-`daytona-image.json` keeps the logical `daytona-check` role but points to that same
-immutable `dashboard` reference for the private-image option. The official platform
+The release workflow builds the isolated code environment from the `native-code-check` stage in `deploy/Dockerfile`. Its `code-check` registry package appears in `daytona-image.json` under the logical role `daytona-check` for the private-image option. The official platform
 option uses Daytona's own image and installs the bounded public tools for each fixed job.
 Dependabot proposes Docker base updates through normal reviewed PRs. Snapshot
 activation in Daytona remains explicit; importing a release must preserve the
@@ -102,7 +99,7 @@ configured resources and fixed runtime.
 Build the local image on Linux AMD64:
 
 ```sh
-docker build -f deploy/Dockerfile --build-arg APP=homelab -t homelab-daytona-harness:local .
+docker build -f deploy/Dockerfile --target native-code-check -t homelab-daytona-harness:local .
 ```
 
 The repository no longer ships a smoke-test harness. After an authorized snapshot

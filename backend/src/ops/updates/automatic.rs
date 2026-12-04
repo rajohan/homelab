@@ -1,0 +1,259 @@
+use super::{
+    checker,
+    config::{self, Driver, Target},
+    policies, report, selection,
+};
+use crate::{
+    Error,
+    ops::{
+        empty,
+        registry::{self, Definition},
+        runtime::{Registry, claims::Claim},
+    },
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+const CONTINUE: &str = "updates.apt-continue";
+pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
+    let Some((refresh, _)) = entries.get("updates.releases") else {
+        return Ok(());
+    };
+    if config::load()?.targets.is_empty() {
+        return Ok(());
+    }
+    let mut more = refresh.clone();
+    more.key = CONTINUE.into();
+    more.label = "Check remaining automatic package updates".into();
+    more.description="Refresh one host's package inventory and admit the next eligible update under its original policy.".into();
+    more.capability = "updates:configure".into();
+    more.admission = Some("integration".into());
+    more.interval_seconds = None;
+    more.resource_keys.insert(0, "updates:admission".into());
+    Definition {
+        key: "updates.automatic".into(),
+        label: "Schedule automatic updates".into(),
+        description:
+            "Queue verified updates under each target's automatic update policy.".into(),
+        resource_class: "network".into(),
+        capability: "updates:configure".into(),
+        resource_keys: more.resource_keys.clone(),
+        timeout_ms: 60_000 + refresh.timeout_ms,
+        attempt_limit: 1,
+        retry_safe: true,
+        interval_seconds: Some(3600),
+        admission: None,
+    }
+    .register(entries)?;
+    more.register(entries)
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Continuation {
+    pub source: String,
+    pub parent: Uuid,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Install<'a> {
+    target: &'a str,
+    item: &'a str,
+    revision: &'a str,
+    automatic: bool,
+    policy_version: i32,
+}
+
+fn reason(policy: Option<&policies::Policy>, control: &Value) -> Option<&'static str> {
+    let Some(p) = policy.filter(|p| p.enabled) else {
+        return Some("automatic updates off");
+    };
+    if control["allowed"] != true {
+        return Some("installation unavailable");
+    }
+    match control["change"].as_str() {
+        Some("minor" | "patch") => None,
+        Some("digest") if p.allow_digest == Some(true) => None,
+        Some("digest") => Some("digest-only updates off"),
+        Some("major") => Some("major upgrade"),
+        _ => Some("versions cannot be safely compared"),
+    }
+}
+
+enum Decision {
+    Queued,
+    Waiting,
+    Skip(&'static str),
+}
+struct Candidate<'a> {
+    target: &'a Target,
+    item: &'a Value,
+    revision: &'a str,
+    policy: i32,
+}
+async fn admit(
+    tx: &mut Transaction<'_, Postgres>,
+    c: Candidate<'_>,
+    continuing: bool,
+) -> Result<Decision, Error> {
+    let t = c.target;
+    if continuing && sqlx::query_scalar::<_,bool>("SELECT enabled FROM job_schedules WHERE action='updates.automatic' FOR SHARE").fetch_optional(&mut **tx).await?==Some(false){return Ok(Decision::Skip("automatic schedule paused"))}
+    let enabled=sqlx::query_scalar::<_,bool>("SELECT enabled FROM update_policies WHERE target=$1 AND version=$2 AND configuration=$3 FOR SHARE").bind(&t.id).bind(c.policy).bind(t.revision()).fetch_optional(&mut **tx).await?;
+    if enabled != Some(true) {
+        return Ok(Decision::Skip("policy changed"));
+    }
+    let (key, previous) = selection::automatic_keys(t, c.item);
+    // A prior attempt is final unless the earlier planner explicitly refused
+    // before dpkg. An ambiguous timeout must never authorize another install.
+    let consumed=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs r WHERE idempotency_key=$1 OR
+        (idempotency_key=ANY($2) AND NOT ((state='cancelled' AND message IS NOT DISTINCT FROM $3) OR (state='failed' AND EXISTS(
+          SELECT FROM operation_audit WHERE target=r.id::text AND action='jobs.progress' AND message=$4)))))")
+        .bind(&key).bind(&previous).bind(super::REVIEW).bind(super::APT_REVIEW).fetch_one(&mut **tx).await?;
+    if consumed {
+        return Ok(Decision::Skip("already attempted"));
+    }
+    let action = format!("updates.install.{}", t.id);
+    let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs WHERE state IN('queued','running') AND (action=$1 OR ($2 AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.')) AND $3=ANY(resource_keys))))")
+        .bind(&action).bind(matches!(t.driver,Driver::HomeAssistant{..})).bind(format!("updates:{}",t.source)).fetch_one(&mut **tx).await?;
+    if active {
+        return Ok(
+            if matches!(t.driver, Driver::Apt | Driver::HomeAssistant { .. }) {
+                Decision::Waiting
+            } else {
+                Decision::Skip("another installation is queued or running")
+            },
+        );
+    }
+    let (def, raw) = match registry::definition(tx, &action).await {
+        Ok(v) => v,
+        Err(e) if e.0 == axum::http::StatusCode::NOT_FOUND => {
+            return Ok(Decision::Skip("no configured installer"));
+        }
+        Err(e) => return Err(e),
+    };
+    let payload = Install {
+        target: &t.id,
+        item: c.item["id"]
+            .as_str()
+            .ok_or_else(|| Error::bad("Missing software identity."))?,
+        automatic: true,
+        policy_version: c.policy,
+        revision: c.revision,
+    };
+    registry::enqueue_integration(
+        tx,
+        &def,
+        &raw,
+        "system:automatic-updates",
+        &key,
+        &payload,
+        &format!("Update {}", c.item["name"].as_str().unwrap_or(&t.label)),
+    )
+    .await?;
+    Ok(Decision::Queued)
+}
+
+pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
+    let config = config::load()?;
+    let settings = policies::read(pool, &config.targets).await?;
+    let parent = if claim.action == CONTINUE {
+        let c: Continuation = serde_json::from_value(claim.payload.clone())?;
+        checker::refresh(pool, claim, Some(&c.source), true).await?;
+        let parent=sqlx::query_as::<_,(String,i32)>("SELECT payload->>'target',(payload->>'policyVersion')::int FROM job_runs WHERE id=$1 AND NOT cancel_requested AND (state='succeeded' OR (state='cancelled' AND message=$2)) AND requested_by='system:automatic-updates' AND payload->>'automatic'='true' AND action='updates.install.'||(payload->>'target')").bind(c.parent).bind(super::REVIEW).fetch_optional(pool).await?;
+        let Some((target, version)) = parent else {
+            return Ok(());
+        };
+        if !config.targets.iter().any(|t| {
+            t.id == target && t.source == c.source && matches!(t.driver, Driver::Apt)
+        }) {
+            return Ok(());
+        }
+        Some((target, version, c.source))
+    } else {
+        empty(&claim.payload)?;
+        if settings.iter().any(|s| s.enabled) {
+            checker::refresh(pool, claim, None, false).await?;
+        }
+        None
+    };
+    let (mut queued, mut waiting, mut available) = (0, 0, 0);
+    let mut examples = Vec::new();
+    for source in &config.sources {
+        if parent.as_ref().is_some_and(|(_, _, s)| s != &source.id) {
+            continue;
+        }
+        let Some(data) = report::read(pool, &source.id).await? else {
+            continue;
+        };
+        for item in data["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["status"] == "available")
+        {
+            available += 1;
+            let mut matches = config
+                .targets
+                .iter()
+                .filter(|t| t.source == source.id && selection::owns(t, item));
+            let target = matches.next().filter(|_| matches.next().is_none());
+            let decision = if let Some(t) = target {
+                let p = settings.iter().find(|p| p.target == t.id);
+                let control = selection::control(t, &data, item);
+                let skip = if parent.as_ref().is_some_and(|(id, v, _)| {
+                    id != &t.id || p.is_none_or(|p| p.version != *v)
+                }) {
+                    Some("policy changed")
+                } else if matches!(t.driver, Driver::Apt) && !report::apt_fresh(&data) {
+                    Some("package observation expired")
+                } else if queued >= 50 {
+                    Some("queue limit reached")
+                } else {
+                    reason(p, &control)
+                };
+                if let Some(why) = skip {
+                    Decision::Skip(why)
+                } else {
+                    let mut tx = claim.queue_transaction(pool).await?;
+                    let result = admit(
+                        &mut tx,
+                        Candidate {
+                            target: t,
+                            item,
+                            revision: control["revision"].as_str().ok_or_else(|| {
+                                Error::bad("Missing candidate revision.")
+                            })?,
+                            policy: p.expect("enabled policy").version,
+                        },
+                        parent.is_some(),
+                    )
+                    .await?;
+                    tx.commit().await?;
+                    result
+                }
+            } else {
+                Decision::Skip("no configured installer")
+            };
+            match decision {
+                Decision::Queued => queued += 1,
+                Decision::Waiting => waiting += 1,
+                Decision::Skip(why) if examples.len() < 3 => examples.push(format!(
+                    "{}: {why}",
+                    item["name"].as_str().unwrap_or("Package")
+                )),
+                Decision::Skip(_) => (),
+            }
+        }
+    }
+    let skipped = available - queued - waiting;
+    let mut parts = vec![format!("{available} available"), format!("{queued} queued")];
+    if waiting > 0 {
+        parts.push(format!("{waiting} waiting for host installation"))
+    }
+    parts.push(format!("{skipped} skipped"));
+    parts.extend(examples);
+    let message = parts.join(" · ").chars().take(500).collect::<String>();
+    claim.progress(pool, &message).await
+}

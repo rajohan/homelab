@@ -1,0 +1,259 @@
+use crate::{Result, command};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::HashSet, time::Duration};
+use tokio::time::Instant;
+
+mod card;
+pub mod maintenance;
+pub mod update;
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Guest {
+    vmid: u32,
+    guest: String,
+}
+
+pub struct Session {
+    vmid: String,
+    name: String,
+    deadline: Instant,
+}
+impl Session {
+    pub fn new(request: Guest, duration: Duration) -> Result<Self> {
+        if request.vmid != 105 || request.guest != "homeassistant" {
+            return Err("Unregistered HA guest".into());
+        }
+        Ok(Self {
+            vmid: request.vmid.to_string(),
+            name: request.guest,
+            deadline: Instant::now() + duration,
+        })
+    }
+    fn remaining(&self) -> Result<Duration> {
+        let t = self.deadline.saturating_duration_since(Instant::now());
+        if t.is_zero() {
+            return Err("Home Assistant operation timed out".into());
+        }
+        Ok(t)
+    }
+    async fn qm(&self, args: &[&str]) -> Result<String> {
+        let (status, output) =
+            command::capture_with_timeout("/usr/sbin/qm", args, false, self.remaining()?)
+                .await?;
+        if !status.success() {
+            return Err("Home Assistant guest operation unavailable".into());
+        }
+        Ok(output)
+    }
+    pub async fn verify_guest(&self) -> Result<()> {
+        let config = self.qm(&["config", &self.vmid, "--current"]).await?;
+        if !config
+            .lines()
+            .filter_map(|s| s.strip_prefix("name: "))
+            .eq([self.name.as_str()])
+        {
+            return Err("Home Assistant guest identity changed".into());
+        }
+        Ok(())
+    }
+    pub async fn guest(&self, argv: &[&str]) -> Result<String> {
+        let t = self.remaining()?.as_secs().clamp(1, 90).to_string();
+        let mut args = vec!["guest", "exec", &self.vmid, "--timeout", &t, "--"];
+        args.extend_from_slice(argv);
+        let output: Value = serde_json::from_str(&self.qm(&args).await?)?;
+        if !matches!(&output["exited"],v if *v==true || v.as_i64()==Some(1))
+            || output["exitcode"].as_i64() != Some(0)
+            || output["out-truncated"] == true
+            || output["out-truncated"].as_i64() == Some(1)
+        {
+            return Err("Guest command did not complete successfully".into());
+        }
+        Ok(output["out-data"].as_str().unwrap_or("").into())
+    }
+    pub async fn cli(&self, args: &[&str]) -> Result<Value> {
+        let mut argv = vec!["/usr/bin/ha"];
+        argv.extend_from_slice(args);
+        argv.push("--raw-json");
+        let mut result: Value = serde_json::from_str(&self.guest(&argv).await?)?;
+        if result["result"] != "ok" || !result["data"].is_object() {
+            return Err("Supervisor did not confirm the request".into());
+        }
+        Ok(result["data"].take())
+    }
+    pub(crate) async fn core_ready(&self, tls_server_name: Option<&str>) -> Result<()> {
+        let info = self.cli(&["core", "info"]).await?;
+        let port = info["port"]
+            .as_u64()
+            .filter(|p| (1..=65535).contains(p))
+            .ok_or("invalid_ha_core_port")?;
+        let tls = info["ssl"].as_bool().ok_or("invalid_ha_core_transport")?;
+        let mut args = vec![
+            "/usr/bin/curl",
+            "--disable",
+            "--noproxy",
+            "*",
+            "--silent",
+            "--fail",
+            "--max-time",
+            "4",
+            "--max-filesize",
+            "32768",
+        ];
+        let host = tls_server_name.unwrap_or("127.0.0.1");
+        let mapping = format!("{host}:{port}:127.0.0.1");
+        let endpoint = if tls {
+            args.extend(["--resolve", &mapping]);
+            format!("https://{host}:{port}/manifest.json")
+        } else {
+            format!("http://127.0.0.1:{port}/manifest.json")
+        };
+        args.push(&endpoint);
+        let manifest: Value = serde_json::from_str(&self.guest(&args).await?)?;
+        if !manifest["start_url"].is_string()
+            || !manifest["icons"].as_array().is_some_and(|a| !a.is_empty())
+        {
+            return Err("ha_core_unavailable".into());
+        }
+        Ok(())
+    }
+    pub async fn container(&self, args: &[&str]) -> Result<String> {
+        let mut argv = vec!["/usr/bin/docker", "exec", "homeassistant"];
+        argv.extend_from_slice(args);
+        self.guest(&argv).await
+    }
+}
+pub(crate) fn valid_hostname(s: &str) -> bool {
+    s.len() <= 253
+        && s.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label.as_bytes()[0].is_ascii_alphanumeric()
+                && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+pub(crate) fn valid_slug(s: &str) -> bool {
+    (1..=100).contains(&s.len())
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+fn valid_version(s: &str) -> bool {
+    (1..=100).contains(&s.len())
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".+_~-".contains(&c))
+}
+fn nonempty(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(x) => *x,
+        Value::String(s) => !s.is_empty(),
+        Value::Number(n) => n.as_i64() != Some(0),
+        _ => true,
+    }
+}
+fn item(id: &str, name: &str, kind: &str, info: &Value) -> Result<Value> {
+    let installed = info["version"]
+        .as_str()
+        .filter(|s| valid_version(s))
+        .ok_or("Missing installed Home Assistant version")?;
+    let available = info["version_latest"].as_str().filter(|s| {
+        valid_version(s) && info["update_available"].as_bool() == Some(*s != installed)
+    });
+    let held = nonempty(&info["detached"])
+        || info["available"] == false
+        || nonempty(&info["version_pending"]);
+    let status = match available {
+        Some(s) if s != installed => "available",
+        Some(_) => "current",
+        None => "unknown",
+    };
+    Ok(
+        json!({"id":id,"name":name,"kind":kind,"installed":installed,"available":available,"status":status,"held":held,"candidateVerified":available.is_some()}),
+    )
+}
+
+async fn inventory(session: &Session) -> Result<Value> {
+    let mut data = supervisor_inventory(session).await?;
+    if let Some(card) = card::observe(session).await {
+        data["items"]
+            .as_array_mut()
+            .expect("inventory array")
+            .push(card);
+    }
+    Ok(data)
+}
+
+async fn supervisor_inventory(session: &Session) -> Result<Value> {
+    session.verify_guest().await?;
+    let core = session.cli(&["core", "info"]).await?;
+    let os = session.cli(&["os", "info"]).await?;
+    let supervisor = session.cli(&["supervisor", "info"]).await?;
+    let response = session.cli(&["apps", "list"]).await?;
+    let addons = response["addons"]
+        .as_array()
+        .filter(|a| a.len() <= 512)
+        .ok_or("Invalid add-on inventory")?;
+    let mut items = vec![
+        item("ha:core", "Home Assistant Core", "application", &core)?,
+        item("ha:os", "Home Assistant OS", "os", &os)?,
+        item(
+            "ha:supervisor",
+            "Home Assistant Supervisor",
+            "application",
+            &supervisor,
+        )?,
+    ];
+    let mut slugs = HashSet::new();
+    for addon in addons {
+        let slug = addon["slug"]
+            .as_str()
+            .filter(|s| valid_slug(s))
+            .ok_or("Invalid add-on identity")?;
+        if !slugs.insert(slug) {
+            return Err("Duplicate add-on".into());
+        }
+        let name = addon["name"]
+            .as_str()
+            .filter(|n| {
+                !n.trim().is_empty()
+                    && n.chars().count() <= 160
+                    && !n.chars().any(char::is_control)
+            })
+            .ok_or("Invalid add-on name")?;
+        items.push(item(
+            &format!("ha:addon:{slug}"),
+            name,
+            "application",
+            addon,
+        )?);
+    }
+    let complete =
+        supervisor["healthy"] == true && items.iter().all(|i| i["status"] != "unknown");
+    Ok(json!({"items":items,"complete":complete}))
+}
+
+pub async fn observe(request: Guest) -> Result<Value> {
+    let session = Session::new(request, Duration::from_secs(75))?;
+    session.verify_guest().await?;
+    for attempt in 0..2 {
+        let result = async {
+            session.cli(&["refresh-updates"]).await?;
+            inventory(&session).await
+        }
+        .await;
+        if result.is_ok()
+            || attempt == 1
+            || session.remaining()? < Duration::from_secs(10)
+        {
+            return result;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        session.verify_guest().await?;
+    }
+    unreachable!()
+}

@@ -1,46 +1,36 @@
 import { queryRefresh } from "@homelab/ui";
-import {
-    createTRPCClient,
-    httpBatchLink,
-    httpLink,
-    splitLink,
-    TRPCClientError,
-} from "@trpc/client";
-import superjson from "superjson";
 
-import type { AppRouter } from "../../server/api/router";
-
-const transport = {
-    url: "/api/trpc",
-    transformer: superjson,
-    headers: { "X-Homelab-Passive": "1" },
-};
+import { DashboardError } from "./mcp";
+import { miraActions } from "./miraActions";
+import { miraChat } from "./miraChat";
+import { miraDevices } from "./miraDevices";
+import { miraWork } from "./miraWork";
+import { monitoring } from "./monitoring";
+import { operations } from "./operations";
+import { updates } from "./updates";
 
 /** Identify a server rejection that can be retried after fresh operator verification.
  * @param error - Failure returned by a dashboard procedure.
  * @returns Whether verification must precede the mutation.
  */
 export function requiresStepUp(error: unknown) {
-    return error instanceof TRPCClientError && error.message === "STEP_UP_REQUIRED";
+    return error instanceof DashboardError && error.message === "STEP_UP_REQUIRED";
 }
 
-export const api = createTRPCClient<AppRouter>({
-    links: [
-        splitLink({
-            // Paginated queries, transcript refreshes and browser verification run independently.
-            condition: ({ path, input }) =>
-                path.startsWith("mira.conversations.") ||
-                path === "mira.browser.verification" ||
-                path === "mira.runs.list" ||
-                (typeof input === "object" &&
-                    input !== null &&
-                    "sort" in input &&
-                    Boolean(input.sort)),
-            true: httpLink(transport),
-            false: httpBatchLink(transport),
-        }),
-    ],
-});
+/** Read the HTTP status supplied by the dashboard for this failure.
+ * @param error - Rejection caught by a query or mutation.
+ * @returns The status when available.
+ */
+export function dashboardErrorStatus(error: unknown): number | undefined {
+    return error instanceof DashboardError ? error.status : undefined;
+}
+
+export const api = {
+    mira: { ...miraActions, ...miraChat, ...miraDevices, ...miraWork },
+    ...monitoring,
+    ...operations,
+    ...updates,
+};
 
 export const systemStatusQuery = {
     queryKey: ["system", "status"] as const,

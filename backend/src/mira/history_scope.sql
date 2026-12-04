@@ -1,0 +1,31 @@
+WITH run AS (
+    SELECT r.id,r.owner,r.conversation_id,r.user_message_id,r.assistant_message_id,
+        (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history
+    FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+    WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested
+        AND r.lease_expires_at>clock_timestamp() AND c.archived_at IS NULL AND c.deleted_at IS NULL
+        AND r.automation_kind IS DISTINCT FROM 'improvement'
+        AND NOT EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.owner=r.owner AND e.mira_reminder_run_id=r.id)
+        AND NOT EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND e.kind='task_changed')
+), reply AS NOT MATERIALIZED (
+    SELECT c.id AS chat,c.title,(c.id=r.conversation_id) AS current_chat,p.id,
+        m.id AS source_id, p.offset,
+        coalesce(part.value->>'role',m.role) AS role,
+        CASE WHEN p.completed THEN 'completed'
+             WHEN part.value->'completed'='false'::jsonb AND (m.state='completed' OR (p.end_offset IS NOT NULL AND m.state='streaming')) THEN 'interrupted'
+             WHEN part.value->'completed' IS DISTINCT FROM 'false'::jsonb AND p.end_offset IS NOT NULL AND m.state IN ('streaming','completed') THEN 'completed'
+             ELSE m.state END AS state,
+        p.created_at, rtrim(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),E' \t\n\r') AS body,
+        m.content AS source_body,
+        coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a
+                  WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS files
+    FROM run r JOIN mira_conversations c ON c.owner=r.owner AND c.deleted_at IS NULL AND c.archived_at IS NULL
+    JOIN mira_message_replies p ON p.conversation_id=c.id
+    JOIN mira_messages m ON m.id=p.message_id AND m.conversation_id=c.id
+    LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(m.parts) WHERE value->>'id'=p.id::text LIMIT 1) part ON true
+    WHERE (c.id=r.conversation_id AND m.id<r.assistant_message_id AND p.id<r.assistant_message_id AND m.id<>r.user_message_id
+           AND m.state<>'queued' AND (m.content<>'' OR jsonb_array_length(m.attachment_ids)>0)
+           AND NOT EXISTS (SELECT 1 FROM mira_chat_inputs i WHERE i.id=m.id AND i.state='stopped'))
+       OR (c.id<>r.conversation_id AND r.history AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
+           AND m.state='completed' AND (p.completed OR part.value->'completed' IS DISTINCT FROM 'false'::jsonb))
+)

@@ -1,0 +1,183 @@
+use super::{authority::RunPrincipal, *};
+
+pub(crate) fn change(op: &str) -> bool {
+    integration_records::mail::chat::handles(op)
+        || integration_records::actions::handles(op)
+        || matches!(
+            op,
+            "mira_reports_create"
+                | "mira_code_workspace_snapshot"
+                | "mira_skill_update_plan"
+                | "mira_file_create"
+                | "tasks.create"
+                | "tasks.update"
+                | "tasks.addProgress"
+                | "calendar.create"
+                | "calendar.update"
+                | "calendar.delete"
+                | "mira_memory_create"
+                | "mira_memory_update"
+                | "mira_memory_delete"
+        )
+}
+
+/// Keep the tool call's authority, product change and Activity receipt together.
+pub(crate) async fn write(
+    pool: &PgPool,
+    run: &RunPrincipal,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let receipt = super::RECEIPT
+        .try_with(|id| *id)
+        .map_err(|_| Error::forbidden("An active tool call is required."))?;
+    let owner = run.owner();
+    if !change(op) {
+        return Err(Error::forbidden("Unknown product change."));
+    }
+    let mail = if integration_records::mail::chat::handles(op) {
+        Some(
+            integration_records::mail::chat::Prepared::load(pool, run, op, &input)
+                .await?,
+        )
+    } else {
+        None
+    };
+    let imported = if let Some(mail) = &mail {
+        mail.reserve(pool, run).await?
+    } else {
+        None
+    };
+    let skill_request = (op == "mira_skill_update_plan")
+        .then(|| source::skill_plan::Request::deserialize(&input))
+        .transpose()?;
+    let prepared = if let Some(request) = &skill_request {
+        Some(request.prepare(pool, run).await?)
+    } else if op == "mira_code_workspace_snapshot" {
+        let (body, paths, commit) = codex::worktree::capture(run, &input).await?;
+        Some((body, json!({"paths":paths,"commit":commit})))
+    } else {
+        None
+    };
+    let pending = if let Some((body, _)) = &prepared {
+        Some(
+            crate::attachments::PendingFile::prepare(
+                pool,
+                owner,
+                crate::attachments::FileIdentity::Generated(run.id()),
+                "edits.json".to_owned(),
+                body,
+            )
+            .await?,
+        )
+    } else if op == "mira_file_create" {
+        Some(files::prepare_generated(pool, run, &input).await?)
+    } else {
+        None
+    };
+    let mut tx = pool.begin().await?;
+    automations::controls(&mut tx, owner).await?;
+    proposals::lock_owner(&mut tx, owner).await?;
+    sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
+        .bind(owner).bind(run.chat()).fetch_optional(&mut *tx).await?
+        .ok_or_else(||Error::conflict("The conversation is no longer active."))?;
+    if !super::executor::leases::dispatch_allowed(&mut tx, run.id()).await? {
+        return Err(Error::conflict(
+            "This run no longer has permission to change the record.",
+        ));
+    }
+    let source = sqlx::query_as::<_,(Option<String>,Option<Uuid>)>("SELECT r.automation_kind,r.task_id FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id
+        JOIN mira_tool_receipts t ON t.run_id=r.id AND t.id=$4 AND t.state='running' AND t.tool=$5
+        WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.conversation_id=$7 AND ((r.manual AND r.automation_id IS NULL) OR
+           ($5='mira_reports_create' AND r.automation_id IS NOT NULL AND (r.automation_kind IN ('brief','summary') OR EXISTS(
+                SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner
+                WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind='task_changed'))))
+        AND r.state='running'
+        AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
+        AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))
+        AND NOT EXISTS(SELECT FROM mira_tool_receipts other WHERE other.run_id=r.id AND other.state='unknown')
+        AND (NOT r.task_resumed OR NOT EXISTS(SELECT FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
+        AND (NOT $6 OR (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false'))
+        FOR UPDATE OF r,t")
+        .bind(run.id()).bind(run.lease()).bind(owner).bind(receipt).bind(op.replace('.',"_"))
+        .bind(op.starts_with("mira_memory_")).bind(run.chat()).fetch_optional(&mut *tx).await?;
+    let Some((kind, task)) = source else {
+        return Err(Error::conflict(
+            "This run no longer has permission to change the record.",
+        ));
+    };
+    let result = if let Some(mail) = mail.as_ref() {
+        mail.apply(&mut tx, run, imported).await?
+    } else if let Some(pending) = pending {
+        if let Some(request) = &skill_request {
+            request.authorize(&mut tx, run).await?;
+        }
+        let delivered = files::deliver(&mut tx, run, pending).await?;
+        if let Some((_, mut detail)) = prepared {
+            detail["editsId"] = delivered["file"]["id"].clone();
+            detail
+        } else {
+            delivered
+        }
+    } else if integration_records::actions::handles(op) {
+        integration_records::actions::apply(&mut tx, run, receipt, task, op, &input)
+            .await?
+    } else if op == "mira_reports_create" {
+        if let Some(kind) = kind.as_deref()
+            && matches!(kind, "brief" | "summary")
+            && (input["kind"] != kind || !input["taskId"].is_null())
+        {
+            return Err(Error::bad("Save this automation's own scheduled report."));
+        }
+        if kind.is_some()
+            && let Some(task) = task
+            && !super::executor::task::trigger_current(&mut tx, owner, task, run.id())
+                .await?
+        {
+            return Err(Error::conflict(
+                "The task changed before the report was saved.",
+            ));
+        }
+        reports::create_in(&mut tx, owner, input.clone(), Some(run.id())).await?
+    } else {
+        apply(&mut tx, owner, op, input.clone()).await?
+    };
+    let activity = run.manual_activity().then(|| {
+        super::activity::evidence::summarize(&op.replace('.', "_"), &input, &result)
+    });
+    let saved=sqlx::query("UPDATE mira_tool_receipts t SET state='succeeded',command_record=$2,finished_at=clock_timestamp()
+        FROM mira_runs r WHERE t.id=$1 AND r.id=t.run_id AND r.lease_expires_at>clock_timestamp()")
+        .bind(receipt).bind(activity).execute(&mut *tx).await?;
+    if saved.rows_affected() != 1 {
+        return Err(Error::conflict(
+            "The tool lease expired before the change was saved.",
+        ));
+    }
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub(super) async fn apply(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    match op {
+        "tasks.create" | "tasks.update" | "tasks.addProgress" => {
+            if input.get("autoStart").is_some() {
+                return Err(Error::bad(
+                    "Automatic task start can only be changed in the dashboard.",
+                ));
+            }
+            crate::tasks::write_in(tx, owner, op, input).await
+        }
+        "calendar.create" | "calendar.update" | "calendar.delete" => {
+            crate::calendar::write_in(tx, owner, op, input, true).await
+        }
+        "mira_memory_create" | "mira_memory_update" | "mira_memory_delete" => {
+            memory::write_in(tx, owner, op, input).await
+        }
+        _ => Err(Error::forbidden("This change is unavailable.")),
+    }
+}

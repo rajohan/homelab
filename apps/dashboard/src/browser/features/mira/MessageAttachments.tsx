@@ -15,7 +15,7 @@ export function MessageAttachments({ ids }: { readonly ids: string[] }) {
     const [selected, setSelected] = useState<MiraAttachment>();
     const files = useQuery({
         queryKey: ["operations", "mira", "message-files", ids],
-        queryFn: () => api.mira.files.metadata.query(ids),
+        queryFn: () => api.mira.files.metadata.query({ ids }),
     });
     return (
         <div className="mt-3 space-y-2">

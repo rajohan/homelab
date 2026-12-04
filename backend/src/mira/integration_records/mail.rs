@@ -1,0 +1,217 @@
+use super::*;
+use sqlx::Row;
+pub(in crate::mira) mod chat;
+mod content;
+pub(in crate::mira) mod inbox;
+pub(in crate::mira) mod outbox;
+pub(in crate::mira) mod poll;
+pub(in crate::mira) mod provider;
+use content::{Attachment, Content, Draft, Reply, capture};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Save {
+    id: Uuid,
+    version: i32,
+    content: Draft,
+    conversation_id: Option<Uuid>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Approve {
+    id: Uuid,
+    version: i32,
+    content_hash: String,
+    reviewed_reply: Option<Reply>,
+    #[serde(default)]
+    reviewed_attachments: Vec<Attachment>,
+}
+
+pub(in crate::mira) const OPS: &[Operation] = &[
+    Operation::operator::<Save>(
+        "mira_mail_save",
+        "Save the selected recipients, text and attachments as a local email draft.",
+    ),
+    Operation::operator::<Approve>(
+        "mira_mail_approve",
+        "Queue the exact reviewed email and attachments for delivery.",
+    ),
+];
+
+async fn save(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    hash: &str,
+    mut q: Save,
+    trusted_reply: Option<Reply>,
+) -> Result<Uuid, Error> {
+    if q.version < 0 {
+        return Err(Error::bad("Invalid draft version."));
+    }
+    q.content.fields.normalize()?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("mira:mail:{owner}:{}", q.id))
+        .execute(&mut **tx)
+        .await?;
+    let row=sqlx::query("SELECT owner,version,state,binding_hash,conversation_id,content FROM mira_mail_drafts WHERE id=$1 FOR UPDATE")
+        .bind(q.id).fetch_optional(&mut **tx).await?;
+    let mut check_link = true;
+    let mut reply = trusted_reply;
+    let exists = row.is_some();
+    if let Some(row) = row {
+        if row.try_get::<String, _>("owner")? != owner {
+            return Err(Error::missing("Mail draft not found."));
+        }
+        let previous: Content = serde_json::from_value(row.try_get("content")?)?;
+        check_link =
+            row.try_get::<Option<Uuid>, _>("conversation_id")? != q.conversation_id;
+        let same_binding = row.try_get::<String, _>("binding_hash")? == hash;
+        if q.version == 0
+            && same_binding
+            && !check_link
+            && previous.reply == reply
+            && previous.fields == q.content.fields
+            && previous.file_ids() == q.content.attachment_ids
+        {
+            return Ok(q.id);
+        }
+        if row.try_get::<i32, _>("version")? != q.version
+            || row.try_get::<String, _>("state")? != "draft"
+            || !same_binding
+        {
+            return Err(Error::conflict(
+                "This draft changed or already entered delivery. Refresh before editing.",
+            ));
+        }
+        if reply.is_some() && previous.reply != reply {
+            return Err(Error::conflict(
+                "A reply cannot be moved to another email thread.",
+            ));
+        }
+        reply = previous.reply;
+        if let Some(ref original) = reply {
+            original.validate()?;
+            if previous.fields.subject != q.content.fields.subject {
+                return Err(Error::bad(
+                    "The subject of a reply follows its original email thread.",
+                ));
+            }
+        }
+    } else if q.version != 0 {
+        return Err(Error::missing("Mail draft not found."));
+    }
+    if check_link {
+        super::require_conversation(tx, owner, q.conversation_id).await?;
+    }
+    let attachments = capture(tx, owner, &q.content.attachment_ids).await?;
+    let content = Content {
+        fields: q.content.fields,
+        reply,
+        attachments,
+    };
+    let fingerprint = turns::fingerprint(&content)?;
+    if exists {
+        sqlx::query("UPDATE mira_mail_drafts SET content=$2,content_hash=$3,conversation_id=$4,version=version+1,updated_at=now() WHERE id=$1")
+            .bind(q.id).bind(json!(content)).bind(fingerprint).bind(q.conversation_id).execute(&mut **tx).await?;
+    } else {
+        let inbox = std::env::var("HOMELAB_MIRA_AGENTMAIL_INBOX")
+            .ok()
+            .filter(|inbox| crate::mail::binding_hash(owner, inbox) == hash)
+            .ok_or_else(|| {
+                Error::precondition("AgentMail is not configured for this account.")
+            })?;
+        sqlx::query("INSERT INTO mira_mail_drafts(id,owner,conversation_id,inbox_id,binding_hash,content,content_hash) VALUES($1,$2,$3,$4,$5,$6,$7)")
+            .bind(q.id).bind(owner).bind(q.conversation_id).bind(inbox).bind(hash).bind(json!(content)).bind(fingerprint).execute(&mut **tx).await?;
+    }
+    crate::event(tx, owner, "mail.draft_saved", &q.id.to_string()).await?;
+    Ok(q.id)
+}
+
+async fn approve(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    hash: &str,
+    q: Approve,
+    origin: Option<Uuid>,
+) -> Result<Uuid, Error> {
+    if q.version < 1
+        || !proposals::valid_hash(&q.content_hash)
+        || q.reviewed_attachments.len() > 5
+    {
+        return Err(Error::bad("Invalid draft approval."));
+    }
+    if let Some(ref reply) = q.reviewed_reply {
+        reply.validate()?;
+    }
+    automations::controls(tx, owner).await?;
+    let row=sqlx::query("SELECT version,state,binding_hash,content_hash,approved_version,content FROM mira_mail_drafts WHERE id=$1 AND owner=$2 FOR UPDATE")
+        .bind(q.id).bind(owner).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Mail draft not found."))?;
+    let mut content: Content = serde_json::from_value(row.try_get("content")?)?;
+    content.fields.normalize()?;
+    if row.try_get::<String, _>("content_hash")? != q.content_hash {
+        return Err(Error::conflict(
+            "The email changed. Review the current recipients and content before sending.",
+        ));
+    }
+    if content.reply != q.reviewed_reply {
+        return Err(Error::conflict(
+            "Reload the dashboard and review the original reply context before sending.",
+        ));
+    }
+    if content.attachments != q.reviewed_attachments {
+        return Err(Error::conflict(
+            "Reload the dashboard and review every attachment before sending.",
+        ));
+    }
+    if row.try_get::<Option<i32>, _>("approved_version")? == Some(q.version) {
+        return Ok(q.id);
+    }
+    if row.try_get::<String, _>("state")? != "draft"
+        || row.try_get::<i32, _>("version")? != q.version
+        || row.try_get::<String, _>("binding_hash")? != hash
+    {
+        return Err(Error::conflict(
+            "This draft changed or belongs to a previous inbox. Refresh before sending.",
+        ));
+    }
+    if capture(tx, owner, &content.file_ids()).await? != content.attachments {
+        return Err(Error::conflict(
+            "An email attachment changed. Save and review the draft again.",
+        ));
+    }
+    content.request_body().await?;
+    let control=integrations::send_permission(tx,owner,"agentmail",hash).await?
+        .ok_or_else(||Error::precondition("AgentMail must be enabled, connected and provisioned with a send credential before sending."))?;
+    sqlx::query("UPDATE mira_mail_drafts SET state='queued',approval_run_id=$4,message=NULL,retry_after=NULL,approved_version=version,
+        approved_by=$2,approved_at=now(),control_version=$3,version=version+1,updated_at=now() WHERE id=$1")
+        .bind(q.id).bind(crate::actor(owner)).bind(control).bind(origin).execute(&mut **tx).await?;
+    crate::event(tx, owner, "mail.send_approved", &q.id.to_string()).await?;
+    Ok(q.id)
+}
+
+pub(in crate::mira) async fn call(
+    pool: &PgPool,
+    owner: &str,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let hash = integrations::owner_hash(owner, "agentmail")?.ok_or_else(|| {
+        Error::precondition("AgentMail is not configured for this account.")
+    })?;
+    let mut tx = pool.begin().await?;
+    let id = match op {
+        "mira_mail_save" => {
+            save(&mut tx, owner, hash, serde_json::from_value(input)?, None).await?
+        }
+        "mira_mail_approve" => {
+            approve(&mut tx, owner, hash, serde_json::from_value(input)?, None).await?
+        }
+        _ => return Err(Error::missing("Unknown mail action.")),
+    };
+    let result = Collection::for_tool("mira_mail_drafts_list")
+        .expect("mail collection")
+        .one(&mut *tx, owner, id)
+        .await?;
+    tx.commit().await?;
+    Ok(result)
+}

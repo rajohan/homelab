@@ -61,6 +61,11 @@ internal static class BrowserSurfacePipe
             return process.SessionId==self.SessionId && !process.HasExited &&
                 String.Equals(process.MainModule.FileName,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,filename),StringComparison.OrdinalIgnoreCase);
     }
+    private static bool InstalledDeviceWorker(Process worker)
+    {
+        if(!Installed(worker,"mira-device-work.exe")) return false;
+        using(var companion=ParentOf(worker)) return Installed(companion,"mira-computer.exe");
+    }
     // A verification view may be placed only in its own launching, installed browser.
     // Check the companion as well. An HWND or a challenge ID alone is never sufficient.
     internal static int VerificationParent()
@@ -68,7 +73,7 @@ internal static class BrowserSurfacePipe
         using(var self=Process.GetCurrentProcess())
         using(var browser=ParentOf(self))
         using(var companion=ParentOf(browser)) {
-            if(!Installed(browser,"mira-browser.exe") || !Installed(companion,"mira-computer.exe"))
+            if(!Installed(browser,"mira-browser.exe") || !InstalledDeviceWorker(companion))
                 throw new InvalidDataException();
             return browser.Id;
         }
@@ -93,7 +98,7 @@ internal static class BrowserSurfacePipe
                 ProcessBasic info; int size;
                 if(NtQueryInformationProcess(peer.Handle,0,out info,Marshal.SizeOf(typeof(ProcessBasic)),out size)!=0) throw new InvalidDataException();
                 using(var parent=Process.GetProcessById(info.ParentId.ToInt32()))
-                    if(!Installed(parent,"mira-computer.exe") || parent.StartTime>peer.StartTime) throw new InvalidDataException();
+                    if(!InstalledDeviceWorker(parent) || parent.StartTime>peer.StartTime) throw new InvalidDataException();
             }
         }
         return (int)id;

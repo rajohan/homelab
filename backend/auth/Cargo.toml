@@ -1,0 +1,36 @@
+[package]
+name = "homelab-auth"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+argon2.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono = { workspace = true, default-features = true, features = ["serde"] }
+getrandom.workspace = true
+hex.workspace = true
+jose-rs.workspace = true
+openidconnect.workspace = true
+percent-encoding.workspace = true
+psl.workspace = true
+regex.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+rsa.workspace = true
+serde.workspace = true
+serde-saphyr = { workspace = true, default-features = true }
+serde_cbor_2.workspace = true
+serde_json.workspace = true
+serde_urlencoded.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, features = ["chrono", "derive", "json", "uuid"] }
+subtle.workspace = true
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
+totp-rs.workspace = true
+tower-http.workspace = true
+url = { workspace = true, features = ["serde"] }
+uuid = { workspace = true, features = ["v7"] }
+webauthn-rs.workspace = true
+webauthn-rs-core.workspace = true

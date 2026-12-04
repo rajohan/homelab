@@ -15,17 +15,15 @@ RP ID; arbitrary sibling origins are not accepted.
 
 ## Ownership
 
-- `apps/auth/src/server/security`: accounts, proofs, protected mutations, encrypted email outbox.
-- `apps/auth/src/server/database`: auth-only schema and native Bun SQL/Drizzle persistence.
-- `apps/auth/src/server/oidc`: maintained protocol engine, encrypted durable adapter, central grant binding.
-- `apps/auth/src/server/http/forwardAuth.ts`: explicit resource policies and short-lived handoff tickets.
+- `backend/auth/src` owns accounts, MFA, sessions, protected mutations and encrypted email delivery.
+- `backend/auth/src/oidc` owns the issuer, consent and grant lifecycle. `forward.rs` enforces resource policies and short-lived handoffs.
+- `backend/database` initializes and adopts the Auth and dashboard schemas from `backend/sql`.
 - `apps/dashboard/src/server/identity/authentication.ts`: confidential OIDC client and token-free browser boundary.
 - `packages/ui/src/components`: reusable presentation, forms, fields, dialogs and status primitives.
 - `packages/ui/src/features/identity`: account panels/dialogs, API schemas and verification coordination.
 - `packages/contracts`: browser-safe, environment-neutral shared contracts.
 
-Effect wraps the auth request workflow and dashboard system service. Valibot validates public
-input. SuperJSON belongs only to private tRPC; OAuth/JWT responses use standard encodings.
+Axum serves Auth. Effect wraps the Bun dashboard system service. Valibot validates its public input. SuperJSON belongs only to private tRPC; OAuth/JWT responses use standard encodings.
 Cryptography, WebAuthn and OIDC protocol handling use maintained implementations, not custom
 token formats masquerading as a protocol standard.
 

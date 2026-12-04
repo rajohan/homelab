@@ -1,0 +1,158 @@
+use super::{
+    lost,
+    operator::{ClipboardRequest, Control},
+    unavailable,
+};
+use crate::{Error, browser::live};
+use homelab_workspace::engine::{
+    ContainerKind, Engine,
+    display::{self, Mode},
+};
+use sqlx::PgPool;
+use std::sync::Arc;
+use tokio::{
+    io::{AsyncWriteExt, BufReader},
+    net::UnixStream,
+    sync::{Semaphore, mpsc, watch},
+    time::{Duration, sleep, timeout},
+};
+use uuid::Uuid;
+
+/// Per-process endpoint, withdrawn with the host lease. A missing exit receipt retires the entire session.
+pub(super) struct Endpoint {
+    engine: Engine,
+    process: Uuid,
+    image: String,
+    container: Option<String>,
+    slot: Semaphore,
+    pub control: Control,
+    stop: watch::Sender<bool>,
+}
+impl Endpoint {
+    pub(super) fn new(
+        engine: Engine,
+        process: Uuid,
+        image: &str,
+        container: Option<&str>,
+    ) -> (Arc<Self>, mpsc::Receiver<ClipboardRequest>) {
+        let (control, requests) = Control::new();
+        (
+            Arc::new(Self {
+                control,
+                engine,
+                process,
+                image: image.to_owned(),
+                container: container.map(str::to_owned),
+                slot: Semaphore::new(1),
+                stop: watch::channel(false).0,
+            }),
+            requests,
+        )
+    }
+    pub(super) fn retire(&self) {
+        self.stop.send_replace(true);
+    }
+    pub(super) fn closed(&self) -> watch::Receiver<bool> {
+        self.stop.subscribe()
+    }
+    pub(super) fn viewing(&self) -> bool {
+        self.slot.available_permits() == 0 || self.control.current().is_some()
+    }
+
+    pub(super) async fn view(
+        &self,
+        socket: BufReader<UnixStream>,
+        pool: &PgPool,
+        owner: &str,
+        q: &live::QueryParams,
+        route: &live::Route,
+    ) -> Result<(), Error> {
+        let container = self.container.as_deref().ok_or_else(lost)?;
+        let mut closed = self.closed();
+        if route.process != self.process || *closed.borrow() {
+            return Err(lost());
+        }
+        let (view, operator, mode) = if route.control {
+            let viewer = self
+                .control
+                .connect(q.epoch.ok_or_else(lost)?, q.recipient())?;
+            (
+                None,
+                Some(viewer),
+                if q.input() {
+                    Mode::Input
+                } else {
+                    Mode::Control
+                },
+            )
+        } else {
+            let permit = self
+                .slot
+                .try_acquire()
+                .map_err(|_| Error::conflict("This display is already connected."))?;
+            (Some(permit), None, Mode::View)
+        };
+        let _view_slot = view;
+        let guest =
+            self.engine
+                .container(ContainerKind::Browser, self.process, &self.image);
+        let display = guest.display(container, mode).await.map_err(unavailable)?;
+        let wire = match display.start().await {
+            Ok(wire) => wire,
+            Err(error) => {
+                self.retire();
+                return Err(unavailable(error));
+            }
+        };
+        let (mut output, mut input) = tokio::io::split(wire);
+        let (mut client, mut screen) = tokio::io::split(socket);
+        let authorized = || async {
+            let current = timeout(Duration::from_secs(2), live::route(pool, owner, q))
+                .await
+                .map_err(|_| lost())??;
+            if current != *route {
+                return Err(lost());
+            }
+            Ok(())
+        };
+        let relay = async {
+            if let Some(ref operator)=operator { operator.ready().await?; }
+            authorized().await?;
+            let renew = async {
+                loop {
+                    sleep(Duration::from_millis(750)).await;
+                    authorized().await?;
+                }
+            };
+            tokio::select! {
+                biased;
+                _ = closed.wait_for(|closing| *closing) => Err(lost()),
+                result = renew => result,
+                result = tokio::io::copy(&mut client, &mut input) => result.map(|_| ()).map_err(unavailable),
+                result = display::framebuffer(&mut output, &mut screen) => result.map_err(unavailable),
+            }
+        }
+        .await;
+        // Docker requires stdin EOF even when the viewer left with a blocked framebuffer.
+        if let Some(ref operator) = operator {
+            operator.disconnect();
+        }
+        drop(screen);
+        drop(client);
+        let cleanup = async {
+            input.shutdown().await?;
+            let drain = async {
+                let _ = tokio::io::copy(&mut output, &mut tokio::io::sink()).await;
+            };
+            tokio::pin!(drain);
+            let stopped = display.stopped();
+            tokio::pin!(stopped);
+            tokio::select! { r=&mut stopped=>r, _=&mut drain=>stopped.await }
+        };
+        if !matches!(timeout(Duration::from_secs(12), cleanup).await, Ok(Ok(()))) {
+            self.retire();
+            return Err(lost());
+        }
+        relay
+    }
+}

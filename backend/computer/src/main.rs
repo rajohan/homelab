@@ -1,0 +1,80 @@
+mod client;
+#[cfg(windows)]
+mod installation;
+mod pairing;
+mod presence;
+mod update;
+
+use std::io::{IsTerminal, Read};
+use tokio::sync::oneshot;
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+async fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let installed = env!("CARGO_PKG_VERSION");
+    if args.as_slice() == ["--version"] {
+        println!("{installed}");
+        return Ok(());
+    }
+    if args.is_empty() || args.as_slice() == ["--help"] {
+        println!("Usage: mira-computer <pair|run|forget> https://dashboard.example.com");
+        return Ok(());
+    }
+    let [action, server, options @ ..] = args.as_slice() else {
+        return Err("Use --help for supported companion commands.");
+    };
+    let supervised = match options {
+        [] => false,
+        [flag] if flag == "--supervised" => true,
+        _ => return Err("Use --help for supported companion commands."),
+    };
+    let origin = client::origin(server)?;
+    let supported = match action.as_str() {
+        "pair" | "forget" => !supervised,
+        "run" => !supervised || !std::io::stdin().is_terminal(),
+        "check-update" | "download-update" => {
+            cfg!(windows)
+                && supervised
+                && !std::io::stdin().is_terminal()
+                && !std::io::stdout().is_terminal()
+        }
+        _ => false,
+    };
+    if !supported {
+        return Err("Use a supported Homelab companion command.");
+    }
+    #[cfg(windows)]
+    let _lease = installation::open()?;
+    let download = match action.as_str() {
+        "pair" => return pairing::enroll(&origin).await,
+        "forget" => return pairing::forget(&origin).await,
+        "run" => return presence::run(&origin, supervised).await,
+        "download-update" => true,
+        _ => false,
+    };
+    let (_, token) = pairing::credential(&origin).await?;
+    let client = client::http()?;
+    let (stop, closed) = oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::stdin().read(&mut [0u8]);
+        let _ = stop.send(());
+    });
+    let mut out = tokio::io::stdout();
+    tokio::select! {
+        biased;
+        _ = closed => Err("The desktop session ended."),
+        result = update::run(&client, origin, &token, installed, download, &mut out) => result,
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

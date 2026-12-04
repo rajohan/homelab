@@ -1,0 +1,311 @@
+use super::*;
+use serde::{Deserializer, Serialize};
+use sqlx::{PgConnection, Row};
+
+pub(super) const OPS: &[Operation] = &[
+    Operation::new::<Empty>(
+        "mira_runtime_status",
+        "Read Mira's last heartbeat and readiness.",
+        "mira:runs:read",
+    ),
+    Operation::new::<Empty>(
+        "mira_runtime_models",
+        "List available models, reasoning levels, speed and quota.",
+        "mira:runs:read",
+    ),
+    Operation::operator::<Edit>(
+        "mira_runtime_settings",
+        "Save chat preferences and permission to use memory and history.",
+    ),
+];
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    id: Uuid,
+    #[schemars(range(min = 1))]
+    version: i32,
+    settings: Settings,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Target {
+    Main,
+    Daytona,
+}
+
+fn required_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(d)
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Settings {
+    #[serde(deserialize_with = "required_option")]
+    pub model: Option<String>,
+    #[serde(deserialize_with = "required_option")]
+    pub effort: Option<String>,
+    #[serde(deserialize_with = "required_option")]
+    pub service_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    use_memory: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    use_history: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    execution_target: Option<Target>,
+}
+impl Settings {
+    pub(super) fn value(&self) -> Result<Value, Error> {
+        for key in [&self.model, &self.effort, &self.service_tier]
+            .into_iter()
+            .flatten()
+        {
+            if !identifier(key) {
+                return Err(Error::bad("Invalid model, effort or service tier."));
+            }
+        }
+        let mut result = json!(self);
+        if self.execution_target.is_some() {
+            result["executionTarget"] = json!("main");
+        }
+        Ok(result)
+    }
+}
+fn identifier(s: &str) -> bool {
+    s.len() <= 160
+        && s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Effort {
+    reasoning_effort: String,
+    description: String,
+}
+#[derive(Deserialize, Serialize)]
+struct Tier {
+    id: String,
+    name: String,
+    description: String,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Modality {
+    Text,
+    Image,
+}
+fn modalities() -> Vec<Modality> {
+    vec![Modality::Text, Modality::Image]
+}
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Model {
+    model: String,
+    is_default: bool,
+    #[serde(default)]
+    display_name: String,
+    #[serde(default)]
+    description: String,
+    default_reasoning_effort: Option<String>,
+    #[serde(default)]
+    supported_reasoning_efforts: Vec<Effort>,
+    default_service_tier: Option<String>,
+    #[serde(default)]
+    service_tiers: Vec<Tier>,
+    #[serde(default = "modalities")]
+    input_modalities: Vec<Modality>,
+}
+impl Model {
+    fn valid(&self) -> bool {
+        identifier(&self.model)
+            && self.display_name.encode_utf16().count() <= 160
+            && self.description.encode_utf16().count() <= 4000
+            && self
+                .default_reasoning_effort
+                .as_deref()
+                .is_none_or(identifier)
+            && self.default_service_tier.as_deref().is_none_or(identifier)
+            && self.supported_reasoning_efforts.len() <= 32
+            && self.supported_reasoning_efforts.iter().all(|s| {
+                identifier(&s.reasoning_effort)
+                    && s.description.encode_utf16().count() <= 4000
+            })
+            && self.service_tiers.len() <= 16
+            && self.service_tiers.iter().all(|t| {
+                identifier(&t.id)
+                    && t.name.encode_utf16().count() <= 160
+                    && t.description.encode_utf16().count() <= 4000
+            })
+    }
+}
+
+/// Normalize the native provider document into the same public model used for chat settings.
+pub(super) fn provider_model(mut raw: Value) -> Result<Value, Error> {
+    if let Some(modalities) = raw["inputModalities"].as_array_mut() {
+        modalities.retain(|m| m == "text" || m == "image");
+    }
+    let model: Model = serde_json::from_value(raw)?;
+    if !model.valid() {
+        return Err(Error::precondition("Invalid model catalog from Codex."));
+    }
+    Ok(serde_json::to_value(model)?)
+}
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuotaWindow {
+    label: String,
+    remaining_percent: f64,
+    #[serde(deserialize_with = "required_option")]
+    resets_at: Option<String>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Quota {
+    provider: String,
+    observed_at: String,
+    windows: Vec<QuotaWindow>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Catalog {
+    models: Vec<Model>,
+    quotas: Vec<Quota>,
+    default_model: Option<String>,
+    fresh: bool,
+}
+async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
+    let entry=sqlx::query("SELECT models,quotas,model,ready AND heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(conn).await?;
+    let Some(row) = entry else {
+        return Ok(Catalog {
+            models: vec![],
+            quotas: vec![],
+            default_model: None,
+            fresh: false,
+        });
+    };
+    let models = serde_json::from_value::<Vec<Model>>(row.try_get("models")?)
+        .ok()
+        .filter(|items| items.len() <= 2100 && items.iter().all(Model::valid))
+        .unwrap_or_default();
+    let quotas = serde_json::from_value::<Vec<Quota>>(row.try_get("quotas")?)
+        .ok()
+        .filter(|items| {
+            items.iter().all(|q| {
+                q.provider == "chatgpt"
+                    && q.windows
+                        .iter()
+                        .all(|w| (0.0..=100.0).contains(&w.remaining_percent))
+            })
+        })
+        .unwrap_or_default();
+    Ok(Catalog {
+        models,
+        quotas,
+        default_model: row.try_get("model")?,
+        fresh: row.try_get("fresh")?,
+    })
+}
+
+pub(super) async fn validate(
+    tx: &mut PgConnection,
+    settings: &Settings,
+    require_live: bool,
+) -> Result<Value, Error> {
+    let value = settings.value()?;
+    if !require_live
+        && settings.model.is_none()
+        && settings.effort.is_none()
+        && settings.service_tier.is_none()
+    {
+        return Ok(value);
+    }
+    let data = catalog(tx).await?;
+    if !data.fresh {
+        return Err(Error::precondition(
+            "Reconnect Mira before changing model settings.",
+        ));
+    }
+    let selected=settings.model.as_ref().or(data.default_model.as_ref()).and_then(|s|data.models.iter().find(|m|m.model==*s))
+        .or_else(||if settings.model.is_none() && data.default_model.is_none(){data.models.iter().find(|m|m.is_default)}else{None})
+        .ok_or_else(||Error::precondition("The selected model is unavailable. Choose another model in Chat settings."))?;
+    if settings
+        .effort
+        .as_ref()
+        .or(selected.default_reasoning_effort.as_ref())
+        .is_some_and(|effort| {
+            !selected
+                .supported_reasoning_efforts
+                .iter()
+                .any(|e| e.reasoning_effort == *effort)
+        })
+    {
+        return Err(Error::bad(
+            "Choose a thinking level supported by this model.",
+        ));
+    }
+    if settings
+        .service_tier
+        .as_ref()
+        .or(selected.default_service_tier.as_ref())
+        .is_some_and(|tier| !selected.service_tiers.iter().any(|t| t.id == *tier))
+    {
+        return Err(Error::bad("Choose a speed supported by this model."));
+    }
+    Ok(value)
+}
+
+pub(super) async fn call(
+    pool: &PgPool,
+    owner: &str,
+    op: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    match op {
+        "mira_runtime_models" => {
+            let _: Empty = serde_json::from_value(input)?;
+            let mut conn = pool.acquire().await?;
+            Ok(json!(catalog(&mut conn).await?))
+        }
+        "mira_runtime_status" => {
+            let _: Empty = serde_json::from_value(input)?;
+            let row=sqlx::query_as::<_,(bool,Option<String>,String,Option<String>,bool)>("SELECT ready,model,version,message,heartbeat_at>now()-interval '30 seconds' FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
+            if let Some((ready, model, version, message, true)) = row {
+                return Ok(
+                    json!({"online":true,"ready":ready,"model":model,"version":version,"message":message}),
+                );
+            }
+            Ok(
+                json!({"online":false,"ready":false,"model":row.as_ref().and_then(|r|r.1.as_ref()),"version":row.map(|r|r.2),"message":"Mira is not connected. Messages remain queued until the executor is ready."}),
+            )
+        }
+        "mira_runtime_settings" => {
+            let q: Edit = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('mira:controls:' || $1,0))").bind(owner).execute(&mut *tx).await?;
+            let old=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND version=$3 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE")
+                .bind(owner).bind(q.id).bind(q.version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The conversation changed. Refresh before saving settings."))?;
+            let mut value = q.settings.value()?;
+            if ["model", "effort", "serviceTier"]
+                .iter()
+                .any(|k| old[k] != value[k])
+            {
+                value = validate(&mut tx, &q.settings, true).await?;
+            }
+            sqlx::query("UPDATE mira_conversations SET settings=$3,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
+                .bind(owner).bind(q.id).bind(value).execute(&mut *tx).await?;
+            crate::event(
+                &mut tx,
+                owner,
+                "conversation.settings_changed",
+                &q.id.to_string(),
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(Value::Null)
+        }
+        _ => Err(Error::missing("Unknown runtime operation.")),
+    }
+}

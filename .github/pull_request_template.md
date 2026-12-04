@@ -5,7 +5,7 @@ Describe the problem, resulting behavior and relevant tradeoffs.
 ## Validation
 
 - [ ] `bun run check`
-- [ ] `bun run db:check:auth` and `bun run db:check:dashboard`
+- [ ] Native baseline verification and `bun run db:check:dashboard`
 - [ ] `bun run build`
 
 Record relevant manual checks and any limitations. Do not include credentials or

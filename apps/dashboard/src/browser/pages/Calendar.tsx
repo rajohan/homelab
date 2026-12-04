@@ -69,7 +69,7 @@ export function Calendar() {
                 { signal }
             ),
         getNextPageParam: (page) => page.next ?? undefined,
-        refetchInterval: 15_000,
+        refetchInterval: 120_000,
     });
     const events = query.data?.pages.flatMap((page) => page.items) ?? [];
     const select = (date: Date) => {

@@ -1,0 +1,271 @@
+//! Outbound-only Windows transport. A dispatched operation can receive one reply on the same connection.
+use super::lost;
+use crate::{Error, companion::browser::Poll};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::{Notify, oneshot};
+use tokio::time::{Duration, Instant, timeout};
+use uuid::Uuid;
+
+struct Work {
+    id: Uuid,
+    body: Option<Value>,
+    reply: oneshot::Sender<Value>,
+}
+struct Session {
+    access: Uuid,
+    pending: Option<Work>,
+}
+struct State {
+    seen: Instant,
+    ready: bool,
+    polling: bool,
+    session: Option<Session>,
+}
+struct Device {
+    owner: String,
+    device: Uuid,
+    connection: Uuid,
+    state: Mutex<State>,
+    wake: Notify,
+}
+impl Device {
+    fn retire(&self) {
+        let mut state = self.state.lock().expect("device state");
+        state.ready = false;
+        state.session = None;
+        self.wake.notify_one();
+    }
+    fn exchange(&self, state: &mut State, poll: &mut Poll) -> Option<Value> {
+        let Some(session) = state.session.as_mut() else {
+            return (poll.session_id.is_some() || poll.reply.is_some())
+                .then(|| json!({"kind":"close"}));
+        };
+        if !poll.ready
+            || poll.protocol != 7
+            || poll.session_id.is_some_and(|s| s != session.access)
+        {
+            state.session = None;
+            state.ready = false;
+            return Some(json!({"kind":"close"}));
+        }
+        if let Some(reply) = poll.reply.take() {
+            if !session
+                .pending
+                .as_ref()
+                .is_some_and(|w| w.id == reply.id && w.body.is_none())
+                || poll.session_id != Some(session.access)
+            {
+                state.session = None;
+                state.ready = false;
+                return Some(json!({"kind":"close"}));
+            }
+            let work = session.pending.take().expect("matched outstanding command");
+            if !reply.ok
+                || work
+                    .reply
+                    .send(reply.result.unwrap_or(Value::Null))
+                    .is_err()
+            {
+                state.session = None;
+                state.ready = false;
+                return Some(json!({"kind":"close"}));
+            }
+            return None;
+        }
+        let work = session.pending.as_mut()?;
+        if let Some(body) = work.body.take()
+            && !work.reply.is_closed()
+            && (poll.session_id == Some(session.access) || body["method"] == "initialize")
+        {
+            return Some(
+                json!({"kind":"work","id":work.id,"sessionId":session.access,"body":body}),
+            );
+        }
+        // A second poll without the result cannot establish whether the command ran.
+        state.session = None;
+        state.ready = false;
+        Some(json!({"kind":"close"}))
+    }
+}
+
+#[derive(Default, Clone)]
+pub(super) struct Devices(Arc<Mutex<HashMap<Uuid, Arc<Device>>>>);
+struct Polling(Arc<Device>);
+impl Drop for Polling {
+    fn drop(&mut self) {
+        self.0.state.lock().expect("device state").polling = false;
+    }
+}
+impl Devices {
+    fn connection(
+        &self,
+        owner: &str,
+        device: Uuid,
+        connection: Uuid,
+    ) -> Result<Arc<Device>, Error> {
+        let mut entries = self.0.lock().expect("desktop connections");
+        if let Some(found) = entries.get(&connection) {
+            if found.owner != owner || found.device != device {
+                return Err(lost());
+            }
+            return Ok(found.clone());
+        }
+        entries.retain(|_, v| {
+            if v.device == device {
+                v.retire();
+                false
+            } else {
+                true
+            }
+        });
+        let d = Arc::new(Device {
+            owner: owner.into(),
+            device,
+            connection,
+            wake: Notify::new(),
+            state: Mutex::new(State {
+                seen: Instant::now(),
+                ready: false,
+                polling: false,
+                session: None,
+            }),
+        });
+        entries.insert(connection, d.clone());
+        Ok(d)
+    }
+    pub async fn poll(
+        &self,
+        owner: &str,
+        device: Uuid,
+        mut poll: Poll,
+    ) -> Result<Value, Error> {
+        if !poll.valid() {
+            return Err(lost());
+        }
+        let d = self.connection(owner, device, poll.connection_id)?;
+        {
+            let mut state = d.state.lock().expect("device state");
+            if state.polling {
+                return Err(lost());
+            }
+            state.seen = Instant::now();
+            state.ready = poll.protocol == 7
+                && poll.ready
+                && poll.session_id.is_none_or(|id| {
+                    state.session.as_ref().is_some_and(|s| s.access == id)
+                });
+            if let Some(dispatch) = d.exchange(&mut state, &mut poll) {
+                return Ok(dispatch);
+            }
+            state.polling = true;
+        }
+        let _waiting = Polling(d.clone());
+        let _ = timeout(Duration::from_secs(3), d.wake.notified()).await;
+        let mut state = d.state.lock().expect("device state");
+        Ok(d.exchange(&mut state, &mut poll)
+            .unwrap_or_else(|| json!({"kind":"idle"})))
+    }
+    pub fn reserve(&self, owner: &str, access: Uuid) -> Option<Link> {
+        let entries = self.0.lock().expect("desktop connections");
+        let mut ready = entries.values().filter(|d| {
+            let s = d.state.lock().expect("device state");
+            d.owner == owner
+                && s.ready
+                && s.session.is_none()
+                && s.seen.elapsed() < Duration::from_secs(6)
+        });
+        let device = ready.next()?.clone();
+        if ready.next().is_some() {
+            return None;
+        }
+        let mut s = device.state.lock().expect("device state");
+        if !s.ready || s.session.is_some() {
+            return None;
+        }
+        s.session = Some(Session {
+            access,
+            pending: None,
+        });
+        drop(s);
+        Some(Link { device, access })
+    }
+    pub fn expire(&self) {
+        self.0.lock().expect("desktop connections").retain(|_, d| {
+            let expired = d.state.lock().expect("device state").seen.elapsed()
+                >= Duration::from_secs(15);
+            if expired {
+                d.retire();
+            }
+            !expired
+        });
+    }
+}
+/// The session task owns this handle. Cancelling it fences pending work and tells the PC to close its window.
+pub(super) struct Link {
+    device: Arc<Device>,
+    access: Uuid,
+}
+impl Link {
+    pub fn device_id(&self) -> Uuid {
+        self.device.device
+    }
+    pub fn connection(&self) -> Uuid {
+        self.device.connection
+    }
+    pub fn alive(&self) -> bool {
+        self.device
+            .state
+            .lock()
+            .expect("device state")
+            .session
+            .as_ref()
+            .is_some_and(|s| s.access == self.access)
+    }
+    pub async fn send(
+        &mut self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> Result<Value, Error> {
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut state = self.device.state.lock().expect("device state");
+            let s = state
+                .session
+                .as_mut()
+                .filter(|s| s.access == self.access && s.pending.is_none())
+                .ok_or_else(lost)?;
+            s.pending = Some(Work {
+                id: Uuid::new_v4(),
+                body: Some(json!({"method":method,"params":params})),
+                reply: tx,
+            });
+        }
+        self.device.wake.notify_one();
+        match timeout(limit, rx).await {
+            Ok(Ok(result)) => Ok(result),
+            _ => {
+                self.device.retire();
+                Err(lost())
+            }
+        }
+    }
+}
+impl Drop for Link {
+    fn drop(&mut self) {
+        let mut state = self.device.state.lock().expect("device state");
+        if state
+            .session
+            .as_ref()
+            .is_some_and(|s| s.access == self.access)
+        {
+            state.session = None;
+            state.ready = false;
+            self.device.wake.notify_one();
+        }
+    }
+}

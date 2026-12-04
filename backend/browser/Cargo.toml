@@ -1,0 +1,8 @@
+[package]
+name = "homelab-browser"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+url.workspace = true

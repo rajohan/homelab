@@ -1,26 +1,23 @@
-import {
-    capabilities,
-    type Capability,
-    capabilityDetails,
-} from "@homelab/contracts/operations";
+import { type Capability, capabilityDetails } from "@homelab/contracts/operations";
 import { Button, Fieldset, Switch } from "@homelab/ui";
 import { ListChecks, ListX } from "lucide-react";
-
-const groups = [
-    ...new Set(capabilities.map((capability) => capabilityDetails[capability].group)),
-];
 
 /**
  * Select precise, server-enforced API permissions without implicitly granting dependencies.
  * @returns Grouped permission switches with descriptions and explicit bulk selection.
  */
 export function CapabilityPicker({
+    available,
     value,
     onChange,
 }: {
+    readonly available: readonly Capability[];
     readonly value: readonly Capability[];
     readonly onChange: (value: Capability[]) => void;
 }) {
+    const groups = [
+        ...new Set(available.map((capability) => capabilityDetails[capability].group)),
+    ];
     return (
         <Fieldset legend="Permissions">
             <div className="flex flex-wrap gap-2">
@@ -28,7 +25,7 @@ export function CapabilityPicker({
                     icon={ListChecks}
                     size="sm"
                     variant="secondary"
-                    onClick={() => onChange([...capabilities])}
+                    onClick={() => onChange([...available])}
                 >
                     Select all
                 </Button>
@@ -47,7 +44,7 @@ export function CapabilityPicker({
                     className="space-y-3 rounded-lg border border-primary-700 bg-surface-card p-3"
                 >
                     <h4 className="text-sm font-semibold">{group}</h4>
-                    {capabilities
+                    {available
                         .filter(
                             (capability) => capabilityDetails[capability].group === group
                         )

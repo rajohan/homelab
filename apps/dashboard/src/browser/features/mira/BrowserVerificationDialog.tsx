@@ -1,11 +1,10 @@
 import { Button, ErrorNotice, LoadingState, Modal } from "@homelab/ui";
 import { VerificationMethods } from "@homelab/ui/identity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
 import { MessageSquare, ShieldCheck } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { api } from "../../api/client";
+import { api, dashboardErrorStatus } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { closeVerificationWindow } from "./desktopClient";
 
@@ -35,17 +34,7 @@ function verificationHost() {
 }
 
 function signedOut(error: unknown) {
-    if (!(error instanceof TRPCClientError)) return false;
-    const data: unknown = error.data;
-    if (
-        data &&
-        typeof data === "object" &&
-        "code" in data &&
-        data.code === "UNAUTHORIZED"
-    )
-        return true;
-    const response: unknown = error.meta?.response;
-    return response instanceof Response && response.status === 401;
+    return dashboardErrorStatus(error) === 401;
 }
 
 /** Confirm the same pending browser action from either first-party surface.

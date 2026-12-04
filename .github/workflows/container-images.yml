@@ -22,7 +22,7 @@ jobs:
         needs: verify
         if: "!github.event.release.prerelease"
         runs-on: ubuntu-latest
-        timeout-minutes: 20
+        timeout-minutes: 60
         permissions:
             contents: write
             packages: write
@@ -42,8 +42,8 @@ jobs:
                   [[ "$RELEASE_TAG" == "v$version" ]]
                   git merge-base --is-ancestor HEAD origin/main
                   echo "version=$version" >> "$GITHUB_OUTPUT"
-                  echo "dashboard_schema=$(bun scripts/releaseSchema.ts)" >> "$GITHUB_OUTPUT"
-                  echo "auth_schema=$(bun scripts/releaseSchema.ts auth)" >> "$GITHUB_OUTPUT"
+                  echo "dashboard_schema=$(sha256sum backend/sql/baseline/dashboard.sql | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+                  echo "auth_schema=$(sha256sum backend/sql/baseline/identity.sql | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
                   # Refresh distribution packages at least weekly when a release is built.
                   echo "packages_week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
             - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -52,7 +52,8 @@ jobs:
               with:
                   context: .
                   file: deploy/Dockerfile
-                  build-args: APP=auth
+                  target: native-auth
+                  build-args: PACKAGES_WEEK=${{ steps.source.outputs.packages_week }}
                   platforms: linux/amd64
                   load: true
                   pull: true
@@ -65,14 +66,13 @@ jobs:
                       io.homelab.auth-schema=${{ steps.source.outputs.auth_schema }}
                   cache-from: type=gha,scope=auth
                   cache-to: type=gha,mode=max,scope=auth
-            - name: Build Main with shared browser and code tools
+            - name: Build dashboard, worker, Mira and browser host
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
                   context: .
                   file: deploy/Dockerfile
-                  build-args: |
-                      APP=homelab
-                      PACKAGES_WEEK=${{ steps.source.outputs.packages_week }}
+                  target: native-backend
+                  build-args: PACKAGES_WEEK=${{ steps.source.outputs.packages_week }}
                   platforms: linux/amd64
                   load: true
                   pull: true
@@ -85,6 +85,23 @@ jobs:
                       io.homelab.dashboard-schema=${{ steps.source.outputs.dashboard_schema }}
                   cache-from: type=gha,scope=homelab
                   cache-to: type=gha,mode=max,scope=homelab
+            - name: Build the code execution image
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              with:
+                  context: .
+                  file: deploy/Dockerfile
+                  target: native-code-check
+                  platforms: linux/amd64
+                  load: true
+                  pull: true
+                  tags: homelab-release/code-check:built
+                  provenance: false
+                  labels: |
+                      org.opencontainers.image.source=https://github.com/${{ github.repository }}
+                      org.opencontainers.image.revision=${{ github.sha }}
+                      org.opencontainers.image.version=${{ steps.source.outputs.version }}
+                  cache-from: type=gha,scope=code-check
+                  cache-to: type=gha,mode=max,scope=code-check
             - name: Build shared network proxy
               uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
@@ -102,6 +119,8 @@ jobs:
                       org.opencontainers.image.version=${{ steps.source.outputs.version }}
                   cache-from: type=gha,scope=mira-browser-proxy
                   cache-to: type=gha,mode=max,scope=mira-browser-proxy
+            - name: Build release publisher
+              run: cargo build --locked -p homelab-release
             - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: ghcr.io
@@ -113,7 +132,7 @@ jobs:
                   GH_REPO: ${{ github.repository }}
                   RELEASE_TAG: ${{ github.event.release.tag_name }}
                   SOURCE_SHA: ${{ github.sha }}
-              run: python3 -I scripts/publishImages.py
+              run: ./target/debug/homelab-release images
             - name: Retain container manifest evidence
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
@@ -164,12 +183,14 @@ jobs:
               run: ./scripts/setupInno.ps1 -Destination "${{ runner.temp }}/mira-inno"
             - name: Build Windows package and installer
               run: bun --no-env-file scripts/buildComputerRelease.ts "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
+            - name: Build release publisher
+              run: cargo build --locked -p homelab-release
             - name: Publish immutable Windows files
               env:
                   COMPUTER_RELEASE_DIRECTORY: ${{ runner.temp }}/computer-release/release
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   GH_REPO: ${{ github.repository }}
-              run: python -I scripts/publishComputerRelease.py
+              run: .\target\debug\homelab-release.exe computer
             - name: Prepare Windows manifest evidence
               run: Copy-Item "${{ runner.temp }}/computer-release/release/mira-computer-$($env:RELEASE_TAG.Substring(1))-windows-x64.json" "computer-manifest-$env:GITHUB_RUN_ATTEMPT.json"
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
