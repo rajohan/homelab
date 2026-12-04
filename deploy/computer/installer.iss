@@ -5,6 +5,7 @@
 AppId={{52017324-6EBD-4BE6-A1EC-833EBDB364F7}
 AppName=Homelab
 AppVersion={#Version}
+VersionInfoVersion={#Version}
 AppPublisher=Homelab
 AppPublisherURL=https://github.com/rajohan/homelab
 DefaultDirName={localappdata}\Programs\Homelab\MiraComputer

@@ -8,6 +8,7 @@ import * as fileScripts from "@homelab/contracts/miraBrowserFileScripts";
 
 import { config } from "../package.json";
 import { buildWindowsBrowserChrome } from "./buildWindowsBrowserChrome";
+import { compileWindowsAssembly } from "./compileWindowsAssembly";
 
 /** Compile the page-only browser worker and stage its pinned x64 WebView2 engine.
  * @param directory - Qualified Windows package output containing the verified WebView2 SDK.
@@ -41,7 +42,7 @@ export async function buildWindowsBrowser(directory: string) {
                 version +
                 '";}'
         );
-        execFileSync(
+        compileWindowsAssembly(
             path.join(system, "Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
             [
                 "/nologo",
@@ -57,7 +58,6 @@ export async function buildWindowsBrowser(directory: string) {
                         "/reference:" +
                         path.join(directory, "Microsoft.Web.WebView2." + name + ".dll")
                 ),
-                "/win32manifest:" + path.join(source, "app.manifest"),
                 "/win32icon:" + path.join(root, "packages/ui/src/assets/rajohan.ico"),
                 ...(await buildWindowsBrowserChrome(root, scratch)),
                 "/resource:" + path.join(source, "browser-network.pac") + ",network.pac",

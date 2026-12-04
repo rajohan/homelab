@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { version } from "../package.json";
 import { buildWindowsCapture } from "./buildWindowsCapture";
 import { buildWindowsWorkerHost } from "./buildWindowsWorkerHost";
 import { copyDriverRuntime } from "./copyDriverRuntime";
@@ -44,6 +45,7 @@ export async function buildWindowsWorker(outputRoot: string) {
             "--compile",
             `--compile-executable-path=${process.execPath}`,
             "--target=bun-windows-x64",
+            `--windows-version=${version}`,
             "--windows-icon=" + path.join(root, "packages/ui/src/assets/rajohan.ico"),
             "--no-compile-autoload-dotenv",
             "--no-compile-autoload-bunfig",

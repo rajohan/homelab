@@ -2,6 +2,7 @@ import { copyFile, mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { version } from "../package.json";
 import { verifyBun } from "./verifyBun";
 
 /**
@@ -69,6 +70,7 @@ export async function buildComputer(
             "--compile",
             `--target=bun-${platform}`,
             `--compile-executable-path=${process.execPath}`,
+            `--windows-version=${version}`,
             "--windows-icon=" + path.join(root, "packages/ui/src/assets/rajohan.ico"),
             "--no-compile-autoload-dotenv",
             "--no-compile-autoload-bunfig",
