@@ -24,7 +24,7 @@ The publisher uses its Rust YAML parser to locate the image scalar
 at `services.<service>.image` regardless of indentation. Each public service
 file must contain one service with a literal image pin.
 
-Build the executable for the destination host, then install the exported file on Main as root.
+Install the matching Linux executable from the [release archive](rust-backend.md#qualification-before-cutover) on Main. To build it from the checked-out release instead, use the source build below. Install the service and timer as root.
 
 ```sh
 docker buildx build --platform linux/amd64 -f deploy/Dockerfile --target native-host --output type=local,dest=dist/host .

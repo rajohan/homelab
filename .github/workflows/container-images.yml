@@ -155,6 +155,47 @@ jobs:
                   retention-days: 90
                   if-no-files-found: error
 
+    linux-host:
+        needs: verify
+        if: "!github.event.release.prerelease"
+        strategy:
+            matrix:
+                include:
+                    - arch: amd64
+                      runner: ubuntu-24.04
+                    - arch: arm64
+                      runner: ubuntu-24.04-arm
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        permissions:
+            contents: write
+        env:
+            RELEASE_TAG: ${{ github.event.release.tag_name }}
+            SOURCE_SHA: ${{ github.sha }}
+            TARGET_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - name: Build and verify Linux host programs
+              run: |
+                  set -euo pipefail
+                  git merge-base --is-ancestor HEAD origin/main
+                  docker buildx build -f deploy/Dockerfile --target native-host --platform "linux/$TARGET_ARCH" --output "type=local,dest=$RUNNER_TEMP/host" .
+                  cd "$RUNNER_TEMP/host/usr/local/libexec"
+                  version="$(./homelab-host --version)"
+                  [[ "$RELEASE_TAG" == "v$version" ]]
+                  if ./homelab-core-restart 2>"$RUNNER_TEMP/observer-usage"; then exit 1; fi
+                  grep -Fx 'Use required or clear.' "$RUNNER_TEMP/observer-usage"
+                  sha256sum homelab-host homelab-core-restart > "$RUNNER_TEMP/SHA256SUMS"
+                  tar --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$RUNNER_TEMP/homelab-host-$version-linux-$TARGET_ARCH.tar.gz" homelab-core-restart homelab-host -C "$RUNNER_TEMP" SHA256SUMS
+            - name: Publish immutable Linux host archive
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
+              run: cargo run --locked --package homelab-release -- linux-host "$TARGET_ARCH" "$RUNNER_TEMP"
+
     computer:
         needs: verify
         if: "!github.event.release.prerelease"

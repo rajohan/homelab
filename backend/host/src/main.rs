@@ -34,6 +34,10 @@ async fn main() -> std::process::ExitCode {
 
 async fn run() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.as_slice() == ["--version"] {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if let [verb, database] = args.as_slice()
         && verb == "release-backup"
     {

@@ -4,12 +4,13 @@ mod images;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashSet,
     env,
     error::Error,
     ffi::OsStr,
     fs,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
@@ -70,7 +71,7 @@ fn sum(reader: impl Read) -> io::Result<String> {
     }
     Ok(hex::encode(h.finalize()))
 }
-fn file_digest(p: &Path) -> Result<(u64, String)> {
+fn file_size(p: &Path) -> Result<u64> {
     let max = if p.extension() == Some(OsStr::new("zip")) {
         1024
     } else {
@@ -79,9 +80,12 @@ fn file_digest(p: &Path) -> Result<(u64, String)> {
         * 1024;
     let meta = fs::symlink_metadata(p)?;
     if !meta.is_file() || !(1..=max).contains(&meta.len()) {
-        return Err("Invalid computer release asset.".into());
+        return Err("Invalid release asset.".into());
     }
-    Ok((meta.len(), sum(fs::File::open(p)?)?))
+    Ok(meta.len())
+}
+fn file_digest(p: &Path) -> Result<(u64, String)> {
+    Ok((file_size(p)?, sum(fs::File::open(p)?)?))
 }
 async fn output(program: &str, args: &[&str]) -> Result<std::process::Output> {
     let child = Command::new(program)
@@ -110,6 +114,67 @@ async fn run(program: &str, args: &[&str]) -> Result<()> {
     }
     Ok(())
 }
+async fn publish_assets(r: &Release, assets: &[PathBuf]) -> Result<()> {
+    let record = read_json(
+        "gh",
+        &[
+            "release",
+            "view",
+            &r.tag,
+            "--json",
+            "tagName,isDraft,isPrerelease,assets",
+        ],
+    )
+    .await?;
+    if record["tagName"] != r.tag
+        || record["isDraft"] != false
+        || record["isPrerelease"] != false
+    {
+        return Err("Artifacts require a published stable release.".into());
+    }
+    let existing = record["assets"]
+        .as_array()
+        .ok_or("Invalid release assets.")?
+        .iter()
+        .map(|x| x["name"].as_str().ok_or("Missing release asset name."))
+        .collect::<std::result::Result<HashSet<_>, _>>()?;
+    let tmp = tempfile::tempdir()?;
+    let mut missing = Vec::new();
+    for path in assets {
+        let name = path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or("Invalid asset name.")?;
+        if existing.contains(name) {
+            run(
+                "gh",
+                &[
+                    "release",
+                    "download",
+                    &r.tag,
+                    "--pattern",
+                    name,
+                    "--dir",
+                    arg(tmp.path())?,
+                ],
+            )
+            .await?;
+            if file_digest(&tmp.path().join(name))? != file_digest(path)? {
+                return Err("Existing release asset differs.".into());
+            }
+        } else {
+            file_size(path)?;
+            missing.push(arg(path)?)
+        }
+    }
+    if !missing.is_empty() {
+        let mut args = vec!["release", "upload", &r.tag];
+        args.extend(missing);
+        run("gh", &args).await?;
+    }
+    Ok(())
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
     let result = async {
@@ -126,7 +191,14 @@ async fn main() -> std::process::ExitCode {
                 )
                 .await
             }
-            _ => Err("Choose images or computer.".into()),
+            [op, arch, dir]
+                if op == "linux-host" && matches!(arch.as_str(), "amd64" | "arm64") =>
+            {
+                let asset = Path::new(dir)
+                    .join(format!("homelab-host-{}-linux-{arch}.tar.gz", r.version));
+                publish_assets(&r, &[asset]).await
+            }
+            _ => Err("Choose images, computer or linux-host ARCH DIRECTORY.".into()),
         }
     }
     .await;

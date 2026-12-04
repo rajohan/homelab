@@ -25,9 +25,9 @@ FROM rust-build AS host-build
 # Archives can normalize mtimes. Rebuild workspace packages on a changed layer while keeping third-party crates cached.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
-    cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-host -p homelab-workspace && \
-    cargo build --locked --release --package homelab-host --package homelab-workspace && \
-    install -Dt /output target/release/homelab-host target/release/homelab-workspace target/release/mira-browser target/release/homelab-check
+    cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-workspace && \
+    cargo build --locked --release --package homelab-workspace && \
+    install -Dt /output target/release/homelab-workspace target/release/mira-browser target/release/homelab-check
 
 # Core runs in its own Linux distribution. The observer needs only the kernel and /run.
 FROM rust-build AS ha-observer-build
@@ -54,8 +54,16 @@ USER 65534:65534
 ENTRYPOINT ["/opt/homelab/check"]
 CMD ["--stdio"]
 
+FROM rust-build AS maintenance-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/source/target,sharing=locked \
+    cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-host && \
+    cargo build --release --locked --package homelab-host --bin homelab-host && \
+    install -D target/release/homelab-host /output/homelab-host
+
 FROM scratch AS native-host
-COPY --from=host-build /output/homelab-host /usr/local/libexec/homelab-host
+COPY --from=maintenance-build /output/homelab-host /usr/local/libexec/homelab-host
+COPY --from=ha-observer-build /homelab-core-restart /usr/local/libexec/homelab-core-restart
 
 FROM rust-build AS identity-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
