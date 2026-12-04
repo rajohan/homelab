@@ -20,10 +20,10 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-aes-gcm = "0.10"
-argon2 = "0.5"
+aes-gcm = "0.11"
+argon2 = "0.6"
 axum = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", default-features = false }
 chrono-tz = "0.10"
 croner = "5"
@@ -61,7 +61,7 @@ reqwest-mcp = { package = "reqwest", version = "0.13", default-features = false,
 rmcp = { version = "3.12", default-features = false }
 roxmltree = "0.21"
 rpassword = "7.5"
-rsa = "0.9"
+rsa = "0.10"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 schemars = { version = "1", features = ["chrono04", "uuid1"] }
 secret-service = { version = "6", default-features = false, features = [
@@ -87,7 +87,7 @@ subtle = "2"
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3"
 tokio = { version = "1", features = ["macros"] }
-totp-rs = { version = "5", features = ["otpauth"] }
+totp-rs = { version = "6", features = ["otpauth"] }
 tower-http = { version = "0.6", features = ["fs"] }
 url = "2"
 uuid = { version = "1", features = ["serde"] }

@@ -1,46 +1,37 @@
 # Releases
 
-The root `package.json` owns one product version. Release Please maintains the
-changelog, release PR, tag and GitHub release using the existing repository-scoped
-GitHub App. Review and required branch protection still apply.
+Release Please updates the product version in the root `package.json`, Cargo workspace
+and lockfile. The repository's GitHub App creates the release PR, changelog, tag and
+GitHub release.
 
 ## Delivery flow
 
-1. A PR runs `CI / verify`: formatting, lint, TypeScript, migration metadata and builds.
+1. CI checks the frontend and builds the Rust workspace. It also initializes and
+   inspects fresh identity and dashboard databases in PostgreSQL.
 2. After review, squash merge with a Conventional Commit title.
 3. Release Please proposes the next version. Merge its reviewed release PR when ready.
-4. **Container images** runs the shared formatting, lint, type and migration checks
-   on the exact release commit before publishing. It then builds the release
-   artifacts directly, without test suites or a duplicate application-build job.
-5. Deploy through the existing backup, migration and health verification process.
+4. **Container images** runs CI on the release commit and publishes the images,
+   Windows package and Linux host archives.
+5. For the first production switch to 1.0, follow the operator-approved write pause,
+   database adoption and recovery procedure. [First production switch](rust-backend.md#first-production-switch)
 
 `fix` proposes a patch release and `feat` a minor release. `chore(deps)` publishes
 application dependency changes. Ordinary chores and GitHub Actions-only changes do
 not independently trigger a release. Never move or reuse a published version tag.
 
-## Three image builds
+## Release images
 
-| Build | Contents                                                  | Registry roles       |
-| ----- | --------------------------------------------------------- | -------------------- |
-| Auth  | Auth runtime, CLI and migrations                          | `auth`               |
-| Main  | Dashboard, worker, Mira, browser SDK/Chromium, code tools | `dashboard`          |
-| Proxy | Existing shared network proxy                             | `mira-browser-proxy` |
+| Registry package     | Manifest roles                      | Contents                                                              |
+| -------------------- | ----------------------------------- | --------------------------------------------------------------------- |
+| `auth`               | `auth`                              | Identity UI, Rust Auth service and database CLI                       |
+| `dashboard`          | `dashboard`, `mira`, `mira-browser` | Dashboard, worker, Mira, Chromium and the browser and workspace hosts |
+| `code-check`         | `daytona-check`                     | Isolated code execution, Rust toolchain, Bun and the Codex runtime    |
+| `mira-browser-proxy` | `mira-browser-proxy`                | Shared outbound network proxy                                         |
 
-Main is published once as `dashboard`. The release manifests retain logical roles
-for Mira, browser and code jobs, all pointing to that same immutable dashboard
-reference. The updater accepts only the package assigned to each logical role; it
-does not retain the retired registry aliases. Service processes still run in their
-existing containers with their own permissions and scoped environment.
-
-The first upgrade from a version that requires one registry package per role needs
-a manual coordinated installation of the verified release. Update the installed
-image references and Mira runtime command to `/app/mira/runtime/codex`, and keep
-backup, queue drain, migration and health checks. After that upgrade,
-ordinary dashboard deployments consume the three published packages directly.
-
-The Main entry point recognizes the existing Mira `HOMELAB_MIRA_CONFIG` and browser
-host command; Dashboard, worker, migration and Auth commands keep their current
-working directories. Browser/code containers select their existing fixed entry points.
+The dashboard image starts `homelab-backend`. Its Compose services select `web`,
+`worker`, `mira` or `browser-host` and keep their own permissions and mounts.
+The Auth image starts `homelab-auth serve`. Both images include `homelab-db` for
+their respective databases. The release also provides the host tools for AMD64 and ARM64.
 
 Images use BuildKit caches, a frozen root dependency install and the pinned Bun
 runtime. Distribution packages refresh at least weekly when building a release.
@@ -53,7 +44,8 @@ application source and managed native SDK.
 existing role format and immutable digest references. The workflow attaches their
 exact evidence files and the Windows manifest to its successful attempt. The updater
 still requires a complete successful release and matching source/version evidence.
-No floating `latest` tags are used, and no service is automatically deployed.
+Services use immutable digests. After the first manual switch, an enabled deployment
+policy can admit eligible patch or minor releases during its maintenance window.
 
 The publisher reuses an existing version tag only when its image config is identical.
 If a rebuild differs, publish a new patch release. Do not replace an immutable tag.

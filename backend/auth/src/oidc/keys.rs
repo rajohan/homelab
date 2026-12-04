@@ -11,7 +11,7 @@ use openidconnect::{
     },
 };
 use rsa::{
-    BigUint, RsaPrivateKey,
+    BoxedUint, PrivateKey,
     pkcs1::{EncodeRsaPrivateKey, LineEnding},
     traits::PublicKeyParts,
 };
@@ -38,14 +38,15 @@ struct PrivateJwk {
     p: String,
     q: String,
 }
-fn number(encoded: &str) -> Result<BigUint, Failure> {
+fn number(encoded: &str) -> Result<BoxedUint, Failure> {
     let bytes = URL_SAFE_NO_PAD
         .decode(encoded)
         .map_err(|_| Failure::unavailable())?;
     if bytes.is_empty() || bytes.len() > 1024 || bytes[0] == 0 {
         return Err(Failure::unavailable());
     }
-    Ok(BigUint::from_bytes_be(&bytes))
+    BoxedUint::from_be_slice(&bytes, (bytes.len() * 8) as u32)
+        .map_err(|_| Failure::unavailable())
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -75,15 +76,14 @@ impl SigningKeys {
             {
                 return Err(Failure::unavailable());
             }
-            let private = RsaPrivateKey::from_components(
+            let private = PrivateKey::from_components(
                 number(&key.n)?,
                 number(&key.e)?,
                 number(&key.d)?,
                 vec![number(&key.p)?, number(&key.q)?],
             )
             .map_err(|_| Failure::unavailable())?;
-            private.validate().map_err(|_| Failure::unavailable())?;
-            if private.n().bits() < 2048 {
+            if private.n().bit_width() < 2048 {
                 return Err(Failure::unavailable());
             }
             let pem = private

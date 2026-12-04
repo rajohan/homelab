@@ -16,4 +16,6 @@ The `native-auth` image contains both commands. Its default entry point starts A
 
 `create-user`, `recover-user [--reset-mfa]` and `rotate-data-key --check|--service-stopped` accept private JSON on standard input. Stop every identity writer before applying a key rotation, retain the new key privately and configure it before starting Auth again. `generate-keys` writes private key material to standard output.
 
-Physical YubiKeys, actual reverse-proxy routes and external mail delivery still need deployment qualification. The Rust WebAuthn library supports the tested ES256 keys. An enrolled ML-DSA key may require registering a supported credential while another sign-in method remains available.
+USB YubiKey sign-in passed in the Windows 11 companion. Physical iPhone NFC, production reverse-proxy routes and external mail delivery still need deployment qualification. The Rust WebAuthn library supports the tested ES256 keys. An enrolled ML-DSA key may require registering a supported credential while another sign-in method remains available.
+
+Nextcloud 35.0.3 with `user_oidc` 8.13.0 completed its native-client Login Flow v2 against the isolated Rust issuer. The client used PKCE, MFA and consent, then exchanged the single-use poll token for an app password and read its account through the Nextcloud API.
