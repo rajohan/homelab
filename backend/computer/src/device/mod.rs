@@ -84,6 +84,8 @@ impl Device {
             "PATH",
             "HOME",
             "USERPROFILE",
+            "ProgramData",
+            "SystemDrive",
             "SystemRoot",
             "WINDIR",
             "TEMP",

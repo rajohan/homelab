@@ -130,6 +130,8 @@ fn environment() -> Vec<u16> {
     for name in [
         "HOME",
         "PATH",
+        "ProgramData",
+        "SystemDrive",
         "SystemRoot",
         "TEMP",
         "TMP",

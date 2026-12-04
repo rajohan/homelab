@@ -122,6 +122,8 @@ impl DeviceWork {
                     "HOME",
                     "LOCALAPPDATA",
                     "APPDATA",
+                    "ProgramData",
+                    "SystemDrive",
                     "SystemRoot",
                     "WINDIR",
                     "TEMP",

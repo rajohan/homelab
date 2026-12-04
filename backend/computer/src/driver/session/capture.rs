@@ -20,6 +20,8 @@ pub(super) fn read(
     let mut cmd = Command::new(&path);
     cmd.current_dir(path.parent().ok_or(invalid)?).env_clear();
     for key in [
+        "ProgramData",
+        "SystemDrive",
         "SYSTEMROOT",
         "WINDIR",
         "TEMP",

@@ -123,8 +123,27 @@ begin
   if Maintenance <> 0 then begin NativeCloseHandle(Maintenance); Maintenance := 0; end;
 end;
 
+function IsPackageFile(Name: String; var InventoryIndex: Integer): Boolean;
+var Index: Integer; Cache: String;
+begin
+  Result := True;
+  for Index := 0 to GetArrayLength(ExpectedPaths) - 1 do
+    if CompareText(Name, ExpectedPaths[Index]) = 0 then begin
+      InventoryIndex := Index;
+      Exit;
+    end;
+  InventoryIndex := -1;
+  { Windows wrote these caches under the working directory of older helpers. }
+  Result := False;
+  if CompareText(ExtractFileDir(Name), '%SystemDrive%\ProgramData\Microsoft\Windows\Caches') <> 0 then Exit;
+  Cache := ExtractFileName(Name);
+  Result := (CompareText(Cache, 'cversions.2.db') = 0)
+    or (CompareText(Cache, '{6AF0698E-D558-4F6E-9B3C-3716689AF493}.2.ver0x0000000000000001.db') = 0)
+    or (CompareText(Cache, '{DDF571F2-BE98-426D-8288-1A9A39C3FDA2}.2.ver0x0000000000000001.db') = 0);
+end;
+
 procedure CheckTree(Directory: String; Relative: String; KnownOnly: Boolean);
-var Item: TFindRec; Name: String; Index: Integer; Found: Boolean;
+var Item: TFindRec; Name: String; Index: Integer;
 begin
   CheckLocalPath(Directory);
   if not DirExists(Directory) then Exit;
@@ -138,15 +157,11 @@ begin
           if (Item.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
             CheckTree(Directory + '\' + Item.Name, Name + '\', KnownOnly)
           else if KnownOnly then begin
-            Found := False;
-            for Index := 0 to GetArrayLength(ExpectedPaths) - 1 do
-              if CompareText(Name, ExpectedPaths[Index]) = 0 then begin
-                Found := True;
-                if CompareText(GetSHA256OfFile(Directory + '\' + Item.Name), ExpectedHashes[Index]) <> 0 then
-                  RaiseException('This version has modified files. Uninstall it before reinstalling.');
-                Break;
-              end;
-            if not Found then RaiseException('This version contains unexpected files. Uninstall it before reinstalling.');
+            if not IsPackageFile(Name, Index) then
+              RaiseException('This version contains unexpected files. Uninstall it before reinstalling.');
+            if Index >= 0 then
+              if CompareText(GetSHA256OfFile(Directory + '\' + Item.Name), ExpectedHashes[Index]) <> 0 then
+                RaiseException('This version has modified files. Uninstall it before reinstalling.');
           end;
         end;
       until not FindNext(Item);
@@ -186,18 +201,8 @@ begin
   SetPreviousData(PreviousDataKey, 'RollbackVersion', RollbackVersion);
 end;
 
-function IsPackageFile(Name: String): Boolean;
-var Index: Integer;
-begin
-  Result := True;
-  for Index := 0 to GetArrayLength(ExpectedPaths) - 1 do
-    if CompareText(Name, ExpectedPaths[Index]) = 0 then Exit;
-  Result := (CompareText(ExtractFileDir(Name), '%SystemDrive%\ProgramData\Microsoft\Windows\Caches') = 0)
-    and (CompareText(ExtractFileExt(Name), '.db') = 0);
-end;
-
 procedure PrunePackage(Directory, Relative: String);
-var Item: TFindRec; Child: String;
+var Item: TFindRec; Child: String; Index: Integer;
 begin
   CheckLocalPath(Directory);
   if FindFirst(Directory + '\*', Item) then begin
@@ -208,7 +213,7 @@ begin
           Child := Directory + '\' + Item.Name;
           if (Item.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
             PrunePackage(Child, Relative + Item.Name + '\')
-          else if IsPackageFile(Relative + Item.Name) then begin
+          else if IsPackageFile(Relative + Item.Name, Index) then begin
             CheckLocalPath(Child);
             if not DeleteFile(Child) then Log('A file in an obsolete Homelab release is still in use.');
           end;
