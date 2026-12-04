@@ -170,7 +170,7 @@ export function ReleasesPanel() {
                     )}
                 </>
             )}
-            {data && <DeploymentPanel />}
+            {data && <DeploymentPanel dashboardVersion={data.dashboard} />}
             {data?.computersAvailable && !query.isError && (
                 <WindowsRelease
                     data={data}

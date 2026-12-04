@@ -1,6 +1,8 @@
 import { sourceDependencyConfigSchema } from "@homelab/contracts/sourceDependencies";
 import * as v from "valibot";
 
+import releases from "../.release-please-manifest.json";
+import cargo from "../Cargo.toml";
 import information from "../package.json";
 import { verifyBun } from "./verifyBun";
 import { verifySkills } from "./verifySkills";
@@ -11,6 +13,18 @@ import { verifySkills } from "./verifySkills";
  */
 export async function main(): Promise<void> {
     await verifyBun();
+    const { workspace } = v.parse(
+        v.object({ workspace: v.object({ package: v.object({ version: v.string() }) }) }),
+        cargo
+    );
+    if (
+        workspace.package.version !== information.version ||
+        releases["."] !== information.version
+    ) {
+        throw new Error(
+            "package.json, Cargo.toml and the Release Please manifest must agree on the Homelab version."
+        );
+    }
     v.parse(sourceDependencyConfigSchema, information.config);
     await verifySkills();
     for (const command of ["format:check", "lint", "typecheck"]) {

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { dependencies } from "../package.json";
+import { dependencies, version as releaseVersion } from "../package.json";
 
 /** Extract system-skill fingerprints from the same native binary shipped by the build.
  * @param command - Absolute packaged Codex executable from the frozen install.
@@ -60,7 +60,7 @@ export async function buildSystemSkills(command: string): Promise<void> {
                 id: 1,
                 method: "initialize",
                 params: {
-                    clientInfo: { name: "homelab_build", version: "1.0.0" },
+                    clientInfo: { name: "homelab_build", version: releaseVersion },
                     capabilities: { experimentalApi: true },
                 },
             }) + "\n"

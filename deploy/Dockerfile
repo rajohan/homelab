@@ -104,6 +104,7 @@ COPY deploy/browser/proxy-policy.json /opt/mira-browser/
 COPY --from=host-build /output/homelab-check /opt/homelab/check
 COPY --from=host-build /output/homelab-workspace /opt/homelab/workspace
 COPY --from=dashboard-ui /source/apps/dashboard/dist/web/ /app/web/
+COPY apps/dashboard/config/update-targets.json /app/config/update-targets.json
 COPY --from=codex-runtime /output/ /app/mira/runtime/
 RUN groupadd --gid 1000 homelab && useradd --uid 1000 --gid homelab --home-dir /var/lib/mira --no-create-home --shell /usr/sbin/nologin homelab && \
     install -d -o homelab -g homelab -m 0700 /var/lib/mira/codex /var/lib/mira/files /var/lib/mira/workspaces /var/lib/mira-browser-profile /run/mira-workspace /var/empty/mira /tmp/homelab-mira

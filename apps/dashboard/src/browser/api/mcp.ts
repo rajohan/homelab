@@ -1,12 +1,17 @@
 import type { Client } from "@modelcontextprotocol/client";
 
+import { version } from "../../../../../package.json";
+
 const connections = new Map<boolean, Promise<Client>>();
 function connect(passive: boolean) {
     const existing = connections.get(passive);
     if (existing) return existing;
     const connection = import("@modelcontextprotocol/client")
         .then(async ({ Client, StreamableHTTPClientTransport }) => {
-            const client = new Client({ name: "homelab-dashboard", version: "1.0.0" });
+            const client = new Client(
+                { name: "homelab-dashboard", version },
+                { versionNegotiation: { mode: "auto" } }
+            );
             const transport = new StreamableHTTPClientTransport(
                 new URL("/api/mcp", location.origin),
                 {

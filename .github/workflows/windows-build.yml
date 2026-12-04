@@ -24,3 +24,17 @@ jobs:
             - run: ./scripts/setupInno.ps1 -Destination "${{ runner.temp }}/mira-inno"
             - name: Compile the Windows package without launching or installing it
               run: bun --no-env-file scripts/buildComputerRelease.ts "${{ runner.temp }}/computer-release" "${{ runner.temp }}/mira-inno/portable/ISCC.exe"
+            - name: Check versions on packaged Homelab executables
+              run: |
+                  $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+                  $root = "$env:RUNNER_TEMP/computer-release"
+                  $files = @(Get-ChildItem -LiteralPath "$root/build/payload/windows-x64" -File -Filter 'mira-*.exe')
+                  $files += Get-Item -LiteralPath "$root/release/mira-computer-$version-windows-x64-setup.exe"
+                  foreach ($file in $files) {
+                      $info = $file.VersionInfo
+                      $fileVersion = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart) -join '.'
+                      $productVersion = @($info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart) -join '.'
+                      if ($fileVersion -ne "$version.0" -or $productVersion -ne "$version.0") {
+                          throw "$($file.Name) reports file $fileVersion and product $productVersion for release $version."
+                      }
+                  }

@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import tailwind from "bun-plugin-tailwind";
 
+import { compileWindowsAssembly } from "./compileWindowsAssembly";
+
 export const windowsDialogExecutables = {
     consent: "mira-computer-consent.exe",
     desktop: "mira-computer-desktop.exe",
@@ -103,7 +105,6 @@ export async function buildWindowsDialogHosts(
         "/platform:x64",
         "/warnaserror+",
         "/optimize+",
-        `/win32manifest:${path.join(source, "app.manifest")}`,
         `/win32icon:${path.join(root, "packages/ui/src/assets/rajohan.ico")}`,
         "/reference:System.Windows.Forms.dll",
         "/reference:System.Drawing.dll",
@@ -126,7 +127,7 @@ export async function buildWindowsDialogHosts(
         if (!bundle.success)
             throw new AggregateError(bundle.logs, "Desktop dialog build failed.");
         for (const target of targets) {
-            execFileSync(
+            compileWindowsAssembly(
                 compiler,
                 [
                     ...common,

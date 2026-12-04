@@ -2,7 +2,7 @@
 use reqwest_mcp::{Client, Url, redirect::Policy};
 use rmcp::{
     RoleClient, ServiceExt,
-    model::CallToolRequestParams,
+    model::{CallToolRequestParams, ClientConfig, Implementation},
     service::RunningService,
     transport::{
         StreamableHttpClientTransport,
@@ -42,7 +42,7 @@ impl fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 
-type Session = RunningService<RoleClient, ()>;
+type Session = RunningService<RoleClient, ClientConfig>;
 struct Binding {
     uri: Url,
     credential: String,
@@ -89,9 +89,17 @@ impl Dashboard {
                         .max_sse_event_size(8 * 1024 * 1024)
                         .max_error_response_size(1024)
                         .auth_header(self.0.credential.clone());
+                let client = ClientConfig::new(
+                    Default::default(),
+                    Implementation::new(
+                        env!("CARGO_PKG_NAME"),
+                        env!("CARGO_PKG_VERSION"),
+                    ),
+                );
                 tokio::time::timeout(
                     Duration::from_secs(25),
-                    ().serve(StreamableHttpClientTransport::with_client(http, config)),
+                    client
+                        .serve(StreamableHttpClientTransport::with_client(http, config)),
                 )
                 .await
                 .map_err(|_| Failure::Connection)?

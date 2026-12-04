@@ -135,7 +135,7 @@ fn build_pins() -> Result<Pins, Error> {
         let name = match id {
             "inno" => "Inno Setup",
             "webview2" => "WebView2 SDK",
-            "browserRuntime" => "Mira browser runtime",
+            "browserRuntime" => "WebView2 Runtime",
             "impeccable" => "Impeccable",
             "intent" => "Intent",
             "bun" => "Bun",

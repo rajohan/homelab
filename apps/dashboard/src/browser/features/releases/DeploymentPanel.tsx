@@ -32,9 +32,10 @@ const tones: Record<string, "positive" | "warning"> = {
 
 /**
  * Show confirmed release deployment and its durable result across dashboard restarts.
+ * @param props - Version reported by the running dashboard.
  * @returns Shared release controls with full-width actions on narrow cards.
  */
-export function DeploymentPanel() {
+export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string }) {
     const query = useQuery({
         queryKey: ["operations", "deployment"],
         queryFn: ({ signal }) =>
@@ -51,6 +52,8 @@ export function DeploymentPanel() {
     }>();
     const active = query.data?.history.find((entry) => entry.active);
     const run = active ?? query.data?.history[0];
+    const previousDeployment =
+        run?.state === "succeeded" && !run.active && run.version !== dashboardVersion;
     if (query.data?.targets.length === 0 && query.data.history.length === 0) return null;
     return (
         <div className="space-y-3">
@@ -87,7 +90,11 @@ export function DeploymentPanel() {
                 <output className="block space-y-3 rounded-lg border border-primary-700 bg-surface-card p-4 text-sm">
                     <SectionHeader
                         icon={Rocket}
-                        title={`Release ${run.version}`}
+                        title={
+                            previousDeployment
+                                ? `Previous dashboard deployment · ${run.version}`
+                                : `Release ${run.version}`
+                        }
                         badge={
                             <Badge tone={tones[run.state] ?? "neutral"}>
                                 {labels[run.state] ?? "Checking deployment"}

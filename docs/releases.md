@@ -1,8 +1,9 @@
 # Releases
 
-Release Please updates the product version in the root `package.json`, Cargo workspace
-and lockfile. The repository's GitHub App creates the release PR, changelog, tag and
-GitHub release.
+Release Please updates the product version in the root `package.json`, Cargo workspace,
+lockfile and release manifest. CI checks that the release versions agree. The Windows
+shells and installer use that version in their executable metadata. The repository's
+GitHub App creates the release PR, changelog, tag and GitHub release.
 
 ## Delivery flow
 

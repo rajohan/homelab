@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { mkdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { compileWindowsAssembly } from "./compileWindowsAssembly";
 
 /**
  * Compile the Windows worker supervisor.
@@ -31,10 +32,9 @@ export async function buildWindowsWorkerHost(outputRoot?: string) {
         "/reference:System.Drawing.dll",
         "/reference:System.Windows.Forms.dll",
         "/reference:System.Web.Extensions.dll",
-        `/win32manifest:${path.join(source, "app.manifest")}`,
     ];
     const compile = (outfile: string, files: string[]) =>
-        execFileSync(
+        compileWindowsAssembly(
             compiler,
             [
                 ...common,
