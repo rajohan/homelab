@@ -6,7 +6,10 @@ function connect(passive: boolean) {
     if (existing) return existing;
     const connection = import("@modelcontextprotocol/client")
         .then(async ({ Client, StreamableHTTPClientTransport }) => {
-            const client = new Client({ name: "homelab-dashboard", version: "1.0.0" });
+            const client = new Client(
+                { name: "homelab-dashboard", version: "1.0.0" },
+                { versionNegotiation: { mode: "auto" } }
+            );
             const transport = new StreamableHTTPClientTransport(
                 new URL("/api/mcp", location.origin),
                 {
