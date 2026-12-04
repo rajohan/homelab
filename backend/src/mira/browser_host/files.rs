@@ -35,6 +35,47 @@ pub(super) struct Transfers {
     bytes: usize,
 }
 impl Transfers {
+    pub fn pending_gesture(&self) -> bool {
+        self.observation
+            .as_ref()
+            .is_some_and(|o| o.frame.get("fileRequest").is_some())
+    }
+    pub fn preview(
+        &mut self,
+        epoch: Uuid,
+        human: bool,
+        frame: Value,
+        notice: Option<Uuid>,
+        start: Instant,
+    ) -> Result<Value, Error> {
+        if let Some(o) = &self.observation
+            && o.frame.get("fileRequest").is_some()
+            && o.frame["observationId"] == frame["observationId"]
+        {
+            let request = &o.frame["fileRequest"];
+            if !human
+                || o.epoch != epoch
+                || Instant::now() >= o.expires
+                || notice.is_none()
+                || request["id"] != json!(notice)
+                || request["expiresAt"]
+                    .as_str()
+                    .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok())
+                    .is_none_or(|t| t <= chrono::Utc::now())
+                || o.frame["url"] != frame["url"]
+                || o.frame["refs"] != frame["refs"]
+            {
+                return Err(lost());
+            }
+            // Keep the server-bound recipient and both original expiration times.
+            return Ok(o.frame.clone());
+        }
+        if notice.is_some() {
+            return Err(lost());
+        }
+        self.observed(epoch, human, frame.clone(), start);
+        Ok(frame)
+    }
     pub fn observed(&mut self, epoch: Uuid, human: bool, frame: Value, start: Instant) {
         self.observation = Some(Observation {
             epoch,

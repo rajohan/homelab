@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use uuid::Uuid;
+mod manual;
 mod share;
 use webview2_com::DevToolsProtocolEventReceivedEventHandler;
 
@@ -39,6 +40,7 @@ struct Target {
     origin: String,
     node: i64,
     chooser: bool,
+    direct_ref: Option<Value>,
     share_link: Option<String>,
     notice: Uuid,
     observation: Uuid,
@@ -112,6 +114,7 @@ struct Chooser {
 }
 #[derive(Default)]
 pub struct Uploads {
+    menu: Option<manual::Menu>,
     armed: Option<Armed>,
     chooser: Rc<RefCell<Option<Chooser>>>,
     picker: Option<Instant>,
@@ -242,6 +245,7 @@ impl Uploads {
         self.transfer.is_some() || self.outbound.busy()
     }
     pub fn reset(&mut self) {
+        self.menu = None;
         self.picker = None;
         self.outbound.clear();
         self.armed = None;
@@ -330,6 +334,44 @@ impl Uploads {
                 .target
                 .as_ref()
                 .is_some_and(|t| t.until > Instant::now())
+    }
+    pub(super) fn human_menu(
+        &mut self,
+        p: &Page,
+        epoch: Uuid,
+        preview: &mut Value,
+        uploads: bool,
+        downloads: bool,
+    ) -> Result<()> {
+        self.menu = None;
+        self.scope(p, epoch)?;
+        if let Some(target) = &self.target
+            && let Some(reference) = &target.direct_ref
+            && target.until > Instant::now()
+            && (if target.share_link.is_some() {
+                downloads
+            } else {
+                uploads
+            })
+        {
+            // A preview must preserve the original confirmation and its recipient.
+            preview["pendingFileRequest"] = json!(target.notice);
+            preview["observationId"] = json!(target.observation);
+            preview["refs"] = json!([reference]);
+            return Ok(());
+        }
+        self.generation += 1;
+        let (menu, refs) = manual::Menu::observe(
+            p,
+            epoch,
+            runtime::guid(&preview["observationId"])?,
+            self.generation,
+            uploads,
+            downloads,
+        )?;
+        self.menu = Some(menu);
+        preview["refs"] = refs;
+        Ok(())
     }
     pub fn sample(&mut self, p: &Page, epoch: Uuid, uploads: bool) -> Result<Value> {
         if self.busy() || !runtime::website(&p.source()?) {
@@ -452,6 +494,9 @@ impl Uploads {
             self.picker = None;
         }
         self.generation += 1;
+        let share = href.is_some();
+        let reference = format!("p{}:0", self.generation);
+        let element = json!({"ref":reference,"role":if share{"link"}else{"button"},"label":label,"actions":[if share{"click"}else{"upload"}]});
         let target = Target {
             tab: p.id,
             doc,
@@ -459,16 +504,16 @@ impl Uploads {
             origin: origin.clone(),
             node,
             chooser,
+            direct_ref: Some(element.clone()),
             share_link: href,
             notice: Uuid::new_v4(),
             observation: Uuid::new_v4(),
-            reference: format!("p{}:0", self.generation),
+            reference,
             until: Instant::now() + Duration::from_secs(60),
         };
         let expires = DateTime::<Utc>::from(SystemTime::now() + Duration::from_secs(60))
             .to_rfc3339_opts(SecondsFormat::Millis, true);
-        let share = target.share_link.is_some();
-        let mut out = json!({"observationId":target.observation,"url":url,"title":"","refs":[{"ref":target.reference,"role":if share{"link"}else{"button"},"label":label,"actions":[if share{"click"}else{"upload"}]}],"fileRequest":{"id":target.notice,"kind":if share{"download"}else{"upload"},"observationId":target.observation,"ref":target.reference,"origin":origin,"label":label,"suggestedName":name,"expiresAt":expires}});
+        let mut out = json!({"observationId":target.observation,"url":url,"title":"","refs":[element],"fileRequest":{"id":target.notice,"kind":if share{"download"}else{"upload"},"observationId":target.observation,"ref":target.reference,"origin":origin,"label":label,"suggestedName":name,"expiresAt":expires}});
         if share {
             out["fileRequest"]["destination"] = "chat".into();
         }
@@ -483,6 +528,19 @@ impl Uploads {
         data: &Value,
         valid: impl Fn() -> bool,
     ) -> Result<Value> {
+        if data.get("chatOrigin").is_none()
+            && matches!(method, "uploadBegin" | "downloadBegin")
+        {
+            let upload = method == "uploadBegin";
+            let input = if upload { &data["input"] } else { data };
+            if self.menu.as_ref().is_some_and(|menu| menu.matches(input)) {
+                if !valid() || self.busy() {
+                    return Err("Operator file control changed".into());
+                }
+                let menu = self.menu.take().ok_or("File menu expired")?;
+                self.target = Some(menu.select(p, epoch, input, upload)?);
+            }
+        }
         let check = |t: &Target| -> Result<()> {
             if valid()
                 && t.tab == p.id
@@ -596,9 +654,13 @@ impl Uploads {
                     let (_, context) = world(p)?;
                     let result = (|| -> Result<()> {
                         let object = resolve(p, upload.target.node, context, GROUP)?;
+                        let manual = upload.target.direct_ref.is_none();
+                        if manual && !manual::confirmed_input(p, &object)? {
+                            return Err("The confirmed form changed".into());
+                        }
                         let allowed = call(
                             p,
-                            json!({"objectId":object,"functionDeclaration":FILE_INPUT,"arguments":[value(json!(upload.target.origin)),value(json!(if upload.target.chooser{"chooser"}else{"label"}))],"returnByValue":true}),
+                            json!({"objectId":object,"functionDeclaration":FILE_INPUT,"arguments":[value(json!(upload.target.origin)),value(json!(if upload.target.chooser{"chooser"}else if manual{"menu"}else{"label"}))],"returnByValue":true}),
                         )?;
                         check(&upload.target)?;
                         if allowed["value"] != true {

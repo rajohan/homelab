@@ -193,7 +193,11 @@ pub(super) async fn step(
         {
             return Err(lost());
         }
-        if !matches!(method, "upload" | "download" | "save_attachment") {
+        let human_preview =
+            c.human && method == "observe" && matches!(channel, Channel::Windows { .. });
+        if !(matches!(method, "upload" | "download" | "save_attachment")
+            || human_preview && files.pending_gesture())
+        {
             files.clear();
         }
 
@@ -229,15 +233,24 @@ pub(super) async fn step(
                     } else {
                         json!({"operator":c.human})
                     };
-                let result =
+                let mut result =
                     channel.request(method, params).await.map_err(unavailable)?;
+                let pending = if human_preview {
+                    result
+                        .as_object_mut()
+                        .and_then(|o| o.remove("pendingFileRequest"))
+                        .map(serde_json::from_value::<Uuid>)
+                        .transpose()?
+                } else {
+                    None
+                };
                 let (result, frame) =
                     observation::validate(result, &l.scope, windows_model)?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
                 // Only an interactive image observation can authorize later input or file transfers.
                 if let Some(frame) = frame {
-                    files.observed(c.epoch, c.human, frame.clone(), started);
-                    preview = Some(frame);
+                    preview =
+                        Some(files.preview(c.epoch, c.human, frame, pending, started)?);
                 }
                 result
             }

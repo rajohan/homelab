@@ -61,6 +61,7 @@ pub struct Session {
     writable: bool,
     initial_url: Option<url::Url>,
     human: bool,
+    operator_files: Option<Uuid>,
     foreground: Option<Uuid>,
     downloads: bool,
     uploads: bool,
@@ -106,6 +107,7 @@ impl Session {
             writable: false,
             initial_url: None,
             human: false,
+            operator_files: None,
             foreground: None,
             downloads: false,
             uploads: false,
@@ -531,7 +533,7 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         let deadline = queued + Duration::from_secs(10);
-        let page = self.selected()?;
+        let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
         let doc = page.document.get();
         let current = || {
             !self.stopped.get()
@@ -567,6 +569,16 @@ impl Session {
             result["width"] = width.into();
             result["height"] = height.into();
             result["content"] = image;
+            if self.uploads || self.downloads {
+                let epoch = self.epoch().or(self.operator_files).ok_or(UNAVAILABLE)?;
+                self.files.human_menu(
+                    page,
+                    epoch,
+                    &mut result,
+                    self.uploads,
+                    self.downloads,
+                )?;
+            }
             result
         } else {
             super::readable::response(tabs, outline)?
@@ -720,6 +732,9 @@ impl Session {
                 if next && !self.writable {
                     return Err(UNAVAILABLE.into());
                 }
+                if self.human != next {
+                    self.operator_files = next.then(Uuid::new_v4);
+                }
                 self.human = next;
                 if !next {
                     self.reset_local()?;
@@ -766,7 +781,7 @@ impl Session {
                     self.files.reset();
                     return Err(UNAVAILABLE.into());
                 }
-                let epoch = self.epoch().ok_or(UNAVAILABLE)?;
+                let epoch = self.epoch().or(self.operator_files).ok_or(UNAVAILABLE)?;
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
                 let desktop = self.desktop;
                 let changes = self.changes.clone();
