@@ -29,6 +29,8 @@ services:
         environment:
             NODE_ENV: production
             HOMELAB_DASHBOARD_DATABASE_URL:
+            HOMELAB_EVENT_WEBHOOK_URLS:
+            HOMELAB_EVENT_WEBHOOK_KEY:
             HOMELAB_DASHBOARD_METRICS_URL:
             HOMELAB_DASHBOARD_METRICS_TOKEN:
             HOMELAB_DASHBOARD_ALERTMANAGER_URL:

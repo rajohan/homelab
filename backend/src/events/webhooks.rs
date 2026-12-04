@@ -328,8 +328,13 @@ pub(crate) async fn deliver(pool: &PgPool) -> Result<(), Error> {
     let Some(config) = config() else {
         return Ok(());
     };
-    sqlx::query("DELETE FROM homelab_event_webhooks WHERE id IN (SELECT id FROM homelab_event_webhooks WHERE expires_at<=now() LIMIT 100)")
-        .execute(pool).await?;
+    sqlx::query(
+        "DELETE FROM homelab_event_webhooks WHERE id IN (
+            SELECT id FROM homelab_event_webhooks WHERE expires_at<=now()
+            ORDER BY expires_at,id LIMIT 100 FOR UPDATE SKIP LOCKED)",
+    )
+    .execute(pool)
+    .await?;
     let lease = Uuid::now_v7();
     let rows=sqlx::query("WITH due AS (SELECT id FROM homelab_event_webhooks WHERE next_attempt<=now() AND expires_at>now()
         ORDER BY next_attempt,id LIMIT 8 FOR UPDATE SKIP LOCKED)
