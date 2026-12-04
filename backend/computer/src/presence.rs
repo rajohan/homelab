@@ -108,6 +108,8 @@ impl DeviceWork {
             .arg("device-work")
             .arg(origin.origin().ascii_serialization())
             .env_clear()
+            // The device worker connects to the same HTTPS receiver as the native client.
+            .env("NODE_USE_SYSTEM_CA", "1")
             .envs(
                 [
                     "PATH",

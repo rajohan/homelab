@@ -275,8 +275,10 @@ export class IdentityClient {
         this.#assertActiveAction(signal);
         const response = await this.#runCeremony(signal, () =>
             startRegistration({
-                optionsJSON:
-                    value.options as unknown as PublicKeyCredentialCreationOptionsJSON,
+                optionsJSON: {
+                    ...(value.options as unknown as PublicKeyCredentialCreationOptionsJSON),
+                    hints: ["security-key"],
+                },
             })
         );
         return v.parse(
