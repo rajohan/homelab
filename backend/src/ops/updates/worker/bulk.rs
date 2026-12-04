@@ -64,7 +64,10 @@ async fn authorized(
     Ok(())
 }
 
-pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
+pub(in crate::ops) async fn run(
+    pool: &PgPool,
+    claim: &Claim,
+) -> Result<Completion, Error> {
     let batch: Batch = serde_json::from_value(claim.payload.clone())?;
     let hash = |s: &str| {
         s.len() == 64
@@ -114,7 +117,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     while !pending.is_empty() {
         let index=pending.iter().position(|(target,_)|{
             let Driver::Docker{project, namespace_dependents:Some(dependents),..}=&target.driver else{return true;};
-            !pending.iter().any(|(other,_)|other.host.eq_ignore_ascii_case(&target.host)&&matches!(&other.driver, Driver::Docker{project:peer,service,..} if peer==project&&dependents.contains(service)))
+            !pending.iter().any(|(other,_)|other.same_endpoint(target)&&matches!(&other.driver, Driver::Docker{project:peer,service,..} if peer==project&&dependents.contains(service)))
         }).ok_or_else(changed)?;
         selected.push(pending.remove(index));
     }
@@ -125,7 +128,8 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     let total = selected.len();
     for (index, (target, input)) in selected.iter().enumerate() {
         let prefix = format!("{}/{} · ", index + 1, total);
-        if let Err(e) = apply(pool, claim, target, &keys, input, &prefix).await {
+        let result = apply(pool, claim, target, &keys, input, &prefix, &config).await;
+        if !matches!(result, Ok(Completion::Succeeded)) {
             claim
                 .progress(
                     pool,
@@ -135,10 +139,11 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
                     ),
                 )
                 .await?;
-            return Err(e);
+            return result;
         }
     }
     claim
         .progress(pool, &format!("Completed and verified {total} updates."))
-        .await
+        .await?;
+    Ok(Completion::Succeeded)
 }

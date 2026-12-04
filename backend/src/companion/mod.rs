@@ -94,7 +94,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
     ]
 }
 
-/// Purge outstanding screenshots and input even if the computer disconnects before completing a command.
+/// Reconcile outstanding input and remove old pairing tickets with no access history.
 pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
     let owners:Vec<String>=sqlx::query_scalar("SELECT DISTINCT owner FROM mira_computer_commands WHERE state IN ('queued','claimed','completed')").fetch_all(pool).await?;
     for owner in owners {
@@ -103,6 +103,9 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
         commands::reconcile(&mut tx, &owner).await?;
         tx.commit().await?;
     }
+    sqlx::query(include_str!("prune_devices.sql"))
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

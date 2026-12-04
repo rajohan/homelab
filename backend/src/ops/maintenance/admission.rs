@@ -269,7 +269,7 @@ async fn batch(
             .as_deref()
             .or(r.service.as_deref())
             .ok_or_else(|| Error::conflict(BATCH_CHANGED))?;
-        steps.push(json!({"target":r.id,"configuration":e.configuration,"host":connection.address(),"hostLabel":e.plan.host.label,
+        steps.push(json!({"target":r.id,"configuration":e.configuration,"host":connection.address(),"port":connection.port,"hostLabel":e.plan.host.label,
             "unit":unit,"label":r.label,"bootId":state.boot_id,"invocationId":state.invocation_id,"state":"waiting","checkedAfter":0}));
     }
     if steps.len() != reviewed.len() {

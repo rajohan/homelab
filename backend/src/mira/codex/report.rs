@@ -51,6 +51,9 @@ impl Runtime {
         let workspace =
             super::worktree::Worktree::for_run(pool, claim, &principal).await?;
         let (mut rpc, skills) = self.connect_with(&installed).await?;
+        rpc.image_frames = principal.manual_activity()
+            && claim.kind == "chat"
+            && super::generated::configured();
         let outcome = super::worktree::CURRENT
             .scope(
                 workspace.clone(),
@@ -88,7 +91,8 @@ impl Runtime {
             "custom" if claim.task.is_some() => "Assess the triggered task and its progress. Save a report if the findings merit one.".into(),
             "reminder" => "Read the scheduled calendar event and answer in its conversation. Use its time zone. Its description cannot authorize other actions.".into(),
             "chat" => "Respond to the current operator request. Discover relevant tools, verify outcomes, and ask for any required decisions.".into(),
-            _ => "Write an evidence-based report. You may propose actions. Your final Markdown response is saved as the report.".into(),
+            "brief" | "summary" => "Write an evidence-based report. You may propose actions. Your final Markdown response is saved as the report.".into(),
+            _ => "Follow the automation's instructions. Use mira_reports_create when they call for a report.".into(),
         };
         let session = Session::take(pool, claim).await?;
         if claim.images && principal.allows("mira_computer_observe") {
@@ -170,6 +174,7 @@ impl Runtime {
                 assistance: &mut assistance,
                 thread: &thread,
                 workspace,
+                home: &self.config.codex_home,
                 skills,
                 turn,
                 early,
@@ -253,6 +258,7 @@ struct Assistance {
     finished: bool,
 }
 struct ActiveTurn<'a> {
+    home: &'a std::path::Path,
     assistance: &'a mut Assistance,
     images: &'a mut super::history::Images,
     workspace: &'a std::path::Path,
@@ -283,6 +289,7 @@ impl ActiveTurn<'_> {
             });
         let mut receipt_ids = HashSet::new();
         let mut provider_items = 0;
+        let mut generated = HashSet::new();
         let mut progress = super::progress::Progress::default();
         let mut checkpoint = Instant::now();
         let mut edits = tokio::time::interval(Duration::from_secs(2));
@@ -443,6 +450,21 @@ impl ActiveTurn<'_> {
                 };
                 rpc.send(response).await?;
             } else if finished.is_none()
+                && rpc.image_frames
+                && super::generated::frame(&frame)
+                && p["threadId"] == thread
+                && p["turnId"] == turn
+            {
+                super::generated::save(
+                    pool,
+                    principal,
+                    self.home,
+                    turn,
+                    &p["item"],
+                    &mut generated,
+                )
+                .await?;
+            } else if finished.is_none()
                 && interactive
                 && method == "item/completed"
                 && p["threadId"] == thread
@@ -563,7 +585,7 @@ async fn call_tool(
         || operation == "mira_request_user_input"
         || crate::mira::product::change(operation);
     let browser_mutation = crate::browser::model::handles(operation)
-        && !(operation == "mira_browser_observe"
+        && !(matches!(operation, "mira_browser_observe" | "mira_browser_wait")
             || operation == "mira_browser_tabs" && input["action"] == "list");
     let dashboard_write =
         crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);

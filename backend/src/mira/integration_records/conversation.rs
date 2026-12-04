@@ -9,6 +9,10 @@ struct Before {
 
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::operator::<Before>(
+        "mira_mail_deliveries",
+        "Read emails requested in this chat and their recorded delivery outcomes. Queued is not sent. Inspect an uncertain delivery before taking further action.",
+    ),
+    Operation::operator::<Before>(
         "mira_moltbook_submissions",
         "Read this conversation's requested social posts and comments, without exposing verification challenges.",
     ),
@@ -64,6 +68,9 @@ pub(in crate::mira) async fn read(
     }
     let Before { before } = serde_json::from_value(input)?;
     let query = match op {
+        "mira_mail_deliveries" => {
+            Collection::for_tool("mira_mail_drafts_list").expect("mail collection")
+        }
         "mira_moltbook_submissions" => collection!(
             "mira_social_drafts",
             r#"id, agent_name AS "agentName", version, state, content, content_hash AS "contentHash", conversation_id AS "conversationId", provider_id AS "providerId", expires_at::text AS "expiresAt", message, created_at::text AS "createdAt", updated_at::text AS "updatedAt""#

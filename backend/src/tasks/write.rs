@@ -374,13 +374,13 @@ pub(super) async fn delete(
         ));
     }
     require_external_editable(&mut tx, owner, id).await?;
-    let (cloud,running):(bool,bool)=sqlx::query_as("SELECT
-        EXISTS(SELECT 1 FROM mira_code_jobs WHERE task_id=$1 AND owner=$2 AND (state='queued' OR cleanup='pending')),
+    let (active_job,running):(bool,bool)=sqlx::query_as("SELECT
+        EXISTS(SELECT 1 FROM mira_code_jobs WHERE task_id=$1 AND owner=$2 AND (state IN ('queued','running') OR cleanup='pending')),
         EXISTS(SELECT 1 FROM mira_runs WHERE task_id=$1 AND owner=$2 AND state IN ('queued','running'))")
         .bind(id).bind(owner).fetch_one(&mut *tx).await?;
-    if cloud {
+    if active_job {
         return Err(Error::conflict(
-            "Cancel or finish the cloud jobs before deleting this task.",
+            "Cancel or finish the code jobs before deleting this task.",
         ));
     }
     if running {

@@ -160,6 +160,16 @@ pub(super) async fn create_in(
     input: Value,
     run: Option<Uuid>,
 ) -> Result<Value, Error> {
+    create_as(tx, owner, input, run, &crate::actor(owner)).await
+}
+
+pub(in crate::mira) async fn create_as(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    input: Value,
+    run: Option<Uuid>,
+    actor: &str,
+) -> Result<Value, Error> {
     let q: Create = serde_json::from_value(input)?;
     if let Some(task) = q.task_id {
         sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR SHARE")
@@ -169,6 +179,6 @@ pub(super) async fn create_in(
     sqlx::query("INSERT INTO mira_reports(id,owner,title,kind,markdown,task_id,run_id) VALUES($1,$2,$3,$4,$5,$6,$7)")
         .bind(id).bind(owner).bind(bounded(&q.title,1,160)?).bind(q.kind.value())
         .bind(bounded(&q.markdown,1,32000)?).bind(q.task_id).bind(run).execute(&mut **tx).await?;
-    crate::event(tx, owner, "report.created", &id.to_string()).await?;
+    crate::event_as(tx, owner, actor, "report.created", &id.to_string()).await?;
     Ok(json!({ "id":id }))
 }

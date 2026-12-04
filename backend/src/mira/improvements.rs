@@ -1,4 +1,6 @@
 use super::{turns::Tx, *};
+pub(super) mod automatic;
+pub(super) mod coordinator;
 use indexmap::IndexMap;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -19,27 +21,47 @@ pub(super) async fn code_action_allowed(
     id: Uuid,
     publishing: bool,
 ) -> Result<bool, Error> {
+    permission(db, owner, id, true, publishing).await
+}
+
+async fn permission(
+    db: &mut PgConnection,
+    owner: &str,
+    id: Uuid,
+    require_check: bool,
+    publishing: bool,
+) -> Result<bool, Error> {
     let version = POLICY["version"].as_i64().expect("bundled policy version");
-    Ok(sqlx::query_scalar("SELECT NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1) OR EXISTS(
+    Ok(sqlx::query_scalar("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
       SELECT FROM mira_improvements i
       JOIN mira_improvement_grants g ON g.automation_id=i.automation_id AND g.owner=i.owner
       JOIN mira_automations a ON a.id=i.automation_id AND a.owner=i.owner
       JOIN mira_switches s ON s.owner=i.owner AND s.key='automation:'||a.id::text
       LEFT JOIN mira_switches u ON u.owner=i.owner AND u.key='autonomy'
-      JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
+      JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner AND r.automation_id=i.automation_id AND r.conversation_id=i.conversation_id AND r.automation_kind='improvement'
       JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner
-      JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.check_hash
+      LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.check_hash
       LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner AND p.content_hash=i.publication_hash
-      WHERE i.id=$1 AND i.owner=$2 AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND i.created_at>clock_timestamp()-interval '1 hour'
+      WHERE i.id=$1 AND i.owner=$2 AND (NOT $5 OR j.id IS NOT NULL) AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND i.created_at>clock_timestamp()-interval '1 hour'
       AND g.enabled AND g.version=i.grant_version AND g.binding_hash=i.binding_hash AND a.kind='improvement' AND a.version=g.automation_version AND a.deleted_at IS NULL
       AND s.enabled AND s.version=i.automation_control AND coalesce(u.enabled,true) AND coalesce(u.version,1)=i.autonomy_control
       AND NOT r.cancel_requested AND r.state IN ('running','completed','failed','interrupted','needs_attention') AND c.deleted_at IS NULL
-      AND EXISTS(SELECT FROM mira_integration_receivers h WHERE h.key='code:main' AND h.binding_hash=j.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds')
-      AND EXISTS(SELECT FROM mira_switches d WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control)
+      AND EXISTS(SELECT FROM mira_switches d JOIN mira_integration_receivers h ON h.key=d.key AND h.binding_hash=d.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds' WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control AND (NOT $5 OR d.binding_hash=j.binding_hash))
       AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))")
-       .bind(id).bind(owner).bind(version).bind(publishing).fetch_one(db).await?)
+       .bind(id).bind(owner).bind(version).bind(publishing).bind(require_check).fetch_one(db).await?)
+}
+pub(in crate::mira) fn limit(name: &str) -> usize {
+    POLICY[name].as_u64().expect("bundled improvement limit") as usize
 }
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<automatic::Empty>(
+        "mira_improvement_status",
+        "Read this scheduled improvement's coding permission, limits and existing attempt.",
+    ),
+    Operation::operator::<automatic::Submission>(
+        "mira_improvement_submit",
+        "Submit one plan of complete text replacements against current main. Use a null beforeSha256 for a new file and null content for a deletion. The service checks source, competing Mira pull requests and the fixed Main job before publishing a draft PR. Changes to workflows or local actions require operator review in Jobs. Return the queued status until Jobs records an outcome.",
+    ),
     Operation::operator::<Record>(
         "mira_improvements_grant",
         "Read the permission for one scheduled repository improvement.",

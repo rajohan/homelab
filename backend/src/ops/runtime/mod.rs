@@ -28,6 +28,27 @@ use uuid::Uuid;
 
 pub(in crate::ops) type Registry = BTreeMap<String, (Definition, String)>;
 
+#[derive(Clone, Copy)]
+pub(in crate::ops) enum Completion {
+    Succeeded,
+    Failed,
+    TimedOut,
+    Interrupted,
+    ManualReview,
+    Refused(&'static str),
+}
+impl Completion {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed | Self::Refused(_) => "failed",
+            Self::TimedOut => "timed_out",
+            Self::Interrupted => "interrupted",
+            Self::ManualReview => "manual_review",
+        }
+    }
+}
+
 fn registry() -> Result<Registry, Error> {
     let mut entries = Registry::new();
     for raw in [retention::DEFINITION, super::dependencies::DEFINITION] {
@@ -194,9 +215,6 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
         "updates.automatic" | "updates.apt-continue" => {
             super::updates::automatic::run(pool, claim).await
         }
-        action if action.starts_with("updates.batch.") => {
-            super::updates::worker::bulk::run(pool, claim).await
-        }
         "updates.releases" => super::updates::checker::run(pool, claim).await,
         "system.retention" => {
             super::empty(&claim.payload)?;
@@ -224,27 +242,31 @@ async fn execute(
     let run = async {
         if claim.action.starts_with("updates.install.") {
             super::updates::worker::install(&pool, &claim).await
+        } else if claim.action.starts_with("updates.batch.") {
+            super::updates::worker::bulk::run(&pool, &claim).await
         } else {
-            dispatch(&pool, &claim, days).await.map(|()| "succeeded")
+            dispatch(&pool, &claim, days)
+                .await
+                .map(|()| Completion::Succeeded)
         }
     };
     // Dropping the handler rolls back its current transaction before settlement tries to lock the run.
     let outcome = if *stop.borrow() {
-        "interrupted"
+        Completion::Interrupted
     } else {
         tokio::select! {
             biased;
-            _=stop.changed()=>"interrupted",
-            _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>"timed_out",
-            _=renew=>"interrupted",
-            result=run=>result.unwrap_or("failed")
+            _=stop.changed()=>Completion::Interrupted,
+            _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>Completion::TimedOut,
+            _=renew=>Completion::Interrupted,
+            result=run=>result.unwrap_or(Completion::Failed)
         }
     };
-    metrics.complete(outcome);
+    metrics.complete(outcome.name());
     claim.settle(&pool, outcome).await?;
     println!(
         "{}",
-        json!({"service":"dashboard-worker","event":"job_finished","runId":claim.id,"action":claim.action,"outcome":outcome})
+        json!({"service":"dashboard-worker","event":"job_finished","runId":claim.id,"action":claim.action,"outcome":outcome.name()})
     );
     Ok(())
 }

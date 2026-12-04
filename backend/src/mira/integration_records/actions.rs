@@ -147,16 +147,10 @@ async fn fixed<T: DeserializeOwned + Into<Selection>>(
             )
         }
     };
-    profile.validate().map_err(Error::bad)?;
     Ok(Request {
         id,
         version,
-        detail: Content {
-            title: format!("{label} Homelab {}", &profile.commit()[..12]),
-            command: format!("{}{}", code_job::CHECK_PREFIX, profile.arguments()),
-            inputs,
-            outputs: profile.outputs().iter().map(|s| s.to_string()).collect(),
-        },
+        detail: Content::from_check(label, profile, inputs)?,
     })
 }
 pub(in crate::mira) async fn apply(

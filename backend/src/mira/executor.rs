@@ -68,18 +68,20 @@ impl Integrations {
             }
             Ok::<(), Error>(())
         };
-        let (delivery, intake, publications, sites, social) = tokio::join!(
+        let (delivery, intake, publications, sites, social, improvements) = tokio::join!(
             delivery,
             intake,
             publications,
             super::integration_records::publication::cycle(pool, self.herenow),
-            super::integration_records::social::cycle(pool, self.moltbook)
+            super::integration_records::social::cycle(pool, self.moltbook),
+            super::improvements::coordinator::cycle(pool, self.github)
         );
         delivery
             .and(intake)
             .and(publications)
             .and(sites)
             .and(social)
+            .and(improvements)
     }
 }
 async fn heartbeat(
@@ -203,10 +205,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         }
         integrations.cycle(pool).await?;
         runner::run(pool, &runtime, worker, true).await?;
-        crate::attachments::cleanup(pool).await?;
-        crate::companion::cleanup(pool).await?;
-        runtime.purge_threads(pool).await?;
-        super::automations::events::cleanup(pool).await?;
+        cleanup(pool, &runtime).await?;
         session.close().await?;
         return Ok(());
     }
@@ -248,12 +247,9 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         let mut tick = timer(60);
         loop {
             tick.tick().await;
-            crate::attachments::cleanup(pool).await?;
-            crate::companion::cleanup(pool).await?;
-            if runtime.purge_threads(pool).await.is_err() {
-                eprintln!("Mira could not finish cleaning up retired Codex threads.");
+            if let Err(error) = cleanup(pool, &runtime).await {
+                eprintln!("Mira cleanup will retry: {}", error.1);
             }
-            super::automations::events::cleanup(pool).await?;
         }
         #[allow(unreachable_code)]
         Ok::<(), Error>(())
@@ -276,4 +272,24 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
     sqlx::query("UPDATE mira_runtime_status SET ready=false,heartbeat_at='-infinity',deployment_drained_for=NULL WHERE id=1 AND worker_id=$1").bind(worker).execute(pool).await?;
     session.close().await?;
     result
+}
+
+async fn cleanup(pool: &PgPool, runtime: &Runtime) -> Result<(), Error> {
+    let (files, devices, threads, events, proposals, scratch, browser) = tokio::join!(
+        crate::attachments::cleanup(pool),
+        crate::companion::cleanup(pool),
+        runtime.purge_threads(pool),
+        super::automations::events::cleanup(pool),
+        sqlx::query("UPDATE mira_tool_receipts SET proposal=NULL,state='expired',message='The proposed change expired without approval.',finished_at=now() WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'").execute(pool),
+        runtime.cleanup_scratch(pool),
+        crate::browser::grants::cleanup(pool)
+    );
+    files?;
+    devices?;
+    threads?;
+    events?;
+    proposals?;
+    scratch?;
+    browser?;
+    Ok(())
 }

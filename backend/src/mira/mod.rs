@@ -296,6 +296,9 @@ pub async fn call(
     if op == "mira_attachment_read" {
         return files::read_attached(pool, input).await;
     }
+    if op == "mira_improvement_status" {
+        return improvements::automatic::status(pool, &active_run()?, input).await;
+    }
     if run_only(op) {
         return history::call(pool, op, input).await;
     }
@@ -407,6 +410,9 @@ pub(crate) fn run_only(operation: &str) -> bool {
     matches!(
         operation,
         "mira_code_workspace_open"
+            | "mira_workspace_show"
+            | "mira_improvement_status"
+            | "mira_improvement_submit"
             | "mira_skill_update_plan"
             | "mira_dependency_package"
             | "mira_code_workspace_snapshot"

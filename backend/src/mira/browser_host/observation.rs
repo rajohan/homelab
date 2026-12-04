@@ -38,14 +38,71 @@ struct Frame<'a> {
     #[serde(borrow)]
     content: Option<Content<'a>>,
     tabs: Option<Value>,
-    download_links: Option<Vec<DownloadLink<'a>>>,
+    download_links: Option<Vec<NamedReference<'a>>>,
+    fill_fields: Option<Vec<NamedReference<'a>>>,
+    page_links: Option<Vec<PageLink<'a>>>,
+    page_scroll: Option<Vec<&'a str>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DownloadLink<'a> {
+struct PageLink<'a> {
+    label: &'a str,
+    url: &'a str,
+}
+
+fn check_links(links: &[PageLink<'_>], source: &str, scope: &str) -> Result<(), Error> {
+    let source = url::Url::parse(source).map_err(|_| invalid())?;
+    if source.scheme() != "https" || !(1..=24).contains(&links.len()) {
+        return Err(invalid());
+    }
+    let mut seen = HashSet::new();
+    let mut bytes = 0;
+    for link in links {
+        bytes += link.label.len() + link.url.len();
+        let target = url::Url::parse(link.url).map_err(|_| invalid())?;
+        if bytes > 24 * 1024
+            || link.url.len() > 2048
+            || target.as_str() != link.url
+            || target.origin() != source.origin()
+            || !target.username().is_empty()
+            || target.password().is_some()
+            || target.query().is_some()
+            || target.fragment().is_some()
+            || homelab_browser::website(link.url, scope).is_none()
+            || link.label.trim().is_empty()
+            || link.label.encode_utf16().count() > 120
+            || link.label.chars().any(char::is_control)
+            || !seen.insert(link.url)
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedReference<'a> {
     #[serde(rename = "ref")]
     reference: &'a str,
     label: &'a str,
+}
+fn check_named_refs(refs: &[NamedReference<'_>], prefix: char) -> Result<(), Error> {
+    if !(1..=100).contains(&refs.len()) {
+        return Err(invalid());
+    }
+    let mut seen = HashSet::new();
+    let generation = refs[0].reference.split_once(':').map(|p| p.0);
+    for item in refs {
+        if !crate::browser::download::numbered_reference(item.reference, prefix)
+            || item.reference.split_once(':').map(|p| p.0) != generation
+            || !seen.insert(item.reference)
+            || item.label.trim().is_empty()
+            || item.label.encode_utf16().count() > 256
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(())
 }
 fn invalid() -> Error {
     Error::precondition("The browser returned an invalid observation.")
@@ -55,6 +112,7 @@ pub(super) fn validate(
     scope: &str,
     allow_text: bool,
     download_grant: Option<&Value>,
+    interactive: bool,
 ) -> Result<(Value, Option<Value>), Error> {
     let frame = Frame::deserialize(&result)?;
     if frame.refs.len() > 300
@@ -122,37 +180,53 @@ pub(super) fn validate(
         return Err(invalid());
     }
     let title = if frame.url.is_some() { frame.title } else { "" };
-    let preview = if let Some(links) = frame.download_links {
-        let grant = download_grant.ok_or_else(invalid)?;
-        let site = frame
-            .url
-            .and_then(|u| url::Url::parse(u).ok())
-            .ok_or_else(invalid)?;
-        if frame.representation != Some("text")
-            || site.scheme() != "https"
-            || grant["origin"] != site.origin().ascii_serialization()
-            || !(1..=100).contains(&links.len())
-        {
+    if let Some(links) = frame.page_links {
+        if !interactive || frame.representation != Some("text") {
             return Err(invalid());
         }
-        for link in links {
-            let prefix = link.reference.split_once(':').map(|p| p.0);
-            if !valid_reference(link.reference)
-                || !seen.insert(link.reference)
-                || document.is_some() && prefix != document
-                || link.label.trim().is_empty()
-                || link.label.encode_utf16().count() > 256
+        check_links(&links, frame.url.ok_or_else(invalid)?, scope)?;
+    }
+    let mut preview = frame.representation.is_none().then(||json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]}));
+    if frame.download_links.is_some()
+        || frame.fill_fields.is_some()
+        || frame.page_scroll.is_some()
+    {
+        if frame.representation != Some("text") || frame.url.is_none() {
+            return Err(invalid());
+        }
+        let mut text_frame = json!({"representation":"text","observationId":frame.observation_id,"url":frame.url,"title":title,"refs":[]});
+        if let Some(directions) = frame.page_scroll {
+            if !interactive
+                || !matches!(directions.as_slice(), ["up"] | ["down"] | ["up", "down"])
             {
                 return Err(invalid());
             }
-            document = prefix;
+            text_frame["pageScroll"] = json!(directions);
         }
-        Some(
-            json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":[],"downloadGrant":grant,"downloadLinks":result["downloadLinks"]}),
-        )
-    } else {
-        frame.representation.is_none().then(||json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]}))
-    };
+        if let Some(fields) = frame.fill_fields {
+            if !interactive {
+                return Err(invalid());
+            }
+            check_named_refs(&fields, 'f')?;
+            text_frame["fillFields"] = result["fillFields"].clone();
+        }
+        if let Some(links) = frame.download_links {
+            let grant = download_grant.ok_or_else(invalid)?;
+            let site = frame
+                .url
+                .and_then(|u| url::Url::parse(u).ok())
+                .ok_or_else(invalid)?;
+            if site.scheme() != "https"
+                || grant["origin"] != site.origin().ascii_serialization()
+            {
+                return Err(invalid());
+            }
+            check_named_refs(&links, 'p')?;
+            text_frame["downloadGrant"] = grant.clone();
+            text_frame["downloadLinks"] = result["downloadLinks"].clone();
+        }
+        preview = Some(text_frame);
+    }
     if frame.url.is_none() {
         result["title"] = json!("")
     }

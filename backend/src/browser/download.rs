@@ -30,8 +30,12 @@ pub(crate) fn valid_name(name: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 pub(crate) fn valid_reference(reference: &str) -> bool {
-    let Some((page, element)) =
-        reference.strip_prefix('p').and_then(|s| s.split_once(':'))
+    numbered_reference(reference, 'p')
+}
+pub(crate) fn numbered_reference(reference: &str, prefix: char) -> bool {
+    let Some((page, element)) = reference
+        .strip_prefix(prefix)
+        .and_then(|s| s.split_once(':'))
     else {
         return false;
     };

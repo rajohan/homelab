@@ -4,6 +4,8 @@ use super::{
     chrome::Chrome,
     download::Downloads,
     embed::Embed,
+    fields::Fields,
+    links::Links,
     page::{self, Page, Result},
     preview::Preview,
     ready_desktop,
@@ -60,6 +62,10 @@ pub struct Session {
     prompt: Option<Authenticator>,
     writable: bool,
     initial_url: Option<url::Url>,
+    form_fields: Option<Fields>,
+    page_links: Option<Links>,
+    page_scroll: Option<super::scroll::Scroll>,
+    form_generation: u64,
     human: bool,
     operator_files: Option<Uuid>,
     foreground: Option<Uuid>,
@@ -106,6 +112,10 @@ impl Session {
             prompt: None,
             writable: false,
             initial_url: None,
+            form_fields: None,
+            page_links: None,
+            page_scroll: None,
+            form_generation: 0,
             human: false,
             operator_files: None,
             foreground: None,
@@ -194,6 +204,9 @@ impl Session {
         self.select(self.pages.len() - 1)
     }
     fn fence(&mut self) {
+        self.page_scroll = None;
+        self.page_links = None;
+        self.form_fields = None;
         for p in &self.pages {
             p.document.set(Uuid::new_v4());
         }
@@ -202,11 +215,14 @@ impl Session {
         self.layout = None;
     }
     fn select(&mut self, n: usize) -> Result<()> {
+        self.page_scroll = None;
+        self.page_links = None;
         if n >= self.pages.len() {
             return Err(UNAVAILABLE.into());
         }
         self.operator.cancel()?;
         self.files.reset();
+        self.form_fields = None;
         self.selected = n;
         self.layout = None;
         self.preview = Preview::default();
@@ -517,7 +533,10 @@ impl Session {
         queued: Instant,
         version: u64,
     ) -> Result<Value> {
+        self.form_fields = None;
+        self.page_scroll = None;
         let params = data.as_object().ok_or(UNAVAILABLE)?;
+        self.page_links = None;
         let by_operator = params
             .get("operator")
             .map(|v| v.as_bool().ok_or(UNAVAILABLE))
@@ -528,6 +547,11 @@ impl Session {
             || !params.keys().all(|key| {
                 key == "operator"
                     || listing && key == "input"
+                    || !listing
+                        && !by_operator
+                        && self.writable
+                        && matches!(key.as_str(), "formFill" | "pageLinks" | "pageScroll")
+                        && data[key] == true
                     || !listing
                         && !by_operator
                         && self.downloads
@@ -572,6 +596,9 @@ impl Session {
             )?
         };
         let tabs = self.workspace()?;
+        let mut next_fields = None;
+        let mut page_links = None;
+        let mut page_scroll = None;
         let result = if by_operator {
             let (width, height, image) =
                 super::preview::Reader::observation(page, &current)?;
@@ -594,6 +621,32 @@ impl Session {
             let mut result = super::readable::response(tabs, outline)?;
             self.files
                 .document_menu(page, &mut result, data.get("chatDownload"))?;
+            if data["pageLinks"] == true && website && !self.files.picking() {
+                page_links =
+                    Links::observe(page, &mut result, version, deadline, &current)?;
+            }
+            if data["pageScroll"] == true && website && !self.files.picking() {
+                page_scroll = super::scroll::Scroll::observe(
+                    page,
+                    &mut result,
+                    version,
+                    deadline,
+                    &current,
+                )?;
+            }
+            if data["formFill"] == true && !self.files.picking() && website {
+                self.form_generation =
+                    self.form_generation.checked_add(1).ok_or(UNAVAILABLE)?;
+                next_fields = Fields::observe(
+                    page,
+                    &mut result,
+                    version,
+                    self.form_generation,
+                    deadline,
+                    &current,
+                )
+                .unwrap_or(None);
+            }
             result
         };
         if page.source()? != source
@@ -603,7 +656,42 @@ impl Session {
         {
             return Err(UNAVAILABLE.into());
         }
+        self.page_scroll = page_scroll;
+        self.form_fields = next_fields;
+        self.page_links = page_links;
         Ok(result)
+    }
+    fn model_input(
+        &mut self,
+        data: &Value,
+        queued: Instant,
+        version: u64,
+    ) -> Result<Value> {
+        let fields = self.form_fields.take();
+        let scroll = self.page_scroll.take();
+        self.model_control(queued, version)?;
+        if self.files.picking() {
+            return Err(UNAVAILABLE.into());
+        }
+        self.files.forget_document_links();
+        let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
+        let prompt = std::cell::RefCell::new(self.prompt.as_mut());
+        let current = || {
+            !self.stopped.get()
+                && self.changes.load(std::sync::atomic::Ordering::Acquire) == version
+                && Instant::now() < queued + Duration::from_secs(10)
+                && ready_desktop().ok() == Some(self.desktop)
+                && !prompt.borrow_mut().as_mut().is_some_and(|p| p.pending())
+        };
+        if data["action"] == "scroll" {
+            scroll
+                .ok_or(UNAVAILABLE)?
+                .apply(page, data, version, &current)
+        } else {
+            fields
+                .ok_or(UNAVAILABLE)?
+                .fill(page, data, version, current)
+        }
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
         if self.files.busy() {
@@ -656,12 +744,35 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         self.model_control(queued, version)?;
-        let target = self.model_address(&data["url"])?;
+        let links = self.page_links.take();
+        let known = self.model_address(&data["url"]);
+        let (mut target, scoped) = match known {
+            Ok(url) => (url, false),
+            Err(e) => {
+                let links = links.ok_or(e)?;
+                if self.files.picking() {
+                    return Err(UNAVAILABLE.into());
+                }
+                let raw = data["url"].as_str().ok_or(UNAVAILABLE)?;
+                let url = links.confirm(self.selected()?, raw, version, || {
+                    !self.stopped.get()
+                        && self.changes.load(std::sync::atomic::Ordering::Acquire)
+                            == version
+                })?;
+                (url, true)
+            }
+        };
         self.model_control(queued, version)?;
         let page = self.selected()?;
-        page.go_to(&target)?;
+        if scoped {
+            page.follow_link(&target, self.changes.clone(), version)?;
+        } else {
+            page.go_to(&target)?;
+        }
         self.preview = Preview::default();
         self.model_control(queued, version)?;
+        target.set_query(None);
+        target.set_fragment(None);
         Ok(json!({"url":target.as_str()}))
     }
     fn model_tabs(
@@ -725,6 +836,17 @@ impl Session {
             return result;
         }
         self.selected()?;
+        if !matches!(method, "navigate" | "observe" | "preview" | "fileGesture")
+            && !(method == "workspace" && data.get("input").is_none())
+        {
+            self.page_links = None;
+        }
+        if !matches!(method, "act" | "observe" | "preview" | "fileGesture")
+            && !(method == "workspace" && data.get("input").is_none())
+        {
+            self.form_fields = None;
+            self.page_scroll = None;
+        }
         self.files.expire();
         if self.files.busy()
             && !matches!(
@@ -744,6 +866,7 @@ impl Session {
         }
         match method {
             "observe" => self.read_page(method, data, queued, version),
+            "act" => self.model_input(data, queued, version),
             "tabs" => self.model_tabs(data, queued, version),
             "navigate" => self.model_navigate(data, queued, version),
             "control" => {

@@ -1,0 +1,114 @@
+function formFields(observation, operation, index, text, replace) {
+    if (window !== top || !["http:", "https:"].includes(location.protocol)) return null;
+    const ordinary = new Set([
+        "name", "given-name", "additional-name", "family-name", "nickname", "organization", "organization-title",
+        "email", "tel", "tel-national", "tel-country-code", "tel-area-code", "tel-local", "tel-extension",
+        "street-address", "address-line1", "address-line2", "address-line3", "address-level1", "address-level2",
+        "address-level3", "address-level4", "postal-code", "country", "country-name"
+    ]);
+    function sensitive(...parts) {
+        const words = parts.filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g,"$1 $2")
+            .replace(/[^\p{L}\p{N}]+/gu," ").toLowerCase();
+        return /\b(?:password|passcode|passord|passphrase|passkey|pin|otp|one time(?: code)?|user ?name|brukernavn|log ?in|logg inn|sign (?:in|up)|signin|signup|webauthn|credential(?:s)?|auth|authenticate|authentication|oauth2?|saml|secret(?:s)?|session id|token(?:s)?|api ?key|recovery|totp|verification|sikkerhetskode|credit card|card number|cc (?:name|number|exp|csc)|cvv|cvc|bank|payment|social security|terminal|commands?|console|shell|scripts?|javascript|editor|source code)\b/u.test(words);
+    }
+    const secretControl = 'input[type=password],input[autocomplete~="username" i],input[autocomplete~="one-time-code" i],input[autocomplete~="current-password" i],input[autocomplete~="new-password" i],input[autocomplete~="webauthn" i],input[autocomplete*="cc-" i]';
+    const formContexts = new Map();
+    function ordinaryForm(form) {
+        if (!formContexts.has(form)) {
+            const target = URL.parse(form.action || location.href);
+            let conventional = false, submitter = false;
+            let safe = form.elements.length <= 2048 && target && target.origin === location.origin && !target.username && !target.password &&
+                !sensitive(location.pathname,target.pathname,form.name,form.id);
+            for (const sibling of safe ? form.elements : []) {
+                if (sibling.matches(secretControl)) { safe = false; break; }
+                if (sibling.type === "submit" && !sibling.matches(":disabled") &&
+                    sibling.checkVisibility({opacityProperty:true,visibilityProperty:true})) submitter = true;
+                const purpose = sibling.getAttribute("autocomplete")?.trim().toLowerCase().split(/\s+/).at(-1);
+                if (ordinary.has(purpose) && !sibling.matches("input[type=hidden],:disabled") &&
+                    sibling.checkVisibility({opacityProperty:true,visibilityProperty:true})) conventional = true;
+            }
+            formContexts.set(form,{safe,conventional,submitter});
+        }
+        return formContexts.get(form);
+    }
+    function describe(el) {
+        if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) ||
+            !el.isConnected || el.ownerDocument !== document || !el.form || !el.form.isConnected ||
+            el.readOnly || el.matches(":disabled") || el.isContentEditable ||
+            el.closest('[contenteditable="true"],[role="application"],.monaco-editor,.ace_editor,.CodeMirror,.cm-editor,.xterm,[inert],[aria-hidden="true" i],[aria-disabled="true" i],[aria-readonly="true" i]')) return null;
+        const textarea = el instanceof HTMLTextAreaElement;
+        if ((!textarea && !["text", "tel", "email", "search"].includes(el.type)) ||
+            (el.hasAttribute("role") && !["textbox","searchbox"].includes(el.getAttribute("role"))) ||
+            (el.inputMode && !["text","search","email","tel"].includes(el.inputMode))) return null;
+        if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
+            getComputedStyle(el).webkitTextSecurity !== "none") return null;
+        const r = el.getBoundingClientRect();
+        const left = Math.max(0,r.left), right = Math.min(innerWidth,r.right);
+        const top = Math.max(0,r.top), bottom = Math.min(innerHeight,r.bottom);
+        if (left >= right || top >= bottom || document.elementFromPoint((left+right)/2,(top+bottom)/2) !== el) return null;
+
+        const form = el.form, context = ordinaryForm(form);
+        if (!context.safe) return null;
+        const tokens = (el.getAttribute("autocomplete") || "").trim().toLowerCase().split(/\s+/);
+        const token = tokens.at(-1);
+        if (token && token !== "on" && token !== "off" && !ordinary.has(token)) return null;
+        function labelText(node) {
+            if (!node || node.matches("input,textarea,select,button,output,[contenteditable],[aria-live]") ||
+                !node.checkVisibility({opacityProperty:true,visibilityProperty:true})) return "";
+            const walker = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+                acceptNode(n) {
+                    if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+                    return n.matches("input,textarea,select,button,output,[contenteditable],[aria-live],[hidden],[aria-hidden=true i]") ||
+                        !n.checkVisibility({opacityProperty:true,visibilityProperty:true})
+                        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+                }
+            });
+            const parts = [];
+            for (let n; (n = walker.nextNode()) && parts.length < 16;) parts.push(n.textContent.slice(0,128));
+            return parts.join(" ");
+        }
+        const ids = (el.getAttribute("aria-labelledby") || "").trim().split(/\s+/).slice(0,4);
+        let label = ids.filter(Boolean).map(id=>labelText(document.getElementById(id))).join(" ").trim() ||
+            el.getAttribute("aria-label") || [...el.labels].slice(0,4).map(labelText).join(" ");
+        label = label.trim().replace(/\s+/g," ").replace(/[\s:*]+$/u,"");
+        if (!label && ordinary.has(token)) label = token.replaceAll("-"," ");
+        if (!label || label.length > 120 || /[\x00-\x1f\x7f]/.test(label) ||
+            sensitive(el.name,el.id,el.className,el.getAttribute("placeholder"),label,...tokens)) return null;
+        // Native contact/search types and form autocomplete metadata work across languages.
+        if (!context.conventional && !context.submitter && !ordinary.has(token) &&
+            !["email","tel","search"].includes(el.type)) return null;
+        return {label, signature:JSON.stringify([el.type,el.id,el.name,token,label,form.action,form.method])};
+    }
+    if (operation === "observe") {
+        const fields = [];
+        const candidates = document.querySelectorAll("input,textarea");
+        for (let i = 0; i < Math.min(candidates.length,2048) && fields.length < 100; i++) {
+            const el = candidates[i], field = describe(el);
+            if (field) fields.push({el,form:el.form,...field});
+        }
+        globalThis.homelabFormFields = {observation,fields,url:location.href,until:performance.now()+10000};
+        return fields.map(f => f.label);
+    }
+    if (operation !== "type") return false;
+    const menu = globalThis.homelabFormFields;
+    delete globalThis.homelabFormFields;
+    if (!menu || menu.observation !== observation || location.href !== menu.url || performance.now() >= menu.until ||
+        typeof text !== "string" || text.length > 4000 || text.includes("\0") || typeof replace !== "boolean") return false;
+    const entry = menu.fields[index];
+    if (!entry || entry.form !== entry.el.form || describe(entry.el)?.signature !== entry.signature) return false;
+    const el = entry.el, single = el instanceof HTMLInputElement;
+    if (single && /[\r\n]/.test(text)) return false;
+    if (el.maxLength >= 0 && (replace ? text.length : el.textLength + text.length) > el.maxLength) return false;
+    if (replace) {
+        const prototype = single ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, "value").set.call(el, text);
+    } else {
+        // The HTML selection API clamps the end to the current value's length.
+        // Input type=email does not implement selection or setRangeText.
+        if (single && el.type === "email") return false;
+        el.setRangeText(text, 2147483647, 2147483647, "end");
+    }
+    el.dispatchEvent(new InputEvent("input", {bubbles:true,composed:true,
+        inputType:replace ? "insertReplacementText" : "insertText",data:text}));
+    return true;
+}

@@ -110,19 +110,19 @@ struct Generated<'a> {
     content: &'a str,
 }
 pub(super) async fn prepare_generated<'a>(
-    pool: &PgPool,
+    reservations: &mut crate::attachments::Reservations<'_>,
     run: &'a authority::RunPrincipal,
     input: &'a Value,
 ) -> Result<crate::attachments::PendingFile<'a>, Error> {
     let q = Generated::deserialize(input)?;
-    crate::attachments::PendingFile::prepare(
-        pool,
-        run.owner(),
-        crate::attachments::FileIdentity::Generated(run.id()),
-        q.name.trim().to_owned(),
-        q.content.as_bytes(),
-    )
-    .await
+    reservations
+        .prepare(
+            run.owner(),
+            crate::attachments::FileIdentity::Generated(run.id()),
+            q.name.trim().to_owned(),
+            q.content.as_bytes(),
+        )
+        .await
 }
 /// File readiness, the attachment link and the receipt all commit on the caller's locked run.
 pub(super) async fn deliver(

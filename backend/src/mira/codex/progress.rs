@@ -52,6 +52,8 @@ impl Progress {
                 Some("webSearch") => self.stage("tool", Some("web_search")),
                 Some("commandExecution") => self.stage("tool", Some("command_execution")),
                 Some("fileChange") => self.stage("tool", Some("apply_patch")),
+                Some("imageGeneration") => self.stage("tool", Some("image_generation")),
+                Some("sleep") => self.stage("working", Some("clock.sleep")),
                 _ => {}
             },
             "item/agentMessage/delta" => self.stage("replying", None),

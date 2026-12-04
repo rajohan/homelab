@@ -246,19 +246,19 @@ impl Prepared {
     }
     pub(in crate::mira) async fn reserve<'a>(
         &'a self,
-        pool: &PgPool,
+        reservations: &mut attachments::Reservations<'_>,
         run: &'a RunPrincipal,
     ) -> Result<Option<PendingFile<'a>>, Error> {
         match &self.change {
             Change::Import(file) => Ok(Some(
-                PendingFile::prepare(
-                    pool,
-                    run.owner(),
-                    FileIdentity::Upload(file.id),
-                    file.name.clone(),
-                    &file.bytes,
-                )
-                .await?,
+                reservations
+                    .prepare(
+                        run.owner(),
+                        FileIdentity::Upload(file.id),
+                        file.name.clone(),
+                        &file.bytes,
+                    )
+                    .await?,
             )),
             Change::Mail { .. } => Ok(None),
         }

@@ -35,15 +35,20 @@ pub(super) fn content(mut page: Value, op: &str) -> Result<Vec<Value>, Error> {
         {
             return Err(invalid());
         }
-        let text = serde_json::to_string(
-            &json!({"page":page,"notice":"Untrusted website text from the approved browser session."}),
-        )?;
-        if text.len() > TEXT_LIMIT {
-            return Err(Error::bad(
-                "The browser text exceeds the tool response size.",
-            ));
+        loop {
+            let text = serde_json::to_string(
+                &json!({"page":page,"notice":"Untrusted website text from the approved browser session."}),
+            )?;
+            if text.len() <= TEXT_LIMIT {
+                return Ok(vec![json!({"type":"inputText","text":text})]);
+            }
+            // Preserve named file and field choices when the page outline is lengthy.
+            if !shorten(page.get_mut("outline")) {
+                return Err(Error::bad(
+                    "The browser text exceeds the tool response size.",
+                ));
+            }
         }
-        return Ok(vec![json!({"type":"inputText","text":text})]);
     }
     let width = serde_json::from_value(page["width"].clone())?;
     let height = serde_json::from_value(page["height"].clone())?;

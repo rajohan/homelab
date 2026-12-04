@@ -49,15 +49,14 @@ async fn publisher_observation(
 
 pub(crate) fn host_installers(connection: &str) -> Result<Value, Error> {
     let targets = config::load()?.targets;
-    let address = targets
+    let endpoint = targets
         .iter()
         .find(|t| t.id == connection)
-        .ok_or_else(|| Error::missing("Unknown update connection."))?
-        .address();
+        .ok_or_else(|| Error::missing("Unknown update connection."))?;
     let selected = targets
         .iter()
         .filter(|t| {
-            t.address() == address
+            t.same_endpoint(endpoint)
                 && matches!(t.driver, Driver::Docker { .. } | Driver::Native { .. })
         })
         .map(|t| (t.revision(), &t.driver))
@@ -75,7 +74,7 @@ macro_rules! regex {
 }
 pub(super) use regex;
 const ORDER: &[&str] = &["name", "kind", "installed", "available", "status"];
-pub(in crate::ops) const APT_REVIEW: &str = "The APT plan includes a dependency that needs manual approval. Review the package changes before starting this update manually.";
+pub(in crate::ops) use homelab_versions::APT_REVIEW;
 pub(in crate::ops) const REVIEW: &str = "Manual approval required. The automatic installation was cancelled before making changes.";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

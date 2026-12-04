@@ -1,0 +1,164 @@
+use super::*;
+use crate::mira::authority::RunPrincipal;
+use homelab_workspace::Plan;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Empty {}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct File {
+    #[schemars(length(min = 1, max = 240))]
+    path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    before_sha256: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    content: Option<String>,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Replacements {
+    #[schemars(range(min = 1, max = 1))]
+    version: u8,
+    #[schemars(regex(pattern = r"^[a-f0-9]{40}$"))]
+    commit: String,
+    #[schemars(length(min = 1, max = 10))]
+    files: Vec<File>,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(in crate::mira) struct Submission {
+    #[schemars(regex(pattern = r"^[a-f0-9]{40}$"))]
+    pub(super) commit: String,
+    #[schemars(length(min = 1, max = 160))]
+    pub(super) title: String,
+    #[schemars(length(min = 1, max = 16000))]
+    pub(super) body: String,
+    plan: Replacements,
+}
+impl Submission {
+    pub(super) fn checked(&self, id: Uuid) -> Result<(Vec<u8>, Plan), Error> {
+        self.proposal(id).validate()?;
+        let bytes = serde_json::to_vec(&self.plan)?;
+        if bytes.len() > limit("maximumPlanBytes")
+            || self.plan.files.len() > limit("maximumFiles")
+            || self.plan.files.iter().any(|f| {
+                f.before_sha256.is_none() && f.content.is_none()
+                    || f.content
+                        .as_ref()
+                        .is_some_and(|s| s.len() > limit("maximumFileBytes"))
+            })
+        {
+            return Err(Error::bad(
+                "Choose at most ten complete text replacements within the improvement limits.",
+            ));
+        }
+        let plan = Plan::parse(&bytes, &self.commit).map_err(Error::bad)?;
+        Ok((bytes, plan))
+    }
+    pub(super) fn hash(&self) -> Result<String, Error> {
+        turns::fingerprint(&(&self.commit, &self.title, &self.body, &self.plan))
+    }
+    pub(super) fn proposal(&self, id: Uuid) -> integration_records::code::Proposal {
+        integration_records::code::Proposal {
+            check_id: id,
+            commit: self.commit.clone(),
+            title: self.title.clone(),
+            body: self.body.clone(),
+        }
+    }
+    pub(super) fn needs_workflow_review(&self) -> bool {
+        self.plan.files.iter().any(|f| {
+            f.path.starts_with(".github/workflows/")
+                || f.path.starts_with(".github/actions/")
+        })
+    }
+}
+
+async fn automation(db: &mut PgConnection, run: &RunPrincipal) -> Result<Uuid, Error> {
+    sqlx::query_scalar("SELECT a.id FROM mira_runs r JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner
+        WHERE r.id=$1 AND r.owner=$2 AND r.conversation_id=$3 AND r.lease_token=$4 AND r.state='running' AND r.lease_expires_at>clock_timestamp()
+        AND NOT r.cancel_requested AND r.automation_kind='improvement' AND a.kind='improvement' AND a.deleted_at IS NULL")
+        .bind(run.id()).bind(run.owner()).bind(run.chat()).bind(run.lease()).fetch_optional(db).await?.ok_or_else(||Error::forbidden("An active improvement automation is required."))
+}
+pub(in crate::mira) async fn status(
+    pool: &PgPool,
+    run: &RunPrincipal,
+    input: Value,
+) -> Result<Value, Error> {
+    let _: Empty = serde_json::from_value(input)?;
+    let mut db = pool.acquire().await?;
+    let a = automation(&mut db, run).await?;
+    let grant = read(&mut db, run.owner(), a, &Binding::load(run.owner())?).await?;
+    let attempt:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'state',state,'message',message) FROM mira_improvements WHERE owner=$1 AND run_id=$2")
+        .bind(run.owner()).bind(run.id()).fetch_optional(&mut *db).await?;
+    Ok(json!({"grant":grant,"policy":&*POLICY,"attempt":attempt}))
+}
+
+pub(in crate::mira) async fn submit(
+    tx: &mut Tx<'_>,
+    run: &RunPrincipal,
+    input: Value,
+) -> Result<Value, Error> {
+    let proposal: Submission = serde_json::from_value(input)?;
+    let id = Uuid::now_v7();
+    proposal.checked(id)?;
+    let hash = proposal.hash()?;
+    let content = json!(proposal);
+    let owner = run.owner();
+    let a = automation(tx, run).await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('mira:improvement:admission',0))",
+    )
+    .execute(&mut **tx)
+    .await?;
+    if let Some((old, state, same)) = sqlx::query_as::<_, (Uuid, String, bool)>(
+        "SELECT id,state,content=$3 FROM mira_improvements WHERE owner=$1 AND run_id=$2",
+    )
+    .bind(owner)
+    .bind(run.id())
+    .bind(&content)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        if !same {
+            return Err(Error::conflict(
+                "This run already submitted a different improvement.",
+            ));
+        }
+        return Ok(json!({"id":old,"state":state}));
+    }
+    let binding = Binding::load(owner)?;
+    let grant = read(tx, owner, a, &binding).await?;
+    if !(grant.enabled && grant.current && grant.available) {
+        return Err(Error::forbidden(
+            "Automatic coding requires a current qualified coding permission.",
+        ));
+    }
+    let stamps=sqlx::query_as::<_,(i32,i32,i32,i32)>("SELECT s.version,coalesce(u.version,1),d.version,h.version FROM mira_runs r
+        JOIN mira_improvement_grants g ON g.automation_id=r.automation_id AND g.owner=r.owner AND r.created_at>=g.updated_at
+        JOIN mira_switches s ON s.owner=r.owner AND s.key='automation:'||r.automation_id::text AND s.enabled
+        JOIN mira_switches d ON d.owner=r.owner AND d.key='code:main' AND d.enabled
+        JOIN mira_switches h ON h.owner=r.owner AND h.key='integration:github' AND h.enabled
+        LEFT JOIN mira_switches u ON u.owner=r.owner AND u.key='autonomy'
+        WHERE r.id=$1 AND r.owner=$2 AND coalesce(u.enabled,true) AND g.enabled AND g.version=$3 AND g.binding_hash=$4")
+        .bind(run.id()).bind(owner).bind(grant.version).bind(&binding.hash).fetch_optional(&mut **tx).await?
+        .ok_or_else(||Error::forbidden("The coding grant must predate this run and its controls must be enabled."))?;
+    let (busy,used)=sqlx::query_as::<_,(bool,i64)>("SELECT EXISTS(SELECT FROM mira_improvements WHERE state IN ('queued','checking','publishing','needs_attention')),
+        (SELECT count(*) FROM mira_improvements WHERE created_at>clock_timestamp()-interval '24 hours')").fetch_one(&mut **tx).await?;
+    if busy || used >= limit("attemptsPerDay") as i64 {
+        return Err(Error::precondition(
+            "Review existing improvements; one active workflow and two attempts per rolling day are allowed.",
+        ));
+    }
+    sqlx::query("INSERT INTO mira_improvements(id,owner,run_id,conversation_id,automation_id,grant_version,binding_hash,automation_control,autonomy_control,policy_version,code_control,github_control,content,content_hash)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
+        .bind(id).bind(owner).bind(run.id()).bind(run.chat()).bind(a).bind(grant.version).bind(&binding.hash)
+        .bind(stamps.0).bind(stamps.1).bind(POLICY["version"].as_i64().expect("policy version") as i32).bind(stamps.2).bind(stamps.3)
+        .bind(content).bind(hash).execute(&mut **tx).await?;
+    crate::event(tx, owner, "improvement.submitted", &id.to_string()).await?;
+    Ok(
+        json!({"id":id,"state":"queued","message":"Queued for source verification and a fixed Main check. No check or publication has completed yet."}),
+    )
+}

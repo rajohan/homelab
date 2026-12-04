@@ -124,14 +124,6 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
     Ok(())
 }
 
-fn single_host(connections: &[Target], target: &Target) -> bool {
-    let address = target.address();
-    connections
-        .iter()
-        .filter(|c| c.source == target.source)
-        .all(|c| c.address() == address)
-}
-
 pub(in crate::ops) async fn inspect_source(
     pool: &PgPool,
     claim: &Claim,
@@ -148,7 +140,7 @@ pub(in crate::ops) async fn inspect_source(
     let observed_at = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(pool)
         .await?;
-    let required = if single_host(&connections, target) {
+    let required = if target.sole_endpoint_for_source(&connections) {
         observe(target, None, false, false, &host::call)
             .await
             .ok()
@@ -228,11 +220,10 @@ pub(in crate::ops) async fn inspect(
         .find(|c| c.id == recipe.connection)
         .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
     let is_host = recipe.kind == Kind::Host;
-    let address = connection.address();
     let shared_report = recipes.iter().filter(|r| r.kind == Kind::Host).any(|r| {
         connections
             .iter()
-            .any(|c| c.id == r.connection && c.address() == address)
+            .any(|c| c.id == r.connection && c.same_endpoint(connection))
     });
     claim
         .progress(
@@ -267,7 +258,7 @@ pub(in crate::ops) async fn inspect(
     )
     .await?;
     if let Some(observed_at) = observed_at {
-        let required = if single_host(&connections, connection) {
+        let required = if connection.sole_endpoint_for_source(&connections) {
             result
                 .as_ref()
                 .ok()

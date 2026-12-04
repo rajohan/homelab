@@ -97,33 +97,20 @@ pub(super) async fn decide(
     let payload: Value = receipt
         .try_get::<Option<Value>, _>("proposal")?
         .ok_or_else(changed)?;
-    let host_command = tool == "mira_homelab_command";
-    let message = match (host_command, decision.approve) {
-        (true, true) => "The operator approved this exact host command.",
-        (true, false) => "The operator rejected this host command.",
-        (false, true) => "The operator approved and applied this exact change.",
-        (false, false) => "The operator rejected this change.",
-    };
-    if host_command {
-        check_host(&mut tx, owner, &decision, &payload).await?;
-    } else if decision.approve {
+    let legacy_host_command = tool == "mira_homelab_command";
+    let message = if decision.approve {
+        if legacy_host_command {
+            return Err(Error::precondition(
+                "This saved shell command has no executor. Choose the corresponding operation in the dashboard.",
+            ));
+        }
         apply(&mut tx, owner, &tool, payload).await?;
-    }
+        "The operator approved and applied this exact change."
+    } else {
+        "The operator rejected this change."
+    };
     sqlx::query("UPDATE mira_tool_receipts SET state=$2,proposal=CASE WHEN $3 THEN proposal END,message=$4,finished_at=clock_timestamp() WHERE id=$1")
-        .bind(decision.id).bind(state).bind(host_command).bind(message).execute(&mut *tx).await?;
-    if host_command {
-        let id = decision.id;
-        let text = if decision.approve {
-            format!(
-                "I approved host command request {id}. Continue with mira_homelab_resume using this request ID. This approval covers only the saved command."
-            )
-        } else {
-            format!(
-                "I rejected host command request {id}. Do not execute or recreate it."
-            )
-        };
-        steering::send_response(&mut tx, owner, chat, id, text).await?;
-    }
+        .bind(decision.id).bind(state).bind(legacy_host_command).bind(message).execute(&mut *tx).await?;
     crate::event(
         &mut tx,
         owner,
@@ -159,69 +146,5 @@ async fn apply(
         _ => return Err(Error::forbidden("This action cannot be approved here.")),
     };
     product::apply(tx, owner, op, payload).await?;
-    Ok(())
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct HostCommand {
-    target: String,
-    command: String,
-    reason: String,
-    #[serde(default = "host_timeout")]
-    timeout_seconds: u32,
-    binding: String,
-    permission_epoch: Option<String>,
-}
-
-fn host_timeout() -> u32 {
-    120
-}
-
-async fn check_host(
-    tx: &mut Tx<'_>,
-    owner: &str,
-    decision: &Decision,
-    payload: &Value,
-) -> Result<(), Error> {
-    if decision.approve
-        && !(crate::has_grant("updates:apply") && crate::has_grant("jobs:run"))
-    {
-        return Err(Error::forbidden(
-            "Host command approval requires a verified operator with maintenance access.",
-        ));
-    }
-    let cmd: HostCommand = serde_json::from_value(payload.clone())?;
-    let target = cmd.target.as_bytes();
-    if !valid_hash(&cmd.binding)
-        || target.len() > 64
-        || !target.first().is_some_and(u8::is_ascii_lowercase)
-        || !target
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-        || cmd.command.is_empty()
-        || cmd.command.contains('\0')
-        || cmd.command.encode_utf16().count() > 16_384
-        || cmd.reason.is_empty()
-        || cmd.reason.encode_utf16().count() > 1_000
-        || !(1..=86_400).contains(&cmd.timeout_seconds)
-        || cmd
-            .permission_epoch
-            .as_ref()
-            .is_some_and(|s| s.encode_utf16().count() > 64)
-    {
-        return Err(Error::bad("Invalid host command proposal."));
-    }
-    let current = sqlx::query_scalar::<_,Uuid>("SELECT r.id FROM mira_runs r JOIN mira_tool_receipts t ON t.run_id=r.id
-        WHERE t.id=$1 AND r.owner=$2 AND (r.state='completed' OR (r.state='running' AND r.lease_expires_at>clock_timestamp()))
-        AND NOT r.cancel_requested AND r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch'
-        AND r.manual AND r.automation_id IS NULL AND NOT EXISTS (SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner
-            AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at)) FOR UPDATE OF r")
-        .bind(decision.id).bind(owner).fetch_optional(&mut **tx).await?;
-    if current.is_none() {
-        return Err(Error::conflict(
-            "This command was stopped or its authorization expired. Request a fresh proposal.",
-        ));
-    }
     Ok(())
 }

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     Error,
-    attachments::{self, FileIdentity, PendingFile},
+    attachments::{self, FileIdentity, Reservations},
 };
 use homelab_workspace::{
     check::{Input, Outcome},
@@ -116,19 +116,24 @@ async fn cleanup(pool: &PgPool, engine: &Engine, job: &Job) -> Result<(), Error>
     job.cleaned(pool).await
 }
 
-async fn store(pool: &PgPool, job: &Job, outcome: Outcome) -> Result<(), Error> {
+async fn store(
+    pool: &PgPool,
+    job: &Job,
+    outcome: Outcome,
+    reservations: &mut Reservations<'_>,
+) -> Result<(), Error> {
     let owner = &job.binding.owner;
     let mut pending = Vec::new();
     for artifact in &outcome.files {
         pending.push(
-            PendingFile::prepare(
-                pool,
-                owner,
-                FileIdentity::Generated(job.id),
-                artifact.name.clone(),
-                artifact.text.as_bytes(),
-            )
-            .await?,
+            reservations
+                .prepare(
+                    owner,
+                    FileIdentity::Generated(job.id),
+                    artifact.name.clone(),
+                    artifact.text.as_bytes(),
+                )
+                .await?,
         );
     }
     let log = outcome
@@ -206,7 +211,11 @@ async fn cycle(
     if !reset {
         let clean = cleanup(pool, engine, &job).await;
         let delivered = match (clean, result) {
-            (Ok(()), Some(output)) => store(pool, &job, output).await.is_ok(),
+            (Ok(()), Some(output)) => {
+                let mut reservations = Reservations::new(pool);
+                let result = store(pool, &job, output, &mut reservations).await;
+                reservations.finish(result).await.is_ok()
+            }
             _ => false,
         };
         if !delivered {

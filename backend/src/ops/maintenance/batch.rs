@@ -33,6 +33,8 @@ enum State {
 #[serde(rename_all = "camelCase")]
 struct Step {
     host: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    port: Option<u16>,
     host_label: String,
     unit: String,
     label: String,
@@ -146,6 +148,7 @@ pub(in crate::ops) async fn stage(
         }
         let step = Step {
             host: host.clone(),
+            port: Some(connection.port),
             host_label: connection.id.clone(),
             unit: u.clone(),
             label: service.unit,
@@ -165,7 +168,7 @@ pub(in crate::ops) async fn stage(
         if let Some(prior) = batch
             .steps
             .iter_mut()
-            .find(|s| s.host == host && s.unit == step.unit)
+            .find(|s| s.host == host && s.port == step.port && s.unit == step.unit)
         {
             *prior = step;
         } else {
@@ -384,16 +387,29 @@ impl Batch {
         let entries = plans::fleet(tx, &recipes, &connections).await?;
         let addresses: HashMap<_, _> = connections
             .iter()
-            .map(|c| (c.id.as_str(), c.address()))
+            .map(|c| (c.id.as_str(), (c.address(), c.port)))
             .collect();
+        // Legacy batch steps recorded only the host address. Resolve them only if unique.
+        let mut legacy_ports = HashMap::new();
+        for (address, port) in addresses.values() {
+            legacy_ports
+                .entry(address.as_str())
+                .and_modify(|known| {
+                    if *known != Some(*port) {
+                        *known = None;
+                    }
+                })
+                .or_insert(Some(*port));
+        }
         let mut hosts = HashMap::new();
         let mut services: HashMap<_, Vec<&Entry>> = HashMap::new();
         for e in &entries {
-            let address = addresses[e.target.connection.as_str()].as_str();
+            let (address, port) = &addresses[e.target.connection.as_str()];
+            let endpoint = (address.as_str(), *port);
             if e.target.kind == Kind::Host {
-                hosts.entry(address).or_insert(e);
+                hosts.entry(endpoint).or_insert(e);
             } else if let Some(unit) = e.plan.unit.as_deref() {
-                services.entry((address, unit)).or_default().push(e);
+                services.entry((endpoint, unit)).or_default().push(e);
             }
         }
         let mut visited = busy.hosts.clone();
@@ -403,13 +419,20 @@ impl Batch {
             if !visited.insert(addr.clone()) {
                 continue;
             }
-            let service = services
-                .get(&(addr.as_str(), s.unit.as_str()))
-                .and_then(|v| {
-                    v.iter()
-                        .copied()
-                        .find(|e| s.target.as_ref().is_none_or(|t| *t == e.target.id))
-                });
+            let Some(port) = s
+                .port
+                .or_else(|| legacy_ports.get(addr.as_str()).copied().flatten())
+            else {
+                s.end(State::Failed, "The SSH endpoint for this restart could not be identified. Refresh the restart status.");
+                changed = true;
+                continue;
+            };
+            let endpoint = (addr.as_str(), port);
+            let service = services.get(&(endpoint, s.unit.as_str())).and_then(|v| {
+                v.iter()
+                    .copied()
+                    .find(|e| s.target.as_ref().is_none_or(|t| *t == e.target.id))
+            });
             let keys = service
                 .and_then(|e| registry.get(&e.job_action()))
                 .map(|(d, _)| d.resource_keys.as_slice());
@@ -425,7 +448,7 @@ impl Batch {
                 .advance(
                     tx,
                     &self.actor,
-                    hosts.get(addr.as_str()).copied(),
+                    hosts.get(&endpoint).copied(),
                     service,
                     keys,
                     now,

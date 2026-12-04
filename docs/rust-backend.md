@@ -143,6 +143,18 @@ The dashboard observes `homelab://events/positions` through MCP while it is open
 
 For webhook delivery, configure the same `HOMELAB_EVENT_WEBHOOK_URLS` (a JSON array of exact HTTPS callbacks) and `HOMELAB_EVENT_WEBHOOK_KEY` (32 random bytes encoded in base64) on the gateway and worker. Each receiver supplies its own signing secret and renews its subscription within 24 hours. The worker verifies the current credential and read grant, signs each delivery, retries failed deliveries in order and reports gaps in retained history. Receivers deduplicate by webhook ID. A private HTTPS receiver verified signing, replay, revocation and callback isolation. A missed calendar reminder was delivered on retry with the same event ID returned by polling. Expiry cleanup skips subscriptions being renewed. [Standard Webhooks](https://www.standardwebhooks.com/)
 
+### Checks against the last TypeScript release
+
+The comparison starts at `15ade578` (0.38.1). Its dashboard router exposes 185 procedures. The current frontend calls 179. Of the paths, 173 retain their names and read/write classification. The six local code-job operations moved out of the Daytona namespace. Two cloud cleanup operations retired with Daytona. Automation access and the two machine publishers remain available to provisioned clients. Report history uses the report list and the shared preview formatter.
+
+On an isolated PostgreSQL 18 database, a browser signed in with a password and TOTP, completed OIDC consent and discovered every frontend operation through the Rust MCP server. The same account created, edited and deleted tasks and calendar appointments, added progress, received a conflict on a stale task revision, and created, read, archived and deleted a Markdown report. A separate automation credential read the task board. Additional checks covered TOTP enrollment and removal, recovery-code rotation and use, account activity, logout, attachment upload retries, conflicting contents, download, preview and removal.
+
+Queue checks exercise each of the five scheduled automation kinds with its switch enabled and disabled. Follow the queue entry through claim, execution authority and report creation when changing those paths. A scheduler entry alone does not establish that a worker can run the job.
+
+Task-change, due-date and inbound-mail deliveries were exercised against PostgreSQL, including a stopped task and a disabled mail integration. The improvement coordinator prepared a draft PR against a local GitHub fixture using a successful Main job receipt. The fixture also checked grant revocation, a changed base commit, failed checks and an uncertain publication result.
+
+Codex image-generation events were replayed through the native process protocol into real attachment storage. A dropped connection retained the upload for reconciliation. Concurrent acceptance and rejection preserved the accepted bytes. The expiry sweep kept attachments shared in chat.
+
 ## Formatting and lint
 
 The root `Cargo.toml` owns the workspace package version and dependency versions. Each member inherits the dependencies it uses. Cargo and Dependabot share the root lockfile.

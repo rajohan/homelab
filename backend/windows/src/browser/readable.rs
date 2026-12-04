@@ -153,7 +153,7 @@ pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
     }
     Ok(text)
 }
-fn call(
+pub(super) fn call(
     page: &Page,
     method: &'static str,
     args: Value,
@@ -193,6 +193,33 @@ fn call(
     }
     Err("Browser observation expired".into())
 }
+/// Create a named isolated world in the observed top-level document.
+pub(super) fn world(
+    page: &Page,
+    source: &str,
+    name: &'static str,
+    until: Instant,
+    current: &impl Fn() -> bool,
+) -> Result<i64> {
+    let tree = call(page, "Page.getFrameTree", json!({}), until, current)?;
+    let root = &tree["frameTree"]["frame"];
+    if root["url"].as_str().and_then(|u| u.split('#').next()) != source.split('#').next()
+    {
+        return Err("Document changed".into());
+    }
+    let frame = root["id"].as_str().ok_or("No active document")?;
+    let result = call(
+        page,
+        "Page.createIsolatedWorld",
+        json!({"frameId":frame,"worldName":name}),
+        until,
+        current,
+    )?;
+    result["executionContextId"]
+        .as_i64()
+        .ok_or_else(|| "No active document".into())
+}
+
 pub fn read(
     page: &Page,
     source: &str,

@@ -59,6 +59,7 @@ async fn save(
     owner: &str,
     mut q: Save,
     receipt: Option<Uuid>,
+    actor: &str,
 ) -> Result<Uuid, Error> {
     if q.version < 0 {
         return Err(Error::bad("Invalid code job version."));
@@ -107,7 +108,7 @@ async fn save(
         sqlx::query("INSERT INTO mira_code_jobs(id,owner,binding,binding_hash,content,content_hash,conversation_id,task_id,source_receipt_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
             .bind(q.id).bind(owner).bind(record).bind(binding).bind(json!(q.content)).bind(hash).bind(q.conversation_id).bind(q.task_id).bind(receipt).execute(&mut **tx).await?;
     }
-    crate::event(tx, owner, "code_jobs.draft_saved", &q.id.to_string()).await?;
+    crate::event_as(tx, owner, actor, "code_jobs.draft_saved", &q.id.to_string()).await?;
     Ok(q.id)
 }
 async fn approve(
@@ -115,6 +116,7 @@ async fn approve(
     owner: &str,
     mut q: Approve,
     origin: Option<Uuid>,
+    actor: &str,
 ) -> Result<Uuid, Error> {
     if q.version < 1 || !proposals::valid_hash(&q.content_hash) {
         return Err(Error::bad("Invalid code job approval."));
@@ -151,8 +153,62 @@ async fn approve(
     .await?;
     sqlx::query("UPDATE mira_code_jobs SET state='queued',approval_run_id=$3,approved_at=clock_timestamp(),control_version=$2,version=version+1,updated_at=now(),message=NULL WHERE id=$1")
         .bind(q.id).bind(consent).bind(origin).execute(&mut **tx).await?;
-    crate::event(tx, owner, "code_jobs.approved", &q.id.to_string()).await?;
+    crate::event_as(tx, owner, actor, "code_jobs.approved", &q.id.to_string()).await?;
     Ok(q.id)
+}
+pub(in crate::mira) async fn scheduled(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    id: Uuid,
+    chat: Uuid,
+    commit: &str,
+    hash: &str,
+    actor: &str,
+) -> Result<String, Error> {
+    use crate::mira::code_job::{Check, Input};
+    let content = Content::from_check(
+        "Edit and check",
+        Check::Edits {
+            id,
+            commit: commit.into(),
+            edits_sha256: hash.into(),
+        },
+        vec![Input {
+            id,
+            sha256: hash.into(),
+            name: "edits.json".into(),
+        }],
+    )?;
+    save(
+        tx,
+        owner,
+        Save {
+            id,
+            version: 0,
+            conversation_id: Some(chat),
+            task_id: None,
+            content,
+        },
+        None,
+        actor,
+    )
+    .await?;
+    let (version,hash,record):(i32,String,Value)=sqlx::query_as("SELECT version,content_hash,content FROM mira_code_jobs WHERE owner=$1 AND id=$2 AND state='draft' FOR UPDATE")
+        .bind(owner).bind(id).fetch_one(&mut **tx).await?;
+    approve(
+        tx,
+        owner,
+        Approve {
+            id,
+            version,
+            content_hash: hash.clone(),
+            reviewed_content: serde_json::from_value(record)?,
+        },
+        None,
+        actor,
+    )
+    .await?;
+    Ok(hash)
 }
 pub(super) async fn requested(
     tx: &mut turns::Tx<'_>,
@@ -174,6 +230,7 @@ pub(super) async fn requested(
             task_id: task,
         },
         Some(receipt),
+        &crate::actor(owner),
     )
     .await?;
     let mut job = jobs.one(&mut **tx, owner, id).await?;
@@ -190,6 +247,7 @@ pub(super) async fn requested(
             reviewed_content: draft.content,
         },
         Some(run.id()),
+        &crate::actor(owner),
     )
     .await?;
     jobs.one(&mut **tx, owner, id).await
@@ -204,10 +262,24 @@ pub(in crate::mira) async fn call(
     automations::controls(&mut tx, owner).await?;
     let id = match op {
         "mira_code_jobs_save" => {
-            save(&mut tx, owner, serde_json::from_value(input)?, None).await?
+            save(
+                &mut tx,
+                owner,
+                serde_json::from_value(input)?,
+                None,
+                &crate::actor(owner),
+            )
+            .await?
         }
         "mira_code_jobs_approve" => {
-            approve(&mut tx, owner, serde_json::from_value(input)?, None).await?
+            approve(
+                &mut tx,
+                owner,
+                serde_json::from_value(input)?,
+                None,
+                &crate::actor(owner),
+            )
+            .await?
         }
         _ => return Err(Error::missing("Unknown code job action.")),
     };

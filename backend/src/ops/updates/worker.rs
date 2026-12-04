@@ -11,7 +11,7 @@ use crate::{
         maintenance::batch,
         publish_notification,
         registry::{self, Definition},
-        runtime::{Registry, claims::Claim},
+        runtime::{Completion, Registry, claims::Claim},
     },
 };
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -202,6 +202,7 @@ async fn record(
     target: &Target,
     item: &Value,
     receipt: Value,
+    sole_endpoint: bool,
 ) -> Result<usize, Error> {
     let version = receipt["installed"]
         .as_str()
@@ -216,6 +217,7 @@ async fn record(
         })
         .ok_or_else(changed)?;
     let reboot = receipt["rebootRequired"].as_bool();
+    let source_reboot = reboot.filter(|_| sole_endpoint);
     let health = match &target.driver {
         Driver::Apt if reboot.is_some() => "not-checked",
         Driver::Native { .. } => receipt["health"]
@@ -267,8 +269,8 @@ async fn record(
                 row["available"] = version.into();
                 row["status"] = "current".into();
             }
-            if let Some(reboot) = reboot {
-                data["rebootRequired"] = reboot.into();
+            if reboot.is_some() {
+                data["rebootRequired"] = json!(source_reboot);
                 data["rebootObservedAt"] =
                     observed.to_rfc3339_opts(SecondsFormat::Millis, true).into();
             }
@@ -310,8 +312,8 @@ async fn record(
     }
     let result = json!([{"label":item["name"],"operation":"update","installed":version,"health":health,"rebootRequired":reboot,"warnings":warnings}]);
     sqlx::query("UPDATE job_runs SET results=results||$2 WHERE id=$1 AND jsonb_array_length(results)<400").bind(claim.id).bind(result).execute(&mut *tx).await?;
-    if let Some(reboot) = reboot {
-        report::restart(&mut tx, source, reboot.into(), observed).await?;
+    if reboot.is_some() {
+        report::restart(&mut tx, source, json!(source_reboot), observed).await?;
     }
     if reboot == Some(true)
         && matches!(target.driver, Driver::Apt | Driver::HomeAssistant { .. })
@@ -325,7 +327,7 @@ async fn record(
 pub(in crate::ops) async fn install(
     pool: &PgPool,
     claim: &Claim,
-) -> Result<&'static str, Error> {
+) -> Result<Completion, Error> {
     let input: Input = serde_json::from_value(claim.payload.clone())?;
     let config = config::load()?;
     let target = config
@@ -335,7 +337,16 @@ pub(in crate::ops) async fn install(
             t.id == input.target && claim.action == format!("updates.install.{}", t.id)
         })
         .ok_or_else(changed)?;
-    apply(pool, claim, target, &scope(target, &config)?, &input, "").await
+    apply(
+        pool,
+        claim,
+        target,
+        &scope(target, &config)?,
+        &input,
+        "",
+        &config,
+    )
+    .await
 }
 
 async fn apply(
@@ -345,7 +356,8 @@ async fn apply(
     keys: &[String],
     input: &Input,
     prefix: &str,
-) -> Result<&'static str, Error> {
+    config: &Config,
+) -> Result<Completion, Error> {
     let item = prepare(claim, pool, target, keys, input).await?;
     let name = item["name"].as_str().unwrap_or(&input.item);
     claim
@@ -380,14 +392,28 @@ async fn apply(
     let receipt =
         host::call(target, operation, &request, Duration::from_secs(1480)).await?;
     if let Some(refusal) = receipt.get("refused") {
-        if input.automatic && refusal == "apt_dependency_review" {
-            claim.progress(pool, super::APT_REVIEW).await?;
-            return Ok("manual_review");
+        if let Some(message) = refusal
+            .as_str()
+            .and_then(|code| homelab_versions::update_failure(operation, code))
+        {
+            claim.progress(pool, message).await?;
+            if input.automatic && refusal == "apt_dependency_review" {
+                return Ok(Completion::ManualReview);
+            }
+            return Ok(Completion::Refused(message));
         }
         return Err(changed());
     }
-    let count = record(claim, pool, target, &item, receipt).await?;
+    let count = record(
+        claim,
+        pool,
+        target,
+        &item,
+        receipt,
+        target.sole_endpoint_for_source(&config.targets),
+    )
+    .await?;
     let message=match count {0=>"The installed version has been verified.".into(),1=>"The installed version has been verified. Restart follow-up recorded for 1 service.".into(),_=>format!("The installed version has been verified. Restart follow-up recorded for {count} services.")};
     claim.progress(pool, &format!("{prefix}{message}")).await?;
-    Ok("succeeded")
+    Ok(Completion::Succeeded)
 }

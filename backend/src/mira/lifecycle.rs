@@ -49,7 +49,7 @@ pub(super) async fn change(
     let blocker=sqlx::query_scalar::<_,Option<String>>("SELECT CASE
         WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','publishing')) THEN 'Cancel or finish code publication before changing this conversation.'
-        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$1 AND conversation_id=$2 AND (state='queued' OR cleanup='pending')) THEN 'Cancel or finish code jobs before changing this conversation.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$1 AND conversation_id=$2 AND (state IN ('queued','running') OR cleanup='pending')) THEN 'Cancel or finish code jobs before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','running')) THEN 'Stop the active run before changing the conversation.' END")
         .bind(owner).bind(q.id).fetch_one(&mut *tx).await?;
     if let Some(message) = blocker {

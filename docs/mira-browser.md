@@ -125,7 +125,7 @@ Chat polls the active conversation and displays the imported attachment. After c
 
 ## Saved profiles
 
-Mira chooses its dedicated saved profile or fresh temporary storage through `mira_browser_open`. A saved session creates or reuses the account-owned **Mira** profile for the configured network, within the existing four-profile account limit and global storage slots. Profile names, cookies, paths and credentials are not model-selectable. The profile is reserved atomically with browser admission; a failed admission cannot leave a profile or grant behind. Legacy exact-site profiles are retained without broadening them.
+Mira chooses its dedicated saved profile or fresh temporary storage through `browser_request`. A saved session creates or reuses the account-owned **Mira** profile for the configured network, within the existing four-profile account limit and global storage slots. Profile names, cookies, paths and credentials are not model-selectable. The profile is reserved atomically with browser admission; a failed admission cannot leave a profile or grant behind. Legacy exact-site profiles are retained without broadening them.
 
 The profile snapshot preserves website storage. Temporary browsing uses a fresh context. The conversation stores its eligible tabs separately and restores them when the same host and saved profile are available. Website download permission is granted for each manual browser session. Use **Automations → Browser** to see saved profiles and delete saved sign-ins.
 
@@ -185,7 +185,13 @@ endpoint's fixed address, com.docker.network.endpoint.ifname=external and
 gw_priority=1. Confirm both proxy routes with real Chromium before declaring
 the network healthy; a healthy container alone does not verify external routing.
 
-### Model control of the same window
+### Reading and filling pages in the Windows browser
+
+When a page is taller than the window, Mira can scroll the selected document up or down by one viewport. Each scroll uses a fresh observation. You can scroll inside nested panels while you have control.
+
+Mira can fill ordinary text fields as part of a manual chat task, including on a site you have signed into in Mira’s browser. You can take control at any time. New sign-in prompts and security keys stay with you. Your everyday browser uses a separate profile.
+
+### Model control on the server
 
 Model observations capture the full isolated Chromium desktop with scrot directly
 to memory. In full screen the image shows the active page. Tab identities and the current address arrive as separate validated metadata. Native model input uses

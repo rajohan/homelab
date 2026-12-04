@@ -178,6 +178,8 @@ impl<'a> Spec<'a> {
             "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"untrusted",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),
             "config":{"web_search":if principal.web_search() {"live"} else {"disabled"},
+                "features.image_generation":children && super::generated::configured(),
+                "features.sleep_tool":children,
                 "features.multi_agent":children,"features.multi_agent_v2":children,"features.multi_agent_v2_dynamic_tools":children}
         });
         let tools = if tools.is_empty() {

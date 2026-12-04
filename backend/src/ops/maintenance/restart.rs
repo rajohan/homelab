@@ -232,17 +232,13 @@ impl Run<'_> {
         let observed: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await?;
-        let shared = self.connections.iter().any(|c| {
-            c.source == self.connection.source
-                && !c.host.eq_ignore_ascii_case(&self.connection.host)
-        });
         report::restart(
             &mut tx,
             &self.connection.source,
-            if shared {
-                Value::Null
-            } else {
+            if self.connection.sole_endpoint_for_source(self.connections) {
                 json!(after.reboot_required)
+            } else {
+                Value::Null
             },
             observed,
         )
@@ -320,11 +316,10 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         .iter()
         .find(|c| c.id == base.connection)
         .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
-    let address = c.address();
     let same_host = |r: &Recipe| {
         connections
             .iter()
-            .any(|t| t.id == r.connection && t.address() == address)
+            .any(|t| t.id == r.connection && t.same_endpoint(c))
     };
     if reported != request.unit.is_some()
         || request.unit.as_ref().is_some_and(|u| {

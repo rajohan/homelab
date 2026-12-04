@@ -135,15 +135,23 @@ async fn run() -> Result<()> {
             maintenance::journal::run(id).await?;
             return Ok(());
         }
-        [verb] if verb == "ha-install" => ha::update::apply(read_input()?).await?,
+        [verb] if verb == "ha-install" => {
+            install_result(verb, ha::update::apply(read_input()?).await)?
+        }
         [verb] if verb == "ha-inventory" => ha::observe(read_input()?).await?,
         [verb, id] if verb == "apt-preinstall" => {
             apt::install::preinstall(id)?;
             return Ok(());
         }
-        [verb] if verb == "native-install" => native::install(read_input()?).await?,
-        [verb] if verb == "docker-install" => docker::install(read_input()?).await?,
-        [verb] if verb == "apt-install" => apt::install::apply(read_input()?).await?,
+        [verb] if verb == "native-install" => {
+            install_result(verb, native::install(read_input()?).await)?
+        }
+        [verb] if verb == "docker-install" => {
+            install_result(verb, docker::install(read_input()?).await)?
+        }
+        [verb] if verb == "apt-install" => {
+            install_result(verb, apt::install::apply(read_input()?).await)?
+        }
         [verb] if verb == "apt-plan" => {
             serde_json::to_value(apt::plan::inspect(read_input()?).await?)?
         }
@@ -164,6 +172,19 @@ async fn run() -> Result<()> {
     serde_json::to_writer(&mut out, &result)?;
     writeln!(out)?;
     Ok(())
+}
+
+fn install_result(
+    operation: &str,
+    result: Result<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    if let Err(error) = &result {
+        let code = error.to_string();
+        if homelab_versions::update_failure(operation, &code).is_some() {
+            println!("{}", serde_json::json!({"refused":code}));
+        }
+    }
+    result
 }
 
 fn read_input<T: serde::de::DeserializeOwned>() -> Result<T> {

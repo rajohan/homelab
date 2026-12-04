@@ -30,6 +30,19 @@ pub(super) struct Content {
 }
 
 impl Content {
+    pub(super) fn from_check(
+        label: &str,
+        profile: Check,
+        inputs: Vec<Input>,
+    ) -> Result<Self, Error> {
+        profile.validate().map_err(Error::bad)?;
+        Ok(Self {
+            title: format!("{label} Homelab {}", &profile.commit()[..12]),
+            command: format!("{CHECK_PREFIX}{}", profile.arguments()),
+            inputs,
+            outputs: profile.outputs().iter().map(|s| s.to_string()).collect(),
+        })
+    }
     pub(super) fn normalize(&mut self) -> Result<(), Error> {
         self.title = bounded(&self.title, 1, 160)?.to_owned();
         if self.command.trim().is_empty()

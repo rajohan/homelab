@@ -84,7 +84,7 @@ pub(super) async fn claim(
       JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.archived_at IS NULL AND c.deleted_at IS NULL
       JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND s.heartbeat_at>now()-interval '30 seconds'
       WHERE r.state='queued' AND NOT r.cancel_requested
-      AND (a.kind IN ('brief','summary') OR (a.kind='memory' AND r.task_id IS NULL) OR (a.kind='custom' AND r.task_id IS NOT NULL AND NOT r.manual AND a.schedule->>'event'='task_changed')
+      AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
       AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<4
       AND ($2='general' OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)

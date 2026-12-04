@@ -9,6 +9,7 @@ pub(crate) fn handles(op: &str) -> bool {
     matches!(
         op,
         "mira_browser_observe"
+            | "mira_browser_wait"
             | "mira_browser_tabs"
             | "mira_browser_navigate"
             | "mira_browser_input"
@@ -90,12 +91,7 @@ enum Action {
         to_x: u16,
         to_y: u16,
     },
-    Scroll {
-        x: u16,
-        y: u16,
-        delta_x: i16,
-        delta_y: i16,
-    },
+    Scroll(Scroll),
     Key {
         key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,16 +101,38 @@ enum Action {
         text: String,
     },
 }
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
+enum Scroll {
+    Page {
+        direction: Direction,
+    },
+    Wheel {
+        x: u16,
+        y: u16,
+        delta_x: i16,
+        delta_y: i16,
+    },
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Direction {
+    Up,
+    Down,
+}
+
 impl Input {
     fn check(v: &Value) -> Result<Uuid, Error> {
         let parsed: Self = serde_json::from_value(v.clone())?;
         let valid = match &parsed.operation {
             Action::Click { r#ref } => download::valid_reference(r#ref),
             Action::Type { r#ref, text, .. } => {
-                download::valid_reference(r#ref)
+                (download::valid_reference(r#ref)
+                    || download::numbered_reference(r#ref, 'f'))
                     && text.encode_utf16().count() <= 4000
                     && !text.contains('\0')
             }
+            Action::Scroll(Scroll::Page { .. }) => true,
             action => view_contract::input(&serde_json::to_value(action)?),
         };
         if !valid {
@@ -122,6 +140,61 @@ impl Input {
         }
         Ok(parsed.observation_id)
     }
+}
+pub(crate) fn confirm_input(
+    frame: &Value,
+    input: &Value,
+    manual_chat: bool,
+) -> Result<(), Error> {
+    let observation = Input::check(input)?;
+    if frame["observationId"] != json!(observation) || frame.get("fileRequest").is_some()
+    {
+        return Err(expired());
+    }
+    if input["action"] == "scroll"
+        && let Some(direction) = input.get("direction")
+    {
+        return if manual_chat
+            && frame["representation"] == "text"
+            && frame["pageScroll"]
+                .as_array()
+                .is_some_and(|directions| directions.contains(direction))
+        {
+            Ok(())
+        } else {
+            Err(expired())
+        };
+    }
+    if frame["representation"] == "text" {
+        let reference = &input["ref"];
+        if manual_chat
+            && input["action"] == "type"
+            && reference
+                .as_str()
+                .is_some_and(|s| download::numbered_reference(s, 'f'))
+            && frame["fillFields"].as_array().is_some_and(|fields| {
+                fields.iter().any(|field| field["ref"] == *reference)
+            })
+        {
+            return Ok(());
+        }
+        return Err(expired());
+    }
+    if frame.get("downloadGrant").is_some()
+        || input.get("ref").is_some_and(|reference| {
+            !frame["refs"].as_array().is_some_and(|elements| {
+                elements.iter().any(|element| {
+                    element["ref"] == *reference
+                        && element["actions"]
+                            .as_array()
+                            .is_some_and(|actions| actions.contains(&input["action"]))
+                })
+            })
+        })
+    {
+        return Err(expired());
+    }
+    Ok(())
 }
 async fn current(
     tx: &mut Transaction<'_, Postgres>,
@@ -184,24 +257,7 @@ async fn enqueue(
             json!({"method":"navigate","url":reserve::checked_url(&n.url,scope)?.as_str()})
         }
         "mira_browser_input" if row.try_get::<String, _>("mode")? == "control" => {
-            let observation = Input::check(&input)?;
-            let seen = frame(&mut tx).await?;
-            if seen["observationId"] != json!(observation)
-                || !seen["fileRequest"].is_null()
-                || seen.get("downloadGrant").is_some()
-                || input.get("ref").is_some_and(|r| {
-                    !seen["refs"].as_array().is_some_and(|all| {
-                        all.iter().any(|e| {
-                            e["ref"] == *r
-                                && e["actions"]
-                                    .as_array()
-                                    .is_some_and(|v| v.contains(&input["action"]))
-                        })
-                    })
-                })
-            {
-                return Err(expired());
-            }
+            confirm_input(&frame(&mut tx).await?, &input, row.try_get("manual_chat")?)?;
             json!({"method":"act","input":input})
         }
         "mira_browser_download" if row.try_get::<String, _>("mode")? == "control" => {
@@ -287,6 +343,10 @@ pub(crate) async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
+    if op == "mira_browser_wait" {
+        return super::readiness::wait(pool, who, id, serde_json::from_value(input)?)
+            .await;
+    }
     let access = enqueue(pool, who, id, op, input).await?;
     let result = timeout(Duration::from_secs(100), consume(pool, who, access, id, op))
         .await

@@ -6,6 +6,8 @@ pub(crate) fn change(op: &str) -> bool {
         || matches!(
             op,
             "mira_reports_create"
+                | "mira_improvement_submit"
+                | "mira_workspace_show"
                 | "mira_code_workspace_snapshot"
                 | "mira_skill_update_plan"
                 | "mira_file_create"
@@ -28,6 +30,18 @@ pub(crate) async fn write(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
+    let mut reservations = crate::attachments::Reservations::new(pool);
+    let result = write_reviewed(pool, run, op, input, &mut reservations).await;
+    reservations.finish(result).await
+}
+
+async fn write_reviewed(
+    pool: &PgPool,
+    run: &RunPrincipal,
+    op: &str,
+    input: Value,
+    reservations: &mut crate::attachments::Reservations<'_>,
+) -> Result<Value, Error> {
     let receipt = super::RECEIPT
         .try_with(|id| *id)
         .map_err(|_| Error::forbidden("An active tool call is required."))?;
@@ -44,7 +58,7 @@ pub(crate) async fn write(
         None
     };
     let imported = if let Some(mail) = &mail {
-        mail.reserve(pool, run).await?
+        mail.reserve(reservations, run).await?
     } else {
         None
     };
@@ -61,17 +75,17 @@ pub(crate) async fn write(
     };
     let pending = if let Some((body, _)) = &prepared {
         Some(
-            crate::attachments::PendingFile::prepare(
-                pool,
-                owner,
-                crate::attachments::FileIdentity::Generated(run.id()),
-                "edits.json".to_owned(),
-                body,
-            )
-            .await?,
+            reservations
+                .prepare(
+                    owner,
+                    crate::attachments::FileIdentity::Generated(run.id()),
+                    "edits.json".to_owned(),
+                    body,
+                )
+                .await?,
         )
     } else if op == "mira_file_create" {
-        Some(files::prepare_generated(pool, run, &input).await?)
+        Some(files::prepare_generated(reservations, run, &input).await?)
     } else {
         None
     };
@@ -89,13 +103,14 @@ pub(crate) async fn write(
     let source = sqlx::query_as::<_,(Option<String>,Option<Uuid>)>("SELECT r.automation_kind,r.task_id FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id
         JOIN mira_tool_receipts t ON t.run_id=r.id AND t.id=$4 AND t.state='running' AND t.tool=$5
         WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.conversation_id=$7 AND ((r.manual AND r.automation_id IS NULL) OR
+           ($5='mira_improvement_submit' AND r.automation_kind='improvement' AND r.task_id IS NULL AND EXISTS(SELECT FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.kind='improvement' AND a.deleted_at IS NULL)) OR
            (r.automation_kind='memory' AND r.task_id IS NULL AND ($6 OR $5='mira_reports_create')
                 AND EXISTS(SELECT FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.kind='memory'
                     AND a.deleted_at IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false')
                 AND r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false') OR
-           ($5='mira_reports_create' AND r.automation_id IS NOT NULL AND (r.automation_kind IN ('brief','summary') OR EXISTS(
+           ($5='mira_reports_create' AND r.automation_id IS NOT NULL AND ((r.task_id IS NULL AND r.automation_kind IN ('brief','summary','custom','improvement')) OR EXISTS(
                 SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner
-                WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind='task_changed'))))
+                WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')))))
         AND r.state='running'
         AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
         AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))
@@ -126,6 +141,10 @@ pub(crate) async fn write(
     } else if integration_records::actions::handles(op) {
         integration_records::actions::apply(&mut tx, run, receipt, task, op, &input)
             .await?
+    } else if op == "mira_improvement_submit" {
+        improvements::automatic::submit(&mut tx, run, input.clone()).await?
+    } else if op == "mira_workspace_show" {
+        conversations::show(&mut tx, run, receipt, input.clone()).await?
     } else if op == "mira_reports_create" {
         if kind.as_deref() == Some("memory")
             && (input["kind"] != "other" || !input["taskId"].is_null())

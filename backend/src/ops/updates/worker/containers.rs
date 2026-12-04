@@ -173,7 +173,12 @@ pub(super) async fn record(
                 remap(tx, claim.id, &source, &before, &after, &checked, &conf).await?;
             }
             if source == target.source {
-                after["rebootRequired"] = receipt["rebootRequired"].clone();
+                after["rebootRequired"] =
+                    if target.sole_endpoint_for_source(&conf.targets) {
+                        receipt["rebootRequired"].clone()
+                    } else {
+                        Value::Null
+                    };
                 after["rebootObservedAt"] =
                     observed.to_rfc3339_opts(SecondsFormat::Millis, true).into();
             }

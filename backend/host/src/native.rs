@@ -242,7 +242,11 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                     }
                 })
                 .await
-                .map_err(|_| "native_readiness_failed")?;
+                .map_err(|_| match req.release.as_str() {
+                    "openclaw" => "openclaw_readiness_failed",
+                    "loki" => "loki_readiness_failed",
+                    _ => "adguard_home_readiness_failed",
+                })?;
             } else {
                 invoke(&driver.health, &[], 120).await?;
             }

@@ -247,18 +247,17 @@ pub(crate) fn host_authorities(connection: &str) -> Result<Value, Error> {
 /// Produce the local allowlist, including configured service aliases handled by their own recipe.
 pub(crate) fn local_authorities(connection: &str) -> Result<Value, Error> {
     let connections = super::updates::config::load()?.targets;
-    let address = connections
+    let endpoint = connections
         .iter()
         .find(|c| c.id == connection)
-        .ok_or_else(|| Error::missing("Unknown maintenance connection."))?
-        .address();
+        .ok_or_else(|| Error::missing("Unknown maintenance connection."))?;
     let recipes = recipe::load(&connections)?
         .into_iter()
         .filter(|r| {
             r.home_assistant != Some(true)
                 && connections
                     .iter()
-                    .any(|c| c.id == r.connection && c.address() == address)
+                    .any(|c| c.id == r.connection && c.same_endpoint(endpoint))
         })
         .collect::<Vec<_>>();
     if recipes.is_empty() {

@@ -332,6 +332,9 @@ impl Uploads {
         self.reset();
         Ok(())
     }
+    pub(super) fn forget_document_links(&mut self) {
+        self.documents = None;
+    }
     pub fn picking(&self) -> bool {
         self.picker
             .is_some_and(|deadline| Instant::now() < deadline)

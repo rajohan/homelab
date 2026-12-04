@@ -1,7 +1,7 @@
 //! One browser input per durable claim. Lost replies or expired grants never replay input.
 use super::files::{self, Transfers};
 use super::{channel::Channel, lease::Lease, lost, observation, tabs::Tabs, unavailable};
-use crate::attachments::{FileIdentity, PendingFile};
+use crate::attachments::{FileIdentity, PendingFile, Reservations};
 use crate::{Error, browser::console};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
@@ -172,6 +172,7 @@ pub(super) async fn step(
     let Some(c) = Command::claim(pool, l).await? else {
         return Ok(false);
     };
+    let mut reservations = Reservations::new(pool);
     let execute = async {
         let _exclusive = if !c.human {
             Some(endpoint.control.model().await?)
@@ -236,12 +237,25 @@ pub(super) async fn step(
                     } else {
                         json!({"operator":c.human})
                     };
+                let mut interactive = false;
                 let site = if windows_model && method == "observe" && l.mode == "control"
                 {
                     let mut tx = pool.begin().await?;
-                    l.authority(&mut tx).await?;
+                    let access = l.authority(&mut tx).await?;
+                    if access.try_get::<String, _>("controller")? != "mira"
+                        || access.try_get::<Uuid, _>("epoch")? != c.epoch
+                    {
+                        return Err(lost());
+                    }
+                    receipt(&mut tx, l, c.id, method).await?;
                     let grant = files::permitted_site(&mut tx, l).await?;
                     tx.commit().await?;
+                    interactive = access.try_get("manual_chat")?;
+                    if interactive {
+                        params["formFill"] = json!(true);
+                        params["pageLinks"] = json!(true);
+                        params["pageScroll"] = json!(true);
+                    }
                     grant
                 } else {
                     None
@@ -265,6 +279,7 @@ pub(super) async fn step(
                     &l.scope,
                     windows_model,
                     site.as_ref(),
+                    interactive,
                 )?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
                 if let Some(frame) = frame {
@@ -289,24 +304,29 @@ pub(super) async fn step(
                 json!({"url":url.as_str()})
             }
             "act" if !c.human => {
-                let frame:Option<Value>=sqlx::query_scalar("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds'").bind(l.access).bind(c.epoch).fetch_optional(pool).await?.flatten();
-                let frame = frame.ok_or_else(lost)?;
-                if frame["observationId"] != input["observationId"]
-                    || frame.get("fileRequest").is_some()
-                    || frame.get("downloadGrant").is_some()
-                    || input.get("ref").is_some_and(|r| {
-                        !frame["refs"].as_array().is_some_and(|all| {
-                            all.iter().any(|e| {
-                                e["ref"] == *r
-                                    && e["actions"]
-                                        .as_array()
-                                        .is_some_and(|v| v.contains(&input["action"]))
-                            })
-                        })
-                    })
-                {
-                    return Err(lost());
-                }
+                // Spend the observation before dispatch, including when the host loses its reply.
+                let mut tx = pool.begin().await?;
+                let access = l.authority(&mut tx).await?;
+                receipt(&mut tx, l, c.id, method).await?;
+                let frame: Value = sqlx::query_scalar(
+                    "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL
+                     WHERE access_id=$1 AND epoch=$2 AND controller='mira'
+                       AND frame->>'observationId'=$3
+                       AND frame_at>clock_timestamp()-interval '10 seconds'
+                     RETURNING OLD.frame",
+                )
+                .bind(l.access)
+                .bind(c.epoch)
+                .bind(input["observationId"].as_str().ok_or_else(lost)?)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(lost)?;
+                crate::browser::model::confirm_input(
+                    &frame,
+                    input,
+                    access.try_get("manual_chat")?,
+                )?;
+                tx.commit().await?;
                 let result = channel
                     .request("act", input.clone())
                     .await
@@ -342,14 +362,14 @@ pub(super) async fn step(
                     delivery = Some(bytes);
                 } else {
                     stored = Some(
-                        PendingFile::prepare(
-                            pool,
-                            &l.owner,
-                            FileIdentity::Upload(c.id),
-                            c.payload["name"].as_str().ok_or_else(lost)?.to_owned(),
-                            &bytes,
-                        )
-                        .await?,
+                        reservations
+                            .prepare(
+                                &l.owner,
+                                FileIdentity::Upload(c.id),
+                                c.payload["name"].as_str().ok_or_else(lost)?.to_owned(),
+                                &bytes,
+                            )
+                            .await?,
                     );
                 }
                 Value::Null
@@ -362,5 +382,6 @@ pub(super) async fn step(
         }
         Ok(true)
     };
-    timeout_at(c.until, execute).await.map_err(|_| lost())?
+    let result = timeout_at(c.until, execute).await.map_err(|_| lost())?;
+    reservations.finish(result).await
 }

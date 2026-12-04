@@ -1,3 +1,4 @@
+use super::Completion;
 use crate::{
     Error,
     ops::{Publication, audit, lock_queue, publish_notification},
@@ -216,30 +217,31 @@ impl Claim {
         tx.commit().await?;
         Ok(())
     }
-    pub async fn settle(&self, pool: &PgPool, outcome: &str) -> Result<(), Error> {
+    pub async fn settle(&self, pool: &PgPool, outcome: Completion) -> Result<(), Error> {
         let mut tx = pool.begin().await?;
         lock_queue(&mut tx).await?;
         let run=sqlx::query("SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs q WHERE q.action='updates.releases' AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id AND(q.payload->>'source' IS NULL OR q.payload->>'source'=r.payload->>'source'))) AS retry FROM job_runs r WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() FOR UPDATE")
             .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
         if let Some(r) = run {
             let cancelled = r.try_get::<bool, _>("cancel_requested")?;
-            let state = if cancelled || outcome == "manual_review" {
+            let state = if cancelled || matches!(outcome, Completion::ManualReview) {
                 "cancelled"
-            } else if outcome == "succeeded" {
+            } else if matches!(outcome, Completion::Succeeded) {
                 "succeeded"
             } else if r.try_get("retry")? {
                 "queued"
-            } else if outcome == "timed_out" {
+            } else if matches!(outcome, Completion::TimedOut) {
                 "timed_out"
             } else {
                 "failed"
             };
             let message = match outcome {
-                "succeeded" => None,
-                "manual_review" => Some(crate::ops::updates::REVIEW),
-                "timed_out" => Some("Execution exceeded its time limit."),
-                "interrupted" => Some("Execution was interrupted."),
-                _ => Some(
+                Completion::Succeeded => None,
+                Completion::ManualReview => Some(crate::ops::updates::REVIEW),
+                Completion::TimedOut => Some("Execution exceeded its time limit."),
+                Completion::Interrupted => Some("Execution was interrupted."),
+                Completion::Refused(message) => Some(message),
+                Completion::Failed => Some(
                     "Execution failed; inspect the integration's health and configuration.",
                 ),
             };

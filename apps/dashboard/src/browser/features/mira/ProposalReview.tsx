@@ -13,7 +13,6 @@ const actions: Record<string, string> = {
     mira_task_update: "update a task",
     mira_task_progress: "record task progress",
     mira_memory_create: "save a memory",
-    mira_homelab_command: "execute a command on a Homelab host",
 };
 
 const labels: Record<string, string> = {
@@ -78,6 +77,7 @@ export function ProposalReview({
         await decide.mutateAsync(approve);
         onClose();
     };
+    const legacyHostCommand = proposal.tool === "mira_homelab_command";
     const fields = Object.entries(proposal.input).filter(
         ([key]) => key !== "permissionEpoch"
     );
@@ -85,8 +85,9 @@ export function ProposalReview({
         <section aria-label="Review proposed change">
             <div className="space-y-4">
                 <p className="text-sm text-primary-300">
-                    Mira proposes to {actions[proposal.tool] ?? "apply a product change"}.
-                    Review all fields below. Approval covers only these exact fields.
+                    {legacyHostCommand
+                        ? "This saved shell command has no executor. Choose the corresponding operation in the dashboard."
+                        : `Mira proposes to ${actions[proposal.tool] ?? "apply a product change"}. Review all fields below. Approval covers only these exact fields.`}
                 </p>
                 {proposal.message && (
                     <p className="text-sm text-primary-400">{proposal.message}</p>
@@ -114,16 +115,16 @@ export function ProposalReview({
                     >
                         Reject
                     </Button>
-                    <Button
-                        icon={Check}
-                        busy={decide.isPending && decide.variables === true}
-                        disabled={decide.isPending}
-                        onClick={() => void submit(true).catch(() => {})}
-                    >
-                        {proposal.tool === "mira_homelab_command"
-                            ? "Allow once"
-                            : "Approve change"}
-                    </Button>
+                    {!legacyHostCommand && (
+                        <Button
+                            icon={Check}
+                            busy={decide.isPending && decide.variables === true}
+                            disabled={decide.isPending}
+                            onClick={() => void submit(true).catch(() => {})}
+                        >
+                            Approve change
+                        </Button>
+                    )}
                 </ActionGroup>
             </div>
         </section>

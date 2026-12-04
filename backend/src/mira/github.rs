@@ -84,6 +84,7 @@ enum Scope<'a> {
     Run(&'a RunPrincipal, &'a str),
     Inspection { id: Uuid, token: Uuid },
     Publication(&'a outbox::Attempt),
+    Improvement(&'a improvements::coordinator::Attempt),
 }
 struct Reader<'a> {
     pool: &'a PgPool,
@@ -100,6 +101,7 @@ impl Reader<'_> {
                     return Err(paused());
                 }
             }
+            Scope::Improvement(attempt) => attempt.guard(self.pool).await?,
             Scope::Publication(attempt) => {
                 return attempt.guard(self.pool, self.provider).await;
             }
