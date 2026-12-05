@@ -153,6 +153,8 @@ Queue checks exercise each of the five scheduled automation kinds with its switc
 
 A Windows browser check used the manual chat tools, a private PostgreSQL database and a real WebView2 page. The page counted one click. Reusing the observation and attempting more input after human takeover both failed. In a separate WebView2 fixture Mira opened a dialog, entered text, selected an option and submitted the form. The HTTP receiver verified both values. Dragging moved a card between columns, and scrolling one pane left its neighbour stationary.
 
+On a React board using the project's dnd-kit version, Mira moved a card from Ready to Finished through the handle's advertised keyboard controls. The site's drag-end event and the card's new column agreed. Taking control after pickup cancelled the move and left the card in Ready.
+
 For a temporary public task, the server selected its isolated guest and dispatched navigation without operator input. A separate run of the released Linux guest rendered two synthetic pages and confirmed the result of a button click in Chromium.
 
 An operator signed into the dashboard and approved a saved host inspection in Chat. Approval queued the continuation. The same review rejected a stale service plan. A PostgreSQL queue check exercised concurrent approvals of a current plan and verified that both referred to one maintenance job. The Activity view opened the recorded worker and controller outcomes by their respective IDs.

@@ -6,7 +6,7 @@ use super::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const LOST: &str = "The observed browser page changed. Observe it again.";
@@ -15,6 +15,8 @@ const SCRIPT: &str = concat!(
     include_str!("pageControls.js.txt"),
     ")(",
     include_str!("formFields.js.txt"),
+    ",",
+    include_str!("cardDrag.js.txt"),
     ", ...args);}"
 );
 
@@ -169,6 +171,58 @@ impl Controls {
         }
         Ok(())
     }
+    fn drag(
+        &self,
+        page: &Page,
+        input: Value,
+        current: &impl Fn() -> bool,
+    ) -> Result<Value> {
+        let apply = || {
+            let start = self.call(page, "drag", input, current)?;
+            if start != json!({"drag":true}) {
+                return Ok(start);
+            }
+            let moving = Instant::now() + Duration::from_millis(1000);
+            loop {
+                let over = self.call(page, "dragover", Value::Null, current)?;
+                if over == true {
+                    break;
+                }
+                if over != "pending" || Instant::now() >= moving {
+                    return Err(LOST.into());
+                }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            let end = self.call(page, "drop", Value::Null, current)?;
+            if end.is_null() {
+                return Err(LOST.into());
+            }
+            if end != json!({"verifyMove":true}) {
+                return Ok(end);
+            }
+            let until = Instant::now() + Duration::from_millis(350);
+            while Instant::now() < until {
+                if self.call(page, "moved", Value::Null, current)? == true {
+                    return Ok(true.into());
+                }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+            Err("Could not verify the observed card moved to the selected column.".into())
+        };
+        let result = apply();
+        if result.is_err() {
+            // Revocation permits cleanup of the drag on this exact card. This
+            // closure can only cancel it in its original world, never release it.
+            let _ = readable::call(
+                page,
+                "Runtime.callFunctionOn",
+                json!({"executionContextId":self.context,"functionDeclaration":"function(id){const d=globalThis.homelabCardDrag;if(d?.observation===id)d.cancel()}","arguments":[{"value":self.observation}]}),
+                Instant::now() + Duration::from_millis(180),
+                &|| page.id == self.tab && page.document.get() == self.document,
+            );
+        }
+        result
+    }
     pub(super) fn apply(
         self,
         page: &Page,
@@ -235,13 +289,11 @@ impl Controls {
                 obj.insert((*y).into(), json!(py as f64 / f64::from(self.height)));
             }
         }
-        let mut result = self.call(page, op, input, current)?;
-        if op == "drag" && result == json!({"drag":true}) {
-            if self.call(page, "dragover", Value::Null, current)? != true {
-                return Err(LOST.into());
-            }
-            result = self.call(page, "drop", Value::Null, current)?;
-        }
+        let result = if op == "drag" {
+            self.drag(page, input, current)?
+        } else {
+            self.call(page, op, input, current)?
+        };
         if let Some(raw) = result["url"].as_str().filter(|s| runtime::website(s)) {
             let target = url::Url::parse(raw)?;
             if !self.live(page, current) {

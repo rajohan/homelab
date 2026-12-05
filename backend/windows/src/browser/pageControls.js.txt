@@ -1,4 +1,5 @@
-function pageControls(fieldPolicy, origin, observation, operation, input) {
+function pageControls(fieldPolicy, cardDrag, origin, observation, operation, input) {
+    const drag = globalThis.homelabCardDrag;
     const policy = fieldPolicy(null, "pagePolicy");
     if (window !== top || location.origin !== origin || !policy.safeDocument())
         return null;
@@ -8,7 +9,7 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
     const visible = (el) =>
         el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     const controls =
-        "a[href],button,select,input[type=button],input[type=submit],input[type=checkbox],input[type=radio],[role=button],[role=tab],[role=menuitem],[draggable=true],input[type=range]";
+        "a[href],button,select,input[type=button],input[type=submit],input[type=checkbox],input[type=radio],[role=button],[role=tab],[role=menuitem],[draggable=true],[aria-grabbed],input[type=range]";
     const excluded =
         "iframe,object,embed,[inert],[hidden],:disabled,[aria-disabled=true i],[aria-hidden=true i],[contenteditable]:not([contenteditable=false i])";
     const dialog =
@@ -160,6 +161,13 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
             form,
             label,
             role,
+            dragHandle:
+                !form &&
+                !!label &&
+                el.matches("button,[role=button],[aria-grabbed]") &&
+                !el.matches("a,input,select") &&
+                (el.getAttribute("aria-grabbed") === "false" ||
+                    getComputedStyle(el).cursor === "grab"),
             url,
             targetName,
             box: [x, y, w, h],
@@ -195,6 +203,11 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
         return document.scrollingElement;
     }
     const stamp = globalThis.homelabPageControls;
+    if (
+        drag?.observation === observation &&
+        ["dragover", "drop", "moved"].includes(operation)
+    )
+        return drag.step(operation);
     function dragEvent(d, target, type, x, y) {
         return target.dispatchEvent(
             new DragEvent(type, {
@@ -239,6 +252,7 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
         return true;
     }
     if (operation === "observe") {
+        drag?.cancel();
         delete globalThis.homelabObservedDrag;
         const found = document.querySelectorAll(controls),
             all = document.querySelectorAll("*");
@@ -258,7 +272,7 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
         }
         const panes = new Map(),
             drops = new Map(),
-            draggable = items.some((i) => i.role === "draggable");
+            draggable = items.some((i) => i.role === "draggable" || i.dragHandle);
         for (const el of all) {
             if (!visible(el) || el.closest(excluded)) continue;
             if (
@@ -306,6 +320,7 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
             item.targetName === now.targetName &&
             item.label === now.label &&
             item.role === now.role &&
+            item.dragHandle === now.dragHandle &&
             same(item.box, now.box)
             ? now
             : null;
@@ -358,11 +373,23 @@ function pageControls(fieldPolicy, origin, observation, operation, input) {
         if (
             !stamp.drops.has(dest) ||
             !same(stamp.drops.get(dest), rect(dest)) ||
-            from.role !== "draggable" ||
+            (!from.dragHandle && from.role !== "draggable") ||
             dest.closest("a,input,textarea,button,select,form,[contenteditable]") ||
             from.el.contains(dest)
         )
             return null;
+        if (from.dragHandle && from.role !== "draggable")
+            return cardDrag(
+                observation,
+                from,
+                dest,
+                input,
+                stamp,
+                geometry,
+                rect,
+                same,
+                excluded
+            );
         // This data store exists for one document and receives no platform clipboard or files.
         const d = {
             observation,
