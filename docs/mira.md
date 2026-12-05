@@ -14,9 +14,10 @@ not runtime dependencies. No third-party patches are part of this design.
 ## Chat permissions
 
 While Mira is working, Send stores a message immediately and steers the active
-manual turn. Late messages and attachments continue in a new turn after successful
-completion. Cancellation, failed work and unconfirmed delivery never trigger an
-automatic replay. Each provider reply has its own timestamped chat bubble.
+manual turn. If that turn ends first, an unsent message or attachment continues
+in the same chat, including after a failed run. An explicit stop cancels pending
+input. A message whose delivery was already attempted is never sent twice.
+Each provider reply has its own timestamped chat bubble.
 Desktop Enter sends and Shift+Enter inserts a line; touch devices keep Enter as a
 newline. Files can be dropped directly into the writing field or the attachment
 dialog, with shared upload status, preview and removal in web and Windows.

@@ -1,4 +1,5 @@
 mod continuations;
+pub(in crate::mira) use continuations::request_recovery;
 pub(super) mod controls;
 pub(in crate::mira) mod events;
 mod schedule;

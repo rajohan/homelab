@@ -5,8 +5,9 @@ WITH edits AS (
         AND a.action IN ('task.auto_start_requested','task.resume_requested','task.updated','task.progress_added')
         AND a.created_at>($1::timestamptz - interval '24 hours') AND a.created_at<($1::timestamptz + interval '1 millisecond')
     ORDER BY a.owner,a.target,a.action,a.id DESC
-)
-SELECT a.id,a.owner,t.id AS task_id,t.task_number AS task_number,r.id AS run_id,t.conversation_id AS conversation_id,a.action,p.content AS note
+), candidates AS (
+SELECT a.id,a.owner,t.id AS task_id,t.task_number AS task_number,r.id AS run_id,t.conversation_id AS conversation_id,a.action,p.content AS note,
+    NULL::uuid AS original_message,false AS inherit_auto
 FROM edits a JOIN mira_tasks t ON t.id::text=a.target AND t.owner=a.owner
 LEFT JOIN mira_progress p ON p.id=a.id AND p.task_id=t.id AND p.actor='human:'||t.owner
 LEFT JOIN LATERAL (
@@ -38,6 +39,46 @@ WHERE ($2::uuid IS NULL OR a.id=$2) AND t.deleted_at IS NULL AND t.assignee='mir
         AND i.state IN ('pending','sending') AND i.id<a.id)
     AND NOT EXISTS (SELECT 1 FROM mira_audit stopped WHERE stopped.owner=a.owner
         AND stopped.target=r.id::text AND stopped.action='run.cancel_requested' AND stopped.created_at>=a.created_at)
-ORDER BY CASE WHEN a.id>COALESCE(
+UNION ALL
+SELECT e.id,r.owner,r.task_id,t.task_number,r.id,r.conversation_id,e.action,NULL,r.user_message_id,r.task_auto_started
+FROM mira_runs r JOIN mira_audit e ON e.id=r.assistant_message_id AND e.owner=r.owner AND e.target=r.id::text
+JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=c.id AND m.role='user' AND m.state='completed'
+LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
+WHERE e.actor='mira:executor' AND (e.action='run.recovery_requested'
+        OR (e.action='run.recovery_exhausted' AND r.task_id IS NOT NULL
+            AND NOT EXISTS (SELECT FROM mira_progress p WHERE p.id=e.id)
+            AND NOT EXISTS (SELECT FROM edits a WHERE a.owner=r.owner AND a.target=t.id::text
+                AND a.created_at>=r.started_at AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))
+    AND ($2::uuid IS NULL OR e.id=$2)
+    AND e.created_at BETWEEN $1::timestamptz-interval '24 hours' AND $1::timestamptz
+    AND r.manual AND r.automation_id IS NULL AND r.state='needs_attention' AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
+    AND c.archived_at IS NULL AND c.deleted_at IS NULL
+    AND (r.task_id IS NULL OR (t.status='in_progress' AND t.assignee='mira' AND t.conversation_id=c.id AND t.deleted_at IS NULL
+        AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
+        AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at)))))
+    AND NOT EXISTS (SELECT FROM mira_tasks other WHERE other.conversation_id=c.id AND other.owner=r.owner
+        AND other.deleted_at IS NULL AND other.id IS DISTINCT FROM r.task_id)
+    AND NOT EXISTS (SELECT FROM mira_runs n WHERE n.owner=r.owner AND (n.conversation_id=c.id OR n.task_id=r.task_id)
+        AND (n.id>r.id OR n.state IN ('queued','running')))
+    AND NOT EXISTS (SELECT FROM mira_chat_inputs i WHERE i.owner=r.owner AND i.conversation_id=c.id
+        AND (i.state IN ('pending','sending') OR (i.run_id=r.id AND i.state='stopped')))
+    AND NOT EXISTS (SELECT FROM mira_runs other WHERE other.owner=r.owner AND other.conversation_id=c.id
+        AND other.task_id IS NOT NULL AND other.task_id IS DISTINCT FROM r.task_id)
+    AND NOT EXISTS (SELECT FROM edits a WHERE a.owner=r.owner AND a.target=t.id::text AND a.created_at>=r.finished_at
+        AND a.action IN ('task.progress_added','task.resume_requested'))
+    AND NOT EXISTS (SELECT FROM jsonb_array_elements_text(m.attachment_ids) f WHERE NOT EXISTS
+        (SELECT FROM mira_attachments a WHERE a.id=f.value::uuid AND a.owner=r.owner AND a.ready_at IS NOT NULL AND a.deleted_at IS NULL))
+    AND NOT EXISTS (SELECT FROM mira_tool_receipts x WHERE x.run_id=r.id AND (x.state='awaiting_approval'
+        OR (NOT x.read_only AND x.state NOT IN ('succeeded','failed'))))
+    AND NOT EXISTS (SELECT FROM mira_code_jobs j WHERE j.owner=r.owner AND j.conversation_id=c.id AND j.created_at>=r.created_at
+        AND j.state NOT IN ('completed','failed','cancelled'))
+    AND NOT EXISTS (SELECT FROM mira_code_publications p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('published','cancelled'))
+    AND NOT EXISTS (SELECT FROM mira_publications p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('published','cancelled'))
+    AND NOT EXISTS (SELECT FROM mira_mail_drafts p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('sent','cancelled'))
+    AND NOT EXISTS (SELECT FROM mira_social_drafts p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('submitted','cancelled'))
+    AND NOT EXISTS (SELECT FROM mira_runs used WHERE used.request_key=r.owner||':'||e.id::text)
+)
+SELECT * FROM candidates a ORDER BY CASE WHEN a.id>COALESCE(
     (SELECT after_id FROM mira_task_continuation_cursor WHERE id=1),
     '00000000-0000-0000-0000-000000000000'::uuid) THEN 0 ELSE 1 END,a.id LIMIT 20

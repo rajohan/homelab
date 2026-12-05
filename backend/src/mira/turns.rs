@@ -95,6 +95,12 @@ pub(super) async fn linked_task(
     Ok(LinkedTask::Ready(Some(*id)))
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ExistingMessage {
+    Queued(Uuid),
+    Confirmed(Uuid),
+}
+
 pub(super) struct Turn<'a> {
     pub chat: Uuid,
     pub request: Uuid,
@@ -104,7 +110,7 @@ pub(super) struct Turn<'a> {
     pub device: Option<&'a str>,
     pub manual: bool,
     pub task: Option<Uuid>,
-    pub existing_message: Option<Uuid>,
+    pub existing_message: Option<ExistingMessage>,
 }
 
 /// Admit a turn inside its caller's transaction. Request- and task-specific locks precede the chat row.
@@ -155,12 +161,23 @@ pub(super) async fn enqueue_for(
     }
 
     let id = Uuid::now_v7();
-    let user = turn.existing_message.unwrap_or_else(Uuid::now_v7);
+    let user = match turn.existing_message {
+        Some(ExistingMessage::Queued(id) | ExistingMessage::Confirmed(id)) => id,
+        None => Uuid::now_v7(),
+    };
     let assistant = Uuid::now_v7();
-    if turn.existing_message.is_some() {
+    if matches!(turn.existing_message, Some(ExistingMessage::Queued(_))) {
         let changed=sqlx::query("UPDATE mira_messages SET state='completed' WHERE id=$1 AND conversation_id=$2 AND role='user' AND state='queued' AND content=$3 AND attachment_ids=$4")
             .bind(user).bind(turn.chat).bind(turn.text).bind(json!(turn.files)).execute(&mut **tx).await?;
         require_changed(changed.rows_affected())?;
+    } else if matches!(turn.existing_message, Some(ExistingMessage::Confirmed(_))) {
+        let found = sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_messages WHERE id=$1 AND conversation_id=$2 AND role='user' AND state='completed' AND content=$3 AND attachment_ids=$4 FOR SHARE")
+            .bind(user).bind(turn.chat).bind(turn.text).bind(json!(turn.files)).fetch_optional(&mut **tx).await?;
+        if found.is_none() {
+            return Err(Error::conflict(
+                "The original message is no longer available.",
+            ));
+        }
     } else {
         sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids) VALUES($1,$2,'user',$3,'completed',$4)")
             .bind(user).bind(turn.chat).bind(turn.text).bind(json!(turn.files)).execute(&mut **tx).await?;

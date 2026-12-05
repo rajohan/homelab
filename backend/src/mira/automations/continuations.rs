@@ -2,6 +2,25 @@ use super::{DateTime, Error, Row, Turn, Tx, Utc, Uuid, events, turns};
 
 const CANDIDATES: &str = include_str!("continuations.sql");
 
+/// Only new, unconfirmed operator runs can request recovery. A recovery never requests another.
+pub(in crate::mira) async fn request_recovery(
+    tx: &mut Tx<'_>,
+    run: Uuid,
+) -> Result<(), Error> {
+    // The assistant message identifies the terminal event. The run itself identifies
+    // an automatic continuation. Both keys are stable across retries.
+    sqlx::query("INSERT INTO mira_audit(id,owner,actor,action,target,created_at)
+        SELECT r.assistant_message_id,r.owner,'mira:executor',
+            CASE WHEN previous.id IS NULL THEN 'run.recovery_requested' ELSE 'run.recovery_exhausted' END,r.id::text,clock_timestamp()
+        FROM mira_runs r LEFT JOIN mira_audit previous ON previous.id=r.id AND previous.owner=r.owner
+            AND previous.action='run.recovery_queued' AND previous.actor='mira:scheduler'
+        WHERE r.id=$1 AND r.manual AND r.automation_id IS NULL AND r.provider_turn IS NOT NULL
+        AND r.state='needs_attention' AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
+        AND (previous.id IS NULL OR r.task_id IS NOT NULL) ON CONFLICT (id) DO NOTHING")
+        .bind(run).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// The scheduler's transaction owns the cursor. Re-read the triggering edit after acquiring
 /// its owner, conversation and task locks. A full queue or a paused owner consumes no edit.
 pub(super) async fn dispatch(
@@ -17,11 +36,14 @@ pub(super) async fn dispatch(
     let mut queued = 0;
     for row in rows {
         let owner: String = row.get("owner");
-        let task: Uuid = row.get("task_id");
+        let task: Option<Uuid> = row.get("task_id");
         let edit: Uuid = row.get("id");
         let conversation: Option<Uuid> = row.get("conversation_id");
-        if !super::try_controls(tx, &owner).await?
-            || !events::lock_task(tx, &owner, task).await?
+        if !super::try_controls(tx, &owner).await? {
+            continue;
+        }
+        if let Some(task) = task
+            && !events::lock_task(tx, &owner, task).await?
         {
             continue;
         }
@@ -33,7 +55,7 @@ pub(super) async fn dispatch(
         if let Some(chat)=conversation &&
             sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE SKIP LOCKED")
                 .bind(chat).bind(&owner).fetch_optional(&mut **tx).await?.is_none() { continue }
-        if sqlx::query_scalar::<_, Uuid>(
+        if let Some(task) = task && sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 FOR UPDATE SKIP LOCKED",
         )
         .bind(task)
@@ -60,12 +82,32 @@ pub(super) async fn dispatch(
         }
         let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND (task_id=$2 OR conversation_id=$3) AND state IN ('queued','running'))")
             .bind(&owner).bind(task).bind(conversation).fetch_one(&mut **tx).await?;
-        if busy || !turns::queue_space(tx, &owner, false).await? {
+        if busy {
             continue;
         }
-        let number: i32 = current.get("task_number");
+        let action = current.get::<String, _>("action");
+        if action == "run.recovery_exhausted" {
+            let task = current.get::<Uuid, _>("task_id");
+            sqlx::query("UPDATE mira_tasks SET status='blocked',version=version+1,updated_at=clock_timestamp() WHERE id=$1")
+                .bind(task).execute(&mut **tx).await?;
+            sqlx::query("INSERT INTO mira_progress(id,task_id,actor,content) VALUES($1,$2,'mira:scheduler','Mira lost contact again while confirming the result. The task is paused.')")
+                .bind(edit).bind(task).execute(&mut **tx).await?;
+            crate::event_as(
+                tx,
+                &owner,
+                "mira:scheduler",
+                "task.updated",
+                &task.to_string(),
+            )
+            .await?;
+            continue;
+        }
+        if !turns::queue_space(tx, &owner, false).await? {
+            continue;
+        }
         let chat = conversation.unwrap_or_else(Uuid::now_v7);
         if conversation.is_none() {
+            let number: i32 = current.get("task_number");
             sqlx::query(
                 "INSERT INTO mira_conversations(id,owner,title) VALUES($1,$2,$3)",
             )
@@ -77,44 +119,76 @@ pub(super) async fn dispatch(
             sqlx::query("UPDATE mira_tasks SET conversation_id=$2,version=version+1,updated_at=clock_timestamp() WHERE id=$1")
                 .bind(task).bind(chat).execute(&mut **tx).await?;
         }
-        let action = current.get::<String, _>("action");
         let automatic = action == "task.auto_start_requested";
-        let reason = match action.as_str() {
-            "task.auto_start_requested" => "The operator enabled automatic start.",
-            "task.resume_requested" => {
-                "The operator moved the task from Blocked to In progress."
+        let original: Option<Uuid> = current.get("original_message");
+        let (text, files) = if let Some(message) = original {
+            if !matches!(turns::linked_task(tx,&owner,chat).await?, turns::LinkedTask::Ready(linked) if linked==task)
+            {
+                continue;
             }
-            "task.progress_added" => "The operator added a progress note.",
-            _ => "The operator edited the task while the previous run was finishing.",
+            let (text,files):(String,sqlx::types::Json<Vec<Uuid>>)=sqlx::query_as(
+                "SELECT content,attachment_ids FROM mira_messages WHERE id=$1 AND conversation_id=$2 AND role='user' AND state='completed' FOR SHARE")
+                .bind(message).bind(chat).fetch_one(&mut **tx).await?;
+            (text, files.0)
+        } else {
+            let number: i32 = current.get("task_number");
+            let reason = match action.as_str() {
+                "task.auto_start_requested" => "The operator enabled automatic start.",
+                "task.resume_requested" => {
+                    "The operator moved the task from Blocked to In progress."
+                }
+                "task.progress_added" => "The operator added a progress note.",
+                _ => "The operator edited the task while the previous run was finishing.",
+            };
+            let mut text = format!(
+                "Continue task #{number}. {reason} Read the current task and progress. Reconcile existing results before continuing. Existing approvals still apply."
+            );
+            if let Some(note) = current.get::<Option<String>, _>("note") {
+                text.push_str("\n\nLatest operator progress note:\n");
+                text.push_str(&note);
+            }
+            (text, Vec::new())
         };
-        let mut text = format!(
-            "Continue task #{number}. {reason} Read the current task and progress. Reconcile existing results before continuing. Existing approvals still apply."
-        );
-        if let Some(note) = current.get::<Option<String>, _>("note") {
-            text.push_str("\n\nLatest operator progress note:\n");
-            text.push_str(&note);
-        }
         let hash = turns::fingerprint(&(chat, edit, &text))?;
+        let actor = if original.is_some() {
+            "mira:scheduler".to_owned()
+        } else {
+            format!("human:{owner}")
+        };
         let run = turns::enqueue(
             tx,
             &owner,
-            &format!("human:{owner}"),
+            &actor,
             Turn {
                 chat,
                 request: edit,
                 hash: &hash,
                 text: &text,
-                files: &[],
+                files: &files,
                 device: None,
                 manual: true,
-                task: Some(task),
-                existing_message: None,
+                task,
+                existing_message: original.map(turns::ExistingMessage::Confirmed),
             },
         )
         .await?;
-        sqlx::query("UPDATE mira_runs SET task_resumed=true,task_auto_started=$2,priority=0,created_at=clock_timestamp() WHERE id=$1")
-            .bind(run).bind(automatic).execute(&mut **tx).await?;
+        sqlx::query("UPDATE mira_runs SET task_resumed=true,task_auto_started=$2,priority=0,created_at=clock_timestamp(),
+            settings=coalesce((SELECT settings FROM mira_runs WHERE id=$3),settings) WHERE id=$1")
+            .bind(run).bind(automatic || current.get::<bool,_>("inherit_auto"))
+            .bind(original.and(current.get::<Option<Uuid>,_>("run_id"))).execute(&mut **tx).await?;
+        if original.is_some() {
+            crate::event_with_id(
+                tx,
+                &owner,
+                "mira:scheduler",
+                "run.recovery_queued",
+                &run.to_string(),
+                run,
+            )
+            .await?;
+        }
         if automatic {
+            let task = current.get::<Uuid, _>("task_id");
             crate::event_as(
                 tx,
                 &owner,

@@ -116,8 +116,14 @@ requires review rather than replay. An edit that arrives while the turn is endin
 continues the same conversation once after the previous run completes.
 
 An operator progress note on a started, in-progress task also continues its linked
-conversation after a successful run has finished. Several pending notes can be
-read together. A stopped run or an unreviewed result still needs operator action.
+conversation after a run finishes. Several pending notes can be read together.
+An explicit stop stands until the operator resumes work or adds a new progress note.
+
+If Mira loses the final confirmation of an operator request, the scheduler can
+continue it once in the same chat. It reuses the original message, attachments
+and settings, and checks the current task, newer instructions and recorded actions.
+A pending decision or unknown write outcome prevents automatic continuation.
+A second loss of confirmation pauses a still-active task and records the reason.
 
 Before Mira moves a task to **Blocked** or **Done**, the worker checks for unread
 board edits and pending messages in the task's chat. If Mira closes the task first,
@@ -125,8 +131,8 @@ the chat tells the operator to reopen it before sending another message.
 
 Moving an active task to **Blocked** or **Done**, or assigning it to the operator,
 prevents new tool calls immediately and requests interruption at the next lease check
-(within five seconds). A tool already in progress cannot be undone; uncertain results
-retain the existing review gate. Moving **Blocked → In progress** requests continued
+(within five seconds). An interrupted action retains its recorded outcome.
+Moving **Blocked → In progress** requests continued
 work only if this owned task already has a user-started run in its linked conversation.
 In Run mode it never starts a new, previously unstarted task; automatic-start tasks can start when the operator makes them ready. A rapid unblock waits for the old
 run to stop. Archived/deleted conversations, reassignment, completion and a newer explicit

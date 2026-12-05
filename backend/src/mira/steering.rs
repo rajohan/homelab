@@ -61,7 +61,7 @@ async fn continue_input(
     id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
     let row=sqlx::query("SELECT m.content,i.source_computer,
-        m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,c.deleted_at IS NULL AND c.archived_at IS NULL AS available
+        m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available
         FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
         JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=$1 AND i.owner=$2 AND c.id=$3 AND i.state IN ('pending','sending')
         AND i.id=(SELECT id FROM mira_chat_inputs older WHERE older.owner=i.owner AND older.conversation_id=i.conversation_id AND older.state IN ('pending','sending') ORDER BY id LIMIT 1) FOR UPDATE OF i")
@@ -71,9 +71,11 @@ async fn continue_input(
     if matches!(state.as_str(), "queued" | "running") {
         return Ok(None);
     }
+    // Pending messages have never been sent to Codex. A sending message may already
+    // have been delivered when the earlier run lost its acknowledgement.
     if !row.try_get::<bool, _>("available")?
         || row.try_get::<bool, _>("cancel_requested")?
-        || state != "completed"
+        || !matches!(state.as_str(), "completed" | "failed" | "needs_attention")
         || row.try_get::<String, _>("input_state")? == "sending"
     {
         stop_input(tx, owner, id).await?;
@@ -97,7 +99,7 @@ async fn continue_input(
             device: device.as_deref(),
             manual: true,
             task: None,
-            existing_message: Some(id),
+            existing_message: Some(turns::ExistingMessage::Queued(id)),
         },
     )
     .await;

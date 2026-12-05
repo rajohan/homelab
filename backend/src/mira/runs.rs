@@ -218,6 +218,13 @@ pub(super) async fn call(
                 sqlx::query("UPDATE mira_runs SET cancel_requested=true,state=CASE WHEN state='queued' THEN 'interrupted' ELSE state END,
                     finished_at=CASE WHEN state='queued' THEN now() ELSE finished_at END WHERE id=$1 AND owner=$2")
                     .bind(q.id).bind(owner).execute(&mut *tx).await?;
+                // Some pending inputs can still point at an earlier turn in this chat.
+                sqlx::query("WITH stopped AS (
+                    UPDATE mira_chat_inputs i SET state='stopped',lease_token=NULL FROM mira_runs r
+                    WHERE r.id=$1 AND r.owner=$2 AND i.conversation_id=r.conversation_id AND i.owner=r.owner
+                    AND i.state IN ('pending','sending') RETURNING i.id
+                ) UPDATE mira_messages m SET state='interrupted' FROM stopped s WHERE m.id=s.id AND m.state='queued'")
+                    .bind(q.id).bind(owner).execute(&mut *tx).await?;
                 if state == "queued" {
                     sqlx::query(
                         "UPDATE mira_messages SET state='interrupted' WHERE id=$1",
