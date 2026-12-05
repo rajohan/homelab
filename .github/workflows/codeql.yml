@@ -204,8 +204,12 @@ jobs:
                   states="$RUNNER_TEMP/windows-sources"
                   "$CODEQL" query run --database="$database" --output="$states.bqrs" .github/codeql/windows-target/Sources.ql
                   "$CODEQL" bqrs decode --format=csv --no-titles --output="$states.csv" "$states.bqrs"
-                  if grep -F '"skipped"' "$states.csv" || ! grep -qF '"analyzed"' "$states.csv"; then
-                      echo "::error::The scan did not resolve every Windows source for the Windows target."
+                  # Each Windows source in the checkout needs its own row that says the extractor resolved it.
+                  expected="$(git ls-files 'backend/windows/src/*.rs')"
+                  analyzed="$(grep -F ',"analyzed"' "$states.csv" | cut -d, -f1 | tr -d '"' || true)"
+                  unresolved="$(grep -vxFf <(printf '%s\n' "$analyzed") <<<"$expected" || true)"
+                  if [[ -n "$unresolved" ]]; then
+                      echo "::error::The scan did not resolve these Windows sources for the Windows target: ${unresolved//$'\n'/, }"
                       exit 1
                   fi
                   if ! grep -qF '"control"' "$states.csv"; then
