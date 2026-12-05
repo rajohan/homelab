@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.9](https://github.com/rajohan/homelab/compare/v1.0.8...v1.0.9) (2026-12-05)
+
+
+### Bug Fixes
+
+* **dashboard:** keep browser controls and infrastructure dialogs stable ([#376](https://github.com/rajohan/homelab/issues/376)) ([4c3f878](https://github.com/rajohan/homelab/commit/4c3f8785e4a03cdd7bdd607389b7a87fe0fd9fe9))
+
 ## [1.0.8](https://github.com/rajohan/homelab/compare/v1.0.7...v1.0.8) (2026-12-05)
 
 
