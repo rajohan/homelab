@@ -18,27 +18,37 @@ concurrency:
 jobs:
     scope:
         name: Choose Linux and Windows scans
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         runs-on: ubuntu-latest
         timeout-minutes: 3
         outputs:
             linux: ${{ steps.changes.outputs.linux }}
             windows: ${{ steps.changes.outputs.windows }}
+            release-only: ${{ steps.metadata.outputs.release-only }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 2
                   persist-credentials: false
+            - id: metadata
+              if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release-please--branches--main--components--homelab')
+              uses: ./.github/actions/release-metadata
+              with:
+                  base: ${{ github.event.pull_request.base.sha || github.event.before }}
             - id: changes
               name: Compare the PR merge result to its base
               shell: bash
               env:
                   BASE: ${{ github.event.pull_request.base.sha }}
+                  RELEASE_ONLY: ${{ steps.metadata.outputs.release-only }}
               run: |
                   linux=true
                   windows=true
                   changes="$RUNNER_TEMP/codeql-changes"
-                  if [[ "$(git rev-parse --verify 'HEAD^1')" == "$BASE" ]] &&
+                  if [[ "$RELEASE_ONLY" == true ]]; then
+                      linux=false
+                      windows=false
+                  elif [[ "$GITHUB_EVENT_NAME" == pull_request && "$(git rev-parse --verify 'HEAD^1')" == "$BASE" ]] &&
                       git diff --no-ext-diff --no-renames --ignore-submodules=none --name-only -z "$BASE" HEAD -- > "$changes"; then
                       linux=false
                       windows=false
@@ -61,6 +71,8 @@ jobs:
 
     analyze:
         name: Scan JavaScript and TypeScript
+        needs: scope
+        if: ${{ !cancelled() && (github.event_name != 'push' || needs.scope.outputs.release-only != 'true') }}
         runs-on: ubuntu-latest
         timeout-minutes: 20
         permissions:

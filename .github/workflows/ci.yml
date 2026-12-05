@@ -3,14 +3,7 @@ name: CI builds and checks
 on:
     pull_request:
         types: [opened, edited, synchronize, reopened]
-    push:
-        branches: [main]
     workflow_dispatch:
-    workflow_call:
-        inputs:
-            build:
-                type: boolean
-                default: true
 
 permissions:
     contents: read
@@ -20,8 +13,26 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    scope:
+        name: Check release version changes
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release-please--branches--main--components--homelab'
+        runs-on: ubuntu-latest
+        outputs:
+            release-only: ${{ steps.metadata.outputs.release-only }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - id: metadata
+              uses: ./.github/actions/release-metadata
+              with:
+                  base: ${{ github.event.pull_request.base.sha }}
+
     rust:
         name: Check Rust services and database setup
+        needs: scope
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 25
         steps:
@@ -33,40 +44,22 @@ jobs:
                   shared-key: ci-check
             - run: cargo fmt --all -- --check
             - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-            - if: github.event_name != 'release'
-              run: cargo build --workspace --locked
-            - if: github.event_name != 'release'
-              uses: ./.github/actions/setup-bun
+            - run: cargo build --workspace --locked
+            - uses: ./.github/actions/setup-bun
             - name: Verify generated API contracts
-              if: github.event_name != 'release'
               env:
                   HOMELAB_CONTRACT_BINARY: target/debug/homelab-backend
                   HOMELAB_AUTH_CONTRACT_BINARY: target/debug/homelab-auth
               run: cargo xtask-build contracts --check
-            - if: github.event_name == 'release'
-              run: cargo build --package homelab-db --locked
             - name: Verify native database baselines
-              env:
-                  PGHOST: 127.0.0.1
-                  PGUSER: homelab_dev
-                  PGPASSWORD: ci-baseline
-                  POSTGRES_PASSWORD: ci-baseline
-                  COMPOSE_FILE: deploy/development/compose.yaml
-                  COMPOSE_PROJECT_NAME: homelab-ci-postgres
-              run: |
-                  trap 'docker compose down --timeout 5 --volumes' EXIT
-                  docker compose up --detach --wait
-                  binding="$(docker compose port postgres 5432)"
-                  export PGPORT="${binding#127.0.0.1:}"
-                  for component in identity dashboard; do
-                      createdb "homelab_${component}"
-                      export DATABASE_URL="postgres://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/homelab_${component}"
-                      target/debug/homelab-db "$component" init
-                      target/debug/homelab-db "$component" inspect
-                  done
+              uses: ./.github/actions/check-database
+              with:
+                  binary: target/debug/homelab-db
 
     frontend:
         name: Check and build the frontend
+        needs: scope
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
@@ -86,12 +79,12 @@ jobs:
                       cargo xtask-build check
                   fi
             - name: Build applications
-              if: github.event_name != 'release' || inputs.build
               run: cargo xtask-build build
 
     windows:
         name: Build and validate the Windows installer
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        needs: scope
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
         runs-on: windows-latest
         timeout-minutes: 15
         steps:
@@ -139,7 +132,7 @@ jobs:
     verify:
         name: Verify builds and PR title
         if: ${{ always() && github.event_name == 'pull_request' }}
-        needs: [frontend, rust, windows]
+        needs: [scope, frontend, rust, windows]
         runs-on: ubuntu-latest
         timeout-minutes: 5
         permissions:
@@ -147,7 +140,7 @@ jobs:
         steps:
             - name: Require all builds and checks
               env:
-                  PASSED: ${{ needs.frontend.result == 'success' && needs.rust.result == 'success' && needs.windows.result == 'success' }}
+                  PASSED: ${{ (needs.scope.result == 'success' && needs.scope.outputs.release-only == 'true' && needs.frontend.result == 'skipped' && needs.rust.result == 'skipped' && needs.windows.result == 'skipped') || (needs.scope.result != 'failure' && needs.frontend.result == 'success' && needs.rust.result == 'success' && needs.windows.result == 'success') }}
               run: test "$PASSED" = true
             # Read PR metadata only. Never check out or execute the PR's code here.
             - name: Validate the Conventional Commit title

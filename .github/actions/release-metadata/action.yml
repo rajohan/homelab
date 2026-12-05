@@ -1,0 +1,46 @@
+name: Check for a release version bump
+description: Compare the checked-out tree with its first parent and reproduce Release Please's version edits.
+inputs:
+    base:
+        description: Expected first parent of the checked-out commit
+        required: true
+outputs:
+    release-only:
+        description: Only the changelog and the project's own release versions changed
+        value: ${{ steps.compare.outputs.release-only }}
+runs:
+    using: composite
+    steps:
+        - id: compare
+          shell: bash
+          env:
+              BASE: ${{ inputs.base }}
+          run: |
+              set -euo pipefail
+              echo "release-only=false" >> "$GITHUB_OUTPUT"
+              [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$(git rev-parse --verify HEAD^1)" == "$BASE" ]] || exit 0
+              files=(.release-please-manifest.json CHANGELOG.md Cargo.lock Cargo.toml package.json)
+              [[ "$(git diff --no-renames --name-only "$BASE" HEAD)" == "$(printf '%s\n' "${files[@]}")" ]] || exit 0
+              [[ -z "$(git diff --summary "$BASE" HEAD)" ]] || exit 0
+
+              export OLD NEW
+              OLD=$(git show "$BASE:.release-please-manifest.json" | jq -er '.["."]') || exit 0
+              NEW=$(jq -er '.["."]' .release-please-manifest.json) || exit 0
+              stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+              [[ "$OLD" =~ $stable && "$NEW" =~ $stable && "$OLD" != "$NEW" ]] || exit 0
+              printf '%s\n' "$OLD" "$NEW" | sort -VC || exit 0
+
+              # Generate the expected bytes from the base. Only source-free Cargo.lock
+              # entries belong to this workspace. Registry versions and checksums must match.
+              matches() {
+                  git show "$BASE:$1" | perl -00 -pe "$2" | cmp -s - "$1"
+              }
+              matches .release-please-manifest.json 's/^    "\.": "\Q$ENV{OLD}\E"$/    ".": "$ENV{NEW}"/m' || exit 0
+              matches package.json 's/^    "version": "\Q$ENV{OLD}\E",$/    "version": "$ENV{NEW}",/m' || exit 0
+              matches Cargo.toml 's/^(\[workspace\.package\]\n)version = "\Q$ENV{OLD}\E"$/$1version = "$ENV{NEW}"/m' || exit 0
+              matches Cargo.lock '
+                  if (/^\[\[package\]\]$/m && !/^source = /m) {
+                      s/^version = "\Q$ENV{OLD}\E"$/version = "$ENV{NEW}"/m or die "Unexpected workspace version";
+                  }' || exit 0
+              echo "release-only=true" >> "$GITHUB_OUTPUT"
+              echo "Verified the release version change from $OLD to $NEW." >> "$GITHUB_STEP_SUMMARY"
