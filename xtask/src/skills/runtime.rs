@@ -16,7 +16,7 @@ use tokio::{
     time::timeout,
 };
 
-fn binaries() -> Result<PathBuf> {
+fn vendor_dir() -> Result<PathBuf> {
     let (os, suffix) = match env::consts::OS {
         "windows" => ("win32", "pc-windows-msvc"),
         "linux" => ("linux", "unknown-linux-musl"),
@@ -34,8 +34,7 @@ fn binaries() -> Result<PathBuf> {
         if root.join("package.json").is_file() {
             return Ok(root
                 .join("vendor")
-                .join(format!("{}-{suffix}", env::consts::ARCH))
-                .join("bin"));
+                .join(format!("{}-{suffix}", env::consts::ARCH)));
         }
     }
     Err(format!("Install the locked native npm package {package}.").into())
@@ -58,10 +57,14 @@ pub(super) fn build(
     let temp = tempfile::tempdir_in(parent)?;
     let output = temp.path().join("runtime");
     fs::create_dir(&output)?;
-    let binaries = binaries()?;
-    for name in ["codex", "codex-code-mode-host"] {
+    let vendor = vendor_dir()?;
+    for (directory, name) in [
+        ("bin", "codex"),
+        ("bin", "codex-code-mode-host"),
+        ("codex-path", "rg"),
+    ] {
         let name = format!("{name}{}", env::consts::EXE_SUFFIX);
-        fs::copy(binaries.join(&name), output.join(&name))?;
+        fs::copy(vendor.join(directory).join(&name), output.join(&name))?;
     }
     let app_version = manifest["version"]
         .as_str()

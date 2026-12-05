@@ -27,6 +27,7 @@ import type { ResizeWindowsViewport } from "./BrowserViewportControls";
 import { attachDesktopBrowserInput } from "./desktopBrowserInput";
 import { desktopBrowserInputQueue } from "./desktopBrowserInputQueue";
 import {
+    type DesktopPage,
     type DesktopPageFrame,
     viewerRequest,
     watchDesktopBrowserPreview,
@@ -72,6 +73,7 @@ export function DesktopBrowserLiveView({
     const canvas = useRef<HTMLCanvasElement>(null);
     const keyboard = useRef<HTMLTextAreaElement>(null);
     const [streamFrame, setStreamFrame] = useState<DesktopPageFrame | null>(null);
+    const [observed, setObserved] = useState<DesktopPage | null>(null);
     const [disconnected, setDisconnected] = useState(false);
     const [attempt, setAttempt] = useState(0);
     const [inputReady, setInputReady] = useState(false);
@@ -87,7 +89,7 @@ export function DesktopBrowserLiveView({
     const allowForeground = useRef<(() => Promise<void>) | null>(null);
     const display = useRef<ReturnType<typeof watchDesktopBrowserPreview> | null>(null);
     const { scale, changeZoom } = useBrowserViewControls(
-        !!streamFrame,
+        !!observed,
         control ? clipboard : null,
         onControlsChange,
         control ? openWindow : null,
@@ -97,7 +99,7 @@ export function DesktopBrowserLiveView({
     const { surface, renew, detached, takeSurface } = useNativeBrowserSurface(
         viewport,
         control,
-        streamFrame,
+        observed,
         scale,
         url,
         allowForeground
@@ -107,7 +109,7 @@ export function DesktopBrowserLiveView({
         onPresentationChange(native);
         return () => onPresentationChange(false);
     }, [native, onPresentationChange]);
-    const frame = surface ?? streamFrame;
+    const frame = surface ?? observed;
     useImperativeHandle(
         resizeViewport,
         () => async (tabId, viewport) => {
@@ -232,9 +234,14 @@ export function DesktopBrowserLiveView({
             canvas.current,
             (previousFrame) =>
                 viewerRequest(url, { kind: "preview", previousFrame }, lifetime.signal),
-            (identity, prompt, disconnected) => {
-                setStreamFrame(identity);
-                setInputReady(!!identity);
+            (page, painted, prompt, disconnected) => {
+                setObserved((prior) =>
+                    prior?.tabId === page?.tabId && prior?.documentId === page?.documentId
+                        ? prior
+                        : page
+                );
+                setStreamFrame(painted);
+                setInputReady(!!painted);
                 setSecurityPrompt(prompt);
                 setDisconnected(disconnected);
             },
@@ -310,7 +317,7 @@ export function DesktopBrowserLiveView({
             field.value = "";
         };
     }, [control, frame, url, native, inputReady]);
-    const ratio = frame ? frame.width / frame.height : 1.6;
+    const ratio = streamFrame ? streamFrame.width / streamFrame.height : 1.6;
     return (
         <section
             aria-label="Windows browser"
@@ -346,7 +353,7 @@ export function DesktopBrowserLiveView({
             <div
                 data-mira-native-browser-surface=""
                 data-browser-viewport=""
-                className={`@container-size min-h-24 flex-1 overscroll-contain bg-primary-950 ${native ? "overflow-hidden" : "overflow-auto"}`}
+                className={`@container-size relative min-h-24 flex-1 overscroll-contain bg-primary-950 ${native ? "overflow-hidden" : "overflow-auto"}`}
                 ref={viewport}
                 onKeyDownCapture={(event) => {
                     if ((!event.ctrlKey && !event.metaKey) || event.altKey) return;
@@ -368,7 +375,7 @@ export function DesktopBrowserLiveView({
                     className={`mx-auto max-w-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 ${native ? "hidden" : "block"} ${control ? "touch-none" : ""}`}
                     style={{ width: `min(${scale * 100}cqw, ${scale * 100 * ratio}cqh)` }}
                 />
-                {control && frame && !native && (
+                {control && streamFrame && !native && (
                     <textarea
                         ref={keyboard}
                         aria-label="Type in the browser page"
@@ -380,12 +387,33 @@ export function DesktopBrowserLiveView({
                         spellCheck={false}
                     />
                 )}
+                {!native && !streamFrame && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-primary-950 p-4 text-center text-sm text-primary-200">
+                        <output>
+                            {disconnected
+                                ? "Windows browser display disconnected."
+                                : "Connecting to your Windows browser…"}
+                        </output>
+                        {disconnected && (
+                            <Button
+                                icon={RotateCw}
+                                variant="secondary"
+                                onClick={() => {
+                                    setDisconnected(false);
+                                    setAttempt((value) => value + 1);
+                                }}
+                            >
+                                Reconnect display
+                            </Button>
+                        )}
+                    </div>
+                )}
             </div>
-            {control && frame && (
+            {control && frame && (native || streamFrame) && (
                 <Fragment key={frame.documentId}>
-                    {!native && inputReady && (
+                    {!native && inputReady && streamFrame && (
                         <BrowserPageContextMenu
-                            frame={frame}
+                            frame={streamFrame}
                             canvas={canvas}
                             url={url}
                             tabs={tabs}
@@ -413,27 +441,6 @@ export function DesktopBrowserLiveView({
                         onControlsChange={setClipboard}
                     />
                 </Fragment>
-            )}
-            {!frame && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-primary-950 p-4 text-center text-sm text-primary-200">
-                    <output>
-                        {disconnected
-                            ? "Windows browser display disconnected."
-                            : "Connecting to your Windows browser…"}
-                    </output>
-                    {disconnected && (
-                        <Button
-                            icon={RotateCw}
-                            variant="secondary"
-                            onClick={() => {
-                                setDisconnected(false);
-                                setAttempt((value) => value + 1);
-                            }}
-                        >
-                            Reconnect display
-                        </Button>
-                    )}
-                </div>
             )}
         </section>
     );

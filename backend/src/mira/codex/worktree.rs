@@ -26,7 +26,7 @@ struct Capture {
 pub(in crate::mira) const OPS: &[Operation] = &[
     Operation::operator::<Open>(
         "mira_code_workspace_open",
-        "Open the isolated Main checkout for Git, terminal and file edits. A source preparation task starts on current main and resumes saved edits for that base. Use the returned commit for snapshots and skill update plans. When requiresNextTurn is true, finish this turn briefly. The same run continues automatically.",
+        "Open the isolated Main checkout for Git, terminal and file edits. Source tasks start on current main with saved edits for that base. The checkout is then offline. Use the package and skill tools for upstream data, and the Main code check for dependency installation and verification. Use the returned commit for snapshots and skill plans. If requiresNextTurn is true, finish this turn briefly. This run continues automatically.",
     ),
     Operation::operator::<Capture>(
         "mira_code_workspace_snapshot",

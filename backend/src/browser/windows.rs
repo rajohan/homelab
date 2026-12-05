@@ -139,7 +139,7 @@ impl Action {
                 commands::enqueue(pool, &b.opener.owner, c, Some((b, until))).await
             }
             Self::Foreground(req) => {
-                let v=host_http::json_request(b.host,"/viewer",json!({"owner":b.opener.owner,"accessId":b.id,"epoch":b.epoch,"request":req}),64*1024,Duration::from_secs(9)).await?;
+                let v=host_http::json_request(b.host,"/viewer",json!({"owner":b.opener.owner,"accessId":b.id,"epoch":b.epoch,"request":req}),64*1024,viewer::RESPONSE_TIMEOUT).await?;
                 if v["ok"] != true || v.get("focused").is_some_and(|f| !f.is_boolean()) {
                     return Err(ended());
                 }

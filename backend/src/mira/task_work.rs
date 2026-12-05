@@ -5,16 +5,12 @@ use serde::Serialize;
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<History>(
         "mira_task_work_history",
-        "Read runs and the latest uncertain result for an owned task.",
+        "Read the run history for an owned task.",
         "mira:runs:read",
     ),
     Operation::operator::<Start>(
         "mira_task_work_start",
         "Start or continue work on a versioned task assigned to Mira.",
-    ),
-    Operation::operator::<Review>(
-        "mira_task_work_review",
-        "Acknowledge a reviewed uncertain result without starting work.",
     ),
 ];
 #[derive(Deserialize, JsonSchema)]
@@ -22,14 +18,6 @@ pub(super) const OPS: &[Operation] = &[
 struct History {
     id: Uuid,
     before: Option<Uuid>,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Review {
-    id: Uuid,
-    #[schemars(range(min = 1))]
-    version: i32,
-    run_id: Uuid,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -41,6 +29,8 @@ struct Start {
     #[serde(default)]
     #[schemars(length(max = 4000))]
     instructions: String,
+    // Keep historical request fingerprints stable across upgrades.
+    #[schemars(skip)]
     reviewed_run_id: Option<Uuid>,
 }
 
@@ -139,19 +129,6 @@ async fn start(
             return Err(Error::conflict("An earlier chat message is still pending."));
         }
     }
-    let uncertain = turns::uncertain(&mut tx, owner, q.id).await?;
-    if uncertain.len() > 1
-        || uncertain
-            .first()
-            .is_some_and(|last| Some(*last) != q.reviewed_run_id)
-    {
-        return Err(Error::precondition(
-            "Review each uncertain outcome before continuing. Previous actions will not be replayed automatically.",
-        ));
-    }
-    if uncertain.is_empty() && q.reviewed_run_id.is_some() {
-        return Err(Error::conflict("The recovery review changed."));
-    }
     let chat = link.unwrap_or_else(Uuid::now_v7);
     if link.is_none() {
         sqlx::query("INSERT INTO mira_conversations(id,owner,title) VALUES($1,$2,$3)")
@@ -171,9 +148,6 @@ async fn start(
     if selection.is_some() {
         text.push_str("\nInspect the retained Git changes against the updated dependency list. Keep compatible edits and reconcile superseded pins, URLs and hashes. Capture and check the revised plan before proposing publication. If an edit conflicts with the approved versions and its intent is unclear, preserve it and report the conflict on the task.");
     }
-    if let Some(previous) = q.reviewed_run_id {
-        text.push_str(&format!("\n\nI reviewed uncertain run {previous}. Reconcile its effects before continuing. Do not replay actions automatically."));
-    }
     let actor = crate::actor(owner);
     let id = turns::enqueue(
         &mut tx,
@@ -192,13 +166,6 @@ async fn start(
         },
     )
     .await?;
-    if let Some(reviewed) = q.reviewed_run_id {
-        sqlx::query("UPDATE mira_runs SET reviewed_run_id=$2 WHERE id=$1")
-            .bind(id)
-            .bind(reviewed)
-            .execute(&mut *tx)
-            .await?;
-    }
     sqlx::query("UPDATE mira_tasks SET conversation_id=$3,version=version+1,updated_at=now() WHERE id=$1 AND owner=$2")
         .bind(q.id).bind(owner).bind(chat).execute(&mut *tx).await?;
     let note = if link.is_some() {
@@ -248,46 +215,12 @@ pub(super) async fn call(
             let (version,chat)=sqlx::query_as::<_,(i32,Option<Uuid>)>("SELECT version,conversation_id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL")
                 .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Task not found."))?;
             let runs = super::runs::task_page(&mut tx, owner, q.id, q.before).await?;
-            let review_run_id = turns::uncertain(&mut tx, owner, q.id)
-                .await?
-                .into_iter()
-                .next();
             tx.commit().await?;
             Ok(json!(super::runs::TaskHistory {
                 runs,
                 version,
-                conversation_id: chat,
-                review_run_id
+                conversation_id: chat
             }))
-        }
-        "mira_task_work_review" => {
-            let q: Review = serde_json::from_value(input)?;
-            let mut tx = pool.begin().await?;
-            lock(&mut tx, owner, q.id).await?;
-            let version=sqlx::query_scalar::<_,i32>("SELECT version FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
-                .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Task not found."))?;
-            let existing=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_task_run_reviews WHERE run_id=$1 AND task_id=$2 AND owner=$3)")
-                .bind(q.run_id).bind(q.id).bind(owner).fetch_one(&mut *tx).await?;
-            if !existing {
-                if version != q.version {
-                    return Err(Error::conflict(
-                        "The task changed. Refresh before reviewing.",
-                    ));
-                }
-                let result=sqlx::query("INSERT INTO mira_task_run_reviews(run_id,task_id,owner,actor)
-                    SELECT r.id,r.task_id,r.owner,$4 FROM mira_runs r WHERE r.id=$1 AND r.task_id=$2 AND r.owner=$3 AND r.state NOT IN ('queued','running') AND
-                    (r.state='needs_attention' OR EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id AND t.state='unknown'))")
-                    .bind(q.run_id).bind(q.id).bind(owner).bind(crate::actor(owner)).execute(&mut *tx).await?;
-                if result.rows_affected() == 0 {
-                    return Err(Error::precondition(
-                        "This task run has no terminal uncertain outcome to review.",
-                    ));
-                }
-                crate::event(&mut tx, owner, "task.run_reviewed", &q.run_id.to_string())
-                    .await?;
-            }
-            tx.commit().await?;
-            Ok(Value::Null)
         }
         _ => Err(Error::missing("Unknown task work operation.")),
     }

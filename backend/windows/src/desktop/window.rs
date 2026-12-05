@@ -1,6 +1,12 @@
 //! Native window, notification icon and keyboard-accessible recovery controls.
-use super::{Event, Events, state::State};
+use super::{
+    Event, Events,
+    activation::{MAIN_CLASS, OPEN_EXISTING},
+    state::State,
+};
 use crate::{appearance::*, frame::Frame};
+#[path = "menu_frame.rs"]
+mod menu_frame;
 #[path = "recovery.rs"]
 mod recovery;
 pub(super) fn dialog_key(msg: &MSG) -> bool {
@@ -66,6 +72,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
     let child = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD != 0 };
     match msg {
         WAKE => (),
+        OPEN_EXISTING if !child && !notice_window(hwnd) => emit(Event::Command(OPEN)),
         WM_LBUTTONUP if recovery::dismiss(hwnd) => (),
         WM_CLOSE => emit(Event::Close),
         WM_ENDSESSION if w != 0 => emit(Event::Close),
@@ -131,6 +138,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
             WM_RBUTTONUP | WM_CONTEXTMENU => emit(Event::Menu),
             _ => (),
         },
+        WM_ENTERIDLE if w == MSGF_MENU as usize && l != 0 => {
+            if MENU.with_borrow(|items| !items.is_empty()) && !contrast() {
+                menu_frame::attach(l as HWND);
+            }
+        }
         WM_DRAWITEM if l != 0 => {
             let info = unsafe { &*(l as *const DRAWITEMSTRUCT) };
             if info.CtlType == ODT_MENU {
@@ -277,7 +289,11 @@ impl Window {
     fn create(parent: Option<WindowId>, notice: bool) -> io::Result<Self> {
         unsafe {
             let module = GetModuleHandleW(null());
-            let name = w!("Homelab.Desktop");
+            let name = if parent.is_none() && !notice {
+                MAIN_CLASS
+            } else {
+                w!("Homelab.Desktop")
+            };
             let class = WNDCLASSW {
                 lpfnWndProc: Some(proc),
                 hInstance: module,

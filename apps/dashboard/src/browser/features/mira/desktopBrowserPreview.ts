@@ -47,9 +47,11 @@ export function viewerRequest(
     });
 }
 
-export interface DesktopPageFrame {
+export interface DesktopPage {
     documentId: string;
     tabId: string;
+}
+export interface DesktopPageFrame extends DesktopPage {
     width: number;
     height: number;
 }
@@ -65,6 +67,7 @@ export function watchDesktopBrowserPreview(
     canvas: HTMLCanvasElement,
     request: (previousFrame: string | null) => Promise<Response>,
     report: (
+        page: DesktopPage | null,
         frame: DesktopPageFrame | null,
         prompt: boolean,
         disconnected: boolean
@@ -96,7 +99,7 @@ export function watchDesktopBrowserPreview(
         frame = null;
         pendingCaptures = 0;
         context.clearRect(0, 0, canvas.width, canvas.height);
-        report(null, false, disconnected);
+        report(null, null, false, disconnected);
     };
     const paint = async (response: Response, current: number) => {
         if (current !== generation || signal.aborted) return;
@@ -139,7 +142,12 @@ export function watchDesktopBrowserPreview(
                 image.close();
             }
         }
-        report(frame, response.headers.get(frameHeaders.security) === "pending", false);
+        report(
+            { tabId, documentId },
+            frame,
+            response.headers.get(frameHeaders.security) === "pending",
+            false
+        );
     };
     let inputPending = false;
     const schedule = (wait: number) => {

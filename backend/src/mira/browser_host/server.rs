@@ -139,10 +139,12 @@ async fn session(
                             if pc.is_some() { Error::precondition("The Windows browser could not report its open tabs.") }
                             else { unavailable(e) }
                         })?;
-                        let strip=crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)?;
+                        // Chromium can replace a target during enumeration. Its null
+                        // observation leaves the last saved tabs in place for this poll.
+                        let strip=if strip.is_null(){None}else{Some(crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)?)};
                         if view.requested(){last_activity=Instant::now();}
-                        if tabs.checkpoint(&pool,&l,Some(&strip),last_activity.elapsed()>=Duration::from_secs(30)).await?{return Ok(())}
-                        view.publish(strip,tabs.epoch);
+                        if tabs.checkpoint(&pool,&l,strip.as_ref(),last_activity.elapsed()>=Duration::from_secs(30)).await?{return Ok(())}
+                        if let Some(strip)=strip{view.publish(strip,tabs.epoch);}
                     }
                     Some(request)=viewer.recv(),if pc.is_some()=>{
                         request.run(&pool,&l,pc.ok_or_else(lost)?,io).await;

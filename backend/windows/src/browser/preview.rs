@@ -115,7 +115,8 @@ pub struct Picture {
     width: u32,
     height: u32,
 }
-const LIMIT: usize = 3 * 1024 * 1024 / 4 * 3;
+// The 3 MiB companion poll includes a base64 frame, its receipt and the RPC envelope.
+const LIMIT: usize = (3 * 1024 * 1024 - 4096) / 4 * 3;
 impl Picture {
     fn decode(stream: IStream) -> Result<Self> {
         unsafe {

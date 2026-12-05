@@ -35,7 +35,7 @@
     {
         "title": "Heartbeat",
         "kind": "custom",
-        "prompt": "Review due tasks, blockers, failed runs and pending follow-ups. Respect disabled integrations and automations. Notify through a dashboard report only when a meaningful condition has changed or an operator decision is needed. If nothing actionable changed, return quietly without a report. Do not send external messages.",
+        "prompt": "Review due tasks, blockers and the current effects of failed runs. Respect disabled integrations and automations. Notify through a dashboard report only when a meaningful condition has changed or an operator decision is needed. If nothing actionable changed, return quietly without a report. Do not send external messages.",
         "delivery": "changes",
         "schedule": {
             "kind": "interval",

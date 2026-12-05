@@ -4,6 +4,7 @@ use crate::{Error, companion::browser::Poll};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
+    io,
     sync::{Arc, Mutex},
 };
 use tokio::sync::{Notify, oneshot};
@@ -79,6 +80,9 @@ impl Device {
             && !work.reply.is_closed()
             && (poll.session_id == Some(session.access) || body["method"] == "initialize")
         {
+            // The PC is now processing this call. Its response window starts at delivery,
+            // even if it spent the previous three seconds waiting in this long poll.
+            state.seen = Instant::now();
             return Some(
                 json!({"kind":"work","id":work.id,"sessionId":session.access,"body":body}),
             );
@@ -237,7 +241,7 @@ impl Link {
         method: &str,
         params: Value,
         limit: Duration,
-    ) -> Result<Value, Error> {
+    ) -> io::Result<Option<Value>> {
         let (tx, rx) = oneshot::channel();
         {
             let mut state = self.device.state.lock().expect("device state");
@@ -245,7 +249,7 @@ impl Link {
                 .session
                 .as_mut()
                 .filter(|s| s.access == self.access && s.pending.is_none())
-                .ok_or_else(lost)?;
+                .ok_or(io::ErrorKind::NotConnected)?;
             s.pending = Some(Work {
                 id: Uuid::new_v4(),
                 body: Some(json!({"method":method,"params":params})),
@@ -254,13 +258,12 @@ impl Link {
         }
         self.device.wake.notify_one();
         match timeout(limit, rx).await {
-            Ok(Ok(Some(result))) => Ok(result),
-            Ok(Ok(None)) => Err(Error::conflict(
-                "The Windows browser declined this request.",
-            )),
-            _ => {
+            Ok(Ok(result)) => Ok(result),
+            Ok(Err(_)) => Err(io::ErrorKind::BrokenPipe.into()),
+            Err(_) => {
+                eprintln!("Windows browser companion timed out during {method}.");
                 self.device.retire();
-                Err(lost())
+                Err(io::ErrorKind::TimedOut.into())
             }
         }
     }

@@ -223,6 +223,10 @@ fn session(process: HANDLE) -> io::Result<u32> {
     }?;
     Ok(id)
 }
+pub(crate) fn installed_desktop(pid: u32) -> io::Result<()> {
+    Process::open(pid)?.installed("mira-computer-desktop.exe")
+}
+
 pub fn verification_parent() -> io::Result<u32> {
     let parent = Process::open(std::process::id())?.parent()?;
     parent.browser_chain()?;

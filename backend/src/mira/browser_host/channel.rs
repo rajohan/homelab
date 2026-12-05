@@ -303,12 +303,10 @@ impl Channel {
                     )
                     .map_err(|_| invalid())?;
                 tx.commit().await.map_err(|_| invalid())?;
-                let limit = match method {
-                    "initialize" => 30,
-                    "operatorDevTools" => 7,
-                    m if m.starts_with("operator") || m == "preview" => 4,
-                    _ => 10,
-                };
+                // The companion allows its WebView2 worker twelve seconds per RPC. Include
+                // time for the matching poll to reach us after a cold window or capture.
+                let limit =
+                    Duration::from_secs(if method == "initialize" { 30 } else { 15 });
                 if current
                     || protected.is_none()
                     || page_origin.as_ref().is_some_and(|(e, _)| *e != epoch)
@@ -326,9 +324,9 @@ impl Channel {
                         control["pageInput"] = json!(true);
                     }
                     let reply = link
-                        .send("control", control, Duration::from_secs(4))
-                        .await
-                        .map_err(|_| invalid())?;
+                        .send("control", control, limit)
+                        .await?
+                        .ok_or_else(invalid)?;
                     if bind && let Some(origin) = reply.get("pageOrigin") {
                         let raw = origin.as_str().ok_or_else(invalid)?;
                         let url = homelab_browser::website(raw, &lease.scope)
@@ -374,9 +372,14 @@ impl Channel {
                 if method == "synchronize" {
                     return Ok(Value::Null);
                 }
-                link.send(method, params, Duration::from_secs(limit))
-                    .await
-                    .map_err(|_| invalid())
+                let checkpoint = method == "workspace" && params == json!({});
+                match link.send(method, params, limit).await? {
+                    Some(result) => Ok(result),
+                    // A matched refusal settles this read. Preserve the last known tabs
+                    // while WebView2 changes documents or presentation.
+                    None if checkpoint => Ok(Value::Null),
+                    None => Err(invalid()),
+                }
             }
         }
     }

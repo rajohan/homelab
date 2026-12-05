@@ -18,7 +18,7 @@ const toolStates: Record<string, string> = {
     approved: "Approved",
     rejected: "Rejected",
     expired: "Expired",
-    unknown: "Needs review",
+    unknown: "Outcome unknown",
     running: "Running",
     failed: "Failed",
 };

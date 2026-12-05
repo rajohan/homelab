@@ -1,6 +1,6 @@
 import { Button, DetailSection, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ClipboardCheck, Play, Workflow } from "lucide-react";
+import { Play, Workflow } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -8,7 +8,7 @@ import { MiraRunTable } from "./MiraRunTable";
 
 /**
  * Present task-scoped runs and explicit execution controls using the shared run table.
- * @returns Independently refreshed execution history and explicit Run/review controls.
+ * @returns Independently refreshed execution history and explicit run controls.
  */
 export function TaskExecution({
     id,
@@ -17,7 +17,7 @@ export function TaskExecution({
 }: {
     readonly id: string;
     readonly canStart: boolean;
-    readonly onStart: (version: number, reviewRunId: string | null) => void;
+    readonly onStart: (version: number) => void;
 }) {
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "task", id, "execution"],
@@ -42,16 +42,9 @@ export function TaskExecution({
             icon={Workflow}
             title="Work"
             actions={
-                first &&
-                !query.isError &&
-                (first.reviewRunId || (canStart && !active)) ? (
-                    <Button onClick={() => onStart(first.version, first.reviewRunId)}>
-                        {first.reviewRunId ? (
-                            <ClipboardCheck size={16} aria-hidden="true" />
-                        ) : (
-                            <Play size={16} aria-hidden="true" />
-                        )}
-                        {first.reviewRunId ? "Review uncertain run" : startLabel}
+                first && !query.isError && canStart && !active ? (
+                    <Button icon={Play} onClick={() => onStart(first.version)}>
+                        {startLabel}
                     </Button>
                 ) : undefined
             }

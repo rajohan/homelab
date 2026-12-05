@@ -163,12 +163,7 @@ pub(super) async fn dispatch(
         let mut run = None;
         if valid && p.get::<DateTime<Utc>, _>("created_at") >= now - Duration::days(1) {
             let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND (automation_id=$2 OR task_id=$3) AND state IN('queued','running'))").bind(&owner).bind(automation).bind(task).fetch_one(&mut **tx).await?;
-            let unreviewed = if let Some(t) = task {
-                !turns::uncertain(tx, &owner, t).await?.is_empty()
-            } else {
-                false
-            };
-            if busy || unreviewed || !turns::queue_space(tx, &owner, false).await? {
+            if busy || !turns::queue_space(tx, &owner, false).await? {
                 sqlx::query("UPDATE mira_event_deliveries SET next_attempt_at=$3+interval '30 seconds' WHERE event_id=$1 AND automation_id=$2").bind(event).bind(automation).bind(now).execute(&mut **tx).await?;
                 continue;
             }

@@ -68,10 +68,7 @@ export function TaskDetail({
     const task = current.data ?? initialTask;
     const [progress, setProgress] = useState("");
     const [deleting, setDeleting] = useState<number>();
-    const [starting, setStarting] = useState<{
-        version: number;
-        reviewRunId: string | null;
-    }>();
+    const [starting, setStarting] = useState<number>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "task", task.id, "progress"],
         initialPageParam: undefined as string | undefined,
@@ -98,8 +95,7 @@ export function TaskDetail({
             <TaskRunDialog
                 id={task.id}
                 title={task.title}
-                version={starting.version}
-                reviewRunId={starting.reviewRunId}
+                version={starting}
                 onClose={() => setStarting(undefined)}
                 onStarted={(conversationId) => {
                     onClose();
@@ -244,9 +240,7 @@ export function TaskDetail({
                         task.status !== "done" &&
                         task.status !== "blocked"
                     }
-                    onStart={(version, reviewRunId) =>
-                        setStarting({ version, reviewRunId })
-                    }
+                    onStart={setStarting}
                 />
                 <DetailSection icon={Activity} title="Progress">
                     {query.data?.pages

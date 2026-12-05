@@ -1,32 +1,27 @@
-import { Button, ConfirmDialog, ErrorNotice, MarkdownField, Switch } from "@homelab/ui";
-import { CheckCheck } from "lucide-react";
+import { ConfirmDialog, MarkdownField } from "@homelab/ui";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { MiraRunDetails } from "./MiraRunDetails";
 
 /**
  * Capture explicit task execution intent and preserve its identity through a lost response.
- * @returns Shared run inspection for recovery, or an explicit new-work confirmation.
+ * @returns A confirmation for starting or continuing the task.
  */
 export function TaskRunDialog({
     id,
     title,
     version,
-    reviewRunId,
     onClose,
     onStarted,
 }: {
     readonly id: string;
     readonly title: string;
     readonly version: number;
-    readonly reviewRunId: string | null;
     readonly onClose: () => void;
     readonly onStarted: (conversationId: string) => void;
 }) {
     const [instructions, setInstructions] = useState("");
-    const [reviewed, setReviewed] = useState(false);
     const [submitted, setSubmitted] = useState(false);
     const requestId = useRef(crypto.randomUUID());
     const run = useOperation(() =>
@@ -35,42 +30,8 @@ export function TaskRunDialog({
             version,
             requestId: requestId.current,
             instructions,
-            reviewedRunId: null,
         })
     );
-    const review = useOperation(
-        () => api.mira.tasks.reviewRun.mutate({ id, version, runId: reviewRunId! }),
-        onClose
-    );
-    if (reviewRunId)
-        return (
-            <MiraRunDetails
-                id={reviewRunId}
-                onClose={onClose}
-                actions={
-                    <Button
-                        icon={CheckCheck}
-                        disabled={!reviewed}
-                        busy={review.isPending}
-                        onClick={() => review.mutate(undefined)}
-                    >
-                        Mark reviewed
-                    </Button>
-                }
-                footer={
-                    <div className="space-y-3 border-t border-primary-700 pt-4">
-                        <Switch
-                            label="I have reviewed this uncertain outcome"
-                            description="Check its attempted actions. Each uncertain run must be reviewed before any further task work can start."
-                            checked={reviewed}
-                            onChange={setReviewed}
-                            disabled={review.isPending}
-                        />
-                        {review.error && <ErrorNotice error={review.error} />}
-                    </div>
-                }
-            />
-        );
     return (
         <ConfirmDialog
             title={`Work on ${title}`}

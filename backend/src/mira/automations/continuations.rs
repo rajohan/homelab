@@ -60,10 +60,7 @@ pub(super) async fn dispatch(
         }
         let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND (task_id=$2 OR conversation_id=$3) AND state IN ('queued','running'))")
             .bind(&owner).bind(task).bind(conversation).fetch_one(&mut **tx).await?;
-        if busy
-            || !turns::uncertain(tx, &owner, task).await?.is_empty()
-            || !turns::queue_space(tx, &owner, false).await?
-        {
+        if busy || !turns::queue_space(tx, &owner, false).await? {
             continue;
         }
         let number: i32 = current.get("task_number");
@@ -115,8 +112,8 @@ pub(super) async fn dispatch(
             },
         )
         .await?;
-        sqlx::query("UPDATE mira_runs SET task_resumed=true,task_auto_started=$2,priority=0,created_at=clock_timestamp(),budget_seconds=$3 WHERE id=$1")
-            .bind(run).bind(automatic).bind(current.get::<i32,_>("budget")).execute(&mut **tx).await?;
+        sqlx::query("UPDATE mira_runs SET task_resumed=true,task_auto_started=$2,priority=0,created_at=clock_timestamp() WHERE id=$1")
+            .bind(run).bind(automatic).execute(&mut **tx).await?;
         if automatic {
             crate::event_as(
                 tx,

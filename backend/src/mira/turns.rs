@@ -46,18 +46,6 @@ pub(super) async fn require_files(
     Ok(())
 }
 
-pub(super) async fn uncertain(
-    tx: &mut Tx<'_>,
-    owner: &str,
-    task: Uuid,
-) -> Result<Vec<Uuid>, Error> {
-    Ok(sqlx::query_scalar("SELECT r.id FROM mira_runs r WHERE r.task_id=$1 AND r.owner=$2
-        AND NOT EXISTS(SELECT 1 FROM mira_task_run_reviews ack WHERE ack.run_id=r.id AND ack.owner=r.owner AND ack.task_id=r.task_id)
-        AND NOT EXISTS(SELECT 1 FROM mira_runs reviewed WHERE reviewed.reviewed_run_id=r.id AND reviewed.owner=r.owner AND reviewed.task_id=r.task_id)
-        AND (r.state='needs_attention' OR EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id AND t.state='unknown')) ORDER BY r.id DESC LIMIT 2")
-        .bind(task).bind(owner).fetch_all(&mut **tx).await?)
-}
-
 pub(super) enum LinkedTask {
     Ready(Option<Uuid>),
     Obsolete(Error),
@@ -103,11 +91,6 @@ pub(super) async fn linked_task(
         return Ok(LinkedTask::Obsolete(Error::precondition(
             "Assign the linked unfinished task to Mira before continuing.",
         )));
-    }
-    if !uncertain(tx, owner, *id).await?.is_empty() {
-        return Err(Error::precondition(
-            "Review the uncertain task run before continuing.",
-        ));
     }
     Ok(LinkedTask::Ready(Some(*id)))
 }
@@ -186,7 +169,7 @@ pub(super) async fn enqueue_for(
         .bind(assistant).bind(turn.chat).execute(&mut **tx).await?;
     let budget = if let Some((_, _, budget)) = automation {
         budget
-    } else if turn.manual && task.is_none() {
+    } else if turn.manual {
         0
     } else {
         300

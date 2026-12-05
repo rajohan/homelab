@@ -34,6 +34,7 @@ export function BrowserLiveView({
     const container = useRef<HTMLDivElement>(null);
     const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
     const [attempt, setAttempt] = useState(0);
+    const failures = useRef(0);
     const [clipboard, setClipboard] = useState<BrowserClipboardControls | null>(null);
     const [state, setState] = useState<"connecting" | "connected" | "disconnected">(
         "connecting"
@@ -45,10 +46,16 @@ export function BrowserLiveView({
     );
     const frame = !viewport || viewport.mode === "auto" ? serverBrowserScreen : viewport;
     useEffect(() => {
+        failures.current = 0;
+    }, [accessId]);
+    useEffect(() => {
         const target = container.current;
         if (!target) return;
         let active = true;
         let painting = 0;
+        let connectedAt = 0;
+        let retry: ReturnType<typeof setTimeout>;
+        let refused = false;
         const url = new URL(httpOperations.browserDisplay.path, location.href);
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("id", accessId);
@@ -77,6 +84,7 @@ export function BrowserLiveView({
                     1
                 ).data[3]
             ) {
+                connectedAt = performance.now();
                 setState("connected");
                 return;
             }
@@ -85,11 +93,27 @@ export function BrowserLiveView({
         display.addEventListener("connect", firstFrame);
         display.addEventListener("disconnect", () => {
             cancelAnimationFrame(painting);
-            if (active) setState("disconnected");
+            if (!active) return;
+            if (connectedAt && performance.now() - connectedAt > 10_000)
+                failures.current = 0;
+            if (refused || failures.current >= 3) {
+                setState("disconnected");
+                return;
+            }
+            setState("connecting");
+            retry = setTimeout(
+                () => setAttempt((value) => value + 1),
+                500 * 2 ** failures.current
+            );
+            failures.current++;
         });
-        display.addEventListener("credentialsrequired", () => display.disconnect());
+        display.addEventListener("credentialsrequired", () => {
+            refused = true;
+            display.disconnect();
+        });
         return () => {
             active = false;
+            clearTimeout(retry);
             cancelAnimationFrame(painting);
             target.removeEventListener("keydown", preserveEscape);
             display.disconnect();
@@ -174,6 +198,7 @@ export function BrowserLiveView({
                                 <Button
                                     variant="secondary"
                                     onClick={() => {
+                                        failures.current = 0;
                                         setState("connecting");
                                         setAttempt((value) => value + 1);
                                     }}

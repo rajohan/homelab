@@ -64,6 +64,24 @@ pub(super) async fn prepare(
     if !restored.is_empty() {
         items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. {}\n{}",if omitted{"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
     }
+    if p.allows("mira_conversation_history") {
+        // Restored conversations and resumed provider threads need the same evidence.
+        let prior = sqlx::query_scalar::<_, Value>(
+            "WITH previous AS (
+                 SELECT id,state FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND id<$3
+                 ORDER BY id DESC LIMIT 1
+             ) SELECT jsonb_build_object('run',p.id,'state',p.state,'actions',(
+                 SELECT coalesce(jsonb_agg(to_jsonb(a)),'[]'::jsonb) FROM (
+                     SELECT id,tool,state FROM mira_tool_receipts WHERE run_id=p.id AND NOT read_only
+                     ORDER BY (state='unknown') DESC,id DESC LIMIT 20
+                 ) a)) FROM previous p WHERE state IN ('failed','needs_attention','interrupted')"
+        ).bind(&claim.owner).bind(claim.chat).bind(claim.id).fetch_optional(pool).await?;
+        if let Some(prior) = prior {
+            items.push(text(format!(
+                "Previous run and recorded action outcomes in this chat: {prior}. Check current task, job or destination state before continuing. An unknown outcome does not authorize replay."
+            )));
+        }
+    }
     if p.allows("mira_memory_list") {
         let memory=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',id,'title',title,'excerpt',left(content,1000)) FROM mira_memory WHERE owner=$1 ORDER BY updated_at DESC,id DESC LIMIT 12").bind(&claim.owner).fetch_all(pool).await?;
         if !memory.is_empty() {

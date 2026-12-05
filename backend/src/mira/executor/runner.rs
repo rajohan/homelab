@@ -32,7 +32,7 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
         loop {
             tokio::select! {
                 result=&mut turn=>break result.unwrap_or(Outcome::Unknown),
-                _=&mut deadline=>break Outcome::Stopped,
+                _=&mut deadline=>break Outcome::TimedOut,
                 _=renew.tick()=>{
                     if !claim.renew(pool).await?||RunPrincipal::check_lease(pool,claim.id,claim.token).await.is_err(){
                         break Outcome::Stopped

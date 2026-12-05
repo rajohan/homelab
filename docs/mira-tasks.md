@@ -69,7 +69,7 @@ Automatic starts reuse the same task admission, conversation and saved model as 
 They use general worker capacity and leave the foreground worker and reserved
 queue slots available to direct user requests. Global automatic-work pause defers
 starts; stale requests expire after one day. Blocked, completed, operator-assigned,
-deleted or archived work cannot start. Uncertain outcomes still require review.
+deleted or archived work cannot start.
 
 Only the operator can change automatic start; Mira's task tools and proposals
 cannot enable it. Switching to Run cancels the eligibility of queued automatic
@@ -84,23 +84,17 @@ Changing startup mode while work is already running does not request another tur
 
 ## Uncertain results
 
-After executor loss or unknown tool outcomes, the operator must review the run
-before requesting continued work. **Review uncertain run** opens its recorded tool
-outcomes; **Mark reviewed** saves a durable acknowledgement without starting a run.
-Every uncertain outcome must be reviewed, including multiple runs adopted from an
-existing conversation. Original tool receipts are preserved. The review action is
-idempotent, and a new uncertain outcome requires its own review. Due-task automation also stays pending until
-that review is recorded, subject to the ordinary event expiration window.
+Chat, **Continue work**, and a new progress note on an active task can continue from an interrupted run. Mira checks the recorded outcomes and current state before retrying an action. Historical tool receipts retain their original status.
 
 ## Qualification
 
-Ordinary messages in a task-linked conversation use the same task admission lock and uncertainty gate as explicit task starts. They appear in task execution history and cannot overlap automatic work in another conversation. Review uncertain outcomes from the task dialog first. A conversation shared by multiple tasks must be split into separate task conversations before further work; the server does not guess which task owns a continuation. Identical request retries still return the original run.
+Ordinary messages in a task-linked conversation use the same task admission lock as explicit task starts. They appear in task execution history and cannot overlap automatic work in another conversation. A conversation shared by multiple tasks must be split into separate task conversations before further work; the server does not guess which task owns a continuation. Identical request retries still return the original run.
 
 The task identity also follows historical task-tagged runs, including separate conversations created by due-task automations. Relinking the task does not turn those chats into unrestricted ordinary conversations. Deleted task context cannot start new work, and ambiguous historical associations require a separate conversation.
 
 Linking a task to an existing conversation atomically adopts its previously unassigned runs. Queued/running work and unresolved outcomes therefore participate in the same admission and recovery checks as explicit task starts. Linking shares the task admission lock and rejects any adoption that would create two active task runs. The editor rejects conversations associated with another live or historical task; old ambiguous records remain blocked until separated.
 
-Upgrade migrations adopt existing unambiguous task/conversation runs, including active and uncertain history. Conflicting live or historical task associations stop the migration with an actionable message; they are never assigned arbitrarily. Reviewing a run records a separate acknowledgement and preserves the task's edit version, so Edit and Delete remain usable immediately afterward.
+Upgrade migrations adopt existing unambiguous task/conversation runs, including active and uncertain history. Conflicting live or historical task associations stop the migration with an actionable message; they are never assigned arbitrarily.
 
 Generated task turns persist only the task reference and the operator's optional instructions. The executor reads current task details through its scoped tool instead of copying title, description or completion criteria into the conversation. New task conversations use an abbreviated task reference. Legacy migration also adopts runs linked to deleted tasks, so deleting a task cannot leave its old uncertain conversation unrestricted. Ambiguous retained links fail migration closed.
 
@@ -135,13 +129,16 @@ prevents new tool calls immediately and requests interruption at the next lease 
 retain the existing review gate. Moving **Blocked → In progress** requests continued
 work only if this owned task already has a user-started run in its linked conversation.
 In Run mode it never starts a new, previously unstarted task; automatic-start tasks can start when the operator makes them ready. A rapid unblock waits for the old
-run to stop. Archived/deleted conversations, reassignment, completion, a newer explicit
-Run or Stop, and unresolved outcomes prevent stale continuation. Global automatic-work
+run to stop. Archived/deleted conversations, reassignment, completion and a newer explicit
+Run or Stop prevent stale continuation. A new operator progress note on an in-progress task
+can start a fresh assessment after interruption or failure. Earlier actions retain their recorded outcomes.
+Global automatic-work
 pause applies both when queuing and claiming continuations. An already queued
 continuation stays pending until the pause is lifted. Requests not yet queued expire
 after one day instead of replaying old board actions after a long outage.
 
-Continuations retain the prior work budget and task permissions, but use the general
+Operator-started tasks and their continuations have the same run time policy as manual chat.
+Scheduled automations retain their configured time budgets. Continuations use the general
 worker lane and automatic queue limits so direct user requests keep their reserved
 worker and capacity. They preserve task admission and do not inherit expired
 browser, computer, publication or spending permissions.
@@ -149,7 +146,7 @@ Updates consumed by active work do not create a second assessment report. Change
 other tasks still use the individually controlled **Task created or changed** automation.
 
 Continuation discovery advances a durable round-robin cursor after every bounded
-batch, including batches deferred by a pause, full queue, uncertain result or busy
+batch, including batches deferred by a pause, full queue or busy
 task. Blocked owners cannot monopolize later ticks. Deferred requests remain pending
 and are revisited after other candidates, including after a scheduler restart.
 

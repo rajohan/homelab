@@ -213,9 +213,21 @@ impl Checkout<'_> {
         };
         let mut result = run([OPTIONS, &args].concat()).await?;
         if result.code == 0 && result.truncated {
-            result = run([OPTIONS, &args, &["--unified=0"]].concat()).await?;
+            // A small edit to a generated single-line file can print megabytes of
+            // unchanged text. Git's binary patch records an applicable delta instead.
+            // The private checkout is initialized with an empty Git template.
+            let info = self.root.join(".git/info");
+            tokio::fs::create_dir_all(&info).await?;
+            let attributes = info.join("attributes");
+            tokio::fs::write(&attributes, b"* -diff\n").await?;
+            let compact = run([OPTIONS, &args].concat()).await;
+            tokio::fs::remove_file(attributes).await?;
+            result = compact?;
         }
-        if result.code != 0 || result.truncated || result.expired {
+        if result.expired || result.code != 0 {
+            return Err("Git could not produce the recovery patch.".into());
+        }
+        if result.truncated {
             return Err("The normalized patch exceeds the recovery limit.".into());
         }
         Ok(String::from_utf8(result.stdout)?)

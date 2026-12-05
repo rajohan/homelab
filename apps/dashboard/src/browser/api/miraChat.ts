@@ -22,7 +22,6 @@ export const miraChat = {
         send: mutation("mira_chat_send"),
     },
     runs: {
-        resolve: mutation("mira_runs_resolve"),
         read: query("mira_runs_read"),
         list: query("mira_runs_list"),
         cancel: mutation("mira_runs_cancel"),

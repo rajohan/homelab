@@ -359,7 +359,7 @@ export function BrowserWorkspace({
             <HostIcon size={14} aria-hidden="true" />
             <span className="sr-only">Browser host: </span>
             {windows ? "Windows PC" : "Server"} ·{" "}
-            {windows && direct ? "Direct" : "Stream"}
+            {windows && control && direct ? "Direct" : "Stream"}
         </span>
     );
     const windowControls = (

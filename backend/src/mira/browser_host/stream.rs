@@ -18,13 +18,17 @@ use tokio::{
 };
 use uuid::Uuid;
 
+// Each passive connection owns one view-only RFB process. Reserve capacity
+// for control and workspace requests on the shared 16-connection listener.
+const PASSIVE_VIEWERS: usize = 4;
+
 /// Per-process endpoint, withdrawn with the host lease. A missing exit receipt retires the entire session.
 pub(super) struct Endpoint {
     engine: Engine,
     process: Uuid,
     image: String,
     container: Option<String>,
-    slot: Semaphore,
+    readers: Semaphore,
     pub control: Control,
     stop: watch::Sender<bool>,
 }
@@ -43,7 +47,7 @@ impl Endpoint {
                 process,
                 image: image.to_owned(),
                 container: container.map(str::to_owned),
-                slot: Semaphore::new(1),
+                readers: Semaphore::new(PASSIVE_VIEWERS),
                 stop: watch::channel(false).0,
             }),
             requests,
@@ -56,7 +60,8 @@ impl Endpoint {
         self.stop.subscribe()
     }
     pub(super) fn viewing(&self) -> bool {
-        self.slot.available_permits() == 0 || self.control.current().is_some()
+        self.readers.available_permits() < PASSIVE_VIEWERS
+            || self.control.current().is_some()
     }
 
     pub(super) async fn view(
@@ -86,10 +91,9 @@ impl Endpoint {
                 },
             )
         } else {
-            let permit = self
-                .slot
-                .try_acquire()
-                .map_err(|_| Error::conflict("This display is already connected."))?;
+            let permit = self.readers.try_acquire().map_err(|_| {
+                Error::conflict("All browser viewing connections are in use.")
+            })?;
             (Some(permit), None, Mode::View)
         };
         let _view_slot = view;
