@@ -37,7 +37,10 @@ pub(crate) async fn get(
         .into_iter()
         .next())
 }
-pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
+pub(super) fn summary<V>(
+    row: &PgRow,
+    verification: V,
+) -> Result<output::Grant<V>, Error> {
     let state: String = row.try_get("state")?;
     let state = match state.as_str() {
         "pending" | "active" if !row.try_get::<bool, _>("available")? => "unavailable",
@@ -47,11 +50,18 @@ pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
     let policy = row
         .try_get::<Option<Value>, _>("policy")?
         .unwrap_or(Value::Null);
-    Ok(
-        json!({"id":row.try_get::<Uuid,_>("id")?,"runId":row.try_get::<Option<Uuid>,_>("run_id")?,"state":state,
-        "mode":row.try_get::<String,_>("mode")?,"expiresAt":row.try_get::<Option<DateTime<Utc>>,_>("expires_at")?,
-        "origins":policy.get("origins").cloned().unwrap_or(json!([])), "initialUrl":policy["initialUrl"],"verification":null}),
-    )
+    Ok(output::Grant {
+        id: row.try_get("id")?,
+        run_id: row.try_get("run_id")?,
+        state: serde_json::from_value(json!(state))?,
+        mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
+        expires_at: row.try_get("expires_at")?,
+        origins: serde_json::from_value(
+            policy.get("origins").cloned().unwrap_or(json!([])),
+        )?,
+        initial_url: serde_json::from_value(policy["initialUrl"].clone())?,
+        verification,
+    })
 }
 pub(super) async fn stop(
     db: &mut PgConnection,
@@ -64,11 +74,57 @@ pub(super) async fn stop(
     if count == 0 {
         return Ok(false);
     }
-    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1").bind(id).execute(&mut *db).await?;
-    sqlx::query("UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
-        WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(db).await?;
+    scrub_commands(db, owner, id).await?;
     Ok(true)
 }
+
+async fn scrub_commands(
+    db: &mut PgConnection,
+    owner: &str,
+    id: Uuid,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1 AND EXISTS(SELECT FROM mira_browser_access WHERE id=$1 AND owner=$2)").bind(id).bind(owner).execute(&mut *db).await?;
+    sqlx::query("UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
+        WHERE owner=$1 AND access_id=$2 AND state IN ('queued','claimed','completed')").bind(owner).bind(id).execute(db).await?;
+    Ok(())
+}
+/// Expire transient page data even if the browser host and its process are offline.
+pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
+    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE frame_at<=clock_timestamp()-interval '60 seconds'")
+        .execute(pool).await?;
+    let candidates: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id,owner FROM mira_browser_access WHERE state IN ('pending','active')
+         UNION SELECT c.access_id,g.owner FROM mira_browser_consoles c JOIN mira_browser_access g ON g.id=c.access_id WHERE c.state<>'idle' OR c.frame IS NOT NULL
+         UNION SELECT access_id,owner FROM mira_browser_commands WHERE state IN ('queued','claimed','completed')",
+    ).fetch_all(pool).await?;
+    for (id, owner) in candidates {
+        let mut tx = pool.begin().await?;
+        lock(&mut tx, &owner).await?;
+        let Some(grant) = get(&mut tx, &owner, id).await? else {
+            continue;
+        };
+        let available = grant.try_get::<bool, _>("available")?;
+        let expired: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM mira_browser_consoles WHERE access_id=$1 AND state<>'idle' AND expires_at<=clock_timestamp())
+             OR EXISTS(SELECT FROM mira_browser_commands c WHERE c.access_id=$1 AND c.owner=$2 AND c.state IN ('queued','claimed','completed') AND (
+                 c.expires_at<=clock_timestamp() OR NOT EXISTS(SELECT FROM mira_tool_receipts t
+                     WHERE t.id=c.id AND t.run_id=c.run_id AND t.state='running')
+                 OR (c.state<>'queued' AND NOT EXISTS(SELECT FROM mira_browser_processes p WHERE p.id=c.process_id AND p.access_id=c.access_id
+                     AND p.lease_token=c.process_token AND p.state='active' AND p.lease_expires_at>clock_timestamp()))))",
+        ).bind(id).bind(&owner).fetch_one(&mut *tx).await?;
+        if !available || expired {
+            if matches!(grant.try_get::<&str, _>("state")?, "pending" | "active") {
+                stop(&mut tx, &owner, id).await?;
+            } else {
+                // A closed, sleeping browser retains its saved tabs.
+                scrub_commands(&mut tx, &owner, id).await?;
+            }
+        }
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn uploads(
     pool: &PgPool,
     owner: &str,
@@ -100,10 +156,11 @@ pub(crate) async fn choices(
     owner: &str,
     conversation: Uuid,
 ) -> Result<Vec<Value>, Error> {
-    Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'size',f.bytes,'sha256',f.sha256)
+    let files: Vec<sqlx::types::Json<commands::File>> = sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'size',f.bytes,'sha256',f.sha256)
          FROM mira_attachments f WHERE f.owner=$1 AND f.ready_at IS NOT NULL AND f.deleted_at IS NULL AND f.bytes BETWEEN 1 AND 26214400
          AND octet_length(f.name) BETWEEN 1 AND 200 AND btrim(f.name)<>'' AND f.name NOT IN ('.','..')
          AND f.name !~ '[[:cntrl:]/]' AND strpos(f.name,chr(92))=0 AND f.sha256 ~ '^[a-f0-9]{64}$'
          AND EXISTS (SELECT 1 FROM mira_messages m WHERE m.conversation_id=$2 AND m.attachment_ids @> jsonb_build_array(f.id::text))
-         ORDER BY f.created_at DESC,f.id DESC LIMIT 100").bind(owner).bind(conversation).fetch_all(db).await?)
+         ORDER BY f.created_at DESC,f.id DESC LIMIT 100").bind(owner).bind(conversation).fetch_all(db).await?;
+    Ok(files.into_iter().map(|f| json!(f.0)).collect())
 }

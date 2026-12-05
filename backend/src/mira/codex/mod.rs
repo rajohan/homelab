@@ -1,5 +1,6 @@
 mod activity;
 mod children;
+mod generated;
 mod history;
 mod input;
 mod maintenance;
@@ -15,6 +16,7 @@ struct ClaimInput {
     _files: Option<tempfile::TempDir>,
 }
 mod report;
+mod scratch;
 mod steering;
 mod threads;
 pub(super) use reply::Reply;

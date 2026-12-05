@@ -61,16 +61,16 @@ pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
         _ if !row.try_get::<bool, _>("available")? => "unavailable",
         state => state,
     };
-    let mut out = json!({"id":row.try_get::<Uuid,_>("id")?,"computerId":row.try_get::<Uuid,_>("computerId")?,
-        "runId":row.try_get::<Uuid,_>("runId")?,"state":effective,"mode":row.try_get::<String,_>("mode")?,"expiresAt":row.try_get::<DateTime<Utc>,_>("expiresAt")?});
-    if row.try_get::<bool, _>("keepOpen")? {
-        out["keepOpen"] = json!(true);
-    }
-    let scope: String = row.try_get("scope")?;
-    if scope != "window" {
-        out["scope"] = json!(scope);
-    }
-    Ok(out)
+    Ok(json!(super::output::Access {
+        id: row.try_get("id")?,
+        computer_id: row.try_get("computerId")?,
+        run_id: row.try_get("runId")?,
+        state: serde_json::from_value(json!(effective))?,
+        mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
+        expires_at: row.try_get("expiresAt")?,
+        keep_open: row.try_get("keepOpen")?,
+        scope: super::output::SharedScope::from_row(row.try_get("scope")?)?,
+    }))
 }
 async fn current(
     db: &mut PgConnection,

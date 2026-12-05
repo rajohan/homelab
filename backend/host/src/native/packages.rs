@@ -10,9 +10,15 @@ pub(super) async fn openclaw(r: &Value, old: &str, new: &str) -> Result<Active> 
     }
     let was = active(Some(unit)).await?;
     if was == Active::Running {
-        software::run("/usr/bin/systemctl", &["stop", unit], 120).await?;
+        software::run("/usr/bin/systemctl", &["stop", unit], 120)
+            .await
+            .map_err(|_| "openclaw_stop_failed")?;
     }
-    if active(Some(unit)).await? != Active::Stopped {
+    if active(Some(unit))
+        .await
+        .map_err(|_| "openclaw_stop_failed")?
+        != Active::Stopped
+    {
         return Err("openclaw_stop_failed".into());
     }
     invoke(
@@ -22,7 +28,13 @@ pub(super) async fn openclaw(r: &Value, old: &str, new: &str) -> Result<Active> 
     )
     .await
     .map_err(|_| "openclaw_update_failed")?;
-    if version_output(&invoke(&cmd, &["--version"], 30).await?)? != new {
+    if invoke(&cmd, &["--version"], 30)
+        .await
+        .and_then(|out| version_output(&out))
+        .as_deref()
+        .ok()
+        != Some(new)
+    {
         return Err("openclaw_update_failed".into());
     }
     if was == Active::Running {

@@ -79,28 +79,29 @@ pub(crate) struct Element {
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct File {
-    id: Uuid,
-    name: String,
-    size: u64,
-    sha256: String,
+pub(super) struct File {
+    pub id: Uuid,
+    pub name: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 impl Command {
-    pub(super) fn navigation(&self) -> Option<(&'static str, Option<String>)> {
+    pub(super) fn navigation(&self) -> Option<(windows::Navigation, Option<String>)> {
+        use windows::Navigation;
         let Operation::Tabs { input } = &self.operation else {
             return None;
         };
         let (name, url) = match input {
-            Tab::Open { url } => ("open", url.as_deref()),
-            Tab::Navigate { url, .. } => ("navigate", Some(url.as_str())),
-            Tab::Close { .. } => ("close", None),
-            Tab::Select { .. } => ("select", None),
-            Tab::Back { .. } => ("back", None),
-            Tab::Forward { .. } => ("forward", None),
-            Tab::Reload { .. } => ("reload", None),
-            Tab::Devtools { .. } => ("devtools", None),
-            Tab::Viewport { .. } => ("viewport", None),
+            Tab::Open { url } => (Navigation::Open, url.as_deref()),
+            Tab::Navigate { url, .. } => (Navigation::Navigate, Some(url.as_str())),
+            Tab::Close { .. } => (Navigation::Close, None),
+            Tab::Select { .. } => (Navigation::Select, None),
+            Tab::Back { .. } => (Navigation::Back, None),
+            Tab::Forward { .. } => (Navigation::Forward, None),
+            Tab::Reload { .. } => (Navigation::Reload, None),
+            Tab::Devtools { .. } => (Navigation::Devtools, None),
+            Tab::Viewport { .. } => (Navigation::Viewport, None),
         };
         Some((
             name,
@@ -153,6 +154,17 @@ pub(crate) fn confirm_element(
                     .is_none_or(|t| t <= Utc::now())))
     {
         return Err(Error::precondition("Request a fresh browser observation."));
+    }
+    if let Some(grant) = frame.get("downloadGrant") {
+        if grant["origin"] == origin
+            && method == "download"
+            && frame["downloadLinks"]
+                .as_array()
+                .is_some_and(|links| links.iter().any(|link| link["ref"] == *reference))
+        {
+            return Ok(());
+        }
+        return Err(Error::precondition("Choose a current downloadable file."));
     }
     let action = if method == "upload" {
         "upload"
@@ -300,5 +312,5 @@ async fn enqueue_to(
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"status":"accepted"}))
+    Ok(json!(output::CommandStatus::Accepted))
 }

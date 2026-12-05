@@ -160,8 +160,11 @@ fn signature(path: &Path, limit: u64) -> Result<(File, [u64; 6], String)> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     let m = file.metadata()?;
-    if !m.is_file() || m.mode() & 0o7000 != 0 || m.len() > limit {
+    if !m.is_file() || m.mode() & 0o7000 != 0 {
         return Err("invalid_native_binary".into());
+    }
+    if m.len() > limit {
+        return Err("native_binary_too_large".into());
     }
     #[cfg(target_os = "linux")]
     if unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) } != 0 {

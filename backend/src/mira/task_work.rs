@@ -32,12 +32,6 @@ struct Review {
     run_id: Uuid,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Target {
-    Main,
-    Daytona,
-}
-#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Start {
     id: Uuid,
@@ -48,8 +42,6 @@ struct Start {
     #[schemars(length(max = 4000))]
     instructions: String,
     reviewed_run_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    execution_target: Option<Target>,
 }
 
 async fn lock(tx: &mut Tx<'_>, owner: &str, task: Uuid) -> Result<(), Error> {
@@ -68,7 +60,7 @@ pub(super) async fn resume_source(
     request_id: Uuid,
     selection: Uuid,
 ) -> Result<Value, Error> {
-    let input=Start{id,version,request_id,instructions:"Continue with the updated source versions I approved in the task description.".into(),reviewed_run_id:None,execution_target:None};
+    let input=Start{id,version,request_id,instructions:"Continue with the updated source versions I approved in the task description.".into(),reviewed_run_id:None};
     start(tx, owner, input, Some(selection)).await
 }
 
@@ -112,7 +104,10 @@ async fn start(
             ));
         }
         tx.commit().await?;
-        return Ok(json!({"id":id,"conversationId":chat}));
+        return Ok(json!(output::StartedRun {
+            id,
+            conversation_id: chat
+        }));
     }
     let link=sqlx::query_scalar::<_,Option<Uuid>>("SELECT conversation_id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL")
         .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Task not found."))?;
@@ -192,7 +187,6 @@ async fn start(
             manual: true,
             task: Some(q.id),
             existing_message: None,
-            daytona: turns::requested_daytona(&q.instructions),
         },
     )
     .await?;
@@ -221,7 +215,10 @@ async fn start(
     .await?;
     crate::event(&mut tx, owner, "task.run_requested", &q.id.to_string()).await?;
     tx.commit().await?;
-    Ok(json!({"id":id,"conversationId":chat}))
+    Ok(json!(output::StartedRun {
+        id,
+        conversation_id: chat
+    }))
 }
 
 pub(super) async fn call(
@@ -248,14 +245,18 @@ pub(super) async fn call(
                 .await?;
             let (version,chat)=sqlx::query_as::<_,(i32,Option<Uuid>)>("SELECT version,conversation_id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL")
                 .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Task not found."))?;
-            let mut history =
-                super::runs::task_page(&mut tx, owner, q.id, q.before).await?;
-            history["version"] = json!(version);
-            history["conversationId"] = json!(chat);
-            history["reviewRunId"] =
-                json!(turns::uncertain(&mut tx, owner, q.id).await?.first());
+            let runs = super::runs::task_page(&mut tx, owner, q.id, q.before).await?;
+            let review_run_id = turns::uncertain(&mut tx, owner, q.id)
+                .await?
+                .into_iter()
+                .next();
             tx.commit().await?;
-            Ok(history)
+            Ok(json!(super::runs::TaskHistory {
+                runs,
+                version,
+                conversation_id: chat,
+                review_run_id
+            }))
         }
         "mira_task_work_review" => {
             let q: Review = serde_json::from_value(input)?;

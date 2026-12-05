@@ -50,7 +50,9 @@ impl Provider {
         pool: &PgPool,
     ) -> Result<(), Error> {
         let mut tx = pool.begin().await?;
-        super::super::automations::controls(&mut tx, &self.owner).await?;
+        if !super::super::automations::try_controls(&mut tx, &self.owner).await? {
+            return Ok(());
+        }
         let Some(version) =
             integrations::send_permission(&mut tx, &self.owner, "github", self.binding)
                 .await?

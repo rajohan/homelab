@@ -1,26 +1,54 @@
 use chrono::{DateTime, Duration, NaiveTime, Offset, TimeZone, Utc};
 use chrono_tz::{GapInfo, TZ_VARIANTS, Tz};
-use serde::{Deserialize, Deserializer};
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
 use crate::Error;
 
-#[derive(Deserialize)]
+pub(super) const MIN_VERSION: i32 = 1;
+pub(super) const MAX_RANGE_DAYS: i64 = 93;
+const TITLE_MIN: usize = 1;
+const TITLE_MAX: usize = 160;
+const NOTES_MAX: usize = 8_000;
+const LOCATION_MAX: usize = 240;
+const ZONE_MIN: usize = 1;
+const ZONE_MAX: usize = 100;
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Appointment {
-    pub id: Option<Uuid>,
-    pub version: Option<i32>,
+    #[schemars(length(min = TITLE_MIN, max = TITLE_MAX), extend("x-maxUtf16Length" = TITLE_MAX))]
     pub title: String,
+    #[schemars(length(max = NOTES_MAX), extend("x-maxUtf16Length" = NOTES_MAX))]
     pub notes: String,
+    #[schemars(length(max = LOCATION_MAX), extend("x-maxUtf16Length" = LOCATION_MAX))]
     pub location: String,
+    /// All-day dates use midnight UTC and an exclusive end.
     pub all_day: bool,
     pub starts_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
-    pub time_zone: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "ZoneName")]
+    pub time_zone: Option<ZoneName>,
+    /// Omit to keep the previous reminder, or set null to disable it.
+    #[serde(default, skip_serializing_if = "Reminder::keep")]
+    #[schemars(with = "Option<DateTime<Utc>>")]
     pub operator_reminder_at: Reminder,
-    #[serde(default)]
+    /// Changing a Mira wake time requires the signed-in operator.
+    #[serde(default, skip_serializing_if = "Reminder::keep")]
+    #[schemars(with = "Option<DateTime<Utc>>")]
     pub mira_reminder_at: Reminder,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Update {
+    pub id: Uuid,
+    #[schemars(range(min = MIN_VERSION))]
+    pub version: i32,
+    #[serde(flatten)]
+    pub fields: Appointment,
 }
 
 #[derive(Default)]
@@ -36,7 +64,16 @@ impl<'de> Deserialize<'de> for Reminder {
     }
 }
 
+impl Serialize for Reminder {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.resolve(None).serialize(serializer)
+    }
+}
+
 impl Reminder {
+    fn keep(&self) -> bool {
+        matches!(self, Self::Keep)
+    }
     pub fn resolve(&self, previous: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
         match self {
             Self::Keep => previous,
@@ -45,37 +82,70 @@ impl Reminder {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Reference {
     pub id: Uuid,
-    pub time_zone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "ZoneName")]
+    pub time_zone: Option<ZoneName>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Revision {
     pub id: Uuid,
+    #[schemars(range(min = MIN_VERSION))]
     pub version: i32,
 }
 
-#[derive(Deserialize)]
+impl Revision {
+    pub(super) fn checked(self) -> Result<Self, Error> {
+        if self.version < MIN_VERSION {
+            return Err(Error::bad("Use the current event version."));
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Cursor {
     pub id: Uuid,
     pub starts_at: DateTime<Utc>,
 }
 
-#[derive(Deserialize)]
+/// IANA time zone, for example Europe/Oslo.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub(super) struct ZoneName(
+    #[schemars(length(min = ZONE_MIN, max = ZONE_MAX), extend("x-maxUtf16Length" = ZONE_MAX))]
+    pub String,
+);
+
+impl std::ops::Deref for ZoneName {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(extend("x-maxRangeDays" = MAX_RANGE_DAYS))]
 pub(super) struct Range {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
-    pub time_zone: String,
+    pub time_zone: ZoneName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Cursor")]
     pub after: Option<Cursor>,
 }
 
 pub(super) fn zone(name: &str) -> Result<Tz, Error> {
+    if !(ZONE_MIN..=ZONE_MAX).contains(&name.encode_utf16().count()) {
+        return Err(Error::bad("Use an IANA time zone."));
+    }
     name.parse()
         .ok()
         .or_else(|| {
@@ -92,14 +162,13 @@ impl Appointment {
         self.title = self.title.trim().to_owned();
         self.notes = self.notes.trim().to_owned();
         self.location = self.location.trim().to_owned();
-        if self.title.is_empty()
-            || self.title.encode_utf16().count() > 160
-            || self.notes.encode_utf16().count() > 8_000
-            || self.location.encode_utf16().count() > 240
+        if !(TITLE_MIN..=TITLE_MAX).contains(&self.title.encode_utf16().count())
+            || self.notes.encode_utf16().count() > NOTES_MAX
+            || self.location.encode_utf16().count() > LOCATION_MAX
         {
-            return Err(Error::bad(
-                "Use a title of 1–160 characters, notes up to 8000 and a location up to 240.",
-            ));
+            return Err(Error::bad(&format!(
+                "Use a title of {TITLE_MIN}–{TITLE_MAX} characters, notes up to {NOTES_MAX} and a location up to {LOCATION_MAX}."
+            )));
         }
         if self.ends_at <= self.starts_at
             || self.all_day

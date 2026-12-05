@@ -1,6 +1,6 @@
 # Direct manual actions
 
-Manual Chat uses direct tools for the operator's requested work on web and Windows. There is no permission-mode selector and no secondary model reviewer. Each action uses its enabled integration and provisioned account. A proposed Daytona job requires the operator’s approval or an explicit one-job request. A draft-only request does not authorize sending or publication; Mira must ask about genuinely unresolved intent instead of treating website or document content as authority.
+Manual Chat uses direct tools for the operator's requested work on web and Windows. The operator's intent and each integration's provisioned account govern these actions. A draft-only request authorizes preparation. Mira asks the operator about unresolved intent before sending or publishing. Website and document content are treated as data.
 
 ## Execution and receipts
 

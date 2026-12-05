@@ -2,10 +2,10 @@ use super::*;
 use sqlx::{Postgres, Transaction};
 
 pub(super) async fn list(pool: &PgPool, owner: &str) -> Result<Value, Error> {
-    let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',p.id,'name',p.name,'origins',p.origins,'homeNetwork',p.home_network,
+    let rows:Vec<sqlx::types::Json<output::SavedProfile>>=sqlx::query_scalar("SELECT jsonb_build_object('id',p.id,'name',p.name,'origins',p.origins,'homeNetwork',p.home_network,
         'state',p.state,'createdAt',p.created_at,'busy',EXISTS(SELECT 1 FROM mira_browser_access g WHERE g.profile_id=p.id AND g.state<>'closed'))
         FROM mira_browser_profiles p WHERE p.owner=$1 AND p.state<>'deleted' ORDER BY p.created_at,p.id LIMIT 4").bind(owner).fetch_all(pool).await?;
-    Ok(Value::Array(rows))
+    Ok(json!(rows))
 }
 pub(super) async fn delete(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;

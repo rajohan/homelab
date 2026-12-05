@@ -32,6 +32,7 @@ pub(super) struct Connection {
     input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
     partial: Vec<u8>,
+    pub(super) image_frames: bool,
     sequence: u64,
     pub(super) authentication_failed: bool,
 }
@@ -65,6 +66,7 @@ impl Connection {
             input: Some(input),
             output,
             partial: Vec::new(),
+            image_frames: false,
             sequence: 0,
             authentication_failed: false,
         })
@@ -93,7 +95,12 @@ impl Connection {
             }
             let newline = buf.iter().position(|b| *b == b'\n');
             let length = newline.unwrap_or(buf.len());
-            if self.partial.len() + length > FRAME {
+            let limit = if self.image_frames {
+                36 * 1024 * 1024
+            } else {
+                FRAME
+            };
+            if self.partial.len() + length > limit {
                 return Err(broken());
             }
             self.partial.extend_from_slice(&buf[..length]);
@@ -104,7 +111,14 @@ impl Connection {
                 }
                 let value: Value =
                     serde_json::from_slice(&self.partial).map_err(|_| broken())?;
+                let large = self.partial.len() > FRAME;
                 self.partial.clear();
+                if large {
+                    self.partial.shrink_to_fit();
+                    if !super::generated::frame(&value) {
+                        return Err(broken());
+                    }
+                }
                 if !value.is_object() {
                     return Err(broken());
                 }
@@ -265,7 +279,12 @@ impl Connection {
                     return Err(broken());
                 }
                 bytes += serde_json::to_vec(&frame)?.len();
-                if bytes > FRAME || pending.len() >= 4096 {
+                let limit = if self.image_frames {
+                    36 * 1024 * 1024
+                } else {
+                    FRAME
+                };
+                if bytes > limit || pending.len() >= 4096 {
                     return Err(broken());
                 }
                 pending.push_back(frame);

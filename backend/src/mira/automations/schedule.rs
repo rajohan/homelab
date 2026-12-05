@@ -65,6 +65,7 @@ pub(crate) async fn tick(pool: &PgPool) -> Result<usize, Error> {
     let rows=sqlx::query("SELECT a.id,a.owner,a.schedule,a.next_run_at,
         EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled)
         AND NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='autonomy' AND NOT s.enabled)
+        AND (a.kind<>'memory' OR a.settings->>'useMemory' IS DISTINCT FROM 'false')
         AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled)) AS allowed,
         EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=a.owner AND r.automation_id=a.id AND r.state IN ('queued','running')) AS active
         FROM mira_automations a WHERE a.id=ANY($1) AND a.deleted_at IS NULL AND a.next_run_at<=$2 ORDER BY a.next_run_at,a.id FOR UPDATE SKIP LOCKED").bind(ids).bind(now).fetch_all(&mut *tx).await?;

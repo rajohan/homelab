@@ -143,7 +143,9 @@ impl Attempt {
             return Ok(None);
         }
         let mut tx = pool.begin().await?;
-        automations::controls(&mut tx, &t.owner).await?;
+        if !automations::try_controls(&mut tx, &t.owner).await? {
+            return Ok(None);
+        }
         if !t.live(&mut tx, Some(p)).await? {
             return Ok(None);
         }

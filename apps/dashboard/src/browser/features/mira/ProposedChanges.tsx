@@ -85,6 +85,9 @@ export function ProposedChanges({
         current.proposal.tool === "mira_request_user_input";
     let requestTitle = "Approval needed";
     if (question) requestTitle = "Your input is needed";
+    const unavailable =
+        current?.kind === "proposal" && current.proposal.decision?.kind === "unavailable";
+    if (unavailable) requestTitle = "Request unavailable";
 
     if (requests.length === 0 && !query.error && !actions.error && !review) return null;
     return (
@@ -176,7 +179,7 @@ export function ProposedChanges({
                                     variant="secondary"
                                     onClick={() => setReview(current)}
                                 >
-                                    Review approval
+                                    {unavailable ? "View request" : "Review approval"}
                                 </Button>
                             )}
                         </div>

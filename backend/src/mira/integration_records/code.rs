@@ -9,11 +9,11 @@ use std::sync::LazyLock;
 pub(in crate::mira) struct Proposal {
     pub(in crate::mira) title: String,
     pub(in crate::mira) body: String,
-    check_id: Uuid,
+    pub(in crate::mira) check_id: Uuid,
     pub(in crate::mira) commit: String,
 }
 impl Proposal {
-    fn validate(&self) -> Result<(), Error> {
+    pub(in crate::mira) fn validate(&self) -> Result<(), Error> {
         static TITLE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"^(feat|fix|perf|refactor|docs|test|build|ci|chore)(\([a-z0-9-]+\))?!?: [^\r\n]+$").expect("PR title")
         });
@@ -40,7 +40,7 @@ struct Source {
 }
 #[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Reviewed {
+pub(super) struct Reviewed {
     #[serde(flatten)]
     proposal: Proposal,
     edits: Source,
@@ -87,7 +87,7 @@ async fn captured(
 ) -> Result<(Source, i32), Error> {
     q.validate()?;
     super::require_conversation(tx, owner, chat).await?;
-    let row=sqlx::query_scalar::<_,Value>("SELECT content FROM mira_daytona_jobs WHERE owner=$1 AND id=$2 AND conversation_id IS NOT DISTINCT FROM $3 AND state='completed' AND outcome='completed' AND cleanup='confirmed' AND exit_code=0 AND NOT cancel_requested AND phase='closed' FOR SHARE")
+    let row=sqlx::query_scalar::<_,Value>("SELECT content FROM mira_code_jobs WHERE owner=$1 AND id=$2 AND conversation_id IS NOT DISTINCT FROM $3 AND state='completed' AND outcome='completed' AND cleanup='confirmed' AND exit_code=0 AND NOT cancel_requested AND phase='closed' FOR SHARE")
         .bind(owner).bind(q.check_id).bind(chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::precondition("Choose a successful edit check from this conversation with confirmed cleanup."))?;
     let mut job: code_job::Content = serde_json::from_value(row)?;
     job.normalize()?;
@@ -152,8 +152,13 @@ async fn save(
     binding: &str,
     q: Save,
     from_chat: bool,
+    actor: &str,
 ) -> Result<Uuid, Error> {
     q.content.validate()?;
+    if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_improvements WHERE owner=$1 AND id=$2 AND ($3 OR id<>$4))")
+        .bind(owner).bind(q.content.check_id).bind(from_chat).bind(q.id).fetch_one(&mut **tx).await? {
+        return Err(Error::forbidden("This scheduled check belongs to its original automatic publication."));
+    }
     if q.version < 0 {
         return Err(Error::bad("Invalid proposal version."));
     }
@@ -202,7 +207,7 @@ async fn save(
         sqlx::query("INSERT INTO mira_code_publications(id,owner,conversation_id,check_id,binding_hash,content,content_hash) VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(q.id).bind(owner).bind(q.conversation_id).bind(content.proposal.check_id).bind(binding).bind(json!(content)).bind(fingerprint).execute(&mut **tx).await?;
     }
-    crate::event(tx, owner, "code.draft_saved", &q.id.to_string()).await?;
+    crate::event_as(tx, owner, actor, "code.draft_saved", &q.id.to_string()).await?;
     Ok(q.id)
 }
 async fn approve(
@@ -211,6 +216,7 @@ async fn approve(
     binding: &str,
     q: Approve,
     origin: Option<Uuid>,
+    actor: &str,
 ) -> Result<Uuid, Error> {
     if q.version < 1 || !proposals::valid_hash(&q.content_hash) {
         return Err(Error::bad("Invalid code proposal approval."));
@@ -248,9 +254,54 @@ async fn approve(
         })?;
     if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM mira_code_publications WHERE check_id=$1 AND state NOT IN ('draft','cancelled'))").bind(content.proposal.check_id).fetch_one(&mut **tx).await?{return Err(Error::conflict("This check already has a queued or attempted publication."))}
     sqlx::query("UPDATE mira_code_publications SET state='queued',approval_run_id=$4,message=NULL,approved_version=version,approved_by=$2,approved_at=clock_timestamp(),control_version=$3,version=version+1,updated_at=now() WHERE id=$1")
-        .bind(q.id).bind(crate::actor(owner)).bind(permission).bind(origin).execute(&mut **tx).await?;
-    crate::event(tx, owner, "code.approved", &q.id.to_string()).await?;
+        .bind(q.id).bind(actor).bind(permission).bind(origin).execute(&mut **tx).await?;
+    crate::event_as(tx, owner, actor, "code.approved", &q.id.to_string()).await?;
     Ok(q.id)
+}
+pub(in crate::mira) async fn scheduled(
+    tx: &mut turns::Tx<'_>,
+    owner: &str,
+    chat: Uuid,
+    automation: Uuid,
+    proposal: Proposal,
+    review: bool,
+) -> Result<String, Error> {
+    let id = proposal.check_id;
+    let binding = integrations::owner_hash(owner, "github")?
+        .ok_or_else(|| Error::precondition("GitHub is unavailable."))?;
+    save(
+        tx,
+        owner,
+        binding,
+        Save {
+            id,
+            version: 0,
+            conversation_id: Some(chat),
+            content: proposal,
+        },
+        false,
+        &format!("policy:{automation}"),
+    )
+    .await?;
+    let (version,hash,record):(i32,String,Value)=sqlx::query_as("SELECT version,content_hash,content FROM mira_code_publications WHERE id=$1 AND owner=$2 AND state='draft' FOR UPDATE")
+        .bind(id).bind(owner).fetch_one(&mut **tx).await?;
+    if !review {
+        approve(
+            tx,
+            owner,
+            binding,
+            Approve {
+                id,
+                version,
+                content_hash: hash.clone(),
+                reviewed_content: serde_json::from_value(record)?,
+            },
+            None,
+            &format!("policy:{automation}"),
+        )
+        .await?;
+    }
+    Ok(hash)
 }
 pub(super) async fn requested(
     tx: &mut turns::Tx<'_>,
@@ -273,6 +324,7 @@ pub(super) async fn requested(
             content: request.detail,
         },
         true,
+        &crate::actor(owner),
     )
     .await?;
     let mut code = codes.one(&mut **tx, owner, id).await?;
@@ -290,6 +342,7 @@ pub(super) async fn requested(
             reviewed_content: draft.content,
         },
         Some(run.id()),
+        &crate::actor(owner),
     )
     .await?;
     codes.one(&mut **tx, owner, id).await
@@ -308,8 +361,13 @@ pub(in crate::mira) async fn call(
             ));
         }
         let q: Record = serde_json::from_value(input)?;
-        let (chat,content,hash):(Option<Uuid>,Value,String)=sqlx::query_as("SELECT conversation_id,content,content_hash FROM mira_code_publications WHERE id=$1 AND owner=$2 FOR SHARE")
+        let (chat,content,hash,check):(Option<Uuid>,Value,String,Option<Uuid>)=sqlx::query_as("SELECT conversation_id,content,content_hash,check_id FROM mira_code_publications WHERE id=$1 AND owner=$2 FOR SHARE")
             .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Code proposal not found."))?;
+        if check.is_none() {
+            return Err(Error::precondition(
+                "The original code check for this historical publication was removed.",
+            ));
+        }
         let content: Reviewed = serde_json::from_value(content)?;
         if turns::fingerprint(&content)? != hash {
             return Err(Error::conflict(
@@ -332,6 +390,7 @@ pub(in crate::mira) async fn call(
                 binding,
                 serde_json::from_value(input)?,
                 false,
+                &crate::actor(owner),
             )
             .await?
         }
@@ -342,6 +401,7 @@ pub(in crate::mira) async fn call(
                 binding,
                 serde_json::from_value(input)?,
                 None,
+                &crate::actor(owner),
             )
             .await?
         }

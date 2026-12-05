@@ -16,7 +16,7 @@ import { Archive, Layers } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { sortedListQuery } from "../../api/sortedListQuery";
+import { snapshotPage, sortedListQuery } from "../../api/sortedListQuery";
 import { SnapshotList } from "./SnapshotList";
 
 /**
@@ -38,7 +38,7 @@ export function SnapshotDetails({
         initialPageParam: {},
         queryFn: ({ pageParam, signal }) =>
             api.backups.snapshots.query(
-                { groupId: group.id, ...pageParam, ...(sort ? { sort } : {}) },
+                { groupId: group.id, ...snapshotPage(pageParam, sort) },
                 { signal }
             ),
         getNextPageParam: (page) => {

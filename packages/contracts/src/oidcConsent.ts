@@ -1,31 +1,27 @@
 import * as v from "valibot";
 
-const identifier = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
+import type { HttpContracts } from "./generated/http";
+import {
+    checkOidcInteractionInput,
+    checkOidcInteractionOutput,
+} from "./generated/httpValidators.js";
 
-export const oidcConsentSchema = v.strictObject({
-    interactionId: identifier,
-    accountId: identifier,
-    clientId: identifier,
-    clientName: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
-    username: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
-    redirectOrigin: v.pipe(v.string(), v.url(), v.maxLength(512)),
-    scopes: v.pipe(
-        v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
-        v.maxLength(32)
-    ),
-});
-export const oidcConsentDecisionSchema = v.strictObject({
-    interactionId: identifier,
-    accountId: identifier,
-    decision: v.picklist(["approve", "deny"]),
-});
-export const oidcInteractionSchema = v.union([
-    v.strictObject({ redirect: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)) }),
-    v.strictObject({ consent: oidcConsentSchema }),
-]);
-export type OidcConsent = v.InferOutput<typeof oidcConsentSchema>;
-export type OidcConsentDecision = v.InferOutput<typeof oidcConsentDecisionSchema>;
-export type OidcInteraction = v.InferOutput<typeof oidcInteractionSchema>;
+export type OidcInteraction = HttpContracts["oidcInteraction"]["output"];
+export type OidcConsent = Extract<OidcInteraction, { consent: object }>["consent"];
+export type OidcConsentDecision = Extract<
+    HttpContracts["oidcInteraction"]["input"],
+    { decision: string }
+>;
+
+export const oidcInteractionSchema = v.custom<OidcInteraction>(
+    checkOidcInteractionOutput
+);
+export const oidcConsentSchema = v.custom<OidcConsent>((consent) =>
+    checkOidcInteractionOutput({ consent })
+);
+export const oidcConsentDecisionSchema = v.custom<OidcConsentDecision>(
+    (input) => checkOidcInteractionInput(input) && "decision" in input
+);
 
 export const oidcScopeDescriptions: Readonly<Record<string, string>> = {
     openid: "Identify your Homelab account",

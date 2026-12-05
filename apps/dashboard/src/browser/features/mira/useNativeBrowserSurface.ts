@@ -1,6 +1,5 @@
-import { desktopBrowserSurfaceSchema } from "@homelab/contracts/miraDesktopBrowserView";
+import { checkBrowserViewerEmbedOutput } from "@homelab/contracts/generated/httpValidators";
 import { type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { parse } from "valibot";
 
 import { type DesktopPageFrame, viewerRequest } from "./desktopBrowserPreview";
 import { hasDesktopBridge, onNativeBrowserEvent, requestDesktop } from "./desktopClient";
@@ -118,7 +117,7 @@ export function useNativeBrowserSurface(
                     {
                         kind: "embed",
                         computerId,
-                        ticket,
+                        ...(ticket ? { ticket } : {}),
                         ...(takeover ? { takeover: true } : {}),
                         tabId: observed.tabId,
                         documentId: observed.documentId,
@@ -126,7 +125,9 @@ export function useNativeBrowserSurface(
                     signal
                 );
                 if (!response.ok) throw new Error("Local presentation unavailable.");
-                const offer = parse(desktopBrowserSurfaceSchema, await response.json());
+                const offer: unknown = await response.json();
+                if (!checkBrowserViewerEmbedOutput(offer))
+                    throw new Error("Invalid browser surface.");
                 signal.throwIfAborted();
                 setDetached(offer.presentation === "detached");
                 if (offer.presentation === "detached") {

@@ -1,16 +1,20 @@
-name: Set up pinned Bun
-description: Install the immutable Bun package and verify its exact source revision
+name: Set up Bun and dependencies
+description: Verify the pinned Bun runtime and install the frozen lockfile
+inputs:
+    install-dependencies:
+        description: Install the repository's packages
+        default: "true"
 runs:
     using: composite
     steps:
         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
           with:
-              bun-version: 1.4.5
-        - name: Install the pinned runtime
+              bun-version-file: .bun-version
+        - name: Verify the runtime
           shell: bash
           run: |
-              bun --no-env-file scripts/installBun.ts "$RUNNER_TEMP/homelab-bun"
-              echo "$RUNNER_TEMP/homelab-bun/bin" >> "$GITHUB_PATH"
-        - name: Verify the selected runtime
+              test "$(bun --version)" = "$(cat .bun-version)"
+              test "$(bun --no-env-file -p 'Bun.revision')" = "$(cat .bun-revision)"
+        - if: inputs.install-dependencies == 'true'
           shell: bash
-          run: bun --no-env-file scripts/verifyBun.ts
+          run: bun install --frozen-lockfile --ignore-scripts

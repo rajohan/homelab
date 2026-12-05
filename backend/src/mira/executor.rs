@@ -12,6 +12,7 @@ use super::{
 };
 use crate::Error;
 use chrono::SecondsFormat;
+use futures_util::{FutureExt, StreamExt, stream};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgPool, Row};
 use std::{path::Path, sync::Arc, time::Duration};
@@ -68,20 +69,21 @@ impl Integrations {
             }
             Ok::<(), Error>(())
         };
-        let (delivery, intake, publications, cloud, sites, social) = tokio::join!(
-            delivery,
-            intake,
-            publications,
-            super::integrations::reconcile_daytona(pool),
-            super::integration_records::publication::cycle(pool, self.herenow),
-            super::integration_records::social::cycle(pool, self.moltbook)
-        );
-        delivery
-            .and(intake)
-            .and(publications)
-            .and(cloud)
-            .and(sites)
-            .and(social)
+        // Leave connections for heartbeats and run leases while providers wait on I/O.
+        let mut providers = stream::iter([
+            delivery.boxed(),
+            intake.boxed(),
+            publications.boxed(),
+            super::integration_records::publication::cycle(pool, self.herenow).boxed(),
+            super::integration_records::social::cycle(pool, self.moltbook).boxed(),
+            super::improvements::coordinator::cycle(pool, self.github).boxed(),
+        ])
+        .buffer_unordered(2);
+        let mut result = Ok(());
+        while let Some(completed) = providers.next().await {
+            result = result.and(completed);
+        }
+        result
     }
 }
 async fn heartbeat(
@@ -144,18 +146,22 @@ async fn heartbeat(
     // A separate check below records a drained window only after owned work has actually stopped.
     sqlx::query("INSERT INTO mira_runtime_status(id,worker_id,version,model,ready,message,heartbeat_at,models,skill_catalog_hash,skill_catalog_worker_id,quotas,chatgpt,integrations) VALUES(1,$1,$2,$3,$4,$5,now(),$6,$7,$1,$8,$9,$10)
       ON CONFLICT(id) DO UPDATE SET worker_id=EXCLUDED.worker_id,version=EXCLUDED.version,model=EXCLUDED.model,ready=EXCLUDED.ready,message=EXCLUDED.message,heartbeat_at=now(),models=EXCLUDED.models,integrations=EXCLUDED.integrations,skill_catalog_hash=EXCLUDED.skill_catalog_hash,skill_catalog_worker_id=EXCLUDED.worker_id,quotas=EXCLUDED.quotas,chatgpt=EXCLUDED.chatgpt,deployment_drained_for=NULL")
-        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(models).bind(skills::catalog_hash()?).bind(quotas).bind(provider).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.moltbook.into_iter().flat_map(super::integrations::moltbook::Provider::heartbeat)).chain(integrations.herenow.map(super::integrations::herenow::Provider::heartbeat)).chain(super::integrations::daytona_heartbeat()).collect::<Vec<_>>())).execute(&mut *tx).await?;
-    if let Some(drain) = drain
+        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(models).bind(skills::catalog_hash()?).bind(quotas).bind(provider).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.moltbook.into_iter().flat_map(super::integrations::moltbook::Provider::heartbeat)).chain(integrations.herenow.map(super::integrations::herenow::Provider::heartbeat)).chain(super::operations::registered_inventory()).collect::<Vec<_>>())).execute(&mut *tx).await?;
+    let drained = if let Some(drain) = drain
         && let Ok(_drained) = integrations.active.try_write()
     {
         sqlx::query("UPDATE mira_runtime_status SET deployment_drained_for=$2 WHERE id=1 AND worker_id=$1 AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE state='running') AND NOT EXISTS(SELECT 1 FROM mira_chatgpt_login WHERE state IN ('starting','waiting') AND expires_at>now())")
-            .bind(worker).bind(drain).execute(&mut *tx).await?;
-    }
+            .bind(worker).bind(drain).execute(&mut *tx).await?.rows_affected() == 1
+    } else {
+        false
+    };
     let waiting =
         (observed.state != "connected").then(|| connection::message(observed.state));
     sqlx::query("UPDATE mira_runs SET message=$1 WHERE state='queued' AND NOT cancel_requested AND message IS DISTINCT FROM $1 AND (message IS NULL OR message LIKE 'ChatGPT %')").bind(waiting).execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(ready)
+    // The host verifies the new service while deployment still holds the work queue.
+    // Only acknowledge health after the executor has persisted its own drain receipt.
+    Ok(ready || drained)
 }
 
 async fn expire_logins(pool: &PgPool, worker: Uuid) -> Result<(), Error> {
@@ -201,10 +207,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         }
         integrations.cycle(pool).await?;
         runner::run(pool, &runtime, worker, true).await?;
-        crate::attachments::cleanup(pool).await?;
-        crate::companion::cleanup(pool).await?;
-        runtime.purge_threads(pool).await?;
-        super::automations::events::cleanup(pool).await?;
+        cleanup(pool, &runtime).await?;
         session.close().await?;
         return Ok(());
     }
@@ -246,12 +249,9 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         let mut tick = timer(60);
         loop {
             tick.tick().await;
-            crate::attachments::cleanup(pool).await?;
-            crate::companion::cleanup(pool).await?;
-            if runtime.purge_threads(pool).await.is_err() {
-                eprintln!("Mira could not finish cleaning up retired Codex threads.");
+            if let Err(error) = cleanup(pool, &runtime).await {
+                eprintln!("Mira cleanup will retry: {}", error.1);
             }
-            super::automations::events::cleanup(pool).await?;
         }
         #[allow(unreachable_code)]
         Ok::<(), Error>(())
@@ -274,4 +274,24 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
     sqlx::query("UPDATE mira_runtime_status SET ready=false,heartbeat_at='-infinity',deployment_drained_for=NULL WHERE id=1 AND worker_id=$1").bind(worker).execute(pool).await?;
     session.close().await?;
     result
+}
+
+async fn cleanup(pool: &PgPool, runtime: &Runtime) -> Result<(), Error> {
+    let (files, devices, threads, events, proposals, scratch, browser) = tokio::join!(
+        crate::attachments::cleanup(pool),
+        crate::companion::cleanup(pool),
+        runtime.purge_threads(pool),
+        super::automations::events::cleanup(pool),
+        sqlx::query("UPDATE mira_tool_receipts SET proposal=NULL,state='expired',message='The proposed change expired without approval.',finished_at=now() WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'").execute(pool),
+        runtime.cleanup_scratch(pool),
+        crate::browser::grants::cleanup(pool)
+    );
+    files?;
+    devices?;
+    threads?;
+    events?;
+    proposals?;
+    scratch?;
+    browser?;
+    Ok(())
 }

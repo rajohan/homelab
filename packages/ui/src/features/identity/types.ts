@@ -7,7 +7,7 @@ export type ConfirmationAction =
     | { readonly kind: "application"; readonly id: string; readonly label: string }
     | {
           readonly kind: "remove";
-          readonly factorKind: "webauthn" | "totp";
+          readonly factorKind: AccountSnapshot["factors"][number]["kind"];
           readonly id: string;
           readonly label: string;
       }

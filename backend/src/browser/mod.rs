@@ -5,10 +5,16 @@ pub(crate) mod download;
 pub(crate) mod grants;
 pub(crate) mod host_http;
 mod http;
+mod transports;
+pub(crate) use transports::transports;
 pub(crate) mod image;
 pub(crate) mod live;
 pub(crate) mod model;
+pub(crate) mod observation;
+pub(crate) mod output;
+pub(crate) use output::output_schema;
 mod profiles;
+mod readiness;
 mod reserve;
 pub(crate) mod view_contract;
 mod viewer;
@@ -103,7 +109,11 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<Request>(
             "browser_request",
-            "Start or resume the current manual chat run's browser.",
+            "Start or resume the current manual chat run's browser. For a new public web task, choose profile temporary with the public URL to work in an isolated server browser. Choose saved for the operator's dedicated profile. An active chat browser keeps its profile and host.",
+        ),
+        tool::<readiness::Wait>(
+            "mira_browser_wait",
+            "Read browser status for this manual run or wait up to 60 seconds. Placement identifies the Windows or server host. Wait during human takeover. Ready can include files the operator shared in this reply and an explicitly approved download origin. Reading status never starts or controls a browser.",
         ),
         tool::<Empty>(
             "mira_browser_observe",
@@ -119,7 +129,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<model::Input>(
             "mira_browser_input",
-            "Use an element or coordinates from one fresh observation. Observe again before further input.",
+            "Act once on a fresh observation. Text views support the listed fillFields and pageScroll directions. In a Windows image handed back by the operator, activate listed ordinary controls, edit a listed field, or use page coordinates to click a visible control, drag between visible targets or scroll a reading pane. Observe again after input.",
         ),
         tool::<model::Download>(
             "mira_browser_download",
@@ -217,12 +227,11 @@ pub(crate) async fn call(
         "browser_console" => {
             let id = serde_json::from_value::<Id>(input)?.id;
             let mut out = console::read(pool, owner, id).await?;
-            if out["controller"] == "human" && out["placement"] == "windows" {
-                let epoch = serde_json::from_value(out["epoch"].clone())?;
-                out["verification"] =
-                    json!(windows::pending(&browser_login()?, id, Some(epoch)).await);
+            if out.windows_operator() {
+                out.verification =
+                    Some(windows::pending(&browser_login()?, id, Some(out.epoch)).await);
             }
-            Ok(out)
+            Ok(json!(out))
         }
         "browser_transfer" => {
             console::transfer(pool, owner, serde_json::from_value(input)?).await
@@ -259,13 +268,12 @@ pub(crate) async fn call(
             let login = browser_login()?;
             let mut results = Vec::with_capacity(rows.len());
             for r in rows {
-                let mut grant = grants::summary(&r)?;
-                grant["verification"] = json!(
-                    windows::pending(&login, r.try_get("id")?, r.try_get("epoch")?).await
-                );
+                let verification =
+                    windows::pending(&login, r.try_get("id")?, r.try_get("epoch")?).await;
+                let grant = grants::summary(&r, verification)?;
                 results.push(grant);
             }
-            Ok(Value::Array(results))
+            Ok(json!(results))
         }
         "browser_stop" => {
             let Id { id } = serde_json::from_value(input)?;

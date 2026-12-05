@@ -1,10 +1,40 @@
 pre-commit:
-    parallel: true
+    # Cargo cannot replace the running xtask executable on Windows.
+    parallel: false
     commands:
+        contracts:
+            glob:
+                - "backend/**/*.{rs,json,sql,toml}"
+                - "packages/contracts/src/*.json"
+                - "packages/contracts/src/generated/**"
+                - "xtask/**/*.{rs,ts,toml}"
+                - ".cargo/config.toml"
+                - ".bun-version"
+                - ".bun-revision"
+                - "apps/mira/src/server/skills/packages.json"
+                - bunfig.toml
+                - Cargo.toml
+                - Cargo.lock
+                - rust-toolchain.toml
+                - package.json
+                - bun.lock
+            run: cargo xtask-build contracts --staged
         format:
             glob: "*.{ts,tsx,js,jsx,json,jsonc,css,html,md,yml,yaml,toml}"
-            # Keep bunfig.toml authoritative instead of inheriting parent formatter configs.
-            run: bun fmt --no-config --check {staged_files}
+            run: bun run format:check {staged_files}
         lint:
             glob: "*.{ts,tsx,js,jsx}"
             run: bun run lint {staged_files}
+        rustfmt:
+            glob: &rust_inputs
+                - "**/*.rs"
+                - Cargo.toml
+                - "**/Cargo.toml"
+                - Cargo.lock
+                - rust-toolchain.toml
+                - rustfmt.toml
+                - .cargo/config.toml
+            run: cargo fmt --all -- --check
+        clippy:
+            glob: *rust_inputs
+            run: cargo clippy --workspace --all-targets --locked -- -D warnings

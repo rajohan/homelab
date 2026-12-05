@@ -12,7 +12,7 @@ import { skipToken, useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { sortedListQuery } from "../../api/sortedListQuery";
+import { softwarePage, sortedListQuery } from "../../api/sortedListQuery";
 import { UpdateAction } from "./UpdateAction";
 import { UpdateStatus } from "./UpdateStatus";
 import { updateVersion } from "./updateVersion";
@@ -48,8 +48,7 @@ export function SoftwareUpdates({
                               category,
                               search,
                               state,
-                              ...pageParam,
-                              ...(sort ? { sort } : {}),
+                              ...softwarePage(pageParam, sort),
                           },
                           { signal }
                       ),

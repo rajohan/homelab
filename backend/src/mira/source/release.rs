@@ -33,16 +33,7 @@ struct Tag {
     sha: String,
     object: Object,
 }
-pub(in crate::mira) fn valid_path(path: &str) -> bool {
-    path.len() <= 200
-        && path.split('/').all(|p| {
-            !p.is_empty()
-                && p != "."
-                && p != ".."
-                && p.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-        })
-}
+pub(in crate::mira) use crate::mira::skill_source::valid_path;
 
 fn invalid() -> Error {
     Error::precondition(

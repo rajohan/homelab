@@ -1,4 +1,5 @@
-import type { MiraRun, MiraRunResolution } from "@homelab/contracts/mira";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import type { MiraRunResolution, MiraRunSummary } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     Badge,
@@ -25,17 +26,15 @@ export function MiraRunFollowup({
     run,
     eligible,
 }: {
-    readonly run: Pick<MiraRun, "id" | "followupResolution">;
+    readonly run: Pick<MiraRunSummary, "id" | "followupResolution">;
     readonly eligible: boolean;
 }) {
     const [editing, setEditing] = useState(false);
     const [outcome, setOutcome] = useState<MiraRunResolution["outcome"]>("dismissed");
     const [reason, setReason] = useState("");
     const operation = useOperation(
-        (
-            input: { id: string; outcome: MiraRunResolution["outcome"]; reason: string },
-            signal
-        ) => api.mira.runs.resolve.mutate(input, { signal })
+        (input: ToolContracts["mira_runs_resolve"]["input"], signal) =>
+            api.mira.runs.resolve.mutate(input, { signal })
     );
     const resolution = run.followupResolution ?? operation.data;
     if (resolution)

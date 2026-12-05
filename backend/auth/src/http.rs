@@ -1,3 +1,4 @@
+pub(crate) mod contracts;
 use crate::{config::Configuration, crypto, factor, sessions};
 use axum::{
     Json, Router,
@@ -8,6 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -59,7 +61,10 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (
             StatusCode::from_u16(self.0).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(json!({"code":self.1,"message":self.2})),
+            Json(contracts::ErrorBody {
+                code: self.1,
+                message: self.2,
+            }),
         )
             .into_response()
     }
@@ -124,9 +129,9 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .route("/health/ready", get(ready))
         .route("/account", get(account_entry))
         .route("/dashboard", get(dashboard_entry))
-        .route("/api/session", get(session))
-        .route("/api/account", get(account))
-        .route("/api/account/activity", get(activity))
+        .route(contracts::SESSION, get(session))
+        .route(contracts::ACCOUNT, get(account))
+        .route(contracts::ACTIVITY, get(activity))
         .route(
             "/api/authz/forward-auth",
             axum::routing::any(crate::forward::authorize),
@@ -206,7 +211,7 @@ async fn dashboard_entry(State(a): State<Arc<Auth>>) -> Response {
 async fn session(
     State(a): State<Arc<Auth>>,
     headers: HeaderMap,
-) -> Result<Json<Value>, Failure> {
+) -> Result<Json<contracts::Session>, Failure> {
     let result = async {
         let token = sessions::credential(&headers, &a.config)?;
         let mut db = a.db.acquire().await?;
@@ -220,16 +225,14 @@ async fn session(
     .await;
     match result {
         Ok(p) => Ok(Json(p.summary())),
-        Err(e) if e.0 == 401 => Ok(Json(
-            json!({"authenticated":false,"mfaRequired":false,"methods":[]}),
-        )),
+        Err(e) if e.0 == 401 => Ok(Json(contracts::Session::default())),
         Err(e) => Err(e),
     }
 }
 async fn account(
     State(a): State<Arc<Auth>>,
     headers: HeaderMap,
-) -> Result<Json<Value>, Failure> {
+) -> Result<Json<contracts::AccountInfo>, Failure> {
     let cookie = sessions::credential(&headers, &a.config)?;
     let mut db = a.db.acquire().await?;
     let p = sessions::principal(&mut db, &cookie, &a.config, false).await?;
@@ -242,104 +245,125 @@ async fn activity(
     State(a): State<Arc<Auth>>,
     headers: HeaderMap,
     Query(params): Query<crate::activity::Query>,
-) -> Result<Json<Value>, Failure> {
+) -> Result<Json<contracts::ActivityPage>, Failure> {
     let credential = sessions::credential(&headers, &a.config)?;
     let mut db = a.db.acquire().await?;
     let p = sessions::principal(&mut db, &credential, &a.config, false).await?;
     Ok(Json(crate::activity::page(&mut db, &p, params).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Login {
+    #[schemars(schema_with = "contracts::utf16::<1,100>")]
     username: String,
+    #[schemars(schema_with = "contracts::password")]
     password: String,
     #[serde(default)]
     remember: bool,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Password {
+    #[schemars(schema_with = "contracts::password")]
     password: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Reset {
+    #[schemars(schema_with = "contracts::utf16::<43,43>")]
     token: String,
+    #[schemars(schema_with = "contracts::password")]
     password: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Username {
+    #[schemars(schema_with = "contracts::utf16::<1,100>")]
     username: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Mailbox {
     email: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Token {
+    #[schemars(schema_with = "contracts::utf16::<43,43>")]
     token: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Handoff {
     target: String,
     nonce: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ChangePassword {
+    #[schemars(schema_with = "contracts::password")]
     current_password: String,
+    #[schemars(schema_with = "contracts::password")]
     new_password: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Code {
+    #[schemars(schema_with = "contracts::utf16::<1,64>")]
     code: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Label {
+    #[schemars(schema_with = "contracts::utf16::<1,64>")]
     label: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Finish {
+    #[schemars(schema_with = "contracts::utf16::<43,43>")]
     token: String,
+    #[schemars(schema_with = "contracts::utf16::<6,6>")]
     code: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Ident {
     id: Uuid,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Application {
+    #[schemars(schema_with = "contracts::utf16::<1,100>")]
     id: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Restart {
-    client_id: Value,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schemars(schema_with = "contracts::nullable_client_id", required)]
+    client_id: Option<String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct KeyEnrollment {
+    #[schemars(schema_with = "contracts::utf16::<43,43>")]
     token: String,
+    #[schemars(schema_with = "contracts::utf16::<1,64>")]
     label: String,
+    #[schemars(schema_with = "contracts::registration_response")]
     response: webauthn_rs::prelude::RegisterPublicKeyCredential,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct KeyProof {
+    #[schemars(schema_with = "contracts::utf16::<43,43>")]
     token: String,
+    #[schemars(schema_with = "contracts::authentication_response")]
     response: webauthn_rs::prelude::PublicKeyCredential,
 }
 
@@ -351,7 +375,7 @@ fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, Failure> {
         .map(|Json(input)| input)
         .map_err(|_| Failure::invalid())
 }
-fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
+pub(crate) fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
     if (min..=max).contains(&s.encode_utf16().count()) {
         Ok(())
     } else {
@@ -359,7 +383,7 @@ fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
     }
 }
 fn ok() -> Response {
-    Json(json!({"ok":true})).into_response()
+    Json(contracts::Ack { ok: true }).into_response()
 }
 fn with_cookie(
     cfg: &Configuration,
@@ -382,7 +406,11 @@ async fn login(
     agent: &str,
 ) -> Result<Response, Failure> {
     length(&input.username, 1, 100)?;
-    length(&input.password, 12, 256)?;
+    length(
+        &input.password,
+        contracts::PASSWORD_MIN,
+        contracts::PASSWORD_MAX,
+    )?;
     let name = input.username.to_lowercase();
     sessions::rate(&a.db, &format!("login-ip:{remote}"), 20, 60).await?;
     sessions::rate(&a.db, &format!("login-user:{name}"), 10, 300).await?;
@@ -432,7 +460,10 @@ async fn login(
     tx.commit().await?;
     with_cookie(
         &a.config,
-        Json(json!({"mfaRequired":required})).into_response(),
+        Json(contracts::SignedIn {
+            mfa_required: required,
+        })
+        .into_response(),
         &token,
         duration,
     )
@@ -473,7 +504,7 @@ async fn mutation(
         &peer
     };
     sessions::rate(&a.db, &format!("api:{remote}"), 180, 60).await?;
-    if op == "login" {
+    if op == contracts::LOGIN {
         return login(
             &a,
             body(&raw)?,
@@ -483,17 +514,21 @@ async fn mutation(
         .await;
     }
     match op.as_str() {
-        "password/request-reset" => {
+        contracts::REQUEST_RESET => {
             let input: Username = body(&raw)?;
             length(&input.username, 1, 100)?;
             crate::email::request_reset(&a.db, &a.config, input.username, remote).await?;
             a.maintenance_wake.notify_one();
-            return Ok(Json(json!({"message":"If the account has a verified email, a reset link will be sent."})).into_response());
+            return Ok(Json(contracts::PublicMessage{message:"If the account has a verified email, a reset link will be sent."}).into_response());
         }
-        "password/reset" => {
+        contracts::RESET => {
             let input: Reset = body(&raw)?;
             length(&input.token, 43, 43)?;
-            length(&input.password, 12, 256)?;
+            length(
+                &input.password,
+                contracts::PASSWORD_MIN,
+                contracts::PASSWORD_MAX,
+            )?;
             sessions::rate(&a.db, &format!("password-reset:{remote}"), 5, 300).await?;
             let pending: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_challenges WHERE digest=$1 AND expires_at>now() AND purpose='password-reset')")
                 .bind(crypto::digest(&input.token)).fetch_one(&a.db).await?;
@@ -506,7 +541,7 @@ async fn mutation(
             crate::email::reset(&a.db, &a.config, &input.token, hash).await?;
             return Ok(ok());
         }
-        "email/verify" => {
+        contracts::VERIFY_EMAIL => {
             let input: Token = body(&raw)?;
             length(&input.token, 43, 43)?;
             crate::email::verify(&a.db, &a.config, &input.token).await?;
@@ -519,17 +554,17 @@ async fn mutation(
     let policy = &a.config.policy;
     if matches!(
         op.as_str(),
-        "account/proof/password" | "account/password" | "account/mfa/disable"
+        contracts::PROOF_PASSWORD | contracts::PASSWORD | contracts::DISABLE_MFA
     ) {
         return password_change(&a, &op, &token, &raw).await;
     }
     if matches!(
         op.as_str(),
-        "account/proof/totp"
-            | "account/proof/recovery"
-            | "account/totp/finish"
-            | "account/proof/webauthn/finish"
-            | "account/webauthn/finish"
+        contracts::PROOF_TOTP
+            | contracts::PROOF_RECOVERY
+            | contracts::TOTP_FINISH
+            | contracts::PROOF_KEY_FINISH
+            | contracts::KEY_FINISH
     ) {
         let user =
             sessions::principal(&mut *a.db.acquire().await?, &token, &a.config, false)
@@ -542,7 +577,7 @@ async fn mutation(
     let origin = header("origin").ok_or(Failure::invalid())?;
     let mut touch = false;
     let result = match op.as_str() {
-        "sso/complete" => {
+        contracts::HANDOFF => {
             let input: Handoff = body(&raw)?;
             let redirect = crate::forward::ticket(
                 &mut tx,
@@ -552,9 +587,9 @@ async fn mutation(
                 input.nonce,
             )
             .await?;
-            Json(json!({"redirect":redirect})).into_response()
+            Json(contracts::Redirect { redirect }).into_response()
         }
-        "account/email" => {
+        contracts::EMAIL => {
             let input: Mailbox = body(&raw)?;
             let email = crate::email::address(input.email)?;
             p.fresh(policy)?;
@@ -563,26 +598,24 @@ async fn mutation(
             touch = true;
             ok()
         }
-        "sign-in/restart" => {
+        contracts::RESTART => {
             if origin != a.config.issuer
                 || !matches!(token, sessions::Credential::Cookie(_))
             {
                 return Err(Failure(403, "FORBIDDEN", "Access denied."));
             }
             let req: Restart = body(&raw)?;
-            let id = match &req.client_id {
-                Value::Null => None,
-                Value::String(s) => {
-                    length(s, 1, 100)?;
-                    Some(s.as_str())
-                }
-                _ => return Err(Failure::invalid()),
-            };
+            let id = req.client_id.as_deref();
+            if let Some(id) = id {
+                length(id, 1, 100)?;
+            }
             p.require_authenticated()?;
-            Json(json!({"redirect":crate::account::restart(&a.config, &p, id)}))
-                .into_response()
+            Json(contracts::Redirect {
+                redirect: crate::account::restart(&a.config, &p, id),
+            })
+            .into_response()
         }
-        "account/application/revoke" => {
+        contracts::REMOVE_APPLICATION => {
             let input: Application = body(&raw)?;
             length(&input.id, 1, 100)?;
             p.fresh(policy)?;
@@ -590,21 +623,21 @@ async fn mutation(
             touch = true;
             ok()
         }
-        "account/factor/remove" => {
+        contracts::REMOVE_FACTOR => {
             let input: Ident = body(&raw)?;
             p.fresh(policy)?;
             crate::account::remove_factor(&mut tx, &p, input.id).await?;
             touch = true;
             ok()
         }
-        "account/webauthn/begin" => {
+        contracts::KEY_BEGIN => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
             touch = true;
             Json(crate::webauthn::registration(&mut tx, &p, &a.config, origin).await?)
                 .into_response()
         }
-        "account/webauthn/finish" => {
+        contracts::KEY_FINISH => {
             let req: KeyEnrollment = body(&raw)?;
             length(&req.label, 1, 64)?;
             if req.label.chars().any(char::is_control) {
@@ -625,12 +658,12 @@ async fn mutation(
             )
             .into_response()
         }
-        "account/proof/webauthn/begin" => {
+        contracts::PROOF_KEY_BEGIN => {
             let _: Empty = body(&raw)?;
             Json(crate::webauthn::authentication(&mut tx, &p, &a.config, origin).await?)
                 .into_response()
         }
-        "account/proof/webauthn/finish" => {
+        contracts::PROOF_KEY_FINISH => {
             let req: KeyProof = body(&raw)?;
             crate::webauthn::verify(
                 &mut tx,
@@ -643,12 +676,12 @@ async fn mutation(
             .await?;
             ok()
         }
-        "logout" => {
+        contracts::LOGOUT => {
             let _: Empty = body(&raw)?;
             sessions::revoke(&mut tx, &[p.session]).await?;
             with_cookie(&a.config, ok(), "", 0)?
         }
-        "account/authorize" => {
+        contracts::ACCESS => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
             if p.methods.is_empty() {
@@ -658,9 +691,13 @@ async fn mutation(
                     "Register a second factor before managing automation access.",
                 ));
             }
-            Json(json!({"userId":p.user,"sessionId":p.session})).into_response()
+            Json(contracts::SessionId {
+                user_id: p.user,
+                session_id: p.session,
+            })
+            .into_response()
         }
-        "account/proof/totp" | "account/proof/recovery" => {
+        contracts::PROOF_TOTP | contracts::PROOF_RECOVERY => {
             let c: Code = body(&raw)?;
             length(&c.code, 1, 64)?;
             factor::proof(
@@ -673,7 +710,7 @@ async fn mutation(
             .await?;
             ok()
         }
-        "account/totp/begin" => {
+        contracts::TOTP_BEGIN => {
             let l: Label = body(&raw)?;
             length(&l.label, 1, 64)?;
             if l.label.chars().any(char::is_control) {
@@ -687,7 +724,7 @@ async fn mutation(
             )
             .into_response()
         }
-        "account/totp/finish" => {
+        contracts::TOTP_FINISH => {
             let f: Finish = body(&raw)?;
             length(&f.token, 43, 43)?;
             length(&f.code, 6, 6)?;
@@ -704,7 +741,7 @@ async fn mutation(
             )
             .into_response()
         }
-        "account/recovery/rotate" => {
+        contracts::ROTATE_CODES => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
             if p.methods.is_empty() {
@@ -717,9 +754,12 @@ async fn mutation(
             let codes = factor::codes(&mut tx, p.user).await?;
             sessions::audit(&mut tx, p.user, "recovery_codes_rotated").await?;
             touch = true;
-            Json(json!({"recoveryCodes":codes})).into_response()
+            Json(contracts::Recovery {
+                recovery_codes: codes,
+            })
+            .into_response()
         }
-        "account/session/revoke" => {
+        contracts::SESSION_REVOKE => {
             let i: Ident = body(&raw)?;
             if i.id == p.session {
                 p.require_authenticated()?;
@@ -741,7 +781,7 @@ async fn mutation(
             sessions::audit(&mut tx, p.user, "session_revoked").await?;
             ok()
         }
-        "account/sessions/revoke-others" | "account/sessions/revoke-all" => {
+        contracts::REVOKE_OTHERS | contracts::REVOKE_ALL => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
             let others: Vec<Uuid> = sqlx::query_scalar(
@@ -759,7 +799,10 @@ async fn mutation(
             } else {
                 touch = true;
                 sessions::audit(&mut tx, p.user, "other_sessions_revoked").await?;
-                Json(json!({"revoked":others.len()})).into_response()
+                Json(contracts::Revocations {
+                    revoked: others.len(),
+                })
+                .into_response()
             }
         }
         _ => (StatusCode::NOT_FOUND, Json(json!({"error":"Not found"}))).into_response(),
@@ -771,7 +814,7 @@ async fn mutation(
             .await?;
     }
     tx.commit().await?;
-    if op == "account/email" {
+    if op == contracts::EMAIL {
         a.maintenance_wake.notify_one();
     }
     Ok(result)
@@ -783,18 +826,22 @@ async fn password_change(
     token: &sessions::Credential,
     raw: &Bytes,
 ) -> Result<Response, Failure> {
-    let change = op == "account/password";
+    let change = op == contracts::PASSWORD;
     let (current, next) = if change {
         let c: ChangePassword = body(raw)?;
-        length(&c.new_password, 12, 256)?;
+        length(
+            &c.new_password,
+            contracts::PASSWORD_MIN,
+            contracts::PASSWORD_MAX,
+        )?;
         (c.current_password, Some(c.new_password))
     } else {
         (body::<Password>(raw)?.password, None)
     };
-    length(&current, 12, 256)?;
+    length(&current, contracts::PASSWORD_MIN, contracts::PASSWORD_MAX)?;
     let mut db = a.db.acquire().await?;
     let p = sessions::principal(&mut db, token, &a.config, false).await?;
-    let disable_mfa = op == "account/mfa/disable";
+    let disable_mfa = op == contracts::DISABLE_MFA;
     if disable_mfa {
         p.fresh(&a.config.policy)?;
     }

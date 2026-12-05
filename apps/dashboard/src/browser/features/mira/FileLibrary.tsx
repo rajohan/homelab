@@ -1,3 +1,4 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import {
     BreakableName,
@@ -18,6 +19,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AttachmentPreview } from "./AttachmentPreview";
+import { attachmentUrl } from "./attachmentUrl";
 
 /**
  * Manage uploaded files, including unused uploads, without exposing storage paths.
@@ -40,8 +42,8 @@ export function FileLibrary({
         getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
     const remove = useOperation(async (file: MiraAttachment, signal) => {
-        const response = await fetch(`/api/mira/files/${file.id}`, {
-            method: "DELETE",
+        const response = await fetch(attachmentUrl(file.id, "delete"), {
+            method: httpOperations.attachmentDelete.method,
             signal,
         });
         if (!response.ok)

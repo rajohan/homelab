@@ -38,6 +38,27 @@ struct Choice {
     version: String,
 }
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReleaseSummary {
+    skill: String,
+    tag: String,
+    revision: String,
+    content_hash: String,
+    files: usize,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Output {
+    edits_id: Uuid,
+    releases: Vec<ReleaseSummary>,
+}
+
+pub(super) fn output_schema() -> Value {
+    crate::mcp::serialized_schema::<Output>()
+}
+
 impl Request {
     pub(in crate::mira) async fn authorize(
         &self,
@@ -226,7 +247,13 @@ impl Request {
                 )],
             )?;
             bundle_edit.set(required(entry, "files")?, &new.files)?;
-            releases.push(json!({"skill":id,"tag":new.tag,"revision":new.revision,"contentHash":new.content_hash,"files":new.files.len()}));
+            releases.push(ReleaseSummary {
+                skill: id.clone(),
+                tag: new.tag,
+                revision: new.revision,
+                content_hash: new.content_hash,
+                files: new.files.len(),
+            });
         }
         let new_manifest = manifest_edit.finish()?;
         let new_bundle = bundle_edit.finish()?;

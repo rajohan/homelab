@@ -4,6 +4,8 @@ mod consent;
 mod device;
 pub(crate) mod model;
 mod operator;
+mod output;
+pub(crate) use output::output_schema;
 mod receiver;
 mod update;
 
@@ -94,7 +96,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
     ]
 }
 
-/// Purge outstanding screenshots and input even if the computer disconnects before completing a command.
+/// Reconcile outstanding input and remove old pairing tickets with no access history.
 pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
     let owners:Vec<String>=sqlx::query_scalar("SELECT DISTINCT owner FROM mira_computer_commands WHERE state IN ('queued','claimed','completed')").fetch_all(pool).await?;
     for owner in owners {
@@ -103,6 +105,9 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<(), Error> {
         commands::reconcile(&mut tx, &owner).await?;
         tx.commit().await?;
     }
+    sqlx::query(include_str!("prune_devices.sql"))
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -110,8 +115,8 @@ pub(crate) async fn computers(
     db: &mut sqlx::PgConnection,
     owner: &str,
     current: bool,
-) -> Result<Vec<Value>, Error> {
-    Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',id,'label',label,'version',version,'state',state,'platform',platform,
+) -> Result<Vec<output::Computer>, Error> {
+    let rows: Vec<sqlx::types::Json<output::Computer>> = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'label',label,'version',version,'state',state,'platform',platform,
              'companionVersion',companion_version,'pairedAt',to_char(paired_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
              'expiresAt',to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
              'lastSeenAt',to_char(last_seen_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
@@ -119,7 +124,8 @@ pub(crate) async fn computers(
              FROM (SELECT * FROM mira_computers WHERE owner=$1 AND (state='paired' OR (state='pending' AND expires_at>clock_timestamp()))
              ORDER BY (expires_at>clock_timestamp()) DESC,created_at DESC,id DESC LIMIT 50) eligible
              WHERE NOT $2 OR (state='paired' AND expires_at>clock_timestamp()) ORDER BY (expires_at>clock_timestamp()) DESC,created_at DESC,id DESC")
-        .bind(owner).bind(current).fetch_all(db).await?)
+        .bind(owner).bind(current).fetch_all(db).await?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
 }
 pub(crate) async fn call(
     pool: &PgPool,
@@ -149,8 +155,8 @@ pub(crate) async fn call(
         }
         "computers_list" => {
             let _: Empty = serde_json::from_value(input)?;
-            Ok(Value::Array(
-                computers(&mut *pool.acquire().await?, owner, false).await?,
+            Ok(json!(
+                computers(&mut *pool.acquire().await?, owner, false).await?
             ))
         }
         "computers_download" => {
@@ -190,7 +196,12 @@ pub(crate) async fn call(
             crate::event(&mut tx, owner, "computer.pairing_created", &id.to_string())
                 .await?;
             tx.commit().await?;
-            Ok(json!({"id":id,"token":token,"version":1,"expiresAt":expires}))
+            Ok(json!(output::Pairing {
+                id,
+                token,
+                version: 1,
+                expires_at: expires
+            }))
         }
         "computers_revoke" => {
             let Revoke { id, version } = serde_json::from_value(input)?;

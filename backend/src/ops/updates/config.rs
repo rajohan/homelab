@@ -291,8 +291,24 @@ impl Target {
             host
         }
     }
+    /// Jobs can share a queue lock even when different SSH ports route to different guests.
+    pub fn same_endpoint(&self, other: &Target) -> bool {
+        self.port == other.port && self.address() == other.address()
+    }
+    pub fn sole_endpoint_for_source(&self, targets: &[Target]) -> bool {
+        targets
+            .iter()
+            .filter(|t| t.source == self.source)
+            .all(|t| t.same_endpoint(self))
+    }
     pub fn host_key(&self) -> String {
-        format!("host:{}", crate::ops::sha256(self.address().as_bytes()))
+        let address = self.address();
+        let endpoint = if self.port == port() {
+            address
+        } else {
+            format!("{address}:{}", self.port)
+        };
+        format!("host:{}", crate::ops::sha256(endpoint.as_bytes()))
     }
     pub fn resource_keys(&self) -> Vec<String> {
         let mut keys = vec![
@@ -303,7 +319,10 @@ impl Target {
             ),
         ];
         if matches!(self.driver, Driver::HomeAssistant { .. }) {
-            keys.push(self.host_key());
+            keys.push(format!(
+                "host:{}",
+                crate::ops::sha256(self.address().as_bytes())
+            ));
         }
         keys
     }

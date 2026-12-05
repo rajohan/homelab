@@ -107,7 +107,9 @@ struct Attempt {
 }
 
 async fn take(tx: &mut turns::Tx<'_>, p: &Provider) -> Result<Option<Attempt>, Error> {
-    automations::controls(tx, &p.owner).await?;
+    if !automations::try_controls(tx, &p.owner).await? {
+        return Ok(None);
+    }
     if !receiver_matches(tx, &p.hash).await? {
         return Ok(None);
     }

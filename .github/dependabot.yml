@@ -6,6 +6,7 @@ updates:
       schedule:
           interval: weekly
           day: monday
+          time: "06:15"
           timezone: Europe/Oslo
       commit-message:
           prefix: chore(deps)
@@ -48,7 +49,9 @@ updates:
                   - patch
 
     - package-ecosystem: github-actions
-      directory: /
+      directories:
+          - /
+          - /.github/actions/*
       schedule:
           interval: weekly
           day: monday
@@ -72,6 +75,18 @@ updates:
               update-types:
                   - minor
                   - patch
+
+    - package-ecosystem: docker-compose
+      directory: /deploy/development
+      schedule:
+          interval: weekly
+          day: monday
+          time: "06:45"
+          timezone: Europe/Oslo
+      labels:
+          - "type: dependencies"
+      commit-message:
+          prefix: chore(deps)
 
     - package-ecosystem: docker
       directory: /deploy

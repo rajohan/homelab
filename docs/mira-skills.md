@@ -120,14 +120,14 @@ releases and shows current/available/unknown status on Updates. Its snapshot is
 bound to the exact root manifest. Discovery does not silently install a release.
 
 To incorporate an upstream release, update its root version and immutable revision,
-then run `bun run skills:sync`. The script fetches only those explicit Git commits,
+then run `cargo xtask skills sync`. The command fetches only those explicit Git commits,
 reads every file in the configured selections without checking out or executing
 upstream code, and regenerates the bundle and its root content fingerprint.
 It preserves original paths and bytes, including CRLF/BOM when present. Temporary
 Git source directories are cleaned on success or failure. Review the original
 content changes and separate integration notes together.
 
-Run normal formatting, lint, types, both migration metadata checks and builds.
+Run `bun run check`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `bun run build`.
 The existing check validates bundle bounds and content/pin consistency offline;
 it does not depend on GitHub availability. Qualification should also compare the
 generated files with the pinned upstream objects and reassemble paged reads. Native qualification uses a credential-free temporary
@@ -137,24 +137,24 @@ There is no separate automated test suite or remote installer.
 
 ## Impeccable Live in development
 
-The existing disposable development server supports `bun run dev --live`.
+The existing disposable development server supports `cargo xtask dev --live`.
 This opt-in allows only `http://localhost:8400` in the dashboard's script and
 connection CSP, and keeps the applications on loopback. Ordinary dev
 and production keep their existing policy. No production identity or database is
 used. The committed `.impeccable/live/config.json` targets the real dashboard HTML
 shell; helper tokens, journals and sessions are ignored by Git.
 
-Build Mira normally (`bun run build mira`) to install the original pinned helper.
+Build Mira normally (`cargo xtask-build build mira`) to install the original pinned helper.
 From the repository root, follow the installed Impeccable `live` skill:
 
 ```sh
 apps/mira/dist/runtime/skills/impeccable/.agents/skills/impeccable/scripts/impeccable live --allow-missing-context --dev-url --auto-config --target apps/dashboard/src/index.html
 ```
 
-Start `bun run dev --live` if the boot reports no running application, then repeat
+Start `cargo xtask dev --live` if the boot reports no running application, then repeat
 the boot as upstream directs. The app URL is `http://localhost:3100`, not the helper
 URL. For Main, use the configured browser bridge with
-`bun run dev --live --browser-host=<outbound-Docker-bridge-gateway>` and
+`cargo xtask dev --live --browser-host=<outbound-Docker-bridge-gateway>` and
 `HOMELAB_MIRA_BROWSER_DEV_HOST` on the connected browser proxy. This exposes only
 3100, 3101 and 8400 on that private bridge for the lifetime of the dev process.
 See `docs/mira-browser.md` for provisioning. An SSH tunnel remains optional for

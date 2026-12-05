@@ -1,3 +1,4 @@
+import { authRequestReset } from "@homelab/contracts/generated/httpValidators";
 import { FieldsForm, SuccessNotice } from "@homelab/ui";
 import { useState } from "react";
 
@@ -26,8 +27,8 @@ export function ForgotPasswordPage({ client }: AuthPageProps) {
                     ]}
                     submitLabel="Send reset link"
                     onSubmit={async (values) => {
-                        await client.request("/api/password/request-reset", {
-                            username: values.username,
+                        await client.request(authRequestReset, {
+                            username: values.username ?? "",
                         });
                         setNotice(
                             "If your account has a verified email, a reset link will be sent."

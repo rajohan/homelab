@@ -1,3 +1,4 @@
+use crate::http::contracts::{Recovery, TotpSetup};
 use crate::{
     crypto,
     http::Failure,
@@ -5,7 +6,6 @@ use crate::{
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use totp_rs::{Algorithm, Builder, Secret, Totp};
 use uuid::Uuid;
@@ -151,7 +151,7 @@ pub async fn begin_totp(
     p: &Principal,
     key: &[u8; 32],
     label: String,
-) -> Result<Value, Failure> {
+) -> Result<TotpSetup, Failure> {
     enrollment_slot(db, p.user, None).await?;
     let secret = Secret::new_stack(crypto::random::<20>()?).to_base32();
     let token = crate::challenges::issue(
@@ -170,7 +170,11 @@ pub async fn begin_totp(
     let uri = totp(&secret, &p.username)?
         .to_url()
         .map_err(|_| Failure::unavailable())?;
-    Ok(json!({"token":token,"secret":secret,"uri":uri}))
+    Ok(TotpSetup {
+        token,
+        secret,
+        uri: uri.to_string(),
+    })
 }
 
 pub async fn finish_totp(
@@ -179,7 +183,7 @@ pub async fn finish_totp(
     key: &[u8; 32],
     token: &str,
     code: &str,
-) -> Result<Value, Failure> {
+) -> Result<Recovery, Failure> {
     enrollment_slot(db, p.user, None).await?;
     let enrollment: Enrollment = crate::challenges::take(
         db,
@@ -207,7 +211,7 @@ pub async fn finish_totp(
 pub async fn after_enroll(
     db: &mut PgConnection,
     p: &Principal,
-) -> Result<Value, Failure> {
+) -> Result<Recovery, Failure> {
     sessions::complete_mfa(db, p).await?;
     let recovery = if p.methods.is_empty() {
         let others: Vec<Uuid> = sqlx::query_scalar(
@@ -222,5 +226,7 @@ pub async fn after_enroll(
     } else {
         Vec::new()
     };
-    Ok(json!({"recoveryCodes":recovery}))
+    Ok(Recovery {
+        recovery_codes: recovery,
+    })
 }

@@ -1,6 +1,7 @@
 //! Optional projection for large operational reads. The dashboard gets its original response when omitted.
 use crate::Error;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, Write};
 
@@ -35,6 +36,33 @@ fn size(v: &Value, limit: usize) -> Option<usize> {
     serde_json::to_writer(&mut sink, v).ok()?;
     Some(limit - sink.0)
 }
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
+enum Projected<'a> {
+    Items {
+        items: Vec<Value>,
+        total: usize,
+        next_offset: Option<usize>,
+    },
+    Text {
+        text: &'a str,
+        next_offset: Option<usize>,
+    },
+    Data {
+        data: Value,
+    },
+    Fields {
+        fields: Vec<&'a str>,
+        next_offset: Option<usize>,
+        message: &'static str,
+    },
+}
+
+/// Alternative result only when the caller explicitly supplies resultPage.
+pub(crate) fn output_schema() -> Value {
+    crate::mcp::serialized_schema::<Projected>()
+}
+
 pub(super) fn schema() -> Value {
     json!({"type":"object","description":"Optional result page. Select nested fields or array indices with path, then continue with nextOffset. The source's own pagination remains available.","properties":{
            "path":{"type":"array","maxItems":12,"items":{"type":"string","maxLength":256}},
@@ -103,27 +131,43 @@ impl Page {
                     items.push(row);
                 }
                 let end = self.offset + items.len();
-                Ok(
-                    json!({"items":items,"total":a.len(),"nextOffset":(end<a.len()).then_some(end)}),
-                )
+                Ok(json!(Projected::Items {
+                    items,
+                    total: a.len(),
+                    next_offset: (end < a.len()).then_some(end)
+                }))
             }
             Value::String(s) => {
                 let p = crate::mira::TextPage::read(s, self.offset, 4096)
                     .ok_or_else(invalid)?;
-                Ok(json!({"text":p.text,"nextOffset":p.next}))
+                Ok(json!(Projected::Text {
+                    text: p.text,
+                    next_offset: p.next
+                }))
             }
             Value::Object(_) => {
                 if self.offset == 0 && size(current, BUDGET).is_some() {
-                    return Ok(json!({"data":current.take()}));
+                    return Ok(json!(Projected::Data {
+                        data: current.take()
+                    }));
                 }
                 let o = current.as_object().ok_or_else(invalid)?;
-                let fields: Vec<_> = o.keys().skip(self.offset).take(ROWS).collect();
+                let fields: Vec<_> = o
+                    .keys()
+                    .skip(self.offset)
+                    .take(ROWS)
+                    .map(String::as_str)
+                    .collect();
                 let end = self.offset + fields.len();
-                Ok(
-                    json!({"fields":fields,"nextOffset":(end<o.len()).then_some(end),"message":"Select a field with resultPage.path."}),
-                )
+                Ok(json!(Projected::Fields {
+                    fields,
+                    next_offset: (end < o.len()).then_some(end),
+                    message: "Select a field with resultPage.path."
+                }))
             }
-            _ if self.offset == 0 => Ok(json!({"data":current.take()})),
+            _ if self.offset == 0 => Ok(json!(Projected::Data {
+                data: current.take()
+            })),
             _ => Err(invalid()),
         }
     }

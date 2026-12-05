@@ -10,7 +10,9 @@ members = [
     "backend/proxy",
     "backend/release",
     "backend/versions",
+    "backend/windows",
     "backend/workspace",
+    "xtask",
 ]
 resolver = "3"
 
@@ -49,9 +51,11 @@ jose-rs = { version = "0.13", default-features = false }
 libc = "0.2"
 lopdf = { version = "0.47", default-features = false }
 lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
+nix = { version = "0.32", default-features = false }
 openidconnect = { version = "4.1", default-features = false }
 percent-encoding = "2"
 psl = "2"
+png = "0.18"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # The MCP client transport uses reqwest 0.13. The OIDC client uses 0.12.
@@ -96,5 +100,7 @@ webauthn-rs = { version = "0.6", default-features = false, features = [
     "danger-credential-internals",
 ] }
 webauthn-rs-core = "0.6"
+webview2-com = "0.39.1"
+windows = "0.62"
 windows-sys = "0.101"
-zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

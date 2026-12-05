@@ -6,7 +6,7 @@ use std::collections::HashSet;
 pub(super) struct Page {
     #[serde(default = "one")]
     #[schemars(range(min = 1, max = 40))]
-    page: u32,
+    pub(super) page: u32,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

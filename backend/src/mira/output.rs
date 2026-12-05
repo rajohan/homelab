@@ -1,0 +1,101 @@
+use super::*;
+use crate::mcp::serialized_schema;
+use serde::Serialize;
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Page<T, C = Uuid> {
+    pub(super) rows: Vec<T>,
+    pub(super) next_cursor: Option<C>,
+}
+
+impl<T: Serialize> Page<T> {
+    pub(super) fn from_rows(
+        rows: Vec<sqlx::types::Json<T>>,
+        size: usize,
+        id: impl Fn(&T) -> Uuid,
+    ) -> Value {
+        json!(Self::with_cursor(rows, size, id))
+    }
+    pub(super) fn with_cursor(
+        rows: Vec<sqlx::types::Json<T>>,
+        size: usize,
+        id: impl Fn(&T) -> Uuid,
+    ) -> Self {
+        let next_cursor = rows
+            .last()
+            .filter(|_| rows.len() == size)
+            .map(|row| id(row));
+        Self {
+            next_cursor,
+            rows: rows.into_iter().map(|row| row.0).collect(),
+        }
+    }
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct StartedRun {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Presets {
+    pub created: usize,
+}
+
+pub(crate) fn schema(name: &str) -> Option<Value> {
+    Some(match name {
+        "mira_dashboard_state" => observations::output_schema(),
+        "mira_runtime_models" => serialized_schema::<settings::Catalog>(),
+        "mira_runs_list" => serialized_schema::<Page<runs::Summary, runs::Next>>(),
+        "mira_runs_read" => serialized_schema::<runs::Details>(),
+        "mira_runs_resolve" => serialized_schema::<runs::Resolution>(),
+        "mira_task_work_history" => serialized_schema::<runs::TaskHistory>(),
+        "mira_chatgpt_login" => serialized_schema::<connection::Requested>(),
+        "mira_chatgpt_status" => serialized_schema::<connection::Subscription>(),
+        "mira_runtime_status" => serialized_schema::<settings::RuntimeStatus>(),
+        "mira_task_work_start" | "mira_automations_run" => {
+            serialized_schema::<StartedRun>()
+        }
+        "mira_automations_presets" => serialized_schema::<Presets>(),
+        "mira_automations_list" => serialized_schema::<Page<automations::Automation>>(),
+        "mira_source_prepare" => crate::tasks::output_schema("tasks.create"),
+        "mira_source_offer" => serialized_schema::<Option<source::Offer>>(),
+        "mira_source_accept" => serialized_schema::<StartedRun>(),
+        "mira_voice_connect" | "mira_voice_preview" => {
+            serialized_schema::<voice::SessionAnswer>()
+        }
+        "mira_voice_models" => serialized_schema::<voice::VoiceModels>(),
+        "mira_proposals_list" => serialized_schema::<Vec<questions::Pending>>(),
+        "mira_proposals_decide" => serialized_schema::<proposals::DecisionResult>(),
+        "mira_request_user_input" => serialized_schema::<questions::Asked>(),
+        "mira_proposals_answer" => serialized_schema::<questions::Answered>(),
+        "mira_controls_list" => serialized_schema::<Vec<automations::controls::Switch>>(),
+        "mira_memory_list" => serialized_schema::<Page<memory::Memory>>(),
+        "mira_reports_list" => serialized_schema::<Page<reports::Report>>(),
+        "mira_reports_read" => serialized_schema::<reports::Detail>(),
+        "mira_memory_create"
+        | "mira_memory_update"
+        | "mira_reports_create"
+        | "mira_automations_create"
+        | "mira_automations_update"
+        | "mira_conversations_create"
+        | "mira_chat_send" => serialized_schema::<Record>(),
+        "mira_improvements_allow" | "mira_improvements_grant" => {
+            serialized_schema::<improvements::Permission>()
+        }
+        _ => {
+            return operations::output_schema(name)
+                .or_else(|| skills::output_schema(name))
+                .or_else(|| improvements::automatic::output_schema(name))
+                .or_else(|| source::output_schema(name))
+                .or_else(|| files::output_schema(name))
+                .or_else(|| activity::output_schema(name))
+                .or_else(|| integration_records::output_schema(name))
+                .or_else(|| conversations::output_schema(name));
+        }
+    })
+}

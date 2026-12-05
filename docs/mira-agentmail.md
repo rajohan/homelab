@@ -1,9 +1,9 @@
 # Mira AgentMail integration
 
 The repository owns the webhook receiver, bounded read adapter, catch-up cursor,
-product tools and integration controls. Svix is pinned in the root `package.json`
-and follows the existing Bun/Dependabot release workflow; hosted AgentMail service
-updates are provider-owned. No third-party patch or OpenClaw hook is required.
+product tools and integration controls. The Rust receiver verifies Svix-compatible
+signatures with the `standardwebhooks` dependency recorded in `Cargo.lock`.
+AgentMail manages updates to its hosted service.
 
 ## Provisioning
 

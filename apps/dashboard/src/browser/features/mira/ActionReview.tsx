@@ -2,8 +2,8 @@ import { ErrorNotice, LoadingState, Modal } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { CodeJobDetails } from "./CodeJobDetails";
 import { CodeReview } from "./CodeReview";
-import { DaytonaDetails } from "./DaytonaDetails";
 import { MailReview } from "./MailReview";
 import { PublicationReview } from "./PublicationReview";
 import { SocialReview } from "./SocialReview";
@@ -45,7 +45,7 @@ export function ActionReview({
             return <CodeReview draft={details.draft} onClose={onClose} />;
         }
         case "job": {
-            return <DaytonaDetails job={details.draft} onClose={onClose} />;
+            return <CodeJobDetails job={details.draft} onClose={onClose} />;
         }
         case "mail": {
             return <MailReview draft={details.draft} onClose={onClose} />;

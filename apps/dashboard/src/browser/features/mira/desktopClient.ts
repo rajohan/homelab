@@ -1,47 +1,20 @@
-import * as v from "valibot";
+import type { HttpContracts } from "@homelab/contracts/generated/http";
+import {
+    checkDesktopBrowserEventOutput,
+    checkDesktopRequestInput,
+    checkDesktopRequestOutput,
+    checkDesktopVerificationInput,
+} from "@homelab/contracts/generated/httpValidators";
 
-// Desktop and dashboard update independently. Validate the fields we use and
-// let older dashboard documents ignore capabilities added by a newer shell.
-const stateSchema = v.object({
-    message: v.pipe(v.string(), v.maxLength(512)),
-    computerId: v.nullable(v.pipe(v.string(), v.uuid())),
-    busy: v.boolean(),
-    canStart: v.boolean(),
-    canStop: v.boolean(),
-    canUpdate: v.boolean(),
-    startOnLogin: v.optional(v.boolean()),
-    nativeBrowser: v.optional(v.boolean()),
-    browserAttached: v.optional(v.boolean()),
-});
-const replySchema = v.object({
-    type: v.literal("mira-desktop"),
-    protocol: v.literal(1),
-    id: v.pipe(v.string(), v.uuid()),
-    state: stateSchema,
-    error: v.nullable(v.pipe(v.string(), v.maxLength(512))),
-});
-export type DesktopState = v.InferOutput<typeof stateSchema>;
-type DesktopRequest =
-    | { readonly action: "state" | "startup" | "connect" | "stop" | "forget" | "update" }
-    | { readonly action: "setStartup"; readonly enabled: boolean }
-    | ({
-          readonly action: "embedBrowser" | "positionBrowser";
-          readonly ticket: string;
-      } & NativeBrowserBounds)
-    | {
-          readonly action: "hideBrowser" | "allowBrowserForeground";
-          readonly ticket: string;
-      }
-    | { readonly action: "pair"; readonly ticket: string };
-export interface NativeBrowserBounds {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-    readonly zoom: number;
-    /** Overlapping menu edges in viewport CSS pixels, grouped as left, top, right, bottom. */
-    readonly menuEdges?: readonly number[];
-}
+type DesktopPacket = HttpContracts["desktopRequest"]["input"];
+type WithoutEnvelope<T> = T extends unknown ? Omit<T, "type" | "protocol" | "id"> : never;
+type DesktopRequest = WithoutEnvelope<DesktopPacket>;
+export type DesktopState = HttpContracts["desktopRequest"]["output"]["state"];
+type Embed = Extract<DesktopRequest, { action: "embedBrowser" }>;
+export type NativeBrowserBounds = Pick<
+    Embed,
+    "x" | "y" | "width" | "height" | "menuEdges"
+> & { readonly zoom: number };
 interface WebViewBridge {
     postMessage: (message: unknown) => void;
     addEventListener: (event: "message", listener: (event: MessageEvent) => void) => void;
@@ -59,7 +32,8 @@ function bridge(): WebViewBridge | undefined {
  * @param id - The opaque browser confirmation ID rendered by Homelab.
  */
 export function closeVerificationWindow(id: string): void {
-    bridge()?.postMessage("browser-verification-closed:" + id);
+    const message = "browser-verification-closed:" + id;
+    if (checkDesktopVerificationInput(message)) bridge()?.postMessage(message);
 }
 
 /**
@@ -81,16 +55,7 @@ export function onNativeBrowserEvent(
 ) {
     const host = bridge();
     const receive = (event: MessageEvent<unknown>) => {
-        if (
-            v.is(
-                v.strictObject({
-                    type: v.literal("mira-native-browser"),
-                    protocol: v.literal(1),
-                    action: v.literal(action),
-                }),
-                event.data
-            )
-        )
+        if (checkDesktopBrowserEventOutput(event.data) && event.data.action === action)
             handle();
     };
     host?.addEventListener("message", receive);
@@ -152,12 +117,12 @@ export function requestDesktop(
                 message.id !== id
             )
                 return;
-            const result = v.safeParse(replySchema, message);
+            const valid = checkDesktopRequestOutput(message);
             cleanup();
-            if (!result.success)
+            if (!valid)
                 reject(new Error("The Windows app returned an incompatible response."));
-            else if (result.output.error) reject(new Error(result.output.error));
-            else resolve(result.output.state);
+            else if (message.error) reject(new Error(message.error));
+            else resolve(message.state);
         };
         host.addEventListener("message", receive);
         signal?.addEventListener("abort", cancel, { once: true });
@@ -174,7 +139,10 @@ export function requestDesktop(
             return;
         }
         try {
-            host.postMessage({ type: "mira-desktop", protocol: 1, id, ...input });
+            const packet = { type: "mira-desktop", protocol: 1, id, ...input };
+            if (!checkDesktopRequestInput(packet))
+                throw new Error("Invalid desktop request.");
+            host.postMessage(packet);
         } catch {
             cleanup();
             reject(new Error("The local request could not be sent."));

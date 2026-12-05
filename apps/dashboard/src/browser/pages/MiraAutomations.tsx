@@ -55,11 +55,7 @@ export function MiraAutomations() {
         queryKey: ["operations", "mira", "automations"],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
-            api.mira.automations.list.query({
-                search: "",
-                archived: false,
-                ...(pageParam ? { before: pageParam } : {}),
-            }),
+            api.mira.automations.list.query(pageParam ? { before: pageParam } : {}),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
         refetchInterval: 15_000,
     });

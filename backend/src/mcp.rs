@@ -26,6 +26,7 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
+mod outputs;
 
 const TOOLS: &[(&str, &str)] = &[
     (
@@ -66,6 +67,17 @@ const TOOLS: &[(&str, &str)] = &[
 
 #[derive(Clone)]
 pub(super) struct Homelab(Arc<App>);
+
+/// Describe the JSON Rust serializes, including required nullable output fields.
+pub(crate) fn serialized_schema<T: schemars::JsonSchema>() -> Value {
+    let mut settings = schemars::generate::SchemaSettings::draft2020_12().for_serialize();
+    settings.inline_subschemas = true;
+    settings.meta_schema = None;
+    settings
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
+}
 
 fn tool(op: &str, description: &str) -> Tool {
     let schema = if op.starts_with("tasks.") {
@@ -131,6 +143,11 @@ pub(crate) fn catalog() -> &'static [(String, Tool)] {
                     .into_iter()
                     .map(|tool| (tool.name.to_string(), tool)),
             );
+            for (op, tool) in &mut entries {
+                if let Some(schema) = outputs::schema(op) {
+                    tool.output_schema = Some(Arc::new(outputs::envelope(schema)));
+                }
+            }
             entries
         });
     &TOOLS_BY_OPERATION
@@ -153,7 +170,7 @@ impl ServerHandler for Homelab {
         capabilities
             .extensions
             .get_or_insert_with(Default::default)
-            .insert("io.modelcontextprotocol/events".into(), Default::default());
+            .insert(crate::events::EXTENSION.into(), Default::default());
         ServerConfig::new(capabilities)
             .with_server_info(Implementation::new("homelab", env!("CARGO_PKG_VERSION")))
     }
@@ -162,7 +179,15 @@ impl ServerHandler for Homelab {
         request: rmcp::model::CustomRequest,
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::CustomResult, ErrorData> {
-        crate::events::request(&self.0.pool, &caller(&context)?, request).await
+        let mut result =
+            crate::events::request(&self.0.pool, &caller(&context)?, request).await?;
+        // rmcp versions its built-in results; extension result objects are returned verbatim.
+        if context.protocol_version().is_some_and(|version| {
+            version.as_str() >= rmcp::model::ProtocolVersion::V_2026_07_28.as_str()
+        }) {
+            result.0["resultType"] = "complete".into();
+        }
+        Ok(result)
     }
     async fn list_skills(
         &self,

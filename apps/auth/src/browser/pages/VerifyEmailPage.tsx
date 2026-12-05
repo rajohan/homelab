@@ -1,3 +1,4 @@
+import { authVerifyEmail } from "@homelab/contracts/generated/httpValidators";
 import { buttonStyles, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useEffect, useRef, useState } from "react";
 
@@ -25,7 +26,7 @@ export function VerifyEmailPage({ client, token }: AuthPageProps) {
             pending.current = {
                 client,
                 token,
-                promise: client.request("/api/email/verify", { token }),
+                promise: client.request(authVerifyEmail, { token }),
             };
         void pending.current.promise.then(
             () => {

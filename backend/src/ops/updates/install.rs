@@ -149,7 +149,7 @@ pub(super) async fn request(
         registry::enqueue_integration(&mut tx, &def, &raw, actor, &key, &payload, &label)
             .await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 
 #[derive(Deserialize)]
@@ -157,17 +157,19 @@ pub(super) async fn request(
 struct Scope {
     source: Option<String>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
     source: String,
     source_label: String,
+    #[schemars(with = "crate::ops::responses::updates::UpdateItem")]
     item: Value,
+    #[schemars(with = "Option<crate::ops::responses::updates::Control>")]
     control: Value,
     reason: Option<String>,
 }
-#[derive(Serialize)]
-struct Plan {
+#[derive(Serialize, schemars::JsonSchema)]
+pub(super) struct Plan {
     revision: String,
     entries: Vec<Entry>,
     eligible: usize,
@@ -360,9 +362,10 @@ pub(super) async fn batch(
             ));
         }
         tx.commit().await?;
-        return Ok(
-            json!({"id":records[0].0,"ids":records.iter().map(|r|r.0).collect::<Vec<_>>()}),
-        );
+        return Ok(json!(crate::ops::responses::BatchReceipt {
+            id: records[0].0,
+            ids: records.iter().map(|r| r.0).collect()
+        }));
     }
     let checked = plan(&mut tx, conf, p.source.as_deref()).await?;
     if checked.revision != p.revision {
@@ -432,7 +435,10 @@ pub(super) async fn batch(
         ids.push(queue_batch(&mut tx, actor, &prefix, &payload, &s.label).await?);
     }
     tx.commit().await?;
-    Ok(json!({"id":ids[0],"ids":ids}))
+    Ok(json!(crate::ops::responses::BatchReceipt {
+        id: ids[0],
+        ids
+    }))
 }
 async fn queue_batch(
     tx: &mut Transaction<'_, Postgres>,

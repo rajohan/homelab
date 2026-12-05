@@ -9,24 +9,25 @@ pub mod engine;
 #[cfg(unix)]
 pub mod retained;
 mod splices;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Splice {
     pub start: u32,
     pub delete_count: u32,
     pub insert: String,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum FileEdit {
     Replace(Replace),
     Splice(Spliced),
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Replace {
     path: String,
@@ -35,16 +36,17 @@ pub struct Replace {
     #[serde(deserialize_with = "Option::deserialize")]
     content: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Spliced {
     path: String,
     before_sha256: String,
     splices: Vec<Splice>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
+    #[schemars(extend("const" = 1))]
     version: u8,
     commit: String,
     files: Vec<FileEdit>,

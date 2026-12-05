@@ -1,3 +1,4 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
 import { Button } from "@homelab/ui";
 import RFB from "@novnc/novnc";
 import { Unplug } from "lucide-react";
@@ -29,7 +30,7 @@ export function BrowserInputLayer({
     useEffect(() => {
         const element = target.current;
         if (!element) return;
-        const url = new URL("/api/mira/browser/display", location.href);
+        const url = new URL(httpOperations.browserDisplay.path, location.href);
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("id", accessId);
         url.searchParams.set("epoch", epoch);

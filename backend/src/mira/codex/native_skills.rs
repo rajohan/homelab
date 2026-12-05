@@ -45,56 +45,13 @@ fn engine(package: &SkillPackage) -> Result<Option<(PathBuf, &str)>, Error> {
     if package.id != "impeccable" {
         return Ok(None);
     }
-    let os = match std::env::consts::OS {
-        "macos" => "darwin",
-        "linux" => "linux",
-        "windows" => "windows",
-        _ => return Err(invalid_skills()),
-    };
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x64",
-        _ => return Err(invalid_skills()),
-    };
-    let dir = ".agents/skills/impeccable/scripts";
-    let version = package
-        .files
-        .get(&format!("{dir}/VERSION"))
-        .ok_or_else(invalid_skills)?
-        .trim();
-    let (asset_arch, ext) = if os == "windows" {
-        ("x64", ".exe")
-    } else {
-        (arch, "")
-    };
-    let asset = format!("impeccable-{os}-{asset_arch}{ext}");
-    let sums = package
-        .files
-        .get(&format!("{dir}/engine-checksums.txt"))
-        .ok_or_else(invalid_skills)?;
-    let mut sums = sums
-        .lines()
-        .map(str::split_whitespace)
-        .filter_map(|mut row| {
-            (row.next() == Some(version) && row.next() == Some(&asset))
-                .then(|| row.next())
-                .flatten()
-        });
-    let sum = sums
-        .next()
-        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(invalid_skills)?;
-    if sums.next().is_some() {
-        return Err(invalid_skills());
-    }
-    Ok(Some((
-        PathBuf::from(format!("{dir}/bin/{os}-{arch}/impeccable{ext}")),
-        sum,
-    )))
+    let (path, digest, _) =
+        crate::mira::skill_source::engine(package.files).map_err(|_| invalid_skills())?;
+    Ok(Some((path, digest)))
 }
 
 fn verify_engine(path: &Path, expected: &str) -> Result<(), Error> {
-    const MAX: u64 = 128 * 1024 * 1024;
+    const MAX: u64 = crate::mira::skill_source::ENGINE_MAX;
     let file = open_regular(path, MAX)?;
     let meta = file.metadata().map_err(|_| invalid_skills())?;
     #[cfg(unix)]

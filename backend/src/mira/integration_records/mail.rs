@@ -6,7 +6,8 @@ pub(in crate::mira) mod inbox;
 pub(in crate::mira) mod outbox;
 pub(in crate::mira) mod poll;
 pub(in crate::mira) mod provider;
-use content::{Attachment, Content, Draft, Reply, capture};
+pub(super) use content::Content;
+use content::{Attachment, Draft, Reply, capture};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

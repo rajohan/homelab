@@ -106,12 +106,11 @@ async fn session(
                 container = Some(id);
             }
             let io = channel.as_mut().ok_or_else(lost)?;
-            let driver = io.request("initialize", grant).await.map_err(unavailable)?;
-            if driver != json!({"version":1,"driver":"chromium-live-3"}) {
-                return Err(Error::precondition(
-                    "The browser guest version does not match this host.",
-                ));
-            }
+            io.initialize(grant).await.map_err(|_| {
+                Error::precondition(
+                    "The browser guest could not initialize with this host.",
+                )
+            })?;
             if pc.is_some() {
                 l.phase(&pool, "reserved", "created", None).await?;
             }

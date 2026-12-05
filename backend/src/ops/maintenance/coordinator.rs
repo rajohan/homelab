@@ -150,7 +150,7 @@ impl Restart {
                 AND NOT EXISTS(SELECT FROM workers WHERE heartbeat_at>now()-interval '30 seconds' AND (deployment_protocol<>1 OR deployment_drained_for IS DISTINCT FROM $2))
                 AND (EXISTS(SELECT FROM mira_runtime_status WHERE deployment_drained_for=$2 AND heartbeat_at>now()-interval '15 seconds') OR (NOT $3 AND NOT EXISTS(SELECT FROM mira_runtime_status WHERE heartbeat_at>now()-interval '30 seconds')))
                 AND NOT EXISTS(SELECT FROM mira_browser_processes WHERE state<>'removed')
-                AND NOT EXISTS(SELECT FROM mira_daytona_jobs WHERE execution_target='main' AND (state='running' OR cleanup='pending'))
+                AND NOT EXISTS(SELECT FROM mira_code_jobs WHERE (state='running' OR cleanup='pending'))
                 AND floor(extract(epoch FROM clock_timestamp())) < $4")
                 .bind(self.id.to_string()).bind(self.id).bind(needs_runtime).bind(self.started+300).execute(pool).await?;
             if changed.rows_affected() == 0 {

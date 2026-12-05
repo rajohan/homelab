@@ -1,5 +1,6 @@
 mod authorization;
 mod exchange;
+pub(crate) mod interaction;
 mod keys;
 pub(crate) mod logout;
 mod records;
@@ -28,7 +29,7 @@ pub fn router() -> Router<Arc<Auth>> {
         .route("/jwks", get(jwks))
         .route("/authorize", get(authorization::begin))
         .route("/authorize/resume", get(authorization::resume))
-        .route("/sign-in/complete", post(authorization::complete))
+        .route(interaction::PATH, post(authorization::complete))
         .route("/token", post(exchange::token))
         .route(
             "/userinfo",

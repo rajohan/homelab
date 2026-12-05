@@ -1,6 +1,10 @@
 -- Both reads and mutations evaluate the same account switches, live run lease and profile grant.
 SELECT g.id, g.conversation_id, g.run_id, g.run_lease, g.mode, g.state, g.slept, g.retained,
-       g.policy - 'delegated' AS policy, g.expires_at,
+       (r.manual AND r.task_id IS NULL AND r.automation_id IS NULL) IS TRUE AS manual_chat,
+       CASE WHEN k.controller='mira' AND g.mode='control' AND r.manual AND r.task_id IS NULL AND r.automation_id IS NULL
+              AND g.policy->'pageInput' @> jsonb_build_object('epoch',k.epoch,'run',r.id,'lease',r.lease_token)
+            THEN g.policy#>'{pageInput,protected}' END AS protected_origins,
+       g.policy - 'delegated' - 'pageInput' AS policy, g.expires_at, g.download_origin,
        floor(extract(epoch FROM least(g.expires_at, CASE WHEN r.state='running' THEN r.lease_expires_at END,
              CASE WHEN r.state='running' AND r.budget_seconds>0 THEN r.started_at+r.budget_seconds*interval '1 second' END) - clock_timestamp())*1000)::bigint AS lease_millis,
        coalesce(k.controller,'mira') AS controller, k.epoch, g.profile_id,

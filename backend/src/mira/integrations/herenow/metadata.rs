@@ -1,5 +1,6 @@
 use super::{Error, Provider, invalid};
 use reqwest::header::HeaderValue;
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -16,7 +17,7 @@ pub(in crate::mira) fn valid_slug(s: &str) -> bool {
         })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(transparent)]
 struct Text<const MAX: usize>(String);
 impl<'de, const MAX: usize> Deserialize<'de> for Text<MAX> {
@@ -28,26 +29,26 @@ impl<'de, const MAX: usize> Deserialize<'de> for Text<MAX> {
         Ok(Self(s))
     }
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
     Personal,
     Org,
 }
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Status {
     Active,
     Suspended,
     Deleted,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Role {
     Admin,
     Member,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::mira) struct Account {
     account_id: Uuid,
@@ -65,7 +66,7 @@ struct Accounts {
     current_account_id: Option<Uuid>,
     selector_error: Option<Value>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Site {
     slug: String,
@@ -78,17 +79,19 @@ struct Site {
     #[serde(deserialize_with = "Option::deserialize")]
     expires_at: Option<Text<100>>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct File {
     path: Text<1024>,
     size: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Text<200>")]
     content_type: Option<Text<200>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
     hash: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Details {
     #[serde(flatten)]
@@ -101,7 +104,7 @@ struct Details {
     current_version_created_at: Option<Text<100>>,
     manifest: Vec<File>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum Mode {
     AnyoneWithLink,
@@ -109,7 +112,7 @@ enum Mode {
     Restricted,
     AccountMembers,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Rules {
     mode: Mode,
@@ -117,6 +120,66 @@ struct Rules {
     allowed_emails: Vec<Text<320>>,
     allowed_domains: Vec<Text<255>>,
 }
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SiteLink {
+    #[serde(flatten)]
+    site: Site,
+    url: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SitesPage {
+    sites: Vec<SiteLink>,
+    truncated: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SiteDetails {
+    #[serde(flatten)]
+    details: Details,
+    url: String,
+    manifest_truncated: bool,
+    access: AccessDetails,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AccessDetails {
+    #[serde(flatten)]
+    rules: Rules,
+    allowed_email_count: usize,
+    allowed_domain_count: usize,
+    allowed_emails_truncated: bool,
+    allowed_domains_truncated: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ResultData<T> {
+    data: T,
+    #[schemars(extend("const"="untrusted_site_metadata"))]
+    trust: &'static str,
+}
+
+pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
+    use crate::mcp::serialized_schema;
+    Some(match name {
+        "mira_herenow_account" => serialized_schema::<ResultData<Account>>(),
+        "mira_herenow_site" => serialized_schema::<ResultData<SiteDetails>>(),
+        "mira_herenow_sites" => serialized_schema::<ResultData<SitesPage>>(),
+        _ => return None,
+    })
+}
+pub(super) fn envelope(data: Value) -> Value {
+    json!(ResultData {
+        data,
+        trust: "untrusted_site_metadata"
+    })
+}
+
 impl Provider {
     pub(in crate::mira) async fn account(
         &self,
@@ -155,12 +218,10 @@ impl Provider {
             .into_iter()
             .map(|site| {
                 let url = format!("https://{}.here.now/", site.slug);
-                let mut item = serde_json::to_value(site)?;
-                item["url"] = json!(url);
-                Ok::<_, Error>(item)
+                SiteLink { site, url }
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(json!({"sites":sites,"truncated":truncated}))
+            .collect();
+        Ok(json!(SitesPage { sites, truncated }))
     }
     pub(in crate::mira) async fn site(
         &self,
@@ -197,15 +258,17 @@ impl Provider {
         d.manifest.truncate(100);
         access.allowed_emails.truncate(100);
         access.allowed_domains.truncate(100);
-        let mut a = serde_json::to_value(access)?;
-        a["allowedEmailCount"] = json!(emails);
-        a["allowedDomainCount"] = json!(domains);
-        a["allowedEmailsTruncated"] = json!(emails > 100);
-        a["allowedDomainsTruncated"] = json!(domains > 100);
-        let mut result = serde_json::to_value(d)?;
-        result["manifestTruncated"] = json!(manifest_truncated);
-        result["url"] = json!(format!("https://{slug}.here.now/"));
-        result["access"] = a;
-        Ok(result)
+        Ok(json!(SiteDetails {
+            details: d,
+            manifest_truncated,
+            url: format!("https://{slug}.here.now/"),
+            access: AccessDetails {
+                rules: access,
+                allowed_email_count: emails,
+                allowed_domain_count: domains,
+                allowed_emails_truncated: emails > 100,
+                allowed_domains_truncated: domains > 100,
+            }
+        }))
     }
 }

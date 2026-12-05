@@ -1,0 +1,284 @@
+use super::{Package, Result, source};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tempfile::tempdir;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    time::timeout,
+};
+
+fn binaries() -> Result<PathBuf> {
+    let (os, suffix) = match env::consts::OS {
+        "windows" => ("win32", "pc-windows-msvc"),
+        "linux" => ("linux", "unknown-linux-musl"),
+        "macos" => ("darwin", "apple-darwin"),
+        _ => return Err("Unsupported Codex platform.".into()),
+    };
+    let arch = match env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return Err("Unsupported Codex architecture.".into()),
+    };
+    let package = format!("@openai/codex-{os}-{arch}");
+    for base in ["node_modules/@openai/codex/node_modules", "node_modules"] {
+        let root = Path::new(base).join(&package);
+        if root.join("package.json").is_file() {
+            return Ok(root
+                .join("vendor")
+                .join(format!("{}-{suffix}", env::consts::ARCH))
+                .join("bin"));
+        }
+    }
+    Err(format!("Install the locked native npm package {package}.").into())
+}
+
+pub(super) fn build(
+    manifest: &Value,
+    packages: &[Package],
+    destination: &Path,
+) -> Result<()> {
+    let Some(parent) = destination.parent() else {
+        return Err("Invalid runtime directory.".into());
+    };
+    fs::create_dir_all(parent)?;
+    if let Ok(meta) = destination.symlink_metadata()
+        && (!meta.is_dir() || fs::read_dir(destination)?.next().is_some())
+    {
+        return Err("The runtime output directory must be new or empty.".into());
+    }
+    let temp = tempfile::tempdir_in(parent)?;
+    let output = temp.path().join("runtime");
+    fs::create_dir(&output)?;
+    let binaries = binaries()?;
+    for name in ["codex", "codex-code-mode-host"] {
+        let name = format!("{name}{}", env::consts::EXE_SUFFIX);
+        fs::copy(binaries.join(&name), output.join(&name))?;
+    }
+    let app_version = manifest["version"]
+        .as_str()
+        .ok_or("Missing release version.")?;
+    let version = manifest["dependencies"]["@openai/codex"]
+        .as_str()
+        .ok_or("Missing locked Codex version.")?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            system_skills(&output, app_version, version).await?;
+            install_skills(&output, packages).await
+        })?;
+    if destination.exists() {
+        fs::remove_dir(destination)?;
+    }
+    fs::rename(output, destination)?;
+    println!(
+        "Packaged Codex {version} and {} verified Mira skills.",
+        packages.len()
+    );
+    Ok(())
+}
+
+async fn system_skills(output: &Path, app_version: &str, version: &str) -> Result<()> {
+    let profile = tempdir()?;
+    let home = profile.path().join("home");
+    let workspace = profile.path().join("workspace");
+    fs::create_dir(&home)?;
+    fs::create_dir(&workspace)?;
+    let command = || {
+        let mut cmd =
+            Command::new(output.join(format!("codex{}", env::consts::EXE_SUFFIX)));
+        cmd.current_dir(&workspace)
+            .env_clear()
+            .env("HOME", &home)
+            .env("CODEX_HOME", &home)
+            .env("USERPROFILE", &home)
+            .kill_on_drop(true);
+        for key in ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR"] {
+            if let Some(value) = env::var_os(key) {
+                cmd.env(key, value);
+            }
+        }
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        cmd
+    };
+    let check =
+        timeout(Duration::from_secs(30), command().arg("--version").output()).await??;
+    if !check.status.success()
+        || std::str::from_utf8(&check.stdout)?.trim() != format!("codex-cli {version}")
+    {
+        return Err("Packaged Codex version does not match package.json.".into());
+    }
+    let mut server = command()
+        .args(["app-server", "--listen", "stdio://"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut stdin = server
+        .stdin
+        .take()
+        .ok_or("Missing Codex app-server input.")?;
+    let mut stdout = BufReader::new(
+        server
+            .stdout
+            .take()
+            .ok_or("Missing Codex app-server output.")?
+            .take(1_000_001),
+    );
+    let handshake = async {
+        let message = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"homelab_build","version":app_version},"capabilities":{"experimentalApi":true}}});
+        stdin.write_all(format!("{message}\n").as_bytes()).await?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if stdout.read_line(&mut line).await? == 0 {
+                return Err("Codex did not acknowledge initialization.".into());
+            }
+            let reply: Value = serde_json::from_str(&line)?;
+            if reply["id"] == 1 {
+                if !reply["error"].is_null() || !reply["result"].is_object() {
+                    return Err("Codex rejected initialization.".into());
+                }
+                break;
+            }
+        }
+        stdin.write_all(b"{\"method\":\"initialized\"}\n").await?;
+        drop(stdin);
+        tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await?;
+        if stdout.into_inner().limit() == 0 || !server.wait().await?.success() {
+            return Err("Codex did not exit cleanly.".into());
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    timeout(Duration::from_secs(120), handshake).await??;
+    let mut entries = BTreeMap::new();
+    fingerprints(&home.join("skills/.system"), "", &mut entries)?;
+    if !entries.keys().any(|s| s.ends_with("/SKILL.md")) {
+        return Err("No packaged system skills.".into());
+    }
+    fs::write(
+        output.join("system-skills.json"),
+        serde_json::to_vec(&json!({"version":version,"entries":entries}))?,
+    )?;
+    Ok(())
+}
+
+fn fingerprints(
+    dir: &Path,
+    prefix: &str,
+    entries: &mut BTreeMap<String, Option<String>>,
+) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Invalid system skill name.")?;
+        if prefix.is_empty() && name == ".codex-system-skills.marker" {
+            continue;
+        }
+        let key = format!("{prefix}{name}");
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            entries.insert(format!("{key}/"), None);
+            fingerprints(&entry.path(), &format!("{key}/"), entries)?;
+        } else if kind.is_file() {
+            entries.insert(
+                key,
+                Some(hex::encode(Sha256::digest(fs::read(entry.path())?))),
+            );
+        } else {
+            return Err("Unexpected special file in Codex system skills.".into());
+        }
+    }
+    Ok(())
+}
+
+fn write_new(path: &Path, bytes: &[u8], executable: bool) -> io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(if executable { 0o555 } else { 0o444 });
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    options
+        .write(true)
+        .create_new(true)
+        .open(path)?
+        .write_all(bytes)
+}
+
+async fn install_skills(output: &Path, packages: &[Package]) -> Result<()> {
+    for skill in packages {
+        let base = output.join("skills").join(&skill.id);
+        for (path, body) in &skill.files {
+            let executable = skill.id == "impeccable"
+                && path == &format!("{}/impeccable", source::ENGINE_DIR);
+            write_new(&base.join(path), body.as_bytes(), executable)?;
+        }
+        if skill.id == "impeccable" {
+            let (path, digest, asset) = source::engine(&skill.files)?;
+            let url = format!(
+                "https://github.com/pbakaus/impeccable/releases/download/{asset}"
+            );
+            let bytes = download(&url).await?;
+            if bytes.is_empty() || hex::encode(Sha256::digest(&bytes)) != digest {
+                return Err(
+                    "Impeccable download does not match its published SHA-256.".into()
+                );
+            }
+            write_new(&base.join(path), &bytes, true)?;
+        }
+    }
+    Ok(())
+}
+
+async fn download(url: &str) -> Result<Vec<u8>> {
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .timeout(Duration::from_secs(60))
+        .build()?;
+    for attempt in 1..=3 {
+        let mut response = match client
+            .get(url)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+        {
+            Ok(r) => r,
+            Err(err)
+                if attempt < 3
+                    && (err.is_connect()
+                        || err.is_timeout()
+                        || err.status().is_some_and(|s| {
+                            s.is_server_error() || s.as_u16() == 429
+                        })) =>
+            {
+                tokio::time::sleep(Duration::from_secs(attempt)).await;
+                continue;
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if (bytes.len() + chunk.len()) as u64 > source::ENGINE_MAX {
+                return Err("Native skill engine exceeds size limit.".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        return Ok(bytes);
+    }
+    unreachable!()
+}

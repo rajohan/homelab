@@ -1,0 +1,181 @@
+use super::super::{output::Page, settings::Settings};
+use crate::mcp::serialized_schema;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Summary {
+    pub id: Uuid,
+    title: String,
+    version: i32,
+    archived_at: Option<String>,
+    created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Details {
+    #[serde(flatten)]
+    row: Summary,
+    settings: Settings,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Next<'a> {
+    pub id: Uuid,
+    pub updated_at: &'a str,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(in crate::mira) enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum MessageState {
+    Queued,
+    Streaming,
+    Completed,
+    Interrupted,
+    Failed,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MessageActivity {
+    run_id: Uuid,
+    tools: bool,
+    notes: bool,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Message {
+    pub id: Uuid,
+    role: Role,
+    state: MessageState,
+    content: String,
+    created_at: String,
+    attachment_ids: Vec<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "MessageActivity")]
+    activity: Option<MessageActivity>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::mira) struct Receipt {
+    pub(in crate::mira) id: Uuid,
+    tool: String,
+    state: String,
+    message: Option<String>,
+    created_at: String,
+    finished_at: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(in crate::mira) enum RunState {
+    Queued,
+    Running,
+    Completed,
+    Interrupted,
+    Failed,
+    NeedsAttention,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Phase {
+    Starting,
+    Connecting,
+    Preparing,
+    Compacting,
+    Thinking,
+    Replying,
+    Tool,
+    Working,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::mira) struct RunActivity {
+    phase: Phase,
+    tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    thinking: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    thinking_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "i32")]
+    thinking_offset: Option<i32>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(
+    tag = "tab",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Workspace {
+    Browser { id: Uuid, access_id: Uuid },
+    Subagents { id: Uuid },
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Run {
+    pub id: Uuid,
+    manual: bool,
+    workspace_request: Option<Workspace>,
+    model: Option<String>,
+    effort: Option<String>,
+    service_tier: Option<String>,
+    settings_resolved: bool,
+    conversation_id: Uuid,
+    automation_id: Option<Uuid>,
+    task_id: Option<Uuid>,
+    activity: Option<RunActivity>,
+    state: RunState,
+    cancel_requested: bool,
+    message: Option<String>,
+    created_at: String,
+    started_at: Option<String>,
+    finished_at: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Transcript {
+    pub conversation: Details,
+    pub tools: Vec<Receipt>,
+    pub messages: Vec<Message>,
+    pub run: Option<Run>,
+    pub next_cursor: Option<Uuid>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Shown {
+    pub requested: super::Pane,
+}
+
+pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
+    Some(match name {
+        "mira_workspace_show" => serialized_schema::<Shown>(),
+        "mira_conversations_read" => serialized_schema::<Transcript>(),
+        "mira_conversations_list" => serialized_schema::<Page<Summary, Next>>(),
+        _ => return super::super::history::output_schema(name),
+    })
+}

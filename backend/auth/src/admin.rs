@@ -1,3 +1,4 @@
+use crate::http::contracts::{PASSWORD_MAX, PASSWORD_MIN};
 use crate::{config::Configuration, crypto, email, http::Failure, sessions};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -57,7 +58,7 @@ fn identifier(s: &str) -> bool {
 fn password_hash(name: &str, password: &str) -> Result<String, Failure> {
     if !identifier(name)
         || !name.as_bytes()[0].is_ascii_alphanumeric()
-        || !(12..=256).contains(&password.encode_utf16().count())
+        || !(PASSWORD_MIN..=PASSWORD_MAX).contains(&password.encode_utf16().count())
     {
         return Err(Failure::invalid());
     }

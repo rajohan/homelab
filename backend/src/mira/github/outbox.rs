@@ -58,7 +58,11 @@ async fn selected(
     row.map(|r| {
         Ok(Selected {
             chat: r.try_get("conversation_id")?,
-            check_id: r.try_get("check_id")?,
+            check_id: r.try_get::<Option<Uuid>, _>("check_id")?.ok_or_else(|| {
+                Error::precondition(
+                    "This historical publication no longer has its original code check.",
+                )
+            })?,
             content: r.try_get("content")?,
             hash: r.try_get("content_hash")?,
             version: r.try_get("control_version")?,
@@ -225,7 +229,9 @@ impl Provider {
         pool: &PgPool,
     ) -> Result<Option<(Attempt, code::Proposal, Plan)>, Error> {
         let mut tx = pool.begin().await?;
-        automations::controls(&mut tx, &self.owner).await?;
+        if !automations::try_controls(&mut tx, &self.owner).await? {
+            return Ok(None);
+        }
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('mira:code:dispatch',0))",
         )

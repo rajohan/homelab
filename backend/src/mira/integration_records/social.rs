@@ -11,7 +11,7 @@ use sqlx::Row;
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Content {
+pub(super) enum Content {
     Post {
         community: String,
         title: String,

@@ -196,6 +196,8 @@ pub(super) enum Channel {
         pool: sqlx::PgPool,
         lease: Box<super::lease::Lease>,
         human: bool,
+        page_input: bool,
+        page_origin: Option<(uuid::Uuid, String)>,
     },
 }
 impl Channel {
@@ -212,6 +214,34 @@ impl Channel {
             pool: pool.clone(),
             lease: Box::new(lease.clone()),
             human: false,
+            page_input: false,
+            page_origin: None,
+        }
+    }
+    pub async fn initialize(&mut self, mut grant: Value) -> io::Result<()> {
+        let windows = matches!(self, Self::Windows { .. });
+        if windows {
+            grant["pageInput"] = json!(true);
+        }
+        let driver = self.request("initialize", grant).await?;
+        if driver == json!({"version":1,"driver":"chromium-live-3"}) {
+            return Ok(());
+        }
+        if let Self::Windows { page_input, .. } = self
+            && driver == json!({"version":1,"driver":"chromium-live-3","pageInput":true})
+        {
+            *page_input = true;
+            return Ok(());
+        }
+        Err(invalid())
+    }
+    pub fn page_origin(&self, epoch: uuid::Uuid) -> Option<&str> {
+        match self {
+            Self::Windows {
+                page_origin: Some((bound, origin)),
+                ..
+            } if *bound == epoch => Some(origin),
+            _ => None,
         }
     }
     pub fn chunk_size(&self) -> usize {
@@ -221,6 +251,22 @@ impl Channel {
         }
     }
     pub async fn request(&mut self, method: &str, params: Value) -> io::Result<Value> {
+        self.send(method, params, None).await
+    }
+    pub async fn apply(
+        &mut self,
+        params: Value,
+        epoch: uuid::Uuid,
+        origin: Option<&str>,
+    ) -> io::Result<Value> {
+        self.send("act", params, Some((epoch, origin))).await
+    }
+    async fn send(
+        &mut self,
+        method: &str,
+        params: Value,
+        action: Option<(uuid::Uuid, Option<&str>)>,
+    ) -> io::Result<Value> {
         match self {
             Self::Local(local) => local.request(method, params).await,
             Self::Windows {
@@ -228,6 +274,8 @@ impl Channel {
                 pool,
                 lease,
                 human,
+                page_input,
+                page_origin,
             } => {
                 use sqlx::Row;
                 if !link.alive() {
@@ -235,10 +283,25 @@ impl Channel {
                 }
                 let mut tx = pool.begin().await.map_err(|_| invalid())?;
                 let row = lease.authority(&mut tx).await.map_err(|_| invalid())?;
+                if let Some(approval) = params.get("chatApproval") {
+                    let grant =
+                        json!({"origin":params["chatOrigin"],"approval":approval});
+                    super::files::approval(&mut tx, lease, &grant)
+                        .await
+                        .map_err(|_| invalid())?;
+                }
                 let current = row
                     .try_get::<String, _>("controller")
                     .map_err(|_| invalid())?
                     == "human";
+                let epoch = row
+                    .try_get::<uuid::Uuid, _>("epoch")
+                    .map_err(|_| invalid())?;
+                let protected = row
+                    .try_get::<Option<sqlx::types::Json<[String; 2]>>, _>(
+                        "protected_origins",
+                    )
+                    .map_err(|_| invalid())?;
                 tx.commit().await.map_err(|_| invalid())?;
                 let limit = match method {
                     "initialize" => 30,
@@ -246,15 +309,63 @@ impl Channel {
                     m if m.starts_with("operator") || m == "preview" => 4,
                     _ => 10,
                 };
+                if current
+                    || protected.is_none()
+                    || page_origin.as_ref().is_some_and(|(e, _)| *e != epoch)
+                {
+                    *page_origin = None;
+                }
                 if method != "initialize" && *human != current {
-                    link.send(
-                        "control",
-                        json!({"human":current}),
-                        Duration::from_secs(4),
-                    )
-                    .await
-                    .map_err(|_| invalid())?;
+                    let mut control = json!({"human":current});
+                    let bind = *page_input && !current && protected.is_some();
+                    if bind {
+                        control["pageInput"] = json!(true);
+                    }
+                    let reply = link
+                        .send("control", control, Duration::from_secs(4))
+                        .await
+                        .map_err(|_| invalid())?;
+                    if bind && let Some(origin) = reply.get("pageOrigin") {
+                        let raw = origin.as_str().ok_or_else(invalid)?;
+                        let url = homelab_browser::website(raw, &lease.scope)
+                            .ok_or_else(invalid)?;
+                        if reply != json!({"ok":true,"pageOrigin":raw})
+                            || url.scheme() != "https"
+                            || url.origin().ascii_serialization() != raw
+                        {
+                            return Err(invalid());
+                        }
+                        if protected
+                            .as_ref()
+                            .is_some_and(|sites| sites.iter().all(|site| site != raw))
+                        {
+                            *page_origin = Some((epoch, raw.to_owned()));
+                        }
+                    } else if reply != json!({"ok":true}) {
+                        return Err(invalid());
+                    }
                     *human = current;
+                }
+                if let Some((bound_epoch, origin)) = action
+                    && (current
+                        || epoch != bound_epoch
+                        || origin.is_some_and(|site| {
+                            page_origin
+                                .as_ref()
+                                .is_none_or(|(e, bound)| *e != epoch || bound != site)
+                        }))
+                {
+                    return Err(invalid());
+                }
+                if let Some(origin) = params.get("pageOrigin")
+                    && !(method == "observe"
+                        && !current
+                        && protected.is_some()
+                        && page_origin
+                            .as_ref()
+                            .is_some_and(|(_, bound)| origin == bound.as_str()))
+                {
+                    return Err(invalid());
                 }
                 if method == "synchronize" {
                     return Ok(Value::Null);

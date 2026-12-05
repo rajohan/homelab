@@ -6,6 +6,47 @@ use sqlx::Row;
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum LoginState {
+    Requested,
+    Starting,
+    Waiting,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Login {
+    request_id: Uuid,
+    owner: String,
+    state: LoginState,
+    verification_url: Option<String>,
+    user_code: Option<String>,
+    message: Option<String>,
+    expires_at: String,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Subscription<'a> {
+    #[schemars(extend("enum" = ["connected","disconnected","expired","error"]))]
+    state: &'a str,
+    checked_at: Option<&'a str>,
+    online: bool,
+    can_manage: bool,
+    message: &'static str,
+    login: Option<Login>,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Requested {
+    request_id: Uuid,
+}
+
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Empty>(
         "mira_chatgpt_status",
@@ -60,11 +101,16 @@ pub(super) async fn call(
             let can_manage = !crate::is_external()
                 && crate::has_grant("worker:control")
                 && crate::has_grant("jobs:run");
-            let login:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('requestId',request_id,'owner',owner,'state',state,'verificationUrl',CASE WHEN state='waiting' AND expires_at>now() AND $2 THEN verification_url END,'userCode',CASE WHEN state='waiting' AND expires_at>now() AND $2 THEN user_code END,'message',message,'expiresAt',expires_at::text) FROM mira_chatgpt_login WHERE id=1 AND owner=$1").bind(owner).bind(fresh && can_manage).fetch_optional(pool).await?;
+            let login:Option<sqlx::types::Json<Login>>=sqlx::query_scalar("SELECT jsonb_build_object('requestId',request_id,'owner',owner,'state',state,'verificationUrl',CASE WHEN state='waiting' AND expires_at>now() AND $2 THEN verification_url END,'userCode',CASE WHEN state='waiting' AND expires_at>now() AND $2 THEN user_code END,'message',message,'expiresAt',expires_at::text) FROM mira_chatgpt_login WHERE id=1 AND owner=$1").bind(owner).bind(fresh && can_manage).fetch_optional(pool).await?;
             let state = if usable { state } else { "error" };
-            Ok(
-                json!({"state":state,"checkedAt":if usable{&observed["checkedAt"]}else{&Value::Null},"online":fresh,"canManage":can_manage,"message":message(state),"login":login}),
-            )
+            Ok(json!(Subscription {
+                state,
+                checked_at: observed["checkedAt"].as_str().filter(|_| usable),
+                online: fresh,
+                can_manage,
+                message: message(state),
+                login: login.map(|row| row.0)
+            }))
         }
         "mira_chatgpt_login" => {
             let _: Empty = serde_json::from_value(input)?;
@@ -85,7 +131,7 @@ pub(super) async fn call(
                 sqlx::query_scalar::<_,Uuid>("SELECT request_id FROM mira_chatgpt_login WHERE id=1 AND owner=$1").bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("Another operator is signing in to the shared ChatGPT connection."))?
             };
             tx.commit().await?;
-            Ok(json!({"requestId":id}))
+            Ok(json!(Requested { request_id: id }))
         }
         "mira_chatgpt_cancel" => {
             let Record { id } = serde_json::from_value(input)?;

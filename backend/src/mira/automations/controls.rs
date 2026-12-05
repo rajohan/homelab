@@ -15,7 +15,6 @@ pub(in crate::mira) const OPS: &[Operation] = &[
 const KEYS: &[&str] = &[
     "autonomy",
     "integration:agentmail",
-    "integration:daytona",
     "code:main",
     "integration:here-now",
     "integration:github",
@@ -42,12 +41,27 @@ fn known() -> Result<Vec<String>, Error> {
         .chain(KEYS.iter().map(|k| k.to_string()))
         .collect())
 }
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(in crate::mira) struct Switch {
+    key: String,
+    enabled: bool,
+    reason: Option<String>,
+    until: Option<String>,
+    version: i32,
+}
 async fn list(pool: &PgPool, owner: &str) -> Result<Value, Error> {
-    let mut rows=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('key',s.key,'enabled',s.enabled,'reason',s.reason,'until',coalesce(s.skill_resume_at,s.until),'version',s.version) FROM mira_switches s WHERE s.owner=$1 AND (s.key NOT LIKE 'automation:%' OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=s.owner AND a.deleted_at IS NULL AND s.key='automation:'||a.id::text)) ORDER BY s.key").bind(owner).fetch_all(pool).await?;
+    let mut rows=sqlx::query_scalar::<_,sqlx::types::Json<Switch>>("SELECT jsonb_build_object('key',s.key,'enabled',s.enabled,'reason',s.reason,'until',coalesce(s.skill_resume_at,s.until),'version',s.version) FROM mira_switches s WHERE s.owner=$1 AND (s.key NOT LIKE 'automation:%' OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=s.owner AND a.deleted_at IS NULL AND s.key='automation:'||a.id::text)) ORDER BY s.key").bind(owner).fetch_all(pool).await?;
     for key in known()? {
-        if !rows.iter().any(|r| r["key"] == key) {
+        if !rows.iter().any(|r| r.key == key) {
             let default = key == "autonomy";
-            rows.push(json!({"key":key,"enabled":default,"reason":if default{None}else{Some("Not enabled yet.")},"until":null,"version":1}));
+            rows.push(sqlx::types::Json(Switch {
+                key,
+                enabled: default,
+                reason: (!default).then(|| "Not enabled yet.".into()),
+                until: None,
+                version: 1,
+            }));
         }
     }
     Ok(json!(rows))
@@ -94,7 +108,7 @@ async fn binding(
         };
         return Ok(sqlx::query_scalar("SELECT binding_hash FROM mira_integration_receivers WHERE key='code:main' AND binding_hash=$1 AND heartbeat_at>clock_timestamp()-interval '45 seconds' FOR SHARE").bind(digest).fetch_optional(&mut **tx).await?);
     };
-    Ok(sqlx::query_scalar("SELECT receiver.binding_hash FROM mira_integration_receivers receiver JOIN mira_runtime_status r ON r.id=1 WHERE receiver.key=$2 AND length(receiver.binding_hash)=64 AND receiver.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',receiver.binding_hash) || CASE WHEN $2 IN ('daytona','github') THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END) FOR SHARE OF receiver").bind(owner).bind(integration).fetch_optional(&mut **tx).await?)
+    Ok(sqlx::query_scalar("SELECT receiver.binding_hash FROM mira_integration_receivers receiver JOIN mira_runtime_status r ON r.id=1 WHERE receiver.key=$2 AND length(receiver.binding_hash)=64 AND receiver.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.heartbeat_at>clock_timestamp()-interval '45 seconds' AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',$2::text,'bindingHash',receiver.binding_hash) || CASE WHEN $2='github' THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END) FOR SHARE OF receiver").bind(owner).bind(integration).fetch_optional(&mut **tx).await?)
 }
 fn requires_binding(key: &str) -> bool {
     key.starts_with("integration:") || key == "code:main"

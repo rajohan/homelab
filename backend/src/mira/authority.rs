@@ -12,6 +12,8 @@ pub(crate) struct RunPrincipal {
     manual: bool,
     browser: bool,
     report: bool,
+    optional_report: bool,
+    improvement: bool,
     assessment: bool,
     contextual: bool,
     pub(in crate::mira) repository_skills_only: bool,
@@ -19,6 +21,7 @@ pub(crate) struct RunPrincipal {
     recall: bool,
     history: bool,
     memory: bool,
+    memory_upkeep: bool,
     dashboard: Option<Machine>,
     endpoint: Option<homelab_mcp_client::Dashboard>,
 }
@@ -48,6 +51,27 @@ impl RunPrincipal {
         if self.reminder {
             return operation == "calendar.get";
         }
+        if self.repository_skills_only {
+            return match operation {
+                "mira_improvement_status" | "mira_improvement_submit" => self.improvement,
+                "mira_reports_create" => self.optional_report,
+                "mira_controls_list"
+                | "mira_dashboard_state"
+                | "mira_skills_list"
+                | "mira_skills_read"
+                | "mira_attachment_read"
+                | "tasks.list"
+                | "tasks.read"
+                | "tasks.progress"
+                | "mira_runs_list"
+                | "mira_reports_list"
+                | "mira_code_executions"
+                | "mira_code_result"
+                | "mira_github_publications" => true,
+                op if super::github::handles(op) => super::github::for_owner(&self.owner),
+                _ => false,
+            };
+        }
         if super::dashboard::operation(operation) {
             return (self.manual || self.report)
                 && self.dashboard.as_ref().is_some_and(|m| {
@@ -55,6 +79,17 @@ impl RunPrincipal {
                 });
         }
         match operation {
+            super::operations::PROPOSE => {
+                self.manual
+                    && self.dashboard.as_ref().is_some_and(|m| {
+                        m.has_grant("updates:read")
+                            && m.has_grant("maintenance:restart")
+                            && m.has_grant("jobs:run")
+                    })
+            }
+            super::operations::RESUME => {
+                self.manual && super::operations::for_owner(&self.owner)
+            }
             super::operations::PUBLISH => {
                 self.manual
                     && super::operations::for_owner(&self.owner)
@@ -65,7 +100,13 @@ impl RunPrincipal {
             op if super::operations::handles(op) => {
                 (self.manual || self.report) && super::operations::for_owner(&self.owner)
             }
-            "mira_reports_create" => self.manual || self.report || self.assessment,
+            "mira_reports_create" => {
+                self.manual
+                    || self.report
+                    || self.optional_report
+                    || self.assessment
+                    || self.memory_upkeep
+            }
             "mira_controls_list" => self.manual || self.report || self.assessment,
             "mira_code_workspace_open" | "mira_code_workspace_snapshot" => {
                 self.manual && crate::mira::codex::worktree::offered(self.id)
@@ -80,9 +121,11 @@ impl RunPrincipal {
                 self.manual
                     && super::integration_records::mail::inbox::for_owner(&self.owner)
             }
-            op if super::product::change(op) => {
-                self.manual && (!op.starts_with("mira_memory_") || self.memory)
+            "mira_memory_create" | "mira_memory_update" | "mira_memory_delete" => {
+                self.memory && (self.manual || self.memory_upkeep)
             }
+            "mira_improvement_status" | "mira_improvement_submit" => false,
+            op if super::product::change(op) => self.manual,
             op if super::integration_records::conversation::handles(op) => {
                 self.contextual
             }
@@ -163,7 +206,10 @@ impl RunPrincipal {
     ) -> Result<Self, Error> {
         let mut now = Self::current(pool, self.id, self.lease, false).await?;
         if (super::dashboard::operation(operation)
-            || operation == super::operations::PUBLISH)
+            || matches!(
+                operation,
+                super::operations::PUBLISH | super::operations::PROPOSE
+            ))
             && (now.manual || now.report)
             && now.owner == self.owner
             && let Some(account) = &self.dashboard
@@ -182,8 +228,10 @@ impl RunPrincipal {
         inspect_dashboard: bool,
     ) -> Result<Self, Error> {
         let row=sqlx::query("SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+            EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
+                AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
-            EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND e.kind='task_changed') AS assessment,
+            EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory,
             (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
@@ -208,8 +256,15 @@ impl RunPrincipal {
         let manual =
             row.get::<bool, _>("manual") && !automated && !reminder && !assessment;
         let contextual = !assessment;
-        let recall = contextual && !reminder && kind.as_deref() != Some("improvement");
-        let memory = recall && row.get::<bool, _>("memory");
+        let repository_skills_only = automated
+            && !assessment
+            && !reminder
+            && (kind.is_none() || kind.as_deref() == Some("improvement"));
+        let recall = contextual && !reminder && !repository_skills_only;
+        let upkeep = kind.as_deref() == Some("memory");
+        let memory = recall
+            && row.get::<bool, _>("memory")
+            && (!upkeep || row.get::<bool, _>("memory_upkeep"));
         let mut endpoint = None;
         let mut dashboard = None;
         if inspect_dashboard
@@ -239,12 +294,19 @@ impl RunPrincipal {
             lease,
             manual,
             report,
+            improvement: automated
+                && !assessment
+                && !reminder
+                && kind.as_deref() == Some("improvement")
+                && row.get::<Option<Uuid>, _>("task_id").is_none(),
+            optional_report: automated
+                && matches!(kind.as_deref(), Some("custom" | "improvement")),
             contextual,
-            repository_skills_only: automated
-                && (kind.is_none() || kind.as_deref() == Some("improvement")),
+            repository_skills_only,
             assessment,
             reminder,
             memory,
+            memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,
         })
@@ -270,6 +332,7 @@ pub(in crate::mira) fn delegated_read(op: &str) -> bool {
     matches!(
         op,
         "mira_attachment_read"
+            | "mira_browser_wait"
             | "tasks.list"
             | "tasks.read"
             | "tasks.progress"

@@ -1,7 +1,8 @@
 use crate::Error;
 use chrono::{NaiveDate, Utc};
 use rmcp::model::Tool;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     sync::LazyLock,
@@ -32,6 +33,53 @@ pub(super) fn catalog() -> Vec<Tool> {
         )
     })
     .collect()
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Weather {
+    location: &'static str,
+    temperature: f64,
+    code: f64,
+    daylight: bool,
+    fetched_at: i64,
+    days: Vec<WeatherDay>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct WeatherDay {
+    date: NaiveDate,
+    code: f64,
+    low: f64,
+    high: f64,
+}
+
+fn status() -> Value {
+    json!({"name":"Homelab","service":"dashboard","status":"ok","version":env!("CARGO_PKG_VERSION"),"phase":"operations","authenticationImplemented":true,"integrationsImplemented":true,"operationsConfigured":true,"auth":{"provider":"homelab"}})
+}
+
+pub(crate) fn output_schema(name: &str) -> Option<Value> {
+    match name {
+        "system_weather" => Some(crate::mcp::serialized_schema::<Weather>()),
+        "system_status" => {
+            let mut properties = status().as_object()?.clone();
+            let keys: Vec<_> = properties.keys().cloned().collect();
+            for (key, value) in &mut properties {
+                *value = match key.as_str() {
+                    "version" => json!({"type":"string"}),
+                    "operationsConfigured" => json!({"type":"boolean"}),
+                    "auth" => {
+                        json!({"type":"object","properties":{"provider":{"const":value["provider"]}},"required":["provider"],"additionalProperties":false})
+                    }
+                    _ => json!({"const":value}),
+                };
+            }
+            Some(
+                json!({"type":"object","properties":properties,"required":keys,"additionalProperties":false}),
+            )
+        }
+        _ => None,
+    }
 }
 
 #[derive(Deserialize)]
@@ -79,10 +127,25 @@ async fn forecast() -> Result<Value, Error> {
     if current.is_day > 1 {
         return Err(crate::ops::http::failed());
     }
-    let days:Vec<_>=daily.time.iter().enumerate().map(|(i,date)|json!({"date":date,"code":daily.weather_code[i],"low":daily.temperature_2m_min[i],"high":daily.temperature_2m_max[i]})).collect();
-    Ok(
-        json!({"location":"Spydeberg","temperature":current.temperature_2m,"code":current.weather_code,"daylight":current.is_day==1,"fetchedAt":Utc::now().timestamp_millis(),"days":days}),
-    )
+    let days = daily
+        .time
+        .into_iter()
+        .enumerate()
+        .map(|(i, date)| WeatherDay {
+            date,
+            code: daily.weather_code[i],
+            low: daily.temperature_2m_min[i],
+            high: daily.temperature_2m_max[i],
+        })
+        .collect();
+    Ok(json!(Weather {
+        location: "Spydeberg",
+        temperature: current.temperature_2m,
+        code: current.weather_code,
+        daylight: current.is_day == 1,
+        fetched_at: Utc::now().timestamp_millis(),
+        days,
+    }))
 }
 async fn weather() -> Result<Value, Error> {
     static CACHE: LazyLock<Mutex<Option<Cached>>> = LazyLock::new(|| Mutex::new(None));
@@ -103,9 +166,7 @@ pub(super) async fn call(op: &str, input: Value) -> Result<Value, Error> {
         return Err(Error::bad("This operation takes no arguments."));
     }
     match op {
-        "system_status" => Ok(
-            json!({"name":"Homelab","service":"dashboard","status":"ok","version":env!("CARGO_PKG_VERSION"),"phase":"operations","authenticationImplemented":true,"integrationsImplemented":true,"operationsConfigured":true,"auth":{"provider":"homelab"}}),
-        ),
+        "system_status" => Ok(status()),
         "system_weather" => weather().await,
         _ => Err(Error::missing("Unknown system operation.")),
     }

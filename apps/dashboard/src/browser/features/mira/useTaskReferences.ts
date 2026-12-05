@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext } from "react";
 
 import { api } from "../../api/client";
+import { nonEmpty } from "../../api/nonEmpty";
 
 export const ValidTaskNumbers = createContext<ReadonlySet<number>>(new Set());
 
@@ -22,7 +23,7 @@ export function useTaskReferences(key: string): ReadonlySet<number> {
                 const batch = ids.slice(i, i + taskReferenceBatchSize);
                 result.push(
                     ...(await api.mira.tasks.references.query(
-                        { numbers: batch },
+                        { numbers: nonEmpty(batch) },
                         { signal }
                     ))
                 );

@@ -238,7 +238,7 @@ browser-supplied command or remote script URL is accepted. Recipes must be revie
 for the actual installation method; a version collector is not an installer recipe.
 
 SSH uses explicit user/port/key/trust files, strict host-key verification, no agent,
-no inherited SSH configuration and no forwarding. Bun owns coordination; the remote
+no inherited SSH configuration and no forwarding. The Rust worker coordinates the job; the remote
 side uses the host's existing `/usr/bin/python3`. A fixed transient program is sent
 for this invocation only; no daemon, helper installation, cron entry, lock file or
 backup directory is left on the host. APT additionally requires existing `python3-apt`.
@@ -484,11 +484,13 @@ remove a version that another project may already have selected.
 
 ### Restart observations and completion freshness
 
-The `updates.restart-status` job checks each configured source once a minute using
-its already-qualified SSH connection. It reads `/var/run/reboot-required`, without
-installing software, restarting services or rebooting hosts. An unreadable flag,
-failed connection, ambiguous source-to-host mapping or observation older than three
-minutes displays **Unknown**. An absent flag says **No restart reported**, not that
+Every minute the configured host maintenance check also records the restart
+requirement for its Updates source. A source with an update target and no host
+maintenance recipe gets one `updates.restart.<source>` check on its existing
+SSH connection. A source with only a publisher receives its restart observation
+with the publisher's inventory. Linux probes read `/var/run/reboot-required`.
+An unreadable flag, failed connection, ambiguous source-to-host mapping or
+observation older than three minutes displays **Unknown**. An absent flag says **No restart reported**, not that
 every distribution/kernel guarantees a reboot is unnecessary. Distributions without
 this flag-producing mechanism need their own qualified detector.
 

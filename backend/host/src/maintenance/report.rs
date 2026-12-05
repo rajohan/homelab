@@ -64,6 +64,8 @@ struct Service {
     aliases: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bus_recovery: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backup_active: Option<bool>,
 }
 impl Service {
     fn unresolved(unit: &str, boot: Uuid) -> Self {
@@ -74,6 +76,7 @@ impl Service {
             restartable: manager,
             aliases: Vec::new(),
             bus_recovery: None,
+            backup_active: None,
         }
     }
     fn from_block(block: &str) -> Option<Self> {
@@ -112,6 +115,7 @@ impl Service {
             invocation_id,
             restartable,
             aliases,
+            backup_active: None,
             bus_recovery: (restartable && unit == "dbus.service")
                 .then_some("unavailable"),
         })
@@ -273,6 +277,18 @@ pub async fn inspect(req: Request) -> Result<Value> {
                             reboot = kernel_owner().await;
                         }
                         let mut rows = services(boot, &report.units).await;
+                        if let Some(scheduler) = rows
+                            .iter_mut()
+                            .find(|r| r.unit == super::physical::SCHEDULER)
+                        {
+                            scheduler.backup_active = tokio::time::timeout_at(
+                                inspection_deadline,
+                                super::physical::backup_active(),
+                            )
+                            .await
+                            .ok()
+                            .and_then(Result::ok);
+                        }
                         if let Some(bus) =
                             rows.iter_mut().find(|r| r.bus_recovery.is_some())
                         {

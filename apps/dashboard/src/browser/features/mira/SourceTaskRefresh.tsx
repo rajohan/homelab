@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import { Button, ErrorNotice, queryRefresh } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
@@ -18,7 +19,7 @@ export function SourceTaskRefresh({ id }: { readonly id: string }) {
     });
     const previousPress = useRef<{ selection: string; requestId: string } | null>(null);
     const accept = useOperation(
-        (input: { version: number; key: string; requestId: string }, signal) =>
+        (input: Omit<ToolContracts["mira_source_accept"]["input"], "id">, signal) =>
             api.mira.tasks.acceptSourceRefresh.mutate({ id, ...input }, { signal })
     );
     const review = offer.data;

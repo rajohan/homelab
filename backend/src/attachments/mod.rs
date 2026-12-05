@@ -50,7 +50,7 @@ async fn remove(path: &Path) -> Result<(), Error> {
         Err(e) => Err(io(e)),
     }
 }
-fn media(bytes: &[u8]) -> Result<&'static str, Error> {
+pub(crate) fn media(bytes: &[u8]) -> Result<&'static str, Error> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Ok("image/png");
     }
@@ -72,8 +72,8 @@ fn media(bytes: &[u8]) -> Result<&'static str, Error> {
         "Use a PNG, JPEG, WebP, PDF or UTF-8 text file, up to 25 MiB.",
     ))
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(serde::Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Metadata {
     pub id: Uuid,
     pub name: String,
@@ -120,7 +120,71 @@ async fn reserve(
     Ok(())
 }
 
+struct Reservation {
+    id: Uuid,
+    owner: String,
+    name: String,
+    hash: String,
+    path: PathBuf,
+}
+
+pub(crate) struct Reservations<'p> {
+    pool: &'p PgPool,
+    files: Vec<Reservation>,
+}
+
+impl<'p> Reservations<'p> {
+    pub(crate) fn new(pool: &'p PgPool) -> Self {
+        Self {
+            pool,
+            files: Vec::new(),
+        }
+    }
+
+    /// Reconcile after the caller's transaction has ended. A lost commit reply is uncertain.
+    pub(crate) async fn finish<T>(self, result: Result<T, Error>) -> Result<T, Error> {
+        if result.as_ref().is_err_and(|e| e.0.is_client_error()) && !self.files.is_empty()
+        {
+            let mut tx = self.pool.begin().await?;
+            lock(&mut tx).await?;
+            for file in &self.files {
+                let pending: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM mira_attachments WHERE id=$1 AND owner=$2 AND name=$3 AND sha256=$4 AND ready_at IS NULL AND deleted_at IS NULL FOR UPDATE",
+                ).bind(file.id).bind(&file.owner).bind(&file.name).bind(&file.hash).fetch_optional(&mut *tx).await?;
+                if let Some(id) = pending {
+                    remove(&file.path).await?;
+                    sqlx::query("DELETE FROM mira_attachments WHERE id=$1")
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+            tx.commit().await?;
+        }
+        result
+    }
+
+    pub(crate) async fn prepare<'a>(
+        &mut self,
+        owner: &'a str,
+        identity: FileIdentity,
+        name: String,
+        body: &'a [u8],
+    ) -> Result<PendingFile<'a>, Error> {
+        let file = PendingFile::prepare(self.pool, owner, identity, name, body).await?;
+        self.files.push(Reservation {
+            id: file.id,
+            owner: owner.to_owned(),
+            name: file.name.clone(),
+            hash: file.hash.clone(),
+            path: file.root.join(file.id.to_string()),
+        });
+        Ok(file)
+    }
+}
+
 pub(crate) enum FileIdentity {
+    GeneratedImage(Uuid),
     Upload(Uuid),
     Generated(Uuid),
 }
@@ -134,7 +198,7 @@ pub(crate) struct PendingFile<'a> {
     hash: String,
 }
 impl<'a> PendingFile<'a> {
-    pub(crate) async fn prepare(
+    async fn prepare(
         pool: &PgPool,
         owner: &'a str,
         identity: FileIdentity,
@@ -158,8 +222,13 @@ impl<'a> PendingFile<'a> {
         let hash = crate::ops::sha256(body);
         let id = match identity {
             FileIdentity::Upload(id) => id,
-            FileIdentity::Generated(run) => {
-                if body.len() > 1024 * 1024 || kind != "text/plain; charset=utf-8" {
+            FileIdentity::Generated(run) | FileIdentity::GeneratedImage(run) => {
+                if matches!(identity, FileIdentity::GeneratedImage(_)) {
+                    if !matches!(kind, "image/png" | "image/jpeg" | "image/webp") {
+                        return Err(Error::bad("Unsupported generated image."));
+                    }
+                } else if body.len() > 1024 * 1024 || kind != "text/plain; charset=utf-8"
+                {
                     return Err(Error::bad("Generate UTF-8 text files up to 1 MiB."));
                 }
                 let identity =
@@ -198,7 +267,7 @@ impl<'a> PendingFile<'a> {
         } = self;
         let bytes = body.len() as i32;
         lock(tx).await?;
-        let record:Option<(bool,String)>=sqlx::query_as("SELECT ready_at IS NOT NULL,created_at::text FROM mira_attachments WHERE owner=$1 AND id=$2 AND sha256=$3 AND deleted_at IS NULL FOR UPDATE").bind(owner).bind(id).bind(&hash).fetch_optional(&mut **tx).await?;
+        let record:Option<(bool,String)>=sqlx::query_as("SELECT ready_at IS NOT NULL,created_at::text FROM mira_attachments WHERE owner=$1 AND id=$2 AND sha256=$3 AND name=$4 AND deleted_at IS NULL FOR UPDATE").bind(owner).bind(id).bind(&hash).bind(&name).fetch_optional(&mut **tx).await?;
         let (ready, created_at) = record
             .ok_or_else(|| Error::conflict("This upload is no longer available."))?;
         if !ready {
@@ -335,7 +404,7 @@ pub(crate) async fn delete(
     let conflict:Option<String>=sqlx::query_scalar("SELECT CASE
         WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE id=$1 AND owner=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before deleting its edit file.'
         WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$2 AND state IN ('queued','publishing') AND content->'edits'->>'id'=$1::text) THEN 'Cancel or finish code publication before deleting its tested input.'
-        WHEN EXISTS(SELECT 1 FROM mira_daytona_jobs WHERE owner=$2 AND (state='queued' OR cleanup='pending') AND content->'inputs' @> $3) THEN 'Cancel or finish the cloud job before deleting its input file.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$2 AND (state IN ('queued','running') OR cleanup='pending') AND content->'inputs' @> $3) THEN 'Cancel or finish the code job before deleting its input file.'
         WHEN EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id WHERE r.owner=$2 AND r.state IN ('queued','running') AND m.attachment_ids @> $4) THEN 'Stop or finish the queued or running conversation before deleting this file.' END")
         .bind(id).bind(owner).bind(json!([{"id":id}])).bind(json!([id])).fetch_one(&mut *tx).await?;
     if let Some(reason) = conflict {

@@ -158,7 +158,7 @@ async fn publish(pool: &PgPool, actor: &str, req: Publication) -> Result<Value, 
     let mut tx = pool.begin().await?;
     let id = publish_notification(&mut tx, actor, &req, None).await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 
 /// Publish once in commit order within the producer's transaction.
@@ -251,7 +251,7 @@ async fn acknowledge(
             .await?;
     }
     tx.commit().await?;
-    Ok(json!({"ok":true}))
+    Ok(crate::ops::responses::ok())
 }
 
 #[derive(Deserialize)]
@@ -284,7 +284,10 @@ async fn batch(pool: &PgPool, actor: &str, req: Bulk) -> Result<Value, Error> {
             .await?;
     }
     tx.commit().await?;
-    Ok(json!({"affected":affected,"remaining":ids.len()>affected}))
+    Ok(json!(crate::ops::responses::Acknowledged {
+        affected,
+        remaining: ids.len() > affected
+    }))
 }
 
 pub(super) async fn call(

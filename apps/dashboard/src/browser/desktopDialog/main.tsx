@@ -1,10 +1,11 @@
+import {
+    checkDesktopDialogInput,
+    checkDesktopDialogOutput,
+} from "@homelab/contracts/generated/httpValidators";
 import { createRoot } from "react-dom/client";
 
-import {
-    ComputerConsentDialog,
-    type ComputerConsentState,
-} from "./ComputerConsentDialog";
-import { DesktopDialog, type DesktopDialogState } from "./DesktopDialog";
+import { ComputerConsentDialog } from "./ComputerConsentDialog";
+import { DesktopDialog } from "./DesktopDialog";
 
 // Only the packaged dialog document receives this host channel.
 const host = (
@@ -14,11 +15,7 @@ const host = (
                 /** Subscribe to presentation changes from the local shell. */
                 addEventListener(
                     type: "message",
-                    handler: (
-                        event: MessageEvent<
-                            DesktopDialogState | ComputerConsentState | null
-                        >
-                    ) => void
+                    handler: (event: MessageEvent<unknown>) => void
                 ): void;
                 /** Return the user's choice for the displayed dialog revision. */
                 postMessage(message: string): void;
@@ -30,13 +27,12 @@ const container = document.querySelector("#root");
 if (!container) throw new Error("Missing desktop dialog root.");
 const root = createRoot(container);
 host.addEventListener("message", ({ data }) => {
+    if (!checkDesktopDialogOutput(data)) {
+        root.render(null);
+        return;
+    }
     if (data?.kind === "consent") {
-        root.render(
-            <ComputerConsentDialog
-                state={data}
-                send={(action) => host.postMessage(action)}
-            />
-        );
+        root.render(<ComputerConsentDialog state={data} send={send} />);
         return;
     }
     root.render(
@@ -45,7 +41,7 @@ host.addEventListener("message", ({ data }) => {
                 key={data.kind}
                 state={data}
                 onAction={(action) =>
-                    host.postMessage(
+                    send(
                         action +
                             ":" +
                             (action === "dismiss" ? data.session : data.revision)
@@ -55,4 +51,7 @@ host.addEventListener("message", ({ data }) => {
         )
     );
 });
-host.postMessage("ready");
+function send(message: string) {
+    if (checkDesktopDialogInput(message)) host.postMessage(message);
+}
+send("ready");

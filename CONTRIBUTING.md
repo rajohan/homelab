@@ -1,7 +1,7 @@
 # Contributing to Homelab
 
 Follow [AGENTS.md](AGENTS.md) and the [README](README.md) setup. Code, comments,
-documentation and UI are English. Use the pinned Bun runtime and root lockfile.
+documentation and UI are English. Use the pinned Bun build and the root `bun.lock`.
 
 ## Keep it small
 
@@ -17,6 +17,10 @@ document behavior, parameters and return semantics. Each React component has its
 own file. Use the shared Rust MCP operations for dashboard data and actions.
 
 ## Verify
+
+After a frozen install, run `bun run setup` in your development checkout to install Lefthook. Before commit it checks staged frontend files with Bun. Changes to Rust sources or their configuration trigger the same rustfmt and Clippy commands as CI.
+
+Change shared API types in the Rust operation or transport that owns them. Run `cargo xtask-build contracts` to regenerate the TypeScript declarations and browser validators in `packages/contracts/src/generated`. The commit hook regenerates them from the staged changes. CI checks that they match the Rust sources with `cargo xtask-build contracts --check`.
 
 ```sh
 bun run check
@@ -34,12 +38,16 @@ coverage jobs or repeated full verification runs to a small change.
 
 Use a focused branch and a Conventional Commit PR title. Describe the behavior,
 validation and relevant rollout implications. Resolve CI and review findings;
-never bypass branch protection. CodeQL runs on pull requests and pushes to `main`, weekly, and on manual dispatch.
+never bypass branch protection. The two required Actions checks are `Verify builds and PR title`
+(frontend, Rust, Windows package and PR title) and `Verify security scans`. GitHub also
+enforces its code-scanning findings policy. Every PR runs JavaScript/TypeScript CodeQL.
+PRs run native CodeQL for the affected products. Documentation and frontend-only
+changes can skip both native jobs. Shared code, build inputs and unclassified
+paths select both. Pushes to `main`, weekly scans and manual runs analyze all platforms.
 
 Release Please owns version/changelog changes. The release workflow builds the
 publishable artifacts directly, without rerunning PR checks or transferring large
 images through workflow artifacts. Publication is separate from deployment.
 See [releases](docs/releases.md) and [deployment](docs/release-deployment.md).
 
-Windows package changes also compile the installer on a Windows runner. UI-only
-changes skip that workflow; it runs no acceptance or test suite.
+Every pull request compiles the Windows installer on a Windows runner.

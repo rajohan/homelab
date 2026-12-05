@@ -1,0 +1,439 @@
+function pageControls(fieldPolicy, cardDrag, origin, observation, operation, input) {
+    const drag = globalThis.homelabCardDrag;
+    const policy = fieldPolicy(null, "pagePolicy");
+    if (window !== top || location.origin !== origin || !policy.safeDocument())
+        return null;
+    const local = URL.parse(location.href);
+    if (!local || local.username || local.password || local.protocol !== "https:")
+        return null;
+    const visible = (el) =>
+        el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const controls =
+        "a[href],button,select,input[type=button],input[type=submit],input[type=checkbox],input[type=radio],[role=button],[role=tab],[role=menuitem],[draggable=true],[aria-grabbed],input[type=range]";
+    const excluded =
+        "iframe,object,embed,[inert],[hidden],:disabled,[aria-disabled=true i],[aria-hidden=true i],[contenteditable]:not([contenteditable=false i])";
+    const dialog =
+        document.querySelector("dialog:modal") ||
+        [...document.querySelectorAll("[aria-modal=true i]")].find(visible);
+    const baseTarget = document.querySelector("base[target]")?.target || "";
+    const rect = (el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height];
+    };
+    const same = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 0.25);
+    const geometry = () => [
+        innerWidth,
+        innerHeight,
+        visualViewport.width,
+        visualViewport.height,
+        visualViewport.scale,
+        visualViewport.offsetLeft,
+        visualViewport.offsetTop,
+        scrollX,
+        scrollY,
+        devicePixelRatio,
+    ];
+    function selectLabel(el) {
+        if (el.getAttribute("aria-label")) return el.getAttribute("aria-label");
+        const parts = [];
+        for (const label of el.labels) {
+            const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+            for (let n; (n = walker.nextNode()) && parts.length < 16;) {
+                if (
+                    !n.parentElement.closest("select,script,style,[hidden]") &&
+                    visible(n.parentElement)
+                )
+                    parts.push(n.textContent.slice(0, 128));
+            }
+        }
+        return parts.join(" ");
+    }
+    function choice(select, option, name) {
+        if (
+            option.closest("select") !== select ||
+            option.matches(":disabled") ||
+            option.closest("[hidden],[aria-hidden=true i],[aria-disabled=true i]") ||
+            getComputedStyle(option).display === "none"
+        )
+            return null;
+        const value = option.label.trim().replace(/\s+/g, " ");
+        const label = name + " · " + value;
+        if (
+            !value ||
+            label.length > 256 ||
+            /[\u0000-\u001f\u007f]/.test(label) ||
+            policy.sensitive(value)
+        )
+            return null;
+        return { option, label, index: option.index, value: option.value };
+    }
+    function describe(el) {
+        if (
+            !el?.isConnected ||
+            el.getRootNode() !== document ||
+            el.closest(excluded) ||
+            !visible(el)
+        )
+            return null;
+        if (dialog && !dialog.contains(el)) return null;
+        const [x, y, w, h] = rect(el);
+        if (!w || !h || x >= innerWidth || y >= innerHeight || x + w <= 0 || y + h <= 0)
+            return null;
+        const cx = (Math.max(0, x) + Math.min(innerWidth, x + w)) / 2,
+            cy = (Math.max(0, y) + Math.min(innerHeight, y + h)) / 2;
+        if (document.elementFromPoint(cx, cy)?.closest(controls) !== el) return null;
+        const select = el instanceof HTMLSelectElement;
+        if (select && (!el.form || el.multiple || el.size > 1 || el.options.length > 100))
+            return null;
+        const label = (
+            select
+                ? selectLabel(el)
+                : el.getAttribute("aria-label") ||
+                  el.innerText ||
+                  el.getAttribute("title") ||
+                  (el.type === "submit"
+                      ? el.value || "Submit"
+                      : el.labels?.[0]?.innerText) ||
+                  ""
+        )
+            .trim()
+            .replace(/\s+/g, " ");
+        if (
+            (select && !label) ||
+            label.length > 256 ||
+            /[\u0000-\u001f\u007f]/.test(label) ||
+            policy.sensitive(label, el.name, el.id)
+        )
+            return null;
+        const form = el.form || el.closest("form");
+        if (form && !policy.ordinaryForm(form)) return null;
+        let role =
+            el.getAttribute("role") ||
+            (el.matches("a")
+                ? "link"
+                : el.type === "checkbox"
+                  ? "checkbox"
+                  : el.type === "radio"
+                    ? "radio"
+                    : el.type === "range"
+                      ? "slider"
+                      : "button");
+        let url = null;
+        const targetName = el.getAttribute("target") || baseTarget;
+        if (el.matches("a")) {
+            if (
+                el.hasAttribute("download") ||
+                (targetName && !["_self", "_blank"].includes(targetName.toLowerCase()))
+            )
+                return null;
+            const target = URL.parse(el.href);
+            if (
+                !target ||
+                !["http:", "https:"].includes(target.protocol) ||
+                target.username ||
+                target.password
+            )
+                return null;
+            url = target.href;
+        }
+        if (form) {
+            const action = URL.parse(
+                el.hasAttribute("formaction")
+                    ? el.formAction
+                    : form.action || location.href
+            );
+            const method = (el.getAttribute("formmethod") || form.method).toLowerCase(),
+                target = el.getAttribute("formtarget") || form.target || baseTarget;
+            if (
+                !action ||
+                action.origin !== origin ||
+                action.username ||
+                action.password ||
+                !["get", "post"].includes(method) ||
+                (target && target.toLowerCase() !== "_self")
+            )
+                return null;
+        }
+        if (el.draggable && !el.matches("a")) role = "draggable";
+        if (select) role = "combobox";
+        return {
+            el,
+            form,
+            label,
+            role,
+            dragHandle:
+                !form &&
+                !!label &&
+                el.matches("button,[role=button],[aria-grabbed]") &&
+                !el.matches("a,input,select") &&
+                (el.getAttribute("aria-grabbed") === "false" ||
+                    getComputedStyle(el).cursor === "grab"),
+            url,
+            targetName,
+            box: [x, y, w, h],
+            x: cx,
+            y: cy,
+            signature: [
+                el.type,
+                el.name,
+                el.id,
+                el.getAttribute("role"),
+                form?.action,
+                form?.method,
+                el.target,
+                el.formAction,
+                el.formMethod,
+                el.formTarget,
+            ].join("\n"),
+        };
+    }
+    function pane(hit) {
+        if (!hit || hit.closest(excluded)) return null;
+        for (let p = hit; p; p = p.parentElement) {
+            if (p === document.body || p === document.documentElement) continue;
+            const s = getComputedStyle(p);
+            if (
+                (/(auto|scroll|overlay)/.test(s.overflowY) &&
+                    p.scrollHeight > p.clientHeight + 1) ||
+                (/(auto|scroll|overlay)/.test(s.overflowX) &&
+                    p.scrollWidth > p.clientWidth + 1)
+            )
+                return p;
+        }
+        return document.scrollingElement;
+    }
+    const stamp = globalThis.homelabPageControls;
+    if (
+        drag?.observation === observation &&
+        ["dragover", "drop", "moved"].includes(operation)
+    )
+        return drag.step(operation);
+    function dragEvent(d, target, type, x, y) {
+        return target.dispatchEvent(
+            new DragEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+                dataTransfer: d.data,
+                clientX: x,
+                clientY: y,
+            })
+        );
+    }
+    if (operation === "dragover" || operation === "drop") {
+        const d = globalThis.homelabObservedDrag;
+        delete globalThis.homelabObservedDrag;
+        if (
+            d?.observation !== observation ||
+            d.source !== location.href ||
+            !same(d.geometry, geometry()) ||
+            !d.from.isConnected ||
+            !d.dest.isConnected ||
+            !same(d.destBox, rect(d.dest)) ||
+            document.elementFromPoint(d.x, d.y) !== d.dest ||
+            d.data.files.length
+        )
+            return null;
+        if (operation === "dragover") {
+            dragEvent(d, d.dest, "dragenter", d.x, d.y);
+            if (
+                document.elementFromPoint(d.x, d.y) !== d.dest ||
+                dragEvent(d, d.dest, "dragover", d.x, d.y)
+            )
+                return null;
+            globalThis.homelabObservedDrag = d;
+            return true;
+        }
+        try {
+            dragEvent(d, d.dest, "drop", d.x, d.y);
+        } finally {
+            dragEvent(d, d.from, "dragend", d.x, d.y);
+        }
+        return true;
+    }
+    if (operation === "observe") {
+        drag?.cancel();
+        delete globalThis.homelabObservedDrag;
+        const found = document.querySelectorAll(controls),
+            all = document.querySelectorAll("*");
+        if (found.length > 2048 || all.length > 10000) return null;
+        const items = [];
+        for (const el of found) {
+            const value = describe(el);
+            if (!value) continue;
+            if (value.role === "combobox" && el instanceof HTMLSelectElement) {
+                for (const option of el.options) {
+                    const item = choice(el, option, value.label);
+                    if (item) items.push({ ...value, choice: item });
+                    if (items.length === 100) break;
+                }
+            } else items.push(value);
+            if (items.length === 100) break;
+        }
+        const panes = new Map(),
+            drops = new Map(),
+            draggable = items.some((i) => i.role === "draggable" || i.dragHandle);
+        for (const el of all) {
+            if (!visible(el) || el.closest(excluded)) continue;
+            if (
+                el === document.scrollingElement ||
+                ((el.scrollHeight > el.clientHeight + 1 ||
+                    el.scrollWidth > el.clientWidth + 1) &&
+                    pane(el) === el)
+            )
+                panes.set(el, { box: rect(el), left: el.scrollLeft, top: el.scrollTop });
+            // HTML has no modern declarative drop-zone attribute. Keep observed DOM
+            // identity and bounds for in-page hit targets; the site's own dragover
+            // and drop handlers decide whether its internal card may be moved.
+            if (draggable && drops.size < 2048) drops.set(el, rect(el));
+        }
+        globalThis.homelabPageControls = {
+            observation,
+            source: location.href,
+            geometry: geometry(),
+            items,
+            panes,
+            drops,
+        };
+        return items.map(({ role, label, choice }) =>
+            choice ? { role: "option", label: choice.label } : { role, label }
+        );
+    }
+    if (
+        !stamp ||
+        stamp.observation !== observation ||
+        location.href !== stamp.source ||
+        !same(stamp.geometry, geometry())
+    )
+        return null;
+    if (operation === "check") return true;
+    delete globalThis.homelabPageControls;
+    function observed(hit) {
+        const el = hit?.closest(controls),
+            item = stamp.items.find((i) => i.el === el),
+            now = describe(el);
+        return item &&
+            now &&
+            item.form === now.form &&
+            item.signature === now.signature &&
+            item.url === now.url &&
+            item.targetName === now.targetName &&
+            item.label === now.label &&
+            item.role === now.role &&
+            item.dragHandle === now.dragHandle &&
+            same(item.box, now.box)
+            ? now
+            : null;
+    }
+    for (const [x, y] of [
+        ["x", "y"],
+        ["toX", "toY"],
+    ]) {
+        if (x in input) {
+            input[x] *= stamp.geometry[2];
+            input[y] *= stamp.geometry[3];
+        }
+    }
+    const x = input.x,
+        y = input.y,
+        hit = document.elementFromPoint(x ?? 0, y ?? 0);
+    if (operation === "scroll") {
+        const p = pane(hit),
+            old = stamp.panes.get(p);
+        if (
+            !old ||
+            !same(old.box, rect(p)) ||
+            old.left !== p.scrollLeft ||
+            old.top !== p.scrollTop
+        )
+            return null;
+        p.scrollBy({ left: input.deltaX, top: input.deltaY, behavior: "instant" });
+        return true;
+    }
+    if (operation === "drag") {
+        const from = observed(hit),
+            dest = document.elementFromPoint(input.toX, input.toY);
+        if (!from || !dest || dest.closest(excluded) || dest.getRootNode() !== document)
+            return null;
+        if (from.role === "slider" && dest === from.el) {
+            const slider = from.el,
+                box = slider.getBoundingClientRect(),
+                style = getComputedStyle(slider);
+            if (style.writingMode !== "horizontal-tb" || box.width <= 0) return null;
+            const lo = slider.min === "" ? 0 : Number(slider.min),
+                hi = slider.max === "" ? 100 : Number(slider.max);
+            let pos = Math.max(0, Math.min(1, (input.toX - box.left) / box.width));
+            if (style.direction === "rtl") pos = 1 - pos;
+            if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) return null;
+            slider.valueAsNumber = lo + (hi - lo) * pos;
+            slider.dispatchEvent(new Event("input", { bubbles: true }));
+            slider.dispatchEvent(new Event("change", { bubbles: true }));
+            return true;
+        }
+        if (
+            !stamp.drops.has(dest) ||
+            !same(stamp.drops.get(dest), rect(dest)) ||
+            (!from.dragHandle && from.role !== "draggable") ||
+            dest.closest("a,input,textarea,button,select,form,[contenteditable]") ||
+            from.el.contains(dest)
+        )
+            return null;
+        if (from.dragHandle && from.role !== "draggable")
+            return cardDrag(
+                observation,
+                from,
+                dest,
+                input,
+                stamp,
+                geometry,
+                rect,
+                same,
+                excluded
+            );
+        // This data store exists for one document and receives no platform clipboard or files.
+        const d = {
+            observation,
+            source: stamp.source,
+            geometry: stamp.geometry,
+            from: from.el,
+            dest,
+            destBox: rect(dest),
+            data: new DataTransfer(),
+            x: input.toX,
+            y: input.toY,
+        };
+        if (!dragEvent(d, from.el, "dragstart", x, y)) return null;
+        globalThis.homelabObservedDrag = d;
+        return { drag: true };
+    }
+    const entry = operation === "ref" ? stamp.items[input.index] : null;
+    const item = entry
+        ? observed(document.elementFromPoint(entry.x, entry.y))
+        : observed(hit);
+    if (
+        !item ||
+        (entry && (!entry.label || item.el !== entry.el)) ||
+        item.role === "draggable" ||
+        item.role === "slider"
+    )
+        return null;
+    if (item.url)
+        return { url: item.url, newTab: item.targetName.toLowerCase() === "_blank" };
+    if (item.role === "combobox") {
+        if (!entry?.choice) return null;
+        const old = entry.choice,
+            select = item.el;
+        if (select.options[old.index] !== old.option) return null;
+        const now = choice(select, old.option, item.label);
+        if (!now || now.label !== old.label || now.value !== old.value) return null;
+        if (select.selectedIndex !== old.index) {
+            select.selectedIndex = old.index;
+            select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return true;
+    }
+    // HTMLElement activation is document-local and does not synthesize transient user activation.
+    item.el.click();
+    return true;
+}

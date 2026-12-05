@@ -1,10 +1,13 @@
+import { type HttpContracts, httpOperations } from "@homelab/contracts/generated/http";
 import { queryRefresh } from "@homelab/ui";
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { readEventPositions } from "./mcp";
 
-const operations: Readonly<Record<string, string>> = {
+type Positions = HttpContracts["eventPositions"]["output"];
+type Stream = (typeof httpOperations.eventPositions.streams)[number];
+const operations: Readonly<Partial<Record<string, Stream>>> = {
     jobs: "jobs",
     worker: "worker",
     schedules: "schedules",
@@ -15,21 +18,34 @@ const operations: Readonly<Record<string, string>> = {
     applications: "applications",
     backups: "backups",
     "backup-catalog": "backups",
+    snapshots: "backups",
     releases: "releases",
     deployment: "releases",
 };
-const miraViews: Readonly<Record<string, string>> = {
+const miraViews: Readonly<Partial<Record<string, Stream>>> = {
+    automations: "automation",
+    controls: "control",
+    runs: "run",
+    run: "run",
+    code: "code",
+    "improvement-grant": "improvement",
+    code_jobs: "code_jobs",
+    "code-checks": "code_jobs",
     tasks: "task",
     task: "task",
     "task-number": "task",
     "task-references": "task",
+    "task-suggestions": "task",
     calendar: "calendar",
     "calendar-day": "calendar",
     "calendar-event": "calendar",
     reports: "report",
+    report: "report",
     memory: "memory",
     files: "file",
     "chat-files": "file",
+    "message-files": "file",
+    "file-text": "file",
     conversation: "conversation",
     conversations: "conversation",
     computers: "computer",
@@ -48,7 +64,7 @@ function stream(key: QueryKey) {
  */
 export function DashboardEventRefresh() {
     const client = useQueryClient();
-    const previous = useRef<Record<string, string> | undefined>(undefined);
+    const previous = useRef<Positions | undefined>(undefined);
     const { data } = useQuery({
         queryKey: ["event-positions"],
         queryFn: ({ signal }) => readEventPositions(signal),
@@ -61,15 +77,21 @@ export function DashboardEventRefresh() {
         previous.current = data;
         if (!before) return;
         const changed = new Set(
-            Object.keys(data).filter((key) => data[key] !== before[key])
+            httpOperations.eventPositions.streams.filter(
+                (name) => data[name] !== before[name]
+            )
         );
+        // The automation list also displays each definition's current switch state.
+        if (changed.has("presets") || changed.has("control")) changed.add("automation");
         if (changed.size > 0)
             void client.invalidateQueries(
                 {
-                    predicate: (query) =>
-                        query.queryKey[0] === "notifications"
-                            ? changed.has("notifications") || changed.has("inbox")
-                            : changed.has(stream(query.queryKey) ?? ""),
+                    predicate: (query) => {
+                        if (query.queryKey[0] === "notifications")
+                            return changed.has("notifications") || changed.has("inbox");
+                        const name = stream(query.queryKey);
+                        return name !== undefined && changed.has(name);
+                    },
                 },
                 { cancelRefetch: false }
             );

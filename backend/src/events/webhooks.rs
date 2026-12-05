@@ -1,4 +1,8 @@
-use super::{access, cursor, database, invalid, page};
+use super::{
+    access,
+    contracts::{self, ControlMessage, Revoked, Subscription},
+    cursor, database, invalid, page,
+};
 use crate::{Caller, Error, access::Machine};
 use base64::{
     Engine,
@@ -10,7 +14,8 @@ use jose_rs::{
     jwe::compact::{self, JweDecryptOptions},
 };
 use rmcp::{ErrorData, model::ErrorCode};
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -106,36 +111,42 @@ fn subscription_id(machine: &Machine, name: &str, url: &str) -> String {
     )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Callback {
+    #[schemars(schema_with = "contracts::webhook_mode")]
     mode: String,
     url: String,
     secret: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Subscribe {
+pub(super) struct Subscribe {
+    #[schemars(schema_with = "contracts::stream_name")]
     name: String,
     #[serde(default)]
+    #[schemars(schema_with = "contracts::arguments")]
     arguments: serde_json::Map<String, Value>,
     delivery: Callback,
     cursor: Option<String>,
+    #[schemars(default, schema_with = "contracts::nonnegative")]
     max_age_ms: Option<u64>,
+    #[schemars(default, schema_with = "contracts::positive_ttl")]
     ttl_ms: Option<u64>,
     #[serde(rename = "_meta")]
     _meta: Option<Value>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Destination {
     url: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Unsubscribe {
+pub(super) struct Unsubscribe {
     name: String,
     #[serde(default)]
+    #[schemars(schema_with = "contracts::arguments")]
     arguments: serde_json::Map<String, Value>,
     delivery: Destination,
     #[serde(rename = "_meta")]
@@ -187,9 +198,12 @@ pub(super) async fn subscribe(
         .bind(&id).bind(principal.id).bind(principal.credential).bind(&owner).bind(name).bind(&p.delivery.url)
         .bind(sealed).bind(from.start).bind(ttl).bind(p.cursor.is_some())
         .fetch_one(pool).await.map_err(database)?;
-    Ok(
-        json!({"id":id,"refreshBefore":expiry,"cursor":cursor(name,&owner,position),"truncated":from.truncated}),
-    )
+    Ok(json!(Subscription {
+        id,
+        refresh_before: expiry,
+        cursor: cursor(name, &owner, position),
+        truncated: from.truncated
+    }))
 }
 
 pub(super) async fn unsubscribe(
@@ -236,7 +250,7 @@ async fn post(
     config: &Config,
     job: &Pending,
     message: &str,
-    body: &Value,
+    body: &impl Serialize,
 ) -> Result<bool, Error> {
     let policy =
         JweDecryptOptions::new(vec![JweAlgorithm::Dir], vec![JweEncryption::A256GCM])
@@ -285,7 +299,12 @@ async fn deliver_one(pool: &PgPool, config: &Config, job: Pending) -> Result<(),
         .and_then(|caller| access(caller, &job.name).ok())
         .is_some_and(|(_, owner)| owner == job.owner);
     if !permitted {
-        let control = json!({"type":"terminated","error":{"code":-32024,"message":"Event access was revoked."}});
+        let control = ControlMessage::Terminated {
+            error: Revoked {
+                code: -32024,
+                message: "Event access was revoked.",
+            },
+        };
         let _ = post(
             config,
             &job,
@@ -300,15 +319,16 @@ async fn deliver_one(pool: &PgPool, config: &Config, job: Pending) -> Result<(),
         .await
         .map_err(|_| Error::precondition("Event history is unavailable."))?;
     let (position, sent, backlog) = if result.truncated {
-        let body =
-            json!({"type":"gap","cursor":cursor(&job.name,&job.owner,result.start)});
+        let body = ControlMessage::Gap {
+            cursor: cursor(&job.name, &job.owner, result.start),
+        };
         let id = format!("msg_gap_{}_{}", job.id, result.start);
         (result.start, post(config, &job, &id, &body).await?, true)
     } else if let Some(event) = result.events.first() {
-        let event_id = event["eventId"].as_str().expect("stored event has an ID");
+        let event_id = event.event_id.to_string();
         (
             result.next,
-            post(config, &job, event_id, event).await?,
+            post(config, &job, &event_id, event).await?,
             result.more,
         )
     } else {

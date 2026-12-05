@@ -34,11 +34,7 @@ pub(super) async fn call(
     ) {
         return Err(Error::bad("Unknown host operation."));
     }
-    let failed = || {
-        Error::precondition(
-            "The configured host did not confirm the requested operation.",
-        )
-    };
+
     let remote = format!(
         "{} /usr/local/libexec/homelab-host {operation}",
         if target.sudo { "sudo -n --" } else { "exec" }
@@ -55,47 +51,63 @@ pub(super) async fn call(
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .spawn()
-    .map_err(|_| failed())?;
-    let mut input = child.stdin.take().ok_or_else(failed)?;
-    let output = child.stdout.take().ok_or_else(failed)?;
+    .map_err(|_| no_confirmation())?;
+    let mut input = child.stdin.take().ok_or_else(no_confirmation)?;
+    let output = child.stdout.take().ok_or_else(no_confirmation)?;
     tokio::time::timeout(budget, async {
         let (status, data, _) = tokio::try_join!(
-            async { child.wait().await.map_err(|_| failed()) },
+            async { child.wait().await.map_err(|_| no_confirmation()) },
             async {
                 let mut data = Vec::new();
                 output
                     .take(2_000_001)
                     .read_to_end(&mut data)
                     .await
-                    .map_err(|_| failed())?;
+                    .map_err(|_| no_confirmation())?;
                 if data.len() > 2_000_000 {
-                    return Err(failed());
+                    return Err(no_confirmation());
                 }
                 Ok(data)
             },
             async {
                 if !request.is_null() {
                     let body = serde_json::to_vec(request)?;
-                    input.write_all(&body).await.map_err(|_| failed())?;
+                    input
+                        .write_all(&body)
+                        .await
+                        .map_err(|_| no_confirmation())?;
                 }
                 drop(input);
                 Ok(())
             }
         )?;
-        if !status.success() {
-            if operation == "release-inspect"
-                && status.code() == Some(1)
-                && serde_json::from_slice::<Value>(&data)
-                    .is_ok_and(|reply| reply["refused"] == true)
-            {
-                return Err(Error::conflict(
-                    "The release host refused the reviewed preparation.",
-                ));
-            }
-            return Err(failed());
-        }
-        serde_json::from_slice(&data).map_err(|_| failed())
+        response(operation, status.code(), &data)
     })
     .await
-    .map_err(|_| failed())?
+    .map_err(|_| no_confirmation())?
+}
+
+fn no_confirmation() -> Error {
+    Error::precondition("The configured host did not confirm the requested operation.")
+}
+
+fn response(operation: &str, status: Option<i32>, data: &[u8]) -> Result<Value, Error> {
+    if status == Some(0) {
+        return serde_json::from_slice(data).map_err(|_| no_confirmation());
+    }
+    if status == Some(1)
+        && let Ok(reply) = serde_json::from_slice::<Value>(data)
+    {
+        if let Some(code) = reply["refused"].as_str()
+            && homelab_versions::update_failure(operation, code).is_some()
+        {
+            return Ok(serde_json::json!({"refused":code}));
+        }
+        if operation == "release-inspect" && reply["refused"] == true {
+            return Err(Error::conflict(
+                "The release host refused the reviewed preparation.",
+            ));
+        }
+    }
+    Err(no_confirmation())
 }

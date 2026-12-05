@@ -1,3 +1,4 @@
+import { authChangePassword } from "@homelab/contracts/generated/httpValidators";
 import { useState } from "react";
 
 import { Modal } from "../../../../index";
@@ -22,9 +23,9 @@ export function PasswordDialog({ client, onClose, onComplete }: AccountDialogPro
                 requireCurrent
                 submitLabel="Change password"
                 onSubmit={async (values) => {
-                    await client.action("password", {
-                        currentPassword: values.currentPassword,
-                        newPassword: values.newPassword,
+                    await client.action(authChangePassword, {
+                        currentPassword: values.currentPassword ?? "",
+                        newPassword: values.newPassword ?? "",
                     });
                     await onComplete("Your password was changed.");
                 }}

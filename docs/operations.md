@@ -38,10 +38,12 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 1. Provision the dedicated role/database and scoped configuration separately.
 2. Stop old dashboard workers before a schema-changing deployment.
-3. Run `homelab-db dashboard init` for a new database. For the first 1.0 deployment, adopt the existing schema with `homelab-db dashboard adopt` during the approved write pause. Set `DATABASE_URL` to the selected database.
+3. Run `homelab-db dashboard init` for a new database. For an existing database, the release host runs `homelab-db dashboard adopt` during the write pause. The command recognizes supported revisions, upgrades them in one transaction and verifies the resulting schema. Set `DATABASE_URL` to the selected database.
 4. Start dashboard and worker from the **same pinned dashboard image digest**.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
+
+Dashboard revision 2 retires Daytona. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
 
 Neither process applies migrations automatically. Worker startup and web readiness fail
 closed on a schema mismatch. No production service is enabled by checking out this code.
@@ -133,8 +135,8 @@ requires `jobs:read`. Runs use `POST /api/automation/jobs.run` with
 when retrying the same intended request. Each account is limited to 120 requests/minute.
 Never put bearer tokens in URLs or logs.
 
-Supported permissions are defined once in `packages/contracts/src/permissions.ts` and
-drive both validation and the grouped Settings picker. They are enforced independently:
+`packages/contracts/src/automationGrants.json` lists the permissions used by the Rust service
+and the grouped Settings picker. The service checks each requested operation.
 
 | Permission               | Authority                                                 |
 | ------------------------ | --------------------------------------------------------- |

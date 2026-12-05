@@ -168,7 +168,7 @@ can be tested too. Stop it to return it to its initial stopped state. These dela
 failure project are opt-in fixture settings, not production behavior or slower test defaults.
 The synthetic `developer` account has a preview-only authenticator enrolled so the normal
 MFA policy stays enforced. Use password `Development-only-password-123!` and obtain its
-current six-digit code with `bun --no-env-file scripts/devIdentity.ts --code`. This command
+current six-digit code with `bun run dev --code`. This command
 only computes the public fixture code; it does not start, reset or connect to a database.
 Alternatively add the public fixture key `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP` to a test
 authenticator. Never use these public credentials for real accounts. Codes are single-use,

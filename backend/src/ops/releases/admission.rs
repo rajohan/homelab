@@ -98,7 +98,7 @@ pub(super) async fn request(
             ));
         }
         tx.commit().await?;
-        return Ok(json!({"id":id}));
+        return Ok(crate::ops::responses::id(id));
     }
     let configuration = target.revision(&cfg.connections)?;
     let prepared = plans::prepared(&mut tx, target, &configuration).await?;
@@ -125,7 +125,7 @@ pub(super) async fn request(
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 
 pub(super) struct Admission<'a> {

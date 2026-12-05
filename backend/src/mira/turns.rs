@@ -1,8 +1,6 @@
 use super::*;
-use regex::Regex;
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
-use std::sync::LazyLock;
 
 pub(super) type Tx<'a> = Transaction<'a, Postgres>;
 
@@ -12,18 +10,6 @@ pub(super) fn fingerprint(value: &impl Serialize) -> Result<String, Error> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect())
-}
-
-pub(super) fn requested_daytona(text: &str) -> bool {
-    static REQUEST: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(concat!(
-        r"(?i)^(?:/daytona(?:\s|$)|(?:(?:kan du bruke|bruk) daytona(?: (?:for|til) denne (?:jobben|oppgaven))?",
-        r"|(?:(?:please|can you) )?use daytona(?: for this (?:job|task))?",
-        r"|(?:kan du kjøre|kjør) (?:denne jobben|denne oppgaven|dette|sjekken|testen|testene) (?:i|på) daytona",
-        r"|(?:(?:please|can you) )?run (?:this|this job|this task|the check|the tests?) (?:in|on) daytona)[.!?]?$)"
-    )).expect("fixed command grammar")
-    });
-    REQUEST.is_match(text.trim())
 }
 
 pub(super) async fn queue_space(
@@ -131,7 +117,6 @@ pub(super) struct Turn<'a> {
     pub manual: bool,
     pub task: Option<Uuid>,
     pub existing_message: Option<Uuid>,
-    pub daytona: bool,
 }
 
 /// Admit a turn inside its caller's transaction. Request- and task-specific locks precede the chat row.
@@ -151,7 +136,7 @@ pub(super) async fn enqueue_for(
     automation: Option<(Uuid, &str, i32)>,
 ) -> Result<Uuid, Error> {
     let request_key = format!("{owner}:{}", turn.request);
-    let mut settings=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
+    let settings=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(turn.chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
     let task = if let Some(task) = turn.task {
         let other=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.owner=$1 AND t.id<>$2 AND ((t.deleted_at IS NULL AND t.conversation_id=$3)
@@ -194,7 +179,6 @@ pub(super) async fn enqueue_for(
     }
     sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state) VALUES($1,$2,'assistant','','queued')")
         .bind(assistant).bind(turn.chat).execute(&mut **tx).await?;
-    settings["executionTarget"] = json!("main");
     let budget = if let Some((_, _, budget)) = automation {
         budget
     } else if turn.manual && task.is_none() {
@@ -202,10 +186,10 @@ pub(super) async fn enqueue_for(
     } else {
         300
     };
-    sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,task_id,state,priority,budget_seconds,manual,settings,source_computer,daytona_requested,automation_id,automation_kind)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15,$16)")
+    sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,task_id,state,priority,budget_seconds,manual,settings,source_computer,automation_id,automation_kind)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15)")
         .bind(id).bind(owner).bind(request_key).bind(turn.hash).bind(turn.chat).bind(user).bind(assistant).bind(task)
-        .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.is_none() && turn.manual && turn.daytona).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
+        .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
         .execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
         .bind(owner).bind(turn.chat).execute(&mut **tx).await?;

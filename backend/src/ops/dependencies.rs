@@ -14,6 +14,8 @@ use std::{
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
+mod bun_canary;
+
 pub(super) const DEFINITION: &str = concat!(
     r#"{"key":"homelab.dependencies","label":"Check Homelab source dependencies","#,
     r#""description":"Check bundled skills, Windows tools and runtime versions.","#,
@@ -21,34 +23,10 @@ pub(super) const DEFINITION: &str = concat!(
     r#""timeoutMs":30000,"attemptLimit":3,"retrySafe":true}"#
 );
 
-#[derive(Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase"
-)]
-enum Source {
-    Github {
-        repository: String,
-        tag_prefix: String,
-        #[serde(default = "dot")]
-        separator: String,
-    },
-    Nuget {
-        package: String,
-    },
-    Webview2Runtime,
-    Rustup,
-    Bun,
-}
-fn dot() -> String {
-    ".".into()
-}
-#[derive(Deserialize)]
-struct Pin {
-    version: String,
-    update: Source,
-}
+#[path = "source_pin.rs"]
+mod source_pin;
+pub(crate) use source_pin::numeric;
+use source_pin::{Pin, Source};
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum SkillField {
@@ -65,7 +43,7 @@ struct Configuration {
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     config: Configuration,
-    package_manager: String,
+    dev_dependencies: IndexMap<String, String>,
 }
 #[derive(Serialize)]
 struct Dependency {
@@ -79,20 +57,6 @@ struct Pins {
     fingerprint: String,
 }
 
-pub(crate) fn numeric(version: &str) -> Option<[u32; 4]> {
-    let mut numbers = [0; 4];
-    let mut count = 0;
-    for part in version.split('.') {
-        if part.is_empty() || part.len() > 9 || !part.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-        *numbers.get_mut(count)? = part.parse().ok()?;
-        count += 1;
-    }
-    (count >= 3).then_some(numbers)
-}
-
 fn pins() -> Result<&'static Pins, Error> {
     static PINS: OnceLock<Result<Pins, String>> = OnceLock::new();
     PINS.get_or_init(|| build_pins().map_err(|e| e.1))
@@ -104,34 +68,7 @@ fn build_pins() -> Result<Pins, Error> {
     let manifest: Manifest = serde_json::from_str(include_str!("../../../package.json"))?;
     let mut entries = Vec::new();
     let mut add = |group: &str, id: &str, pin: Pin| -> Result<(), Error> {
-        if numeric(&pin.version).is_none() {
-            return Err(Error::conflict("Invalid release pin."));
-        }
-        let slug = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
-                && s != "."
-                && s != ".."
-        };
-        match &pin.update {
-            Source::Github {
-                repository,
-                tag_prefix,
-                separator,
-            } if repository.split('/').count() != 2
-                || !repository.split('/').all(slug)
-                || tag_prefix.len() > 40
-                || !tag_prefix
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-                || !matches!(separator.as_str(), "." | "_") =>
-            {
-                return Err(failed());
-            }
-            Source::Nuget { package } if !slug(package) => return Err(failed()),
-            _ => (),
-        }
+        pin.validate().map_err(Error::conflict)?;
         let name = match id {
             "inno" => "Inno Setup",
             "webview2" => "WebView2 SDK",
@@ -139,8 +76,8 @@ fn build_pins() -> Result<Pins, Error> {
             "impeccable" => "Impeccable",
             "intent" => "Intent",
             "bun" => "Bun",
+            "bun-lint" => "Bun Canary (lint)",
             "rust" => "Rust",
-            "rustup" => "Rustup",
             other => other,
         };
         entries.push(Dependency {
@@ -161,22 +98,28 @@ fn build_pins() -> Result<Pins, Error> {
             serde_json::from_value(serde_json::to_value(raw)?)?,
         )?;
     }
-    let bun = manifest
-        .package_manager
-        .strip_prefix("bun@")
-        .ok_or_else(failed)?;
-    if bun.split('.').count() != 3 {
-        return Err(failed());
-    }
+    let lint = manifest
+        .dev_dependencies
+        .get("bun-lint-runtime")
+        .and_then(|value| value.strip_prefix("npm:bun@"))
+        .ok_or_else(|| Error::conflict("Missing the pinned Bun Canary linter."))?;
+    add(
+        "tooling",
+        "bun-lint",
+        Pin {
+            version: lint.into(),
+            update: Source::BunCanary,
+        },
+    )?;
     add(
         "runtime",
         "bun",
         Pin {
-            version: bun.into(),
+            version: homelab_workspace::check::BUN_VERSION.trim().into(),
             update: Source::Bun,
         },
     )?;
-    use homelab_workspace::check::{RUST_VERSION, RUSTUP_VERSION};
+    use homelab_workspace::check::RUST_VERSION;
     add(
         "runtime",
         "rust",
@@ -185,16 +128,8 @@ fn build_pins() -> Result<Pins, Error> {
             update: Source::Github {
                 repository: "rust-lang/rust".into(),
                 tag_prefix: String::new(),
-                separator: dot(),
+                separator: ".".into(),
             },
-        },
-    )?;
-    add(
-        "runtime",
-        "rustup",
-        Pin {
-            version: RUSTUP_VERSION.into(),
-            update: Source::Rustup,
         },
     )?;
     let fingerprint = hash_identity(&(&entries, &manifest.config.skills))?;
@@ -204,21 +139,40 @@ fn build_pins() -> Result<Pins, Error> {
     })
 }
 
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+enum Package {
+    Nuget {
+        dependency: String,
+        version: String,
+        url: String,
+        bytes: u64,
+        sha256: String,
+    },
+    Bun {
+        version: String,
+        packages: std::collections::BTreeMap<String, bun_canary::Package>,
+    },
+}
+pub(crate) fn package_schema() -> Value {
+    crate::mcp::serialized_schema::<Package>()
+}
+
 /// Resolve an operator-selected version against the same manifest used by the Updates page.
-pub(crate) async fn package_hash(
-    dependency: &str,
-    version: &str,
-) -> Result<Value, Error> {
+pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Error> {
     use sha2::{Digest, Sha256};
 
-    let Some(Source::Nuget { package }) = pins()?
+    let source = pins()?
         .entries
         .iter()
         .find(|entry| entry.id == dependency)
-        .map(|entry| &entry.source)
-    else {
+        .map(|entry| &entry.source);
+    if matches!(source, Some(Source::BunCanary)) {
+        return bun_canary::packages(version).await;
+    }
+    let Some(Source::Nuget { package }) = source else {
         return Err(Error::bad(
-            "Choose a NuGet dependency registered in the Homelab manifest.",
+            "Choose a registered NuGet package or the Bun Canary linter.",
         ));
     };
     if numeric(version).is_none() {
@@ -255,9 +209,13 @@ pub(crate) async fn package_hash(
     if bytes == 0 {
         return Err(Error::precondition("The NuGet archive was empty."));
     }
-    Ok(
-        json!({"dependency":dependency,"version":version,"url":url,"bytes":bytes,"sha256":hex::encode(hash.finalize())}),
-    )
+    Ok(json!(Package::Nuget {
+        dependency: dependency.into(),
+        version: version.into(),
+        url,
+        bytes,
+        sha256: hex::encode(hash.finalize())
+    }))
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -268,6 +226,17 @@ pub(crate) struct Item {
     pub url: String,
     pub available: Option<String>,
     pub status: String,
+}
+impl Item {
+    pub(crate) fn version_key(&self, version: &str) -> Option<([u32; 4], u32, u32)> {
+        pins()
+            .ok()?
+            .entries
+            .iter()
+            .find(|dep| dep.id == self.id)?
+            .source
+            .version_key(version)
+    }
 }
 impl Dependency {
     fn item(&self) -> Item {
@@ -281,8 +250,9 @@ impl Dependency {
             Source::Webview2Runtime => {
                 "https://developer.microsoft.com/microsoft-edge/webview2/".into()
             }
-            Source::Rustup => "https://rust-lang.github.io/rustup/".into(),
-            Source::Bun => "https://www.npmjs.com/package/bun?activeTab=versions".into(),
+            Source::Bun | Source::BunCanary => {
+                "https://www.npmjs.com/package/bun?activeTab=versions".into()
+            }
         };
         Item {
             id: self.id.clone(),
@@ -533,39 +503,6 @@ async fn latest(source: &Source) -> Result<String, Error> {
                 .map(|r| r.version)
                 .collect()
         }
-        Source::Rustup => {
-            let response = client()?
-                .get("https://static.rust-lang.org/rustup/release-stable.toml")
-                .send()
-                .await
-                .map_err(|_| failed())?;
-            let bytes = super::http::body(response, 4096).await?;
-            let manifest = std::str::from_utf8(&bytes).map_err(|_| failed())?;
-            // The stable-channel manifest is a flat pair of quoted scalar fields.
-            let field = |key| {
-                let mut values = manifest.lines().filter_map(|line| {
-                    let (name, value) = line.split_once('=')?;
-                    let value = value.trim();
-                    (name.trim() == key)
-                        .then(|| {
-                            value
-                                .strip_prefix('\'')
-                                .and_then(|s| s.strip_suffix('\''))
-                                .or_else(|| {
-                                    value
-                                        .strip_prefix('"')
-                                        .and_then(|s| s.strip_suffix('"'))
-                                })
-                        })
-                        .flatten()
-                });
-                values.next().filter(|_| values.next().is_none())
-            };
-            if field("schema-version") != Some("1") {
-                return Err(failed());
-            }
-            vec![field("version").ok_or_else(failed)?.into()]
-        }
         Source::Bun => {
             let (a, b) = tokio::try_join!(
                 upstream(
@@ -583,10 +520,11 @@ async fn latest(source: &Source) -> Result<String, Error> {
             }
             vec![version.into()]
         }
+        Source::BunCanary => return bun_canary::latest().await,
     };
     versions
         .into_iter()
-        .filter_map(|s| numeric(&s).map(|n| (n, s)))
+        .filter_map(|s| source.version_key(&s).map(|n| (n, s)))
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, s)| s)
         .ok_or_else(failed)
@@ -611,13 +549,17 @@ pub(super) async fn collect() -> Result<Value, Error> {
         let (index, version) = result.map_err(|_| failed())?;
         if let Some(version) = version {
             let row = &mut rows[index];
-            row.status =
-                if numeric(&version).cmp(&numeric(&row.pinned)) == Ordering::Greater {
-                    "available"
-                } else {
-                    "current"
-                }
-                .into();
+            let source = &pins.entries[index].source;
+            row.status = if source
+                .version_key(&version)
+                .cmp(&source.version_key(&row.pinned))
+                == Ordering::Greater
+            {
+                "available"
+            } else {
+                "current"
+            }
+            .into();
             row.available = Some(version);
         }
     }

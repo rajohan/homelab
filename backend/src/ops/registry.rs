@@ -190,5 +190,5 @@ pub(super) async fn run(
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }

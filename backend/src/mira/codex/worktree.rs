@@ -76,12 +76,7 @@ impl Worktree {
         p: &RunPrincipal,
     ) -> Result<Option<Arc<Self>>, Error> {
         use crate::mira::automations::controls::main_binding;
-        if !p.manual_activity()
-            || !matches!(claim.kind.as_str(), "chat" | "task")
-            || claim.settings["executionTarget"]
-                .as_str()
-                .is_some_and(|s| s != "main")
-        {
+        if !p.manual_activity() || !matches!(claim.kind.as_str(), "chat" | "task") {
             return Ok(None);
         }
         let Some(hash) = main_binding::hash(&claim.owner)? else {

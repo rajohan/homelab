@@ -1,0 +1,27 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "lib": ["ESNext"],
+        "types": ["node"],
+        "jsx": "react-jsx"
+    },
+    "include": [
+        "apps/**/*.ts",
+        "apps/**/*.tsx",
+        "packages/**/*.ts",
+        "packages/**/*.tsx",
+        "*.config.ts",
+        "xtask/assets/compileHttpValidators.ts"
+    ],
+    "exclude": [
+        "**/node_modules",
+        "**/dist",
+        "**/*.test.tsx",
+        "tests/dom.ts",
+        "apps/dashboard/src/browser/main.tsx",
+        "apps/dashboard/src/browser/api/client.ts",
+        "apps/dashboard/src/browser/**",
+        "apps/auth/src/browser/**",
+        "packages/ui/src/**"
+    ]
+}

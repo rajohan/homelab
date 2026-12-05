@@ -11,7 +11,7 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
    inspects fresh identity and dashboard databases in PostgreSQL.
 2. After review, squash merge with a Conventional Commit title.
 3. Release Please proposes the next version. Merge its reviewed release PR when ready.
-4. **Container images** runs CI on the release commit and publishes the images,
+4. **Publish release packages** runs CI on the release commit and publishes the images,
    Windows package and Linux host archives.
 5. For the first production switch to 1.0, follow the operator-approved write pause,
    database adoption and recovery procedure. [First production switch](rust-backend.md#first-production-switch)
@@ -26,7 +26,7 @@ not independently trigger a release. Never move or reuse a published version tag
 | -------------------- | ----------------------------------- | --------------------------------------------------------------------- |
 | `auth`               | `auth`                              | Identity UI, Rust Auth service and database CLI                       |
 | `dashboard`          | `dashboard`, `mira`, `mira-browser` | Dashboard, worker, Mira, Chromium and the browser and workspace hosts |
-| `code-check`         | `daytona-check`                     | Isolated code execution, Rust toolchain, Bun and the Codex runtime    |
+| `code-check`         | `code-check`                        | Isolated Main code execution with Rust, Bun and Codex                 |
 | `mira-browser-proxy` | `mira-browser-proxy`                | Shared outbound network proxy                                         |
 
 The dashboard image starts `homelab-backend`. Its Compose services select `web`,
@@ -34,23 +34,28 @@ The dashboard image starts `homelab-backend`. Its Compose services select `web`,
 The Auth image starts `homelab-auth serve`. Both images include `homelab-db` for
 their respective databases. The release also provides the host tools for AMD64 and ARM64.
 
-Images use BuildKit caches, a frozen root dependency install and the pinned Bun
-runtime. Distribution packages refresh at least weekly when building a release.
+Images use BuildKit caches, the root Bun lockfile and the pinned Bun runtime.
+Distribution packages refresh at least weekly when building a release.
 The release workflow also builds the Windows installer in parallel, using the same
 application source and managed native SDK.
 
 ## Publication and recovery
 
-`container-images.json`, `browser-image.json` and `daytona-image.json` retain the
-existing role format and immutable digest references. The workflow attaches their
-exact evidence files and the Windows manifest to its successful attempt. The updater
-still requires a complete successful release and matching source/version evidence.
+`container-images.json`, `browser-image.json` and `code-check-image.json` identify
+the images by immutable digest. The workflow retains the exact manifest bytes as
+evidence for its successful attempt. The updater checks the source revision,
+version and corresponding evidence before accepting each artifact.
+Version 1.0.1 readers require a second copy of the code manifest under the original
+`daytona-image.json` filename and role, with matching workflow evidence. Both
+manifests identify the same local code image. New readers also verify older releases
+that only published the original filename.
 Services use immutable digests. After the first manual switch, an enabled deployment
 policy can admit eligible patch or minor releases during its maintenance window.
 
 The publisher reuses an existing version tag only when its image config is identical.
 If a rebuild differs, publish a new patch release. Do not replace an immutable tag.
-Windows assets use the same immutable-byte rule.
+On a retry, the publisher compares existing release manifests and Windows assets
+byte for byte and uploads only the missing files.
 
 The existing Release Please App needs Contents/Pull requests write access only.
 Secrets remain `RELEASE_PLEASE_APP_CLIENT_ID` and `RELEASE_PLEASE_APP_PRIVATE_KEY`.
@@ -60,8 +65,10 @@ to CI. Keep `main` protected with `verify` and the required review policy.
 See [Release Please](https://github.com/googleapis/release-please-action),
 [dependency updates](dependencies.md) and [deployment](release-deployment.md).
 
-Every pull request must pass the Windows package build. A Windows runner compiles
-the package and installer without installing or launching them.
+Every pull request runs the required Windows package check. Changes confined
+to independent server, deployment or documentation files finish after comparison
+with the PR base. Other changes build the installer and verify the extracted
+package and native driver. Stable releases always build and qualify their own assets.
 
 ## Publication status
 

@@ -1,3 +1,4 @@
+import { authResetPassword } from "@homelab/contracts/generated/httpValidators";
 import { ErrorNotice, SuccessNotice } from "@homelab/ui";
 import { PasswordForm } from "@homelab/ui/identity";
 import { useState } from "react";
@@ -17,9 +18,9 @@ export function ResetPasswordPage({ client, token }: AuthPageProps) {
                 <PasswordForm
                     submitLabel="Reset password"
                     onSubmit={async (values) => {
-                        await client.request("/api/password/reset", {
+                        await client.request(authResetPassword, {
                             token,
-                            password: values.newPassword,
+                            password: values.newPassword ?? "",
                         });
                         setNotice(
                             "Your password was reset. Sign in using your existing two-factor method."

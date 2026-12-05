@@ -1,3 +1,6 @@
+import { type HttpContracts, httpOperations } from "@homelab/contracts/generated/http";
+import { checkEventPositionsOutput } from "@homelab/contracts/generated/httpValidators";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { Client } from "@modelcontextprotocol/client";
 
 import { version } from "../../../../../package.json";
@@ -53,26 +56,19 @@ function connect(passive: boolean) {
  */
 export async function readEventPositions(
     signal: AbortSignal
-): Promise<Record<string, string>> {
+): Promise<HttpContracts["eventPositions"]["output"]> {
     const client = await connect(true);
     const response = await client.readResource(
-        { uri: "homelab://events/positions" },
+        { uri: httpOperations.eventPositions.resourceUri },
         { signal }
     );
     const first = response.contents[0];
     if (!first || !("text" in first) || typeof first.text !== "string")
         throw new Error("Event positions are unavailable.");
     const positions: unknown = JSON.parse(first.text);
-    if (
-        !positions ||
-        typeof positions !== "object" ||
-        Array.isArray(positions) ||
-        !Object.values(positions).every(
-            (value) => typeof value === "string" && /^\d+$/u.test(value)
-        )
-    )
+    if (!checkEventPositionsOutput(positions))
         throw new Error("Invalid event positions.");
-    return positions as Record<string, string>;
+    return positions;
 }
 
 export class DashboardError extends Error {
@@ -89,14 +85,50 @@ export class DashboardError extends Error {
     }
 }
 
-type ToolInput<T> = undefined extends T ? T | void : T;
+type ToolName = keyof ToolContracts;
+type VerifiedTool = {
+    [Name in ToolName]: "output" extends keyof ToolContracts[Name] ? Name : never;
+}[ToolName];
+// A JSON object omits undefined optional properties, including inside nested objects.
+// Preserve required keys, union alternatives and the length constraints on tuples.
+type RequestValue<T> = T extends readonly unknown[]
+    ? { [Key in keyof T]: RequestValue<T[Key]> }
+    : T extends object
+      ? keyof T extends never
+          ? Record<string, never>
+          : {
+                [Key in keyof T]:
+                    | RequestValue<T[Key]>
+                    | (Record<string, never> extends Pick<T, Key> ? undefined : never);
+            }
+      : T;
+// Ordinary dashboard requests always read the complete domain result.
+type ArgumentsOf<Name extends ToolName> = RequestValue<ToolContracts[Name]["input"]> &
+    ("resultPage" extends keyof ToolContracts[Name]["input"]
+        ? { resultPage?: never }
+        : object);
+type ResultOf<Name extends VerifiedTool> = ToolContracts[Name] extends {
+    unpagedOutput: infer Output;
+}
+    ? Output
+    : ToolContracts[Name] extends { operatorOutput: infer Output }
+      ? Output
+      : ToolContracts[Name] extends { output: infer Output }
+        ? Output
+        : never;
+type ToolInput<Name extends VerifiedTool> =
+    Record<string, never> extends ArgumentsOf<Name>
+        ? ArgumentsOf<Name> | void
+        : ArgumentsOf<Name>;
 type Options = { signal?: AbortSignal | null };
-async function call<Output>(
-    name: string,
-    input: object | void,
+async function call<Name extends VerifiedTool>(
+    name: Name,
+    input: ToolInput<Name>,
     passive: boolean,
     options?: Options
 ) {
+    if (input && "resultPage" in input && input.resultPage !== undefined)
+        throw new DashboardError("The dashboard requires the complete tool result.");
     const signal = options?.signal ?? undefined;
     signal?.throwIfAborted();
     const client = await connect(passive);
@@ -118,27 +150,27 @@ async function call<Output>(
                 : undefined
         );
     }
-    return result.result as Output;
+    return result.result as ResultOf<Name>;
 }
 
-/** Bind a passive dashboard read to its advertised MCP tool.
- * @param name - Tool name in the native server catalog.
- * @returns An operation that accepts the tool input and optional cancellation signal.
+/** Bind a passive dashboard read to the domain contract published by its server.
+ * @param name - The deployed MCP tool name.
+ * @returns A query typed with the tool's arguments and unwrapped result.
  */
-export function query<Input extends object | void, Output>(name: string) {
+export function query<Name extends VerifiedTool>(name: Name) {
     return {
-        query: (input: ToolInput<Input>, options?: Options) =>
-            call<Output>(name, input, true, options),
+        query: (input: ToolInput<Name>, options?: Options) =>
+            call(name, input, true, options),
     };
 }
 
-/** Bind an operator action to its advertised MCP tool.
- * @param name - Tool name in the native server catalog.
- * @returns An operation that submits the action once with the current operator session.
+/** Bind an operator action to the domain contract published by its server.
+ * @param name - The deployed MCP tool name.
+ * @returns A mutation typed with the tool's arguments and unwrapped result.
  */
-export function mutation<Input extends object | void, Output>(name: string) {
+export function mutation<Name extends VerifiedTool>(name: Name) {
     return {
-        mutate: (input: ToolInput<Input>, options?: Options) =>
-            call<Output>(name, input, false, options),
+        mutate: (input: ToolInput<Name>, options?: Options) =>
+            call(name, input, false, options),
     };
 }

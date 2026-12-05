@@ -8,19 +8,26 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::HashSet;
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Category {
+    Software,
+    Toolchains,
+}
+#[derive(Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Policy {
+pub(in crate::ops) struct Policy {
     pub target: String,
     host: String,
     revision: String,
-    category: &'static str,
+    category: Category,
     label: String,
     source: String,
     pub enabled: bool,
     pub version: i32,
     configuration_changed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
     pub allow_digest: Option<bool>,
 }
 #[derive(Deserialize)]
@@ -61,7 +68,7 @@ pub(super) async fn read<'c>(
         let changed =
             record.is_some_and(|r| r.get::<&str, _>("configuration") != revision);
         let enabled = record.is_some_and(|r| r.get::<bool, _>("enabled")) && !changed;
-        rows.push(Policy{target:t.id.clone(),host:t.host_key(),revision,category:if matches!(&t.driver,Driver::Native{item,..} if item.starts_with("runtime:")){"toolchains"}else{"software"},label:t.label.clone(),source:t.source.clone(),enabled,version:record.map_or(0,|r|r.get("version")),configuration_changed:changed,allow_digest:t.digest_policy().then(||enabled&&record.is_some_and(|r|r.get::<bool,_>("allow_digest")))});
+        rows.push(Policy{target:t.id.clone(),host:t.host_key(),revision,category:if matches!(&t.driver,Driver::Native{item,..} if item.starts_with("runtime:")){Category::Toolchains}else{Category::Software},label:t.label.clone(),source:t.source.clone(),enabled,version:record.map_or(0,|r|r.get("version")),configuration_changed:changed,allow_digest:t.digest_policy().then(||enabled&&record.is_some_and(|r|r.get::<bool,_>("allow_digest")))});
     }
     Ok(rows)
 }
@@ -129,7 +136,7 @@ pub(super) async fn write(
                 )
             })?;
         save(&mut tx, t, actor, &req).await?;
-        json!({"updated":true})
+        json!(crate::ops::responses::PolicyChange { updated: true })
     } else {
         let req: Group = serde_json::from_value(input)?;
         if !req.host.is_null()
@@ -166,7 +173,7 @@ pub(super) async fn write(
                 "The update targets or policies changed. Refresh and review them again.",
             ));
         }
-        let mut n = 0;
+        let mut n = 0u32;
         for p in policies
             .into_iter()
             .filter(|p| p.configuration_changed || p.enabled != req.enabled)
@@ -190,7 +197,7 @@ pub(super) async fn write(
             .await?;
             n += 1;
         }
-        json!({"updated":n})
+        json!(crate::ops::responses::PolicyChange { updated: n })
     };
     tx.commit().await?;
     Ok(result)

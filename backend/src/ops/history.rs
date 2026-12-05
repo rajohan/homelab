@@ -3,6 +3,7 @@ use super::{
     metrics, object,
 };
 use crate::Error;
+use crate::ops::responses::infrastructure::{Point, ResourceHistory, Series};
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -275,7 +276,7 @@ async fn series(
     key: &str,
     label: &str,
     expression: Option<String>,
-) -> Result<Option<Value>, Error> {
+) -> Result<Option<Series>, Error> {
     let Some(expression) = expression else {
         return Ok(None);
     };
@@ -293,16 +294,26 @@ async fn series(
         if let Some(prev) = previous
             && timestamp - prev > step as f64 * 1.5
         {
-            points.push(json!({"time":(prev+step as f64)*1000.0,"value":null}));
+            points.push(Point {
+                time: (prev + step as f64) * 1000.0,
+                value: None,
+            });
         }
         let n = raw
             .parse::<f64>()
             .ok()
             .filter(|x| x.is_finite() && *x >= 0.0);
-        points.push(json!({"time":timestamp*1000.0,"value":n}));
+        points.push(Point {
+            time: timestamp * 1000.0,
+            value: n,
+        });
         previous = Some(timestamp);
     }
-    Ok(Some(json!({"key":key,"label":label,"points":points})))
+    Ok(Some(Series {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        points,
+    }))
 }
 pub(super) async fn read(pool: &PgPool, op: &str, input: Value) -> Result<Value, Error> {
     let source = Endpoint::optional("METRICS")?.ok_or_else(|| {
@@ -328,8 +339,12 @@ pub(super) async fn read(pool: &PgPool, op: &str, input: Value) -> Result<Value,
         series(&source, range, "write", "Written", expr.write)
     )?;
     let group =
-        |items: Vec<Option<Value>>| items.into_iter().flatten().collect::<Vec<_>>();
-    Ok(
-        json!({"capturedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"cpu":group(vec![cpu]),"memory":group(vec![memory,capacity]),"network":group(vec![rx,tx]),"disk":group(vec![read,write])}),
-    )
+        |items: Vec<Option<Series>>| items.into_iter().flatten().collect::<Vec<_>>();
+    Ok(json!(ResourceHistory {
+        captured_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        cpu: group(vec![cpu]),
+        memory: group(vec![memory, capacity]),
+        network: group(vec![rx, tx]),
+        disk: group(vec![read, write])
+    }))
 }

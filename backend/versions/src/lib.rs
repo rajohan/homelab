@@ -188,11 +188,79 @@ pub fn change(item: &Value) -> &'static str {
     }
 }
 
-/// The registry package that supplies a role in a qualified 1.0 release manifest.
+/// Recorded in the operations journal when APT requires explicit review before installation.
+pub const APT_REVIEW: &str = "The APT plan includes a dependency that needs manual approval. Review the package changes before starting this update manually.";
+
+/// Operator-facing recovery guidance for error codes in host update receipts.
+/// Command output and unrecognized errors stay on the host.
+pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
+    Some(match (operation, code) {
+        (
+            "ha-install",
+            "ha_card_unverified"
+            | "ha_card_manifest_changed"
+            | "ha_card_candidate_changed",
+        ) => {
+            "The dashboard card release or its installed checksum could not be verified. Refresh Home Assistant before retrying."
+        }
+        ("ha-install", "ha_candidate_changed") => {
+            "The Home Assistant guest, component or candidate changed. Refresh the source and review the available version."
+        }
+        ("ha-install", "ha_update_rejected") => {
+            "Supervisor rejected the update. Refresh Home Assistant and inspect its job history before trying again."
+        }
+        ("ha-install", "ha_update_unverified") => {
+            "The Home Assistant update was sent once. Its installed version and health could not be verified. Check the guest before retrying."
+        }
+        ("native-install", "release_rate_limited") => {
+            "GitHub temporarily limited release requests. Retry after the limit resets or configure authenticated release access."
+        }
+        ("native-install", "native_binary_too_large") => {
+            "The application executable exceeds the updater's size limit. Check the installed updater before trying again."
+        }
+        ("native-install", "release_download_failed") => {
+            "The official release could not be downloaded. Refresh the source before retrying."
+        }
+        (
+            "apt-install",
+            "apt_candidate_changed" | "apt_held" | "apt_candidate_deferred",
+        ) => {
+            "The installed package, hold or repository candidate changed. Refresh this host's software report and review the current version."
+        }
+        ("apt-install", "apt_removal_required") => {
+            "This package update would remove another installed package. Review the APT plan on the host."
+        }
+        ("apt-install", "apt_dependency_review") => APT_REVIEW,
+        ("native-install", "adguard_home_readiness_failed") => {
+            "The approved AdGuard Home version was installed. Its health check still failed after 60 seconds. Check the service and refresh its software report."
+        }
+        ("native-install", "loki_readiness_failed") => {
+            "The approved Loki version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
+        }
+        ("native-install", "openclaw_readiness_failed") => {
+            "The approved OpenClaw version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
+        }
+        ("native-install", "openclaw_stop_failed") => {
+            "OpenClaw could not be confirmed stopped. Check the service before retrying the update."
+        }
+        ("native-install", "openclaw_update_failed") => {
+            "The OpenClaw update or version verification failed. The updater did not restart the service. Inspect its update report before restarting it."
+        }
+        ("docker-install", "container_changed") => {
+            "The configured container or installed image changed. Refresh the software inventory before updating."
+        }
+        _ => return None,
+    })
+}
+
+/// The code image role accepted by version 1.0.1 hosts and stored deployment plans.
+pub const LEGACY_CODE_CHECK_ROLE: &str = "daytona-check";
+
+/// The registry package that supplies the current or legacy release role.
 pub fn release_package(role: &str) -> &str {
     match role {
         "mira" | "mira-browser" => "dashboard",
-        "daytona-check" => "code-check",
+        LEGACY_CODE_CHECK_ROLE => "code-check",
         other => other,
     }
 }

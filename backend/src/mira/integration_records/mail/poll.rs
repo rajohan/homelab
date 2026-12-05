@@ -25,7 +25,9 @@ struct Window {
 
 async fn claim(pool: &PgPool, p: &Provider) -> Result<Option<Window>, Error> {
     let mut tx = pool.begin().await?;
-    automations::controls(&mut tx, &p.owner).await?;
+    if !automations::try_controls(&mut tx, &p.owner).await? {
+        return Ok(None);
+    }
     let control:Option<(i32,DateTime<Utc>)>=sqlx::query_as("SELECT version,coalesce(binding_activated_at,changed_at) FROM mira_switches WHERE owner=$1 AND key='integration:agentmail' AND binding_hash=$2 AND enabled")
         .bind(&p.owner).bind(&p.hash).fetch_optional(&mut *tx).await?;
     let Some((version, start)) = control else {

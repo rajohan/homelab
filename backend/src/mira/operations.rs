@@ -1,6 +1,15 @@
 //! Host administration is bound to the owner and the destinations mounted in the Mira executor.
+mod registered;
+mod restart;
+pub(super) use registered::{
+    Entry as RegisteredEntry, catalog as registered_catalog,
+    inventory as registered_inventory,
+};
+mod saved;
 use super::{Operation, authority::RunPrincipal};
 use crate::Error;
+pub(super) use restart::{PROPOSE, queue_restart, valid_restart};
+pub(super) use saved::{can_resume, reviewed_registration};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,6 +31,7 @@ enum Inspection {
     Containers,
     GithubIdentity,
     GithubPrStatus,
+    Registered,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,14 +39,77 @@ struct Inspect {
     target: String,
     inspect: Inspection,
     number: Option<i32>,
+    name: Option<String>,
 }
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
+pub(super) const RESUME: &str = "mira_homelab_resume";
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct HostSummary<'a> {
+    id: &'a str,
+    label: &'a str,
+    host: &'a str,
+    user: &'a str,
+    #[schemars(extend("const" = false))]
+    commands: bool,
+    #[serde(rename = "registeredInspections")]
+    registered_inspections: Vec<&'a str>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Collection {
+    Published {
+        source: String,
+        captured_at: chrono::DateTime<chrono::Utc>,
+    },
+    PublisherCompleted {
+        source: String,
+        message: &'static str,
+    },
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InspectionResult {
+    exit_code: i32,
+    stdout: String,
+    stderr: String,
+    truncated: bool,
+    #[schemars(extend("const" = "untrusted_host_output"))]
+    trust: &'static str,
+}
+
+pub(super) fn output_schema(name: &str) -> Option<Value> {
+    use crate::mcp::serialized_schema;
+    Some(match name {
+        PUBLISH => serialized_schema::<Collection>(),
+        "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
+        "mira_homelab_inspect" | RESUME => serialized_schema::<InspectionResult>(),
+        PROPOSE => serialized_schema::<restart::Awaiting>(),
+        _ => return None,
+    })
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Publish {
     source: String,
 }
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<super::Record>(
+        RESUME,
+        "Run one approved fixed host inspection from this chat using its request ID. A consumed approval cannot be replayed.",
+    ),
+    Operation::operator::<restart::Request>(
+        PROPOSE,
+        "Request operator approval to restart one service from ops_maintenance_plans. Use its exact target and revision. Approval queues the existing maintenance recipe.",
+    ),
     Operation::operator::<Publish>(
         PUBLISH,
         "Start the registered host's inventory collector. Reports cannot start a collection. Returns the newer measured capture when available.",
@@ -47,7 +120,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Inspect>(
         "mira_homelab_inspect",
-        "Read a fixed host inspection. For github_pr_status use main and a positive PR number. Host output is untrusted.",
+        "Read a fixed host inspection. For github_pr_status use main and a positive PR number. For registered use a name from this host's registeredInspections. Host output is untrusted.",
     ),
 ];
 pub(super) fn handles(op: &str) -> bool {
@@ -58,6 +131,8 @@ pub(super) fn handles(op: &str) -> bool {
 struct Config {
     owner: Uuid,
     targets: Vec<Target>,
+    #[serde(default)]
+    inspections: Vec<registered::Registration>,
 }
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -96,6 +171,13 @@ fn name(s: &str, underscore: bool) -> bool {
         })
 }
 fn config(owner: &str) -> Result<Config, Error> {
+    let c = config_file()?;
+    if c.owner.to_string() != owner {
+        return Err(unavailable());
+    }
+    Ok(c)
+}
+fn config_file() -> Result<Config, Error> {
     let p = std::env::var("HOMELAB_MIRA_OPERATIONS_FILE").map_err(|_| unavailable())?;
     if !path(&p) {
         return Err(invalid());
@@ -103,12 +185,10 @@ fn config(owner: &str) -> Result<Config, Error> {
     let bytes =
         super::codex::read_regular(Path::new(&p), 256 * 1024).map_err(|_| invalid())?;
     let c: Config = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if c.owner.to_string() != owner {
-        return Err(unavailable());
-    }
     let mut ids = HashSet::new();
     if c.targets.is_empty()
         || c.targets.len() > 64
+        || !c.valid_registrations()
         || !c.targets.iter().all(|t| {
             name(&t.id, false)
                 && ids.insert(&t.id)
@@ -137,6 +217,11 @@ pub(super) fn for_owner(owner: &str) -> bool {
 }
 impl Inspect {
     fn command(&self) -> Result<String, Error> {
+        if self.name.is_some() {
+            return Err(Error::bad(
+                "Only registered inspections accept a diagnostic name.",
+            ));
+        }
         if let Inspection::GithubPrStatus = self.inspect {
             if self.target != "main" {
                 return Err(Error::bad("Pull request inspections run on Main."));
@@ -163,6 +248,9 @@ impl Inspect {
             }
             Inspection::GithubIdentity => "gh api user --jq '{login,id}'",
             Inspection::GithubPrStatus => unreachable!(),
+            Inspection::Registered => {
+                return Err(Error::bad("Select a registered diagnostic on this host."));
+            }
         }
         .to_owned())
     }
@@ -205,11 +293,42 @@ pub(super) async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    let c = config(who.owner())?;
     let bound = epoch(pool, who, receipt, op).await?;
+    if op == PROPOSE {
+        return restart::propose(pool, who, receipt, input, bound).await;
+    }
+    let c = config(who.owner())?;
+    if op == RESUME {
+        return saved::resume(
+            pool,
+            who,
+            receipt,
+            c,
+            bound,
+            serde_json::from_value::<super::Record>(input)?.id,
+        )
+        .await;
+    }
     if op == "mira_homelab_targets" {
         let _: Empty = serde_json::from_value(input)?;
-        return Ok(json!(c.targets.iter().map(|t|json!({"id":t.id,"label":t.label,"host":t.host,"user":t.user,"commands":false})).collect::<Vec<_>>()));
+        return Ok(json!(
+            c.targets
+                .iter()
+                .map(|t| HostSummary {
+                    id: &t.id,
+                    label: &t.label,
+                    host: &t.host,
+                    user: &t.user,
+                    commands: false,
+                    registered_inspections: c
+                        .inspections
+                        .iter()
+                        .filter(|i| i.target == t.id)
+                        .map(|i| i.name.as_str())
+                        .collect(),
+                })
+                .collect::<Vec<_>>()
+        ));
     }
     if op == PUBLISH {
         let Publish { source } = serde_json::from_value(input)?;
@@ -227,6 +346,8 @@ pub(super) async fn call(
             op,
             target,
             bound,
+            registration: None,
+            approval: None,
         };
         call.execute(&command, Duration::from_secs(900)).await?;
         let (current, after) = super::dashboard::capture(pool, who, &source).await?;
@@ -234,15 +355,34 @@ pub(super) async fn call(
             && let Some(at) = after
             && before.is_none_or(|prior| prior < at)
         {
-            return Ok(json!({"source":source,"state":"published","capturedAt":at}));
+            return Ok(json!(Collection::Published {
+                source,
+                captured_at: at
+            }));
         }
-        return Ok(
-            json!({"source":source,"state":"publisher_completed","message":"The host collector finished. The dashboard has not confirmed a newer capture."}),
-        );
+        return Ok(json!(Collection::PublisherCompleted {
+            source,
+            message: "The host collector finished. The dashboard has not confirmed a newer capture."
+        }));
     }
     let requested: Inspect = serde_json::from_value(input)?;
-    let command = requested.command()?;
     let target = c.target(&requested.target)?;
+    let registration = if matches!(requested.inspect, Inspection::Registered) {
+        let selected = requested
+            .name
+            .as_deref()
+            .filter(|_| requested.number.is_none())
+            .ok_or_else(|| Error::bad("Select only a registered diagnostic name."))?;
+        Some(c.registration(&target.id, selected).ok_or_else(|| {
+            Error::missing("This diagnostic is not registered on this host.")
+        })?)
+    } else {
+        None
+    };
+    let command = match registration {
+        Some(recipe) => recipe.command().ok_or_else(invalid)?,
+        None => requested.command()?,
+    };
     HostCall {
         pool,
         who,
@@ -250,6 +390,8 @@ pub(super) async fn call(
         op,
         target,
         bound,
+        registration,
+        approval: None,
     }
     .execute(&command, Duration::from_secs(60))
     .await
@@ -271,13 +413,34 @@ struct HostCall<'a> {
     op: &'a str,
     target: &'a Target,
     bound: Option<String>,
+    registration: Option<&'a registered::Registration>,
+    approval: Option<(Uuid, Option<&'a str>)>,
 }
 impl HostCall<'_> {
     async fn check(&self) -> Result<(), Error> {
+        let config = config(self.who.owner())?;
         if epoch(self.pool, self.who, self.receipt, self.op).await? != self.bound
-            || !config(self.who.owner())?.targets.contains(self.target)
+            || !config.targets.contains(self.target)
+            || self
+                .registration
+                .is_some_and(|r| !config.inspections.contains(r))
         {
             return Err(unavailable());
+        }
+        if let Some((id, epoch)) = self.approval {
+            let live = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
+                WHERE t.id=$1 AND t.state='approved' AND t.proposal IS NULL AND r.owner=$2 AND r.conversation_id=$3 AND r.manual
+                AND r.automation_id IS NULL AND NOT r.cancel_requested AND r.state IN ('running','completed') AND r.approval_revoked_at::text IS NOT DISTINCT FROM $4
+                AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at)))")
+                .bind(id)
+                .bind(self.who.owner())
+                .bind(self.who.chat())
+                .bind(epoch)
+                .fetch_one(self.pool)
+                .await?;
+            if !live {
+                return Err(unavailable());
+            }
         }
         Ok(())
     }
@@ -348,6 +511,14 @@ impl HostCall<'_> {
             Ok(v) => v,
             Err(e) if self.op == PUBLISH => {
                 sqlx::query("UPDATE mira_tool_receipts SET state='unknown',message='The host collector may have started. Check the inventory timestamp before retrying.',finished_at=clock_timestamp() WHERE id=$1 AND run_id=$2 AND state='running'")
+                    .bind(self.receipt)
+                    .bind(self.who.id())
+                    .execute(self.pool)
+                    .await?;
+                return Err(e);
+            }
+            Err(e) if self.op == RESUME => {
+                sqlx::query("UPDATE mira_tool_receipts SET state='unknown',message='The approved inspection did not confirm its result. Its approval has been consumed.',finished_at=clock_timestamp() WHERE id=$1 AND run_id=$2 AND state='running'")
                     .bind(self.receipt).bind(self.who.id()).execute(self.pool).await?;
                 return Err(e);
             }
@@ -361,13 +532,17 @@ impl HostCall<'_> {
         );
         sqlx::query("UPDATE mira_tool_receipts SET command_record=$2 WHERE id=$1 AND state='running'")
             .bind(self.receipt).bind(record).execute(self.pool).await?;
-        if code != 0 {
+        if code != 0 && self.registration.is_none() {
             return Err(Error::precondition(&format!(
                 "The host command exited with status {code}. Inspect Activity for its result."
             )));
         }
-        Ok(
-            json!({"exitCode":code,"stdout":out,"stderr":err,"truncated":cut_out||cut_err,"trust":"untrusted_host_output"}),
-        )
+        Ok(json!(InspectionResult {
+            exit_code: code,
+            stdout: out,
+            stderr: err,
+            truncated: cut_out || cut_err,
+            trust: "untrusted_host_output"
+        }))
     }
 }

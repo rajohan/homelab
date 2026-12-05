@@ -24,7 +24,7 @@ impl Kind {
     fn collection(self) -> (&'static str, &'static str) {
         match self {
             Self::Code => ("mira_code_list", "mira:code:read"),
-            Self::Job => ("mira_daytona_list", "mira:code:read"),
+            Self::Job => ("mira_code_jobs_list", "mira:code:read"),
             Self::Mail => ("mira_mail_drafts_list", "mira:mail:read"),
             Self::Publication => ("mira_publications_list", "mira:publications:read"),
             Self::Social => ("mira_social_list", "mira:social:read"),
@@ -34,9 +34,9 @@ impl Kind {
         crate::has_grant(self.collection().1)
     }
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Cursor {
+pub(super) struct Cursor {
     id: Uuid,
     kind: Kind,
     pending: bool,
@@ -98,7 +98,7 @@ pub(in crate::mira) async fn call(
     .collect();
     let mut rows:Vec<Value>=sqlx::query_scalar(r#"WITH actions AS (
         SELECT id,'code' AS kind,created_at,state,owner,conversation_id,version,content_hash FROM mira_code_publications
-        UNION ALL SELECT id,'job',created_at,CASE WHEN cleanup='pending' THEN 'needs_attention' ELSE state END,owner,conversation_id,version,content_hash FROM mira_daytona_jobs
+        UNION ALL SELECT id,'job',created_at,CASE WHEN cleanup='pending' THEN 'needs_attention' ELSE state END,owner,conversation_id,version,content_hash FROM mira_code_jobs
         UNION ALL SELECT id,'mail',created_at,state,owner,conversation_id,version,content_hash FROM mira_mail_drafts
         UNION ALL SELECT id,'publication',created_at,state,owner,conversation_id,version,content_hash FROM mira_publications
         UNION ALL SELECT id,'social',created_at,state,owner,conversation_id,version,content_hash FROM mira_social_drafts

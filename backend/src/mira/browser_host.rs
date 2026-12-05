@@ -6,7 +6,7 @@ mod device;
 mod display;
 mod files;
 mod gestures;
-mod observation;
+use crate::browser::observation;
 mod operator;
 mod server;
 mod stream;

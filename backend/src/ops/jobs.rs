@@ -249,7 +249,7 @@ pub(super) async fn call(
                 super::runtime::claims::notify(&mut tx, id).await?;
             }
             tx.commit().await?;
-            Ok(json!({"ok":true}))
+            Ok(crate::ops::responses::ok())
         }
         _ => Err(Error::missing("Unknown job operation.")),
     }

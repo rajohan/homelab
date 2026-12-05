@@ -5,11 +5,8 @@ use tokio::task::JoinSet;
 
 mod bindings;
 pub(super) use bindings::identifier;
-mod daytona;
 pub(super) mod herenow;
 pub(super) mod moltbook;
-pub(super) use daytona::{daytona_record, heartbeat as daytona_heartbeat, recorded_name};
-pub(crate) use daytona::{qualify as qualify_daytona, reconcile as reconcile_daytona};
 
 /// Read consent is bound to the account the dashboard currently observes.
 pub(in crate::mira) async fn read_permission(
@@ -59,7 +56,7 @@ struct Card {
     title: &'static str,
     description: &'static str,
 }
-const CARDS: [Card; 7] = [
+const CARDS: [Card; 6] = [
     Card {
         key: "agentmail",
         title: "AgentMail",
@@ -79,11 +76,6 @@ const CARDS: [Card; 7] = [
         key: "here-now",
         title: "here.now",
         description: "Inspect your sites, published versions and sharing settings.",
-    },
-    Card {
-        key: "daytona",
-        title: "Daytona",
-        description: "Run reviewed cloud jobs and retrieve selected results. Pausing stops work while cleanup continues.",
     },
     Card {
         key: "github",
@@ -127,6 +119,23 @@ pub(crate) fn start_receivers(
     Ok(())
 }
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Integration {
+    key: String,
+    title: &'static str,
+    description: &'static str,
+    configured: bool,
+    ready: bool,
+    message: Option<String>,
+    last_success_at: Option<String>,
+}
+
+/// Raw list returned by the integrations dashboard.
+pub(crate) fn output_schema() -> Value {
+    crate::mcp::serialized_schema::<Vec<Integration>>()
+}
+
 struct Status {
     key: String,
     bound: bool,
@@ -137,12 +146,11 @@ struct Status {
     last_success_at: Option<String>,
 }
 impl Card {
-    fn display(&self, s: Status, legacy: bool) -> Value {
+    fn display(&self, s: Status) -> Integration {
         let main = self.key == "code:main";
-        let daytona = self.key == "daytona";
         let mail = self.key == "agentmail";
-        let configured = s.bound && (main || daytona || s.matched);
-        let ready = configured && s.fresh && s.matched && s.granted && !legacy;
+        let configured = s.bound && (main || s.matched);
+        let ready = configured && s.fresh && s.matched && s.granted;
         let account = if self.key.starts_with("moltbook") {
             "Moltbook"
         } else {
@@ -150,21 +158,15 @@ impl Card {
         };
         let message = if !s.bound {
             None
-        } else if daytona && legacy {
-            Some("Daytona is configured for v0. Set the v2 project, region and image, then qualify the v2 binding to run cloud jobs.".to_owned())
-        } else if daytona && !s.fresh {
-            Some("Waiting for a current executor heartbeat.".into())
         } else if !s.matched {
             Some(match self.key {
                 "code:main"=>"Main's code host is offline or its configuration differs.".into(),
-                "daytona"=>"The executor needs the matching v2 project, API key and qualified image.".into(),
                 "agentmail"=>"Dashboard and Mira must be configured with the same AgentMail inbox before enabling this integration.".into(),
                 _=>format!("Dashboard and Mira must be configured with the same {account} account before enabling this integration."),
             })
         } else if !s.granted {
             Some(match self.key{
                 "code:main"=>"Pause and enable Main code execution to confirm the changed host configuration.".into(),
-                "daytona"=>"Pause and enable Daytona to confirm the changed account or snapshot.".into(),
                 "agentmail"=>"Pause and enable AgentMail to confirm the new inbox binding.".into(),
                 _=>format!("Pause and enable {account} to confirm the new account binding."),
             })
@@ -173,7 +175,19 @@ impl Card {
         } else {
             None
         };
-        json!({"key":s.key,"title":self.title,"description":self.description,"configured":configured,"ready":ready,"message":message,"lastSuccessAt":if mail&&configured{s.last_success_at}else{None}})
+        Integration {
+            key: s.key,
+            title: self.title,
+            description: self.description,
+            configured,
+            ready,
+            message,
+            last_success_at: if mail && configured {
+                s.last_success_at
+            } else {
+                None
+            },
+        }
     }
 }
 
@@ -201,8 +215,7 @@ pub(super) async fn list(
         CASE WHEN c.key='code:main' THEN c.key ELSE 'integration:'||c.key END AS key,
         c.hash IS NOT NULL AS bound,
         CASE WHEN c.key='code:main' THEN coalesce(h.binding_hash=c.hash AND h.heartbeat_at>now()-interval '45 seconds',false)
-        ELSE coalesce(r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',c.key,'bindingHash',c.hash)
-                  || CASE WHEN c.key='daytona' THEN '{\"sendConfigured\":true}'::jsonb ELSE '{}'::jsonb END),false) END AS matched,
+        ELSE coalesce(r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key',c.key,'bindingHash',c.hash)),false) END AS matched,
         c.key='code:main' OR coalesce(r.heartbeat_at>now()-interval '45 seconds',false) AS fresh,
         NOT coalesce(s.enabled AND s.binding_hash IS DISTINCT FROM c.hash,false) AS granted,
         a.message,a.last_success_at::text AS last_success_at
@@ -217,16 +230,11 @@ pub(super) async fn list(
             fresh:row.try_get("fresh")?, granted:row.try_get("granted")?, message:row.try_get("message")?,
             last_success_at:row.try_get("last_success_at")?,
         })).fetch_all(pool).await?;
-    Ok(Value::Array(
+    Ok(json!(
         CARDS
             .iter()
             .zip(rows)
-            .map(|(card, row)| {
-                card.display(
-                    row,
-                    bindings::get(configured, card.key).is_some_and(|b| b.legacy),
-                )
-            })
-            .collect(),
+            .map(|(card, row)| card.display(row))
+            .collect::<Vec<_>>()
     ))
 }

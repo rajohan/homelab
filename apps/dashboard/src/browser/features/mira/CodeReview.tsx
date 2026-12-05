@@ -22,6 +22,7 @@ import {
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { attachmentUrl } from "./attachmentUrl";
 import { CodeFiles } from "./CodeFiles";
 import { miraStatusTone } from "./statusTone";
 
@@ -136,7 +137,7 @@ export function CodeReview({
                     )}
                     <a
                         className={buttonStyles({ variant: "secondary" })}
-                        href={`/api/mira/files/${draft.content.edits.id}`}
+                        href={attachmentUrl(draft.content.edits.id)}
                         download="edits.json"
                     >
                         <Download size={16} />

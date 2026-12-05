@@ -1,3 +1,5 @@
+pub mod wire;
+
 use url::Url;
 
 /// Parse an address within the network or exact origin granted to this browser session.
@@ -46,6 +48,48 @@ pub fn website(input: &str, scope: &str) -> Option<Url> {
         return None;
     }
     Some(url)
+}
+
+/// Standard CSS pointers that may cross the renderer boundary.
+pub const CURSORS: &[&str] = &[
+    "default",
+    "none",
+    "context-menu",
+    "help",
+    "pointer",
+    "progress",
+    "wait",
+    "cell",
+    "crosshair",
+    "text",
+    "vertical-text",
+    "alias",
+    "copy",
+    "move",
+    "no-drop",
+    "not-allowed",
+    "grab",
+    "grabbing",
+    "all-scroll",
+    "col-resize",
+    "row-resize",
+    "n-resize",
+    "e-resize",
+    "s-resize",
+    "w-resize",
+    "ne-resize",
+    "nw-resize",
+    "se-resize",
+    "sw-resize",
+    "ew-resize",
+    "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
+    "zoom-in",
+    "zoom-out",
+];
+pub fn cursor_keyword(s: &str) -> &str {
+    if CURSORS.contains(&s) { s } else { "default" }
 }
 
 /// Fixed DOM operations evaluated only in an isolated world of the selected tab.

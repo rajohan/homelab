@@ -10,7 +10,6 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
-    Cloud,
     GitPullRequest,
     Globe,
     type LucideIcon,
@@ -33,7 +32,6 @@ const integrationIcons: Partial<Record<string, LucideIcon>> = {
     "integration:moltbook": MessagesSquare,
     "integration:moltbook-publish": Send,
     "integration:here-now": Globe,
-    "integration:daytona": Cloud,
     "integration:github": GitPullRequest,
     "code:main": Terminal,
 };
@@ -80,13 +78,6 @@ export function MiraIntegrations() {
                     }
                     if (integration.configured && control?.enabled && !integration.ready)
                         label = "Offline";
-                    if (
-                        integration.key === "integration:daytona" &&
-                        integration.configured &&
-                        !integration.ready &&
-                        integration.message
-                    )
-                        label = "Setup required";
                     if (
                         integration.ready &&
                         control?.enabled &&
@@ -164,7 +155,5 @@ export function MiraIntegrations() {
 
 function integrationTone(label: string) {
     if (label === "Ready" || label === "Connected") return "positive";
-    return ["Offline", "Needs attention", "Setup required"].includes(label)
-        ? "warning"
-        : "neutral";
+    return ["Offline", "Needs attention"].includes(label) ? "warning" : "neutral";
 }

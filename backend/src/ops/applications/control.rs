@@ -209,7 +209,7 @@ pub(in crate::ops) async fn request(
         registry::enqueue_integration(&mut tx, &job, &raw, actor, &key, &intent, &label)
             .await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 
 fn application_sources(a: &Target) -> Vec<String> {

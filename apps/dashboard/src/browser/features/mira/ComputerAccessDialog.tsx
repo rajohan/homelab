@@ -1,6 +1,6 @@
 import type { MiraRun } from "@homelab/contracts/mira";
 import type {
-    miraComputerAccessRequestSchema,
+    MiraComputerAccessRequest,
     MiraComputerAccessSummary,
 } from "@homelab/contracts/miraComputers";
 import {
@@ -20,7 +20,6 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, Monitor, Square } from "lucide-react";
 import { useState } from "react";
-import type * as v from "valibot";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -63,9 +62,8 @@ export function ComputerAccessDialog({
     });
     const accessQuery = useComputerAccess(run);
     const access = accessQuery.data?.[0];
-    const request = useOperation(
-        (input: v.InferOutput<typeof miraComputerAccessRequestSchema>, signal) =>
-            api.mira.computers.access.request.mutate(input, { signal })
+    const request = useOperation((input: MiraComputerAccessRequest, signal) =>
+        api.mira.computers.access.request.mutate(input, { signal })
     );
     const stop = useOperation((id: string, signal) =>
         api.mira.computers.access.stop.mutate({ id }, { signal })

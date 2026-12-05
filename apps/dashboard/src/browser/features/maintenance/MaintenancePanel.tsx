@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Button,
     EmptyState,
@@ -51,7 +52,7 @@ export function MaintenancePanel() {
     const incomplete = workload.incompleteHosts;
     const groups = restartGroups(plans, search, requirement, location);
     const refresh = useJobOperation(
-        (input: { action: string; requestId: string }, signal) =>
+        (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
         true
     );

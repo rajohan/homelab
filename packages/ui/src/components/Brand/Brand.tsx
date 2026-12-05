@@ -1,4 +1,4 @@
-import mark from "../../assets/rajohan-mark.svg" with { type: "text" };
+import mark from "../../assets/rajohan-mark.svg";
 import { cn } from "../../lib/classNames";
 
 const logo = `data:image/svg+xml,${encodeURIComponent(mark)}`;

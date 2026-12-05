@@ -1,7 +1,7 @@
 # Mira runtime qualification
 
-`apps/mira` contains the isolated Codex app-server adapter and qualification CLI used
-by the separate Mira executor. The product core adds authenticated dashboard APIs,
+`backend/src/mira` contains the Codex app-server adapter and the executor. The
+`homelab-backend` binary also provides the runtime qualification command. The product core adds authenticated dashboard APIs,
 durable state, scheduling and explicit product tools; see [Mira](mira.md). The runtime's stdio connection is private, and auth and dashboard builds remain
 independent. This document describes the runtime and its qualification procedure.
 
@@ -9,7 +9,7 @@ independent. This document describes the runtime and its qualification procedure
 
 Chat and operator-initiated tasks use Codex's native web search. When repository work needs a terminal or file edits, Mira opens the conversation's isolated checkout with `mira_code_workspace_open`. The same provider thread continues with its native tools bound exclusively to the workspace on Main. A delegated coding agent uses the same isolated checkout and Codex terminal as its parent. File assignments coordinate edits within that checkout. The parent checks the combined result and keeps the credentials and publication tools. Ordinary messages and read-only reports leave the workspace asleep. The host prepares the repository and its dependencies before disconnecting the guest from the network. Official-source readers can supply additional upstream release material.
 
-The Main host verifies the run lease and owner. The app-server receives a per-run loopback connection. Dashboard credentials, the Docker socket and the run lease stay outside the workspace. On completion the host saves the conversation's changes and removes its container. Publication uses `mira_code_workspace_snapshot` and the existing check and GitHub integration. Daytona requires an operator request or approval for that individual job.
+The Main host verifies the run lease and owner. The app-server receives a per-run loopback connection. Dashboard credentials, the Docker socket and the run lease stay outside the workspace. On completion the host saves the conversation's changes and removes its container. Publication uses `mira_code_workspace_snapshot` and the existing check and GitHub integration.
 
 ## ChatGPT model selection
 
@@ -41,7 +41,7 @@ credentials or rely on undocumented endpoints.
 
 ## Run the pilot
 
-Use Bun from `.bun-version` and `bun install --frozen-lockfile`. Mira pins the official
+Use Bun from `.bun-version` and install the root lockfile with `bun install --frozen-lockfile --ignore-scripts`. Mira pins the official
 `@openai/codex` package, including its native platform package, in the root manifest.
 Run `bun run build mira` and use `apps/mira/dist/runtime/codex` directly; the build
 extracts system-skill fingerprints and installs the complete release-owned upstream
@@ -59,7 +59,7 @@ Example nonsecret external configuration (replace paths for the selected host):
 
 ```json
 {
-    "command": "/opt/homelab/apps/mira/dist/runtime/codex",
+    "command": "/app/mira/runtime/codex",
     "codexHome": "/var/lib/homelab-mira-pilot/codex",
     "workspace": "/var/lib/homelab-mira-pilot/workspace"
 }

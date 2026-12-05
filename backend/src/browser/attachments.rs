@@ -84,7 +84,12 @@ pub(super) async fn attach(
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"id":input.file_id,"name":name,"size":size,"sha256":hash}))
+    Ok(json!(commands::File {
+        id: input.file_id,
+        name,
+        size: size as u64,
+        sha256: hash
+    }))
 }
 
 pub(crate) async fn link(
@@ -135,13 +140,8 @@ pub(super) async fn permission(
             return Err(Error::bad("Select a valid HTTPS site."));
         }
         let console = console::read(pool, owner, input.id).await?;
-        let tabs = &console["tabs"];
-        let selected = tabs["items"]
-            .as_array()
-            .and_then(|a| a.iter().find(|t| t["id"] == tabs["selectedId"]))
-            .and_then(|t| t["url"].as_str())
-            .and_then(|s| Url::parse(s).ok());
-        if console["epoch"] != json!(input.epoch)
+        let selected = console.selected_url().and_then(|s| Url::parse(s).ok());
+        if console.epoch != input.epoch
             || !selected.is_some_and(|url| url.origin().ascii_serialization() == origin)
         {
             return Err(Error::conflict(

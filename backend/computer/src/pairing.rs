@@ -40,7 +40,7 @@ fn account(origin: &Url) -> String {
     ))
 }
 
-fn selector(token: &str, prefix: &str) -> Option<Uuid> {
+pub(crate) fn selector(token: &str, prefix: &str) -> Option<Uuid> {
     let (id, secret) = token.strip_prefix(prefix)?.split_once('.')?;
     let uuid = Uuid::parse_str(id).ok()?;
     (uuid.hyphenated().to_string() == id

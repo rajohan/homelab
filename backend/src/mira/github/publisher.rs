@@ -65,8 +65,63 @@ impl CreatedCommit {
     }
 }
 
+impl Provider {
+    pub(in crate::mira) async fn improvement_source(
+        &'static self,
+        pool: &PgPool,
+        a: &improvements::coordinator::Attempt,
+        commit: &str,
+        plan: Option<Plan>,
+    ) -> Result<(), Error> {
+        if self.owner != a.owner {
+            return Err(paused());
+        }
+        let reader = Reader {
+            pool,
+            provider: self,
+            scope: Scope::Improvement(a),
+            version: a.github_control,
+        };
+        reader.verify().await?;
+        for page in 1..=40 {
+            let work = reader.work(pulls::Page { page }).await?;
+            if work["commit"] != commit {
+                return Err(moved());
+            }
+            if work["rows"]
+                .as_array()
+                .ok_or_else(invalid)?
+                .iter()
+                .any(|r| r["author"] == "mira-2026")
+            {
+                return Err(Error::precondition("Another Mira pull request is open."));
+            }
+            if work["truncated"] == true {
+                return Err(Error::precondition(
+                    "The open pull request inventory is incomplete.",
+                ));
+            }
+            if work["nextPage"].is_null() {
+                break;
+            }
+        }
+        if let Some(plan) = plan {
+            reader
+                .prepare(commit, plan, improvements::POLICY.maximum_file_bytes)
+                .await?;
+        }
+        reader.require_main(commit).await?;
+        reader.confirm().await
+    }
+}
+
 impl Reader<'_> {
-    async fn prepare(&self, commit: &str, plan: Plan) -> Result<Prepared, Error> {
+    async fn prepare(
+        &self,
+        commit: &str,
+        plan: Plan,
+        max_source_bytes: usize,
+    ) -> Result<Prepared, Error> {
         let tree = self.base_tree(commit).await?;
         let mut expected = leaves(&tree);
         let by_path: BTreeMap<_, _> =
@@ -84,7 +139,7 @@ impl Reader<'_> {
                 ));
             }
             let (before, mode) = if let Some(e) = by_path.get(path) {
-                let size=e.size.filter(|&n|e.regular() && n<=16<<20).ok_or_else(||Error::conflict("The selected file is not a regular text source within the publication limit."))?;
+                let size=e.size.filter(|&n|e.regular() && n<=max_source_bytes).ok_or_else(||Error::conflict("The selected file is not a regular text source within the publication limit."))?;
                 (Some(self.source_text(e, size).await?), e.mode.as_str())
             } else {
                 (None, "100644")
@@ -162,7 +217,7 @@ impl Reader<'_> {
                 "This publication already exists. Inspect the existing attempt.",
             ));
         }
-        let prepared = self.prepare(&q.commit, plan).await?;
+        let prepared = self.prepare(&q.commit, plan, 16 << 20).await?;
         self.require_main(&q.commit).await?;
         let tree: git::TreeId = self
             .post(

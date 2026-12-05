@@ -53,6 +53,19 @@ pub(crate) async fn try_input_fence(
     }
     Ok(tx)
 }
+// The browser host runs separately from the authenticated dashboard. Record the
+// two trusted origins where they are configured, when the operator hands control back.
+fn protected_origins() -> Option<[String; 2]> {
+    let origin = |name| {
+        let url = url::Url::parse(&std::env::var(name).ok()?).ok()?;
+        matches!(url.scheme(), "https" | "http")
+            .then(|| url.origin().ascii_serialization())
+    };
+    Some([
+        origin("HOMELAB_DASHBOARD_ORIGIN")?,
+        origin("HOMELAB_DASHBOARD_AUTH_ISSUER")?,
+    ])
+}
 pub(super) async fn transfer(
     pool: &PgPool,
     owner: &str,
@@ -93,7 +106,23 @@ pub(super) async fn transfer(
         "mira"
     };
     if a.try_get::<String, _>("controller")? != controller {
-        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL WHERE access_id=$3").bind(controller).bind(Uuid::now_v7()).bind(t.id).execute(&mut *tx).await?;
+        let epoch = Uuid::now_v7();
+        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL WHERE access_id=$3").bind(controller).bind(epoch).bind(t.id).execute(&mut *tx).await?;
+        // Only the signed-in operator's transfer records this grant. A resumed run gets a new epoch.
+        let grant = if t.controller == Controller::Mira
+            && a.try_get::<bool, _>("manual_chat")?
+            && a.try_get::<&str, _>("mode")? == "control"
+            && a.try_get::<Option<&str>, _>("placement")? == Some("windows")
+        {
+            protected_origins().map(|origins| json!({"epoch":epoch, "protected":origins}))
+        } else {
+            None
+        };
+        sqlx::query("UPDATE mira_browser_access SET policy = (policy - 'pageInput') ||
+            CASE WHEN $2::jsonb IS NOT NULL AND run_id IS NOT NULL AND run_lease IS NOT NULL
+              THEN jsonb_build_object('pageInput',$2 || jsonb_build_object('run',run_id,'lease',run_lease))
+              ELSE '{}'::jsonb END WHERE id=$1")
+            .bind(t.id).bind(grant).execute(&mut *tx).await?;
         let event = if t.controller == Controller::Human {
             "browser.taken_over"
         } else {
@@ -105,22 +134,24 @@ pub(super) async fn transfer(
     windows::release(owner, t.id, Some(t.epoch)).await;
     Ok(Value::Null)
 }
-#[derive(Deserialize, Serialize)]
-struct Element {
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct Element {
     r#ref: String,
     role: String,
     label: String,
     actions: Vec<Action>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
-enum Action {
+pub(super) enum Action {
     Click,
     Type,
     Upload,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
 struct FileRequest {
     id: Uuid,
     kind: Kind,
@@ -130,17 +161,19 @@ struct FileRequest {
     label: String,
     suggested_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Uuid")]
     recipient: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Destination")]
     destination: Option<Destination>,
     expires_at: DateTime<Utc>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Destination {
     Chat,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Kind {
     Upload,
@@ -203,15 +236,57 @@ pub(crate) fn file_gesture(
         json!({"observationId":p.observation_id,"url":p.url,"title":p.title,"refs":p.refs,"fileRequest":r}),
     )
 }
-pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value, Error> {
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ConsolePreview {
+    observation_id: Uuid,
+    url: String,
+    title: String,
+    refs: Vec<Element>,
+    observed_at: DateTime<Utc>,
+}
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Console {
+    pub epoch: Uuid,
+    controller: Controller,
+    busy: bool,
+    preview: Option<ConsolePreview>,
+    file_request: Option<FileRequest>,
+    tabs: Option<Tabs>,
+    download_origin: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "output::Placement")]
+    placement: Option<output::Placement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Uuid>")]
+    pub verification: Option<Option<Uuid>>,
+}
+impl Console {
+    pub(super) fn selected_url(&self) -> Option<&str> {
+        let tabs = self.tabs.as_ref()?;
+        tabs.items
+            .iter()
+            .find(|t| t.id == tabs.selected_id)?
+            .url
+            .as_deref()
+    }
+    pub(super) fn windows_operator(&self) -> bool {
+        self.controller == Controller::Human
+            && matches!(self.placement, Some(output::Placement::Windows))
+    }
+}
+
+pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console, Error> {
     let mut tx = pool.begin().await?;
     let a = current(&mut tx, owner, id).await?;
     let c=sqlx::query("SELECT k.epoch,k.controller,k.state, g.download_origin,k.frame_at,
         CASE WHEN k.frame_at>clock_timestamp()-interval '60 seconds' THEN k.frame END AS frame,
         k.frame_at>clock_timestamp()-CASE WHEN k.controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END AS fresh
         FROM mira_browser_consoles k JOIN mira_browser_access g ON g.id=k.access_id WHERE k.access_id=$1 AND g.owner=$2").bind(id).bind(owner).fetch_one(&mut *tx).await?;
-    let controller: String = c.try_get("controller")?;
-    let human = controller == "human";
+    let controller: Controller =
+        serde_json::from_value(json!(c.try_get::<&str, _>("controller")?))?;
+    let human = controller == Controller::Human;
     let idle = c.try_get::<String, _>("state")? == "idle";
     let epoch: Uuid = c.try_get("epoch")?;
     let busy = !idle || model_busy(&mut tx, id).await?;
@@ -221,11 +296,19 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value, 
         .and_then(|p| p["origins"].as_array())
         .filter(|s| s.len() == 1)
         .and_then(|s| s[0].as_str());
-    let placement: Option<String> = a.try_get("placement")?;
-    let mut out = json!({"epoch":epoch,"controller":controller,"busy":busy,"preview":null,"fileRequest":null,"tabs":null,"downloadOrigin":c.try_get::<Option<String>,_>("download_origin")?});
-    if let Some(placement) = placement {
-        out["placement"] = json!(placement);
-    }
+    let placement =
+        serde_json::from_value(json!(a.try_get::<Option<&str>, _>("placement")?))?;
+    let mut out = Console {
+        epoch,
+        controller,
+        busy,
+        preview: None,
+        file_request: None,
+        tabs: None,
+        download_origin: c.try_get("download_origin")?,
+        placement,
+        verification: None,
+    };
     if let Some(frame) = c.try_get::<Option<Value>, _>("frame")? {
         let p: Preview = serde_json::from_value(frame)?;
         let fresh = c.try_get::<Option<bool>, _>("fresh")? == Some(true);
@@ -244,13 +327,19 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value, 
                 ));
             }
             let refs = if human && fresh { p.refs } else { vec![] };
-            out["preview"] = json!({"observationId":p.observation_id,"url":url,"title":p.title,"refs":refs,"observedAt":c.try_get::<Option<DateTime<Utc>>,_>("frame_at")?});
+            out.preview = Some(ConsolePreview {
+                observation_id: p.observation_id,
+                url,
+                title: p.title,
+                refs,
+                observed_at: c.try_get("frame_at")?,
+            });
         }
         if let Some(file) = p
             .file_request
             .filter(|f| human && idle && fresh && f.expires_at > Utc::now())
         {
-            out["fileRequest"] = json!(file);
+            out.file_request = Some(file);
         }
     }
     tx.commit().await?;
@@ -264,45 +353,22 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Value, 
                 Duration::from_millis(1500),
             )
             .await
-        && let Some(tabs) = scope.and_then(|s| scoped_tabs(v, s))
+        && let Some(tabs) = scope.and_then(|s| validated_tabs(v, s))
         && live::route(pool, owner, &q).await.is_ok_and(|r| r == route)
     {
-        out["tabs"] = tabs;
+        out.tabs = Some(tabs);
     }
     Ok(out)
 }
-#[derive(Deserialize, Serialize)]
-struct Tab {
-    id: Uuid,
-    url: Option<String>,
-    title: String,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Tabs {
-    selected_id: Uuid,
-    items: Vec<Tab>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    detached: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    can_go_back: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    can_go_forward: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    viewport: Option<Viewport>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    warning: Option<String>,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(tag = "mode", rename_all = "lowercase")]
-enum Viewport {
-    Auto,
-    Panel { width: u32, height: u32 },
-    Desktop { width: u32, height: u32 },
-    Mobile { width: u32, height: u32 },
+pub(super) use homelab_browser::wire::tabs::Tabs;
+use homelab_browser::wire::tabs::Viewport;
+
+#[cfg(unix)]
+pub(crate) fn scoped_tabs(v: Value, scope: &str) -> Option<Value> {
+    validated_tabs(v, scope).map(|t| json!(t))
 }
 
-pub(crate) fn scoped_tabs(v: Value, scope: &str) -> Option<Value> {
+fn validated_tabs(v: Value, scope: &str) -> Option<Tabs> {
     let mut t: Tabs = serde_json::from_value(v).ok()?;
     if t.items.is_empty()
         || t.items.len() > 8
@@ -337,5 +403,5 @@ pub(crate) fn scoped_tabs(v: Value, scope: &str) -> Option<Value> {
             tab.title.clear();
         }
     }
-    Some(json!(t))
+    Some(t)
 }

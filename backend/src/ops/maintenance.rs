@@ -1,4 +1,5 @@
 pub(super) mod admission;
+pub(crate) use admission::reviewed_service;
 pub(in crate::ops) mod batch;
 pub(in crate::ops) mod coordinator;
 mod discovered;
@@ -117,6 +118,7 @@ pub(super) fn active_step<'a>(
     messages: &'a HashMap<Uuid, String>,
 ) -> Option<(String, &'a str)> {
     let message = match step["state"].as_str()? {
+        "waiting" if step["reason"] == plans::BACKUP_WAIT => plans::BACKUP_WAIT,
         "waiting" if step["waitingSince"].as_i64().is_some_and(|t| t != 0) => {
             "Waiting for a fresh restart check."
         }
@@ -247,18 +249,17 @@ pub(crate) fn host_authorities(connection: &str) -> Result<Value, Error> {
 /// Produce the local allowlist, including configured service aliases handled by their own recipe.
 pub(crate) fn local_authorities(connection: &str) -> Result<Value, Error> {
     let connections = super::updates::config::load()?.targets;
-    let address = connections
+    let endpoint = connections
         .iter()
         .find(|c| c.id == connection)
-        .ok_or_else(|| Error::missing("Unknown maintenance connection."))?
-        .address();
+        .ok_or_else(|| Error::missing("Unknown maintenance connection."))?;
     let recipes = recipe::load(&connections)?
         .into_iter()
         .filter(|r| {
             r.home_assistant != Some(true)
                 && connections
                     .iter()
-                    .any(|c| c.id == r.connection && c.address() == address)
+                    .any(|c| c.id == r.connection && c.same_endpoint(endpoint))
         })
         .collect::<Vec<_>>();
     if recipes.is_empty() {
@@ -297,4 +298,8 @@ pub(crate) fn ha_authorities(connection: &str) -> Result<Value, Error> {
     Ok(
         json!({"guest":{"vmid":vmid,"guest":guest},"tlsServerName":tls_server_name,"targets":recipes}),
     )
+}
+
+pub(super) fn plans_schema() -> Value {
+    crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }

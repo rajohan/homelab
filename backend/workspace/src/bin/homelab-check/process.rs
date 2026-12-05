@@ -70,6 +70,8 @@ impl Commands {
             ("HOME", work.join("home").display().to_string()),
             ("TMPDIR", work.join("tmp").display().to_string()),
             ("CI", "true".into()),
+            ("CARGO_INCREMENTAL", "0".into()),
+            ("CARGO_PROFILE_DEV_DEBUG", "0".into()),
             ("LANG", "C.UTF-8".into()),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
             ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
@@ -93,19 +95,18 @@ impl Commands {
             until: Instant::now() + Duration::from_secs(600),
         })
     }
-    pub fn private_rust(&mut self, work: &Path) {
-        self.vars.insert(
-            "RUSTUP_HOME",
-            work.join("home/.rustup").display().to_string(),
-        );
-        self.prepend_bin(&work.join("home/.cargo/bin"));
+    pub fn prefer_bin(&mut self, path: &Path) {
+        self.vars
+            .insert("PATH", format!("{}:{}", path.display(), self.vars["PATH"]));
     }
-    pub fn prepend_bin(&mut self, tools: &Path) {
-        let path = self
-            .vars
-            .get_mut("PATH")
-            .expect("fixed process environment");
-        path.insert_str(0, &format!("{}:", tools.display()));
+    pub fn select_rust(&mut self, toolchain: &str, home: Option<&Path>) {
+        self.vars.insert("RUSTUP_TOOLCHAIN", toolchain.to_owned());
+        self.vars.insert("RUSTUP_AUTO_INSTALL", "0".into());
+        if let Some(home) = home {
+            self.vars.insert("RUSTUP_HOME", home.display().to_string());
+            self.vars
+                .insert("RUSTUP_DIST_SERVER", "https://static.rust-lang.org".into());
+        }
     }
     pub async fn run(
         &self,

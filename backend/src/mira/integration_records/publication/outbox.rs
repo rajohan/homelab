@@ -174,7 +174,9 @@ async fn claim<'a>(
     p: &'a Provider,
 ) -> Result<Option<Attempt<'a>>, Error> {
     let mut tx = pool.begin().await?;
-    automations::controls(&mut tx, &p.owner).await?;
+    if !automations::try_controls(&mut tx, &p.owner).await? {
+        return Ok(None);
+    }
     let row=sqlx::query("SELECT id,content_hash,content,control_version FROM mira_publications WHERE owner=$1 AND state='queued' AND binding_hash=$2 AND (retry_after IS NULL OR retry_after<=clock_timestamp())
         AND NOT EXISTS(SELECT FROM mira_publications WHERE owner=$1 AND state='publishing') ORDER BY approved_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")
         .bind(&p.owner).bind(p.binding).fetch_optional(&mut *tx).await?;

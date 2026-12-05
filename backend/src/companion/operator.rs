@@ -26,7 +26,7 @@ pub(super) struct Request {
 fn keep() -> bool {
     true
 }
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Mode {
     View,

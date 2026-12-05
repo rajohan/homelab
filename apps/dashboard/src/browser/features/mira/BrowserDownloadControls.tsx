@@ -1,4 +1,4 @@
-import { miraBrowserDownloadNameSchema } from "@homelab/contracts/miraBrowser";
+import { browserDownloadName } from "@homelab/contracts/miraBrowser";
 import {
     ActionGroup,
     Button,
@@ -11,7 +11,6 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Download, X } from "lucide-react";
 import { useRef, useState } from "react";
-import * as v from "valibot";
 
 import { api } from "../../api/client";
 import { AttachmentFileActions } from "./AttachmentFileActions";
@@ -38,9 +37,7 @@ export function BrowserDownloadControls({
     readonly onClose: () => void;
 }) {
     const [name, setName] = useState(() =>
-        v.safeParse(miraBrowserDownloadNameSchema, suggestedName).success
-            ? suggestedName
-            : ""
+        browserDownloadName(suggestedName) ? suggestedName : ""
     );
     const [receipt, setReceipt] = useState<{
         id: string;
@@ -49,7 +46,7 @@ export function BrowserDownloadControls({
     } | null>(null);
     const [notice, setNotice] = useState("");
     const submitting = useRef(false);
-    const parsed = v.safeParse(miraBrowserDownloadNameSchema, name);
+    const parsed = browserDownloadName(name);
     const timedOut = receipt && now - receipt.at >= 60_000;
     const files = useQuery({
         queryKey: ["operations", "mira", "browser-download-file", receipt?.id],
@@ -108,16 +105,16 @@ export function BrowserDownloadControls({
             className="space-y-4"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (!target || disabled || !parsed.success || submitting.current) return;
+                if (!target || disabled || !parsed || submitting.current) return;
                 submitting.current = true;
                 const commandId = onCommand({
                     method: "download",
                     input: { observationId: target.observationId, ref: target.ref },
                     origin: target.origin,
-                    name: parsed.output,
+                    name: parsed,
                 });
                 if (commandId) {
-                    setReceipt({ id: commandId, name: parsed.output, at: Date.now() });
+                    setReceipt({ id: commandId, name: parsed, at: Date.now() });
                     onSubmitted(target.origin);
                 } else {
                     submitting.current = false;
@@ -147,7 +144,7 @@ export function BrowserDownloadControls({
                 <Button icon={X} variant="secondary" onClick={onClose}>
                     Cancel
                 </Button>
-                <Button type="submit" disabled={!target || disabled || !parsed.success}>
+                <Button type="submit" disabled={!target || disabled || !parsed}>
                     <Download size={16} aria-hidden="true" />
                     Save to chat
                 </Button>

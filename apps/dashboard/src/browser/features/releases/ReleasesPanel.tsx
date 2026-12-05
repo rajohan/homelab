@@ -1,4 +1,5 @@
 import { releasePublicationState } from "@homelab/contracts/deployment";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Badge,
     buttonStyles,
@@ -29,7 +30,7 @@ export function ReleasesPanel() {
         retry: false,
     });
     const refresh = useJobOperation(
-        (input: { action: string; requestId: string }, signal) =>
+        (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
         true
     );

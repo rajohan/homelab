@@ -1,3 +1,4 @@
+mod toolchains;
 use super::{
     Result,
     process::Commands,
@@ -11,9 +12,6 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{path::Path, time::Instant};
 
-const BUN: &str = include_str!("../../../../../.bun-version");
-const REVISION: &str = include_str!("../../../../../.bun-revision");
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Step {
@@ -25,6 +23,7 @@ struct Step {
     milliseconds: u64,
 }
 struct Report {
+    tools: toolchains::Verified,
     steps: Vec<Step>,
     files: Vec<Artifact>,
     log: String,
@@ -60,14 +59,15 @@ impl Report {
     }
     async fn step(
         &mut self,
-        repo: &Checkout<'_>,
+        commands: &Commands,
+        cwd: &Path,
         label: &str,
         program: &str,
         args: &[&str],
         required: bool,
     ) -> Result<Vec<u8>> {
         let start = Instant::now();
-        let out = repo.cmds.run(repo.root, program, args, &[], 65536).await?;
+        let out = commands.run(cwd, program, args, &[], 65536).await?;
         let argv = std::iter::once(program)
             .chain(args.iter().copied())
             .map(str::to_owned)
@@ -98,17 +98,18 @@ impl Report {
         label: &str,
         args: &[&str],
     ) -> Result<()> {
-        self.step(repo, label, GIT, &[OPTIONS, args].concat(), true)
-            .await?;
+        self.step(
+            repo.cmds,
+            repo.root,
+            label,
+            GIT,
+            &[OPTIONS, args].concat(),
+            true,
+        )
+        .await?;
         Ok(())
     }
-    async fn execute(
-        &mut self,
-        repo: &Checkout<'_>,
-        input: &Input,
-        work: &Path,
-        platform: bool,
-    ) -> Result<()> {
+    async fn execute(&mut self, repo: &Checkout<'_>, input: &Input) -> Result<()> {
         let commit = input.request.commit();
         self.git(repo, "Initialize checkout", &["init", "--template="])
             .await?;
@@ -157,46 +158,15 @@ impl Report {
             &["checkout-index", "--all"],
         )
         .await?;
-        // Read only the selected regular pin files before running repository build scripts.
-        for (file, expected) in [(".bun-version", BUN), (".bun-revision", REVISION)] {
-            let path = repo.root.join(file);
-            let meta = std::fs::symlink_metadata(&path)?;
-            if !meta.is_file()
-                || meta.len() > 128
-                || std::fs::read_to_string(path)?.trim() != expected.trim()
-            {
-                return Err("The selected source requires another Bun version.".into());
-            }
-        }
         let rust = repo.root.join("Cargo.toml").is_file();
-        let mut cmds = repo.cmds.clone();
-        if platform {
-            super::platform::prepare_bun(&mut cmds, work).await?;
-            if rust {
-                super::platform::prepare_rust(&mut cmds, work).await?;
-            }
-        }
-        let checked_repo = Checkout {
+        let commands = toolchains::select(self, repo, rust).await?;
+        let repo = &Checkout {
             root: repo.root,
-            cmds: &cmds,
+            cmds: &commands,
         };
-        let repo = &checked_repo;
-        let version = self
-            .step(
-                repo,
-                "Verify Bun revision",
-                "bun",
-                &["--no-env-file", "-e", "process.stdout.write(Bun.revision)"],
-                true,
-            )
-            .await?;
-        if version != REVISION.trim().as_bytes() {
-            return Err(
-                "The sandbox Bun binary does not match the selected source.".into()
-            );
-        }
         self.step(
-            repo,
+            repo.cmds,
+            repo.root,
             "Install frozen dependencies",
             "bun",
             &["install", "--frozen-lockfile", "--ignore-scripts"],
@@ -212,7 +182,8 @@ impl Report {
         }
         tasks.push("build");
         for task in tasks {
-            self.step(repo, task, "bun", &["run", task], false).await?;
+            self.step(repo.cmds, repo.root, task, "bun", &["run", task], false)
+                .await?;
         }
         if rust {
             for args in [
@@ -228,8 +199,15 @@ impl Report {
                 ],
                 &["build", "--workspace", "--locked"],
             ] {
-                self.step(repo, &format!("cargo {}", args[0]), "cargo", args, false)
-                    .await?;
+                self.step(
+                    repo.cmds,
+                    repo.root,
+                    &format!("cargo {}", args[0]),
+                    "cargo",
+                    args,
+                    false,
+                )
+                .await?;
             }
         }
         self.git(
@@ -245,7 +223,7 @@ impl Report {
         Ok(())
     }
 }
-pub(super) async fn run(input: &Input, work: &Path, platform: bool) -> Result<Outcome> {
+pub(super) async fn run(input: &Input, work: &Path) -> Result<Outcome> {
     let cmds = Commands::new(work)?;
     let root = work.join("repo");
     let repo = Checkout {
@@ -253,6 +231,7 @@ pub(super) async fn run(input: &Input, work: &Path, platform: bool) -> Result<Ou
         cmds: &cmds,
     };
     let mut report = Report {
+        tools: Default::default(),
         steps: vec![],
         files: vec![],
         log: String::new(),
@@ -260,7 +239,7 @@ pub(super) async fn run(input: &Input, work: &Path, platform: bool) -> Result<Ou
         patch: String::new(),
     };
     let error = report
-        .execute(&repo, input, work, platform)
+        .execute(&repo, input)
         .await
         .err()
         .map(|e| e.to_string());
@@ -297,7 +276,7 @@ pub(super) async fn run(input: &Input, work: &Path, platform: bool) -> Result<Ou
         std::mem::take(&mut report.log)
     };
     report.artifact("check-log.txt", log)?;
-    let result = json!({"profile":3,"repository":REPOSITORY,"commit":input.request.commit(),"bun":BUN.trim(),"ok":ok,"failure":error,
+    let result = json!({"profile":3,"repository":REPOSITORY,"commit":input.request.commit(),"bun":report.tools.bun,"bunRevision":report.tools.bun_revision,"rust":report.tools.rust,"rustRevision":report.tools.rust_revision,"ok":ok,"failure":error,
         "logTruncated":report.cut || report.steps.iter().any(|s|s.truncated),"inputPatchSha256":selected.filter(|v|v.0=="changes.txt").map(|v|v.1),
         "inputEditsSha256":selected.filter(|v|v.0=="edits.json").map(|v|v.1),"normalizedPatchSha256":normalized,"steps":report.steps,"trust":"untrusted_sandbox_result",
         "scope":if source{"Source inspection only; no installation, repository checks or execution."}else{"Repository checks only; no image builds, deployment or GitHub writes."}});

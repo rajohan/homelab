@@ -35,22 +35,21 @@ pub(super) async fn prepare(
         let encoded = serde_json::to_string(&row)?;
         if size + encoded.len() > 48_000 {
             if size < 46_000 {
-                let excerpt = row["excerpt"]
-                    .as_str()
-                    .unwrap_or("")
+                let excerpt = row
+                    .excerpt
                     .chars()
                     .take((48_000 - size - 1000) / 6)
                     .collect::<String>();
-                row["excerpt"] = json!(excerpt);
-                row["truncated"] = json!(true);
-                restored.push(row);
+                row.excerpt = excerpt;
+                row.truncated = true;
+                restored.push(json!(row));
             }
             break;
         }
         if claim.images && attachment_ids.len() < 8 {
-            let ids: Vec<Uuid> = serde_json::from_value(row["attachmentIds"].clone())?;
-            let images=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_attachments WHERE owner=$1 AND id=ANY($2) AND deleted_at IS NULL AND ready_at IS NOT NULL AND media_type LIKE 'image/%'").bind(&claim.owner).bind(&ids).fetch_all(pool).await?;
-            for id in ids {
+            let ids = &row.attachment_ids;
+            let images=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_attachments WHERE owner=$1 AND id=ANY($2) AND deleted_at IS NULL AND ready_at IS NOT NULL AND media_type LIKE 'image/%'").bind(&claim.owner).bind(ids).fetch_all(pool).await?;
+            for &id in ids {
                 if attachment_ids.len() < 8 && images.contains(&id) && included.insert(id)
                 {
                     attachment_ids.push(id)
@@ -58,7 +57,7 @@ pub(super) async fn prepare(
             }
         }
         size += encoded.len() + 1;
-        restored.push(row);
+        restored.push(json!(row));
     }
     restored.reverse();
     let mut items = Vec::new();

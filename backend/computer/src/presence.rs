@@ -87,7 +87,12 @@ struct DeviceWork {
 
 impl DeviceWork {
     #[cfg(windows)]
-    async fn start(origin: &Url, id: Uuid, desktop: bool) -> Result<Self> {
+    async fn start(
+        origin: &Url,
+        id: Uuid,
+        desktop: bool,
+        credential: &str,
+    ) -> Result<Self> {
         use std::{os::windows::fs::MetadataExt, process::Stdio};
         use tokio::{io::AsyncWriteExt, process::Command};
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
@@ -117,6 +122,8 @@ impl DeviceWork {
                     "HOME",
                     "LOCALAPPDATA",
                     "APPDATA",
+                    "ProgramData",
+                    "SystemDrive",
                     "SystemRoot",
                     "WINDIR",
                     "TEMP",
@@ -136,8 +143,10 @@ impl DeviceWork {
             .spawn()
             .map_err(|_| error)?;
         // A private parent pipe binds all local SDK work to this one generation. Closing it retires the grant.
-        let mut first = serde_json::to_vec(&json!({"connectionId":id,"desktop":desktop}))
-            .map_err(|_| error)?;
+        let mut first = serde_json::to_vec(
+            &json!({"connectionId":id,"desktop":desktop,"credential":credential}),
+        )
+        .map_err(|_| error)?;
         first.push(b'\n');
         let mut input = child.stdin.take().ok_or(error)?;
         input.write_all(&first).await.map_err(|_| error)?;
@@ -147,7 +156,7 @@ impl DeviceWork {
         })
     }
     #[cfg(not(windows))]
-    async fn start(_: &Url, _: Uuid, _: bool) -> Result<Self> {
+    async fn start(_: &Url, _: Uuid, _: bool, _: &str) -> Result<Self> {
         Ok(Self {
             child: None,
             input: None,
@@ -225,7 +234,8 @@ pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
         let reply = tokio::select! {biased;_= &mut stopped=>break, result=connect(&http,origin,&token)=>result};
         let retry = match reply {
             Ok(generation) => {
-                let mut work = DeviceWork::start(origin, generation, supervised).await?;
+                let mut work =
+                    DeviceWork::start(origin, generation, supervised, &token).await?;
                 println!("Connected. Press Ctrl+C to stop.");
                 let result = tokio::select! {biased;
                     _=&mut stopped=>None,

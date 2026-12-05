@@ -98,47 +98,75 @@ impl Input {
         }
     }
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Element {
     token: String,
     label: String,
     role: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Frame {
+    #[schemars(extend("const" = "image"))]
     r#type: String,
+    #[schemars(extend("enum" = ["image/png", "image/jpeg"]))]
     media_type: String,
+    #[schemars(length(max = 2796204))]
     data: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Observation {
     observation_id: Uuid,
+    #[schemars(range(min = 1, max = 8192))]
     width: usize,
+    #[schemars(range(min = 1, max = 8192))]
     height: usize,
     content: [Frame; 1],
+    #[schemars(length(max = 200))]
     elements: Option<Vec<Element>>,
     coordinate_input: Option<bool>,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Effect {
-    effect: String,
+/// The device result is returned without reserializing it. Optional fields may be
+/// missing or explicitly null, exactly as accepted by the command validator.
+pub(super) fn observation_schema() -> Value {
+    let mut settings =
+        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
+    settings.inline_subschemas = true;
+    settings.meta_schema = None;
+    settings
+        .into_generator()
+        .into_root_schema_for::<Observation>()
+        .to_value()
 }
+
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Delivered {
+    Confirmed,
+    Partial,
+    Unverified,
+    Refused,
+}
+
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Effect<T> {
+    effect: T,
+}
+
+pub(super) type CompletedEffect = Effect<Delivered>;
+
 fn result(action: &str, data: &Value) -> Result<Option<Uuid>, Error> {
     let invalid = || Error::bad("Invalid companion command result.");
     if action != "observe" {
-        let effect = serde_json::from_value::<Effect>(data.clone())?.effect;
-        return if matches!(
-            effect.as_str(),
-            "confirmed" | "partial" | "unverified" | "refused" | "unknown"
-        ) {
-            Ok(None)
-        } else {
-            Err(invalid())
-        };
+        let effect = serde_json::from_value::<Effect<String>>(data.clone())?.effect;
+        if effect != "unknown" {
+            serde_json::from_value::<Delivered>(Value::String(effect))
+                .map_err(|_| invalid())?;
+        }
+        return Ok(None);
     }
     let o: Observation = serde_json::from_value(data.clone())?;
     if let Some(elements) = o.elements {

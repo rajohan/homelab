@@ -12,7 +12,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
         "Request inspection of an attempted code publication.",
     ),
     Operation::operator::<Versioned>(
-        "mira_daytona_cancel",
+        "mira_code_jobs_cancel",
         "Cancel a code job and allow outstanding cleanup to finish.",
     ),
     Operation::operator::<Versioned>(
@@ -51,7 +51,7 @@ pub(in crate::mira) async fn call(
             WHERE owner=$1 AND id=$2 AND version=$3 AND state IN ('draft','queued','verification_required','queued_verification')","This draft changed or a provider request already started."),
         "mira_code_inspect"=>("code.inspection_requested","UPDATE mira_code_publications SET inspection_requested=true,version=version+1,updated_at=now()
             WHERE owner=$1 AND id=$2 AND version=$3 AND state IN ('published','needs_attention') AND NOT inspection_requested","This proposal changed or inspection is already pending."),
-        "mira_daytona_cancel"=>("daytona.cancel_requested","UPDATE mira_daytona_jobs SET cancel_requested=true,outcome='cancelled',
+        "mira_code_jobs_cancel"=>("code_jobs.cancel_requested","UPDATE mira_code_jobs SET cancel_requested=true,outcome='cancelled',
             state=CASE WHEN cleanup='not_needed' THEN 'cancelled' ELSE state END,phase=CASE WHEN cleanup='not_needed' THEN 'closed' ELSE phase END,
             version=version+1,updated_at=now() WHERE owner=$1 AND id=$2 AND version=$3 AND cleanup IN ('not_needed','pending') AND state IN ('draft','queued','running','needs_attention')","The job changed. Refresh before cancelling."),
         _=>return Err(Error::missing("Unknown integration action.")),
@@ -68,8 +68,8 @@ pub(in crate::mira) async fn call(
         return Err(Error::conflict(conflict));
     }
     crate::event(&mut tx, owner, action, &q.id.to_string()).await?;
-    let result = if name == "mira_daytona_cancel" {
-        Collection::for_tool("mira_daytona_read")
+    let result = if name == "mira_code_jobs_cancel" {
+        Collection::for_tool("mira_code_jobs_read")
             .expect("built-in job query")
             .one(&mut *tx, owner, q.id)
             .await?

@@ -56,8 +56,19 @@ impl From<serde_json::Error> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
-            eprintln!("Database operation failed (SQLSTATE {code})");
+        match &error {
+            sqlx::Error::PoolTimedOut => {
+                eprintln!("Database connection pool acquisition timed out.")
+            }
+            sqlx::Error::PoolClosed => eprintln!("Database connection pool is closed."),
+            sqlx::Error::Io(io) => {
+                eprintln!("Database connection I/O failed ({:?}).", io.kind())
+            }
+            _ => {
+                if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
+                    eprintln!("Database operation failed (SQLSTATE {code})");
+                }
+            }
         }
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -236,6 +247,25 @@ pub(crate) async fn dispatch_run(
 }
 
 fn main() -> Result<(), Box<dyn StdError>> {
+    if env::args().skip(1).eq(["transport-schemas"]) {
+        let mut transports = web::attachment_transports();
+        transports.extend(events::transports());
+        transports.extend(browser::transports());
+        transports.push(mira::proposal_questions_transport());
+        serde_json::to_writer(std::io::stdout().lock(), &transports)?;
+        return Ok(());
+    }
+    if env::args().skip(1).eq(["contract-schemas"]) {
+        let stdout = std::io::stdout().lock();
+        serde_json::to_writer(
+            stdout,
+            &mcp::catalog()
+                .iter()
+                .map(|(_, tool)| tool)
+                .collect::<Vec<_>>(),
+        )?;
+        return Ok(());
+    }
     if env::args().skip(1).eq(["pdf-text"]) {
         return attachments::preview::extract();
     }
@@ -284,18 +314,6 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         println!("{}", serde_json::to_string(&status)?);
         return Ok(());
     }
-    if let [command, action] = args.as_slice()
-        && command == "daytona"
-        && matches!(action.as_str(), "qualification" | "preflight")
-    {
-        println!(
-            "{}",
-            mira::integrations::qualify_daytona(action == "preflight")
-                .await
-                .map_err(|e| e.1)?
-        );
-        return Ok(());
-    }
     events::check_configuration()?;
     let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
     let options: PgConnectOptions = if configured.is_none() {
@@ -325,10 +343,16 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         .connect_with(options)
         .await?;
     {
-        let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM homelab_meta.schema_revision WHERE singleton AND component='dashboard' AND version=1)").fetch_one(&pool).await?;
+        let revisions: serde_json::Value =
+            serde_json::from_str(include_str!("../sql/baseline/signatures.json"))?;
+        let expected = revisions["dashboard"]["revision"]
+            .as_i64()
+            .ok_or("Missing dashboard schema revision.")?;
+        let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM homelab_meta.schema_revision WHERE singleton AND component='dashboard' AND version::bigint=$1)").bind(expected).fetch_one(&pool).await?;
         if !ready {
             return Err(
-                "The dashboard requires its initialized or adopted 1.0 database.".into(),
+                "The dashboard requires the schema revision shipped with this release."
+                    .into(),
             );
         }
     }
@@ -359,6 +383,6 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         }
         Some("worker") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => return worker::run(&pool, args.len()==2).await,
         Some("web") if args.len() == 1 => return web::serve(pool).await,
-        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG | daytona qualification | daytona preflight]".into()),
+        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG]".into()),
     }
 }

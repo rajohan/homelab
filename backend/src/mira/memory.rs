@@ -2,6 +2,16 @@ use super::*;
 
 const READ: &str = "mira:memory:read";
 const WRITE: &str = "mira:memory:write";
+
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Memory {
+    id: Uuid,
+    title: String,
+    content: String,
+    version: i32,
+    updated_at: String,
+}
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<List>("mira_memory_list", "Search the owner's saved memory.", READ),
     Operation::new::<Create>("mira_memory_create", "Save an explicit memory.", WRITE),
@@ -58,7 +68,7 @@ pub(super) async fn call(
 ) -> Result<Value, Error> {
     if op == "mira_memory_list" {
         let q: List = serde_json::from_value(input)?;
-        let rows = sqlx::query_scalar::<_, Value>(
+        let rows = sqlx::query_scalar::<_, sqlx::types::Json<Memory>>(
             r#"
             SELECT to_jsonb(m) FROM (
                 SELECT id,title,content,version,updated_at::text AS "updatedAt"
@@ -72,7 +82,7 @@ pub(super) async fn call(
         .bind(bounded(&q.search, 0, 160)?)
         .fetch_all(pool)
         .await?;
-        return Ok(page(rows, 30));
+        return Ok(output::Page::from_rows(rows, 30, |m| m.id));
     }
     let mut tx = pool.begin().await?;
     let result = write_in(&mut tx, owner, op, input).await?;
@@ -99,7 +109,7 @@ pub(super) async fn write_in(
             .bind(bounded(&q.content, 0, 32000)?)
             .execute(&mut **tx)
             .await?;
-            (id, "memory.created", json!({ "id":id }))
+            (id, "memory.created", json!(Record { id }))
         }
         "mira_memory_update" => {
             let q: Update = serde_json::from_value(input)?;
@@ -107,7 +117,7 @@ pub(super) async fn write_in(
                 .bind(q.id).bind(owner).bind(q.version).bind(bounded(&q.title,1,160)?).bind(bounded(&q.content,0,32000)?)
                 .execute(&mut **tx).await?;
             require_changed(result.rows_affected())?;
-            (q.id, "memory.updated", json!({"id":q.id}))
+            (q.id, "memory.updated", json!(Record { id: q.id }))
         }
         "mira_memory_delete" => {
             let q: Versioned = serde_json::from_value(input)?;

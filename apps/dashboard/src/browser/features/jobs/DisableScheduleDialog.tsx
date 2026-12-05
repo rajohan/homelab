@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { ScheduleSummary } from "@homelab/contracts/operations";
 import {
     DateTimePicker,
@@ -31,7 +32,13 @@ export function DisableScheduleDialog({
     const timestamp = dateTimePickerTimestamp(until);
     const invalidUntil = !Number.isFinite(timestamp) || timestamp <= openedAt;
     const update = useOperation(
-        (input: { reason: string; until: number | null }, signal) =>
+        (
+            input: Pick<
+                ToolContracts["ops_schedules_setEnabled"]["input"],
+                "reason" | "until"
+            >,
+            signal
+        ) =>
             api.schedules.setEnabled.mutate(
                 { ...input, id: schedule.id, version: schedule.version, enabled: false },
                 { signal }

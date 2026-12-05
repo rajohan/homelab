@@ -90,10 +90,32 @@ enum Action {
     Foreground(Value),
 }
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Navigation {
+    Foreground,
+    Open,
+    Navigate,
+    Close,
+    Select,
+    Back,
+    Forward,
+    Reload,
+    Devtools,
+    Viewport,
+}
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Verification {
+    action: Navigation,
+    destination: Option<String>,
+    fresh: bool,
+}
+
 impl Action {
-    fn description(&self) -> (&'static str, Option<String>) {
+    fn description(&self) -> (Navigation, Option<String>) {
         match self {
-            Self::Foreground(_) => ("foreground", None),
+            Self::Foreground(_) => (Navigation::Foreground, None),
             Self::Tabs(c) => c.navigation().expect("tab command"),
         }
     }
@@ -211,7 +233,9 @@ impl Window {
     }
 }
 fn prompt(p: &Pending, device: bool) -> Value {
-    json!({"status":"verify","challengeId":if device{p.child}else{p.parent}})
+    json!(output::CommandStatus::Verify {
+        challenge_id: if device { p.child } else { p.parent }
+    })
 }
 
 pub(super) async fn foreground(
@@ -343,7 +367,10 @@ pub(crate) async fn device(
     let c: Command = serde_json::from_value(
         json!({"id":req.access_id,"epoch":req.epoch,"commandId":req.command_id,"operation":{"method":"tabs","input":req.command}}),
     )?;
-    if matches!(c.navigation(), Some(("devtools" | "viewport", _))) {
+    if matches!(
+        c.navigation(),
+        Some((Navigation::Devtools | Navigation::Viewport, _))
+    ) {
         return Err(Error::bad("Unsupported detached window command."));
     }
     if let Some(slot) = slot(req.access_id, false) {
@@ -442,8 +469,12 @@ pub(super) async fn inspect(
     let Some(p) = w.pending() else {
         return Ok(Value::Null);
     };
-    let (action, origin) = p.action.description();
-    Ok(json!({"action":action,"destination":origin,"fresh":fresh}))
+    let (action, destination) = p.action.description();
+    Ok(json!(Verification {
+        action,
+        destination,
+        fresh
+    }))
 }
 pub(super) async fn resolve(
     pool: &PgPool,

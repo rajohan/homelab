@@ -3,7 +3,7 @@
 [![Pull request checks](https://github.com/rajohan/homelab/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/rajohan/homelab/actions/workflows/ci.yml?query=event%3Apull_request)
 [![CodeQL on main](https://github.com/rajohan/homelab/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/rajohan/homelab/actions/workflows/codeql.yml?query=branch%3Amain)
 [![Latest release](https://img.shields.io/github/v/release/rajohan/homelab)](https://github.com/rajohan/homelab/releases/latest)
-[![Bun runtime](https://img.shields.io/badge/runtime-Bun-black?logo=bun)](.bun-version)
+[![Bun](https://img.shields.io/badge/toolchain-Bun-14151a?logo=bun)](.bun-version)
 [![License](https://img.shields.io/github/license/rajohan/homelab)](LICENSE)
 
 A home infrastructure dashboard, independent Auth service and Mira assistant.
@@ -11,21 +11,20 @@ The web app and Windows client share the same React UI and server workflows.
 
 ## Develop
 
-Use the Bun package and revision in `.bun-version` and `.bun-revision`:
+Install the Bun build pinned in `.bun-version` and `.bun-revision`. From the
+repository root, run
 
 ```sh
-bun --no-env-file scripts/installBun.ts "$PWD/.cache/bun"
-export PATH="$PWD/.cache/bun/bin:$PATH"
-bun install --frozen-lockfile
+bun install --frozen-lockfile --ignore-scripts
 bun run setup
 bun run dev
 ```
 
 Open `http://localhost:3100`. Sign in as **developer** with
 **Development-only-password-123!**. For the temporary authenticator, run
-`bun run dev --code`. Docker is needed for one disposable PostgreSQL container.
-The command builds the Rust services with the repository toolchain and serves the existing Auth and dashboard interfaces.
-Restart the preview after editing Auth. The dashboard supports Bun hot reload.
+`bun run dev --code`. The preview starts a disposable PostgreSQL container with Docker. To use local PostgreSQL binaries, pass `bun run dev --postgres-bin=<absolute-bin-directory>`.
+The Rust launcher (`cargo xtask dev`) builds the services with the repository toolchain and serves the existing Auth and dashboard interfaces.
+Restart the preview after editing either application. Rspack reuses the dashboard build cache between runs.
 Ctrl+C stops the processes and removes the temporary database.
 No production credentials or data are needed, and there are no mock service APIs.
 
@@ -66,11 +65,12 @@ backend/auth/       Rust identity API, OIDC issuer and ForwardAuth
 backend/database/   Native database initialization and conversion
 apps/dashboard/     Dashboard frontend and typed MCP client
 backend/src/        Dashboard MCP, events, workers and Mira executor
-backend/computer/   Native PC pairing, presence and update client
-apps/mira/          Windows presentation, local device adapter and bundled skills
-packages/           Shared UI, types and browser contracts
-scripts/            Setup, development, checks, build and publication
-deploy/            Container definitions and deployment configuration
+backend/computer/   PC pairing, presence and update client
+backend/windows/    Windows app, WebView2 host and screen access
+apps/mira/          Mira runtime configuration and bundled skills
+packages/           Shared UI, types, browser contracts and frontend lint rules
+xtask/              Rust commands for development, checks, builds and packaging
+deploy/             Container definitions and deployment configuration
 ```
 
 ## Release and deployment
@@ -91,5 +91,7 @@ and [application controls](docs/applications.md).
 
 English code, documentation and UI. Developed with AI assistance. MIT licensed.
 
-Every pull request must pass the Windows package build. A Windows runner compiles
-the package and installer without installing or launching them.
+Every pull request runs the required Windows package check. Changes confined
+to independent server, deployment or documentation files finish after comparison
+with the PR base. Other changes build the installer and verify the extracted
+package and native driver. Stable releases always build and qualify their own assets.

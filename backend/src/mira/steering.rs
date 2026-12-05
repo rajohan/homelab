@@ -60,8 +60,7 @@ async fn continue_input(
     chat: Uuid,
     id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
-    let row=sqlx::query("SELECT m.content,i.source_computer,i.daytona_requested AND NOT EXISTS(
-        SELECT 1 FROM mira_chat_inputs newer WHERE newer.conversation_id=i.conversation_id AND newer.id>i.id AND newer.state IN ('pending','sending')) AS daytona,
+    let row=sqlx::query("SELECT m.content,i.source_computer,
         m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,c.deleted_at IS NULL AND c.archived_at IS NULL AS available
         FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
         JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=$1 AND i.owner=$2 AND c.id=$3 AND i.state IN ('pending','sending')
@@ -99,7 +98,6 @@ async fn continue_input(
             manual: true,
             task: None,
             existing_message: Some(id),
-            daytona: row.try_get("daytona")?,
         },
     )
     .await;
@@ -200,9 +198,8 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     if let Some((run,existing))=sqlx::query_as::<_,(Uuid,String)>("SELECT run_id,request_hash FROM mira_chat_inputs WHERE request_key=$1 AND owner=$2
         UNION ALL SELECT id,request_hash FROM mira_runs WHERE request_key=$1 AND owner=$2").bind(&key).bind(owner).fetch_optional(&mut **tx).await?{
         if existing!=hash{return Err(Error::conflict("This request identifier already belongs to another message."));}
-        return Ok(json!({"id":run}));
+        return Ok(json!(Record {id:run}));
     }
-    let daytona = turns::requested_daytona(text);
     let actor = crate::actor(owner);
     let turn = Turn {
         chat: q.conversation_id,
@@ -214,7 +211,6 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         manual: true,
         task: None,
         existing_message: None,
-        daytona,
     };
     if let Some(settings) = q.initial_settings {
         let options = super::settings::validate(tx, &settings, false).await?;
@@ -246,7 +242,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
             }
         }
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
-        return Ok(json!({"id":id}));
+        return Ok(json!(Record { id }));
     }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(q.conversation_id).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
@@ -271,7 +267,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     }
     let Some((run, can_steer)) = active else {
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
-        return Ok(json!({"id":id}));
+        return Ok(json!(Record { id }));
     };
     if !can_steer {
         return Err(Error::conflict(
@@ -288,18 +284,12 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     let id = Uuid::now_v7();
     sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids) VALUES($1,$2,'user',$3,'queued',$4)")
         .bind(id).bind(q.conversation_id).bind(text).bind(json!(files)).execute(&mut **tx).await?;
-    sqlx::query("INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer,daytona_requested) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(id).bind(owner).bind(q.conversation_id).bind(run).bind(&key).bind(hash).bind(q.source_computer).bind(daytona).execute(&mut **tx).await?;
-    sqlx::query(
-        "UPDATE mira_runs SET daytona_requested=false WHERE id=$1 AND daytona_requested",
-    )
-    .bind(run)
-    .execute(&mut **tx)
-    .await?;
+    sqlx::query("INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(id).bind(owner).bind(q.conversation_id).bind(run).bind(&key).bind(hash).bind(q.source_computer).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(q.conversation_id).execute(&mut **tx).await?;
     crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
 
-    Ok(json!({"id":run}))
+    Ok(json!(Record { id: run }))
 }
 
 /// Resume the oldest eligible queued follow-up per chat without replaying ambiguous deliveries.

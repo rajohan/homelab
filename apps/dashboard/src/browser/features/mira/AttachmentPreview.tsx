@@ -1,4 +1,5 @@
 import { describeFile } from "@homelab/contracts/files";
+import { attachmentText } from "@homelab/contracts/generated/httpValidators";
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import {
     ActionGroup,
@@ -10,8 +11,8 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import * as v from "valibot";
 
+import { attachmentUrl } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 
 /**
@@ -26,20 +27,19 @@ export function AttachmentPreview({
     readonly onClose: () => void;
 }) {
     const image = describeFile(file).kind === "image";
-    const url = `/api/mira/files/${file.id}`;
     const text = useQuery({
         queryKey: ["operations", "mira", "file-text", file.id],
         enabled: !image,
         queryFn: async ({ signal }) => {
-            const response = await fetch(`${url}?preview=text`, { signal });
+            const response = await fetch(attachmentUrl(file.id, "text"), { signal });
             if (!response.ok)
                 throw new Error(
                     "The document preview is unavailable. You can download the original file."
                 );
-            return v.parse(
-                v.object({ text: v.string(), truncated: v.boolean() }),
-                await response.json()
-            );
+            const preview: unknown = await response.json();
+            if (!attachmentText.checkOutput(preview))
+                throw new Error("The document preview could not be verified.");
+            return preview;
         },
     });
     return (
@@ -47,7 +47,7 @@ export function AttachmentPreview({
             <div className="space-y-4">
                 {image && (
                     <img
-                        src={`${url}?preview=1`}
+                        src={attachmentUrl(file.id, "inline")}
                         alt={file.name}
                         className="mx-auto max-h-[60dvh] max-w-full rounded-lg object-contain"
                     />
@@ -71,7 +71,7 @@ export function AttachmentPreview({
                 )}
                 <ActionGroup>
                     <a
-                        href={url}
+                        href={attachmentUrl(file.id)}
                         download={file.name}
                         className={buttonStyles({
                             variant: "secondary",

@@ -76,6 +76,7 @@ pub(super) async fn claim(
         .await?;
     let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,
       EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) AND coalesce(v->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image') AS images,
+      (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
       COALESCE(r.settings->>'model',s.model) AS model,r.settings FROM mira_runs r
       LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
       LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
@@ -83,7 +84,7 @@ pub(super) async fn claim(
       JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.archived_at IS NULL AND c.deleted_at IS NULL
       JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND s.heartbeat_at>now()-interval '30 seconds'
       WHERE r.state='queued' AND NOT r.cancel_requested
-      AND (a.kind IN ('brief','summary') OR (a.kind='custom' AND r.task_id IS NOT NULL AND NOT r.manual AND a.schedule->>'event'='task_changed')
+      AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
       AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<4
       AND ($2='general' OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
@@ -111,6 +112,9 @@ pub(super) async fn claim(
     let task: Option<Uuid> = r.get("task_id");
     let kind: String = r.get("kind");
     let mut interrupted = None;
+    if kind == "memory" && !r.get::<bool, _>("memory_enabled") {
+        interrupted = Some("Saved memory is disabled for this automation.");
+    }
     if kind == "reminder" {
         let fresh = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM mira_calendar_events WHERE mira_reminder_run_id=$1 AND owner=$2 AND mira_reminder_until>clock_timestamp() FOR SHARE"
@@ -166,7 +170,7 @@ pub(super) async fn claim(
         Some(notifications::fingerprint(&mut tx, &owner, id).await?)
     };
     let settings: Value = r.get("settings");
-    let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"],"executionTarget":"main"});
+    let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
     sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=clock_timestamp(),observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
       .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
     let assistant: Uuid = r.get("assistant_message_id");

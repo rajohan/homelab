@@ -1,0 +1,393 @@
+use super::{
+    Device, Failure, Result,
+    rpc::{Event, Rpc},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::HashSet, path::Path, time::Duration};
+use tempfile::TempDir;
+use tokio::{sync::mpsc, time::Instant};
+use uuid::Uuid;
+
+pub(super) fn visible(device: &Device) -> Result<Rpc> {
+    Rpc::start(
+        device.child("mira-computer-consent.exe", true)?,
+        8192,
+        Duration::from_secs(2),
+        false,
+    )
+}
+pub(super) async fn ready(surface: &Rpc) -> Result<()> {
+    if surface.request("check", &json!({})).await? != json!({"ready":true}) {
+        return Err(Failure::Rejected);
+    }
+    Ok(())
+}
+pub(super) async fn select(
+    surface: &Rpc,
+    events: &mut mpsc::Receiver<Event>,
+    mut request: Value,
+    origin: &str,
+) -> Result<Option<Value>> {
+    let object = request.as_object_mut().ok_or(Failure::InvalidReceipt)?;
+    object.remove("computerId");
+    object.remove("state");
+    object.insert("origin".into(), json!(origin.trim_end_matches('/')));
+    let scope = request["scope"].as_str().unwrap_or("window");
+    if surface.request("initialize", &request).await? != json!({"protocol":1}) {
+        return Err(Failure::InvalidReceipt);
+    }
+    let event = events.recv().await.ok_or(Failure::Rejected)?;
+    if event.id.is_some() {
+        return Err(Failure::Rejected);
+    }
+    if event.method == "consent/stopped" && event.params == json!({}) {
+        return Ok(None);
+    }
+    if event.method != "consent/selected"
+        || event.params.as_object().is_none_or(|p| p.len() != 1)
+    {
+        return Err(Failure::Rejected);
+    }
+    let mut t = event.params["target"].clone();
+    let target = t.as_object().ok_or(Failure::InvalidReceipt)?;
+    if target.contains_key("mode")
+        || t["delivery"] != "foreground"
+        || t["scope"].as_str().unwrap_or("window") != scope
+    {
+        return Err(Failure::Rejected);
+    }
+    let allowed: &[&str] = match scope {
+        "window" => {
+            let numeric = |key: &str| {
+                t[key].as_str().is_some_and(|s| {
+                    !s.is_empty()
+                        && s.len() <= 20
+                        && !s.starts_with('0')
+                        && s.bytes().all(|b| b.is_ascii_digit())
+                })
+            };
+            if !t["executable"]
+                .as_str()
+                .is_some_and(|s| s.len() <= 4096 && Path::new(s).is_absolute())
+                || !t["pid"]
+                    .as_u64()
+                    .is_some_and(|v| (1..=i32::MAX as u64).contains(&v))
+                || !numeric("windowId")
+                || t["windowId"]
+                    .as_str()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .is_none_or(|v| v > 9_007_199_254_740_991)
+                || t.get("startedAt").is_some() && !numeric("startedAt")
+            {
+                return Err(Failure::Rejected);
+            }
+            &[
+                "scope",
+                "executable",
+                "pid",
+                "windowId",
+                "startedAt",
+                "delivery",
+            ]
+        }
+        "desktop" if t["displayId"] == "primary" => &["scope", "displayId", "delivery"],
+        "displays"
+            if t["layout"].as_str().is_some_and(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            }) =>
+        {
+            &["scope", "layout", "delivery"]
+        }
+        _ => return Err(Failure::Rejected),
+    };
+    if target.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err(Failure::Rejected);
+    }
+    t["mode"] = request["mode"].clone();
+    ready(surface).await?;
+    Ok(Some(t))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Element {
+    token: String,
+    role: String,
+    label: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Frame {
+    snapshot: String,
+    width: usize,
+    height: usize,
+    content: FrameContent,
+    elements: Option<Vec<Element>>,
+    coordinate_input: Option<bool>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FrameContent {
+    content: Vec<Value>,
+}
+struct Observation {
+    id: Uuid,
+    time: Instant,
+    width: usize,
+    height: usize,
+    elements: HashSet<String>,
+    coordinates: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "action",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(super) enum Operation {
+    Observe,
+    Click {
+        observation_id: Uuid,
+        x: usize,
+        y: usize,
+    },
+    ClickElement {
+        observation_id: Uuid,
+        element_token: String,
+    },
+    Type {
+        observation_id: Uuid,
+        text: String,
+    },
+}
+impl Operation {
+    pub fn observe(&self) -> bool {
+        matches!(self, Self::Observe)
+    }
+}
+
+pub(super) struct Driver {
+    worker: Option<(Rpc, TempDir)>,
+    observation: Option<Observation>,
+    opened: Instant,
+    last_use: Instant,
+}
+impl Driver {
+    pub fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            worker: None,
+            observation: None,
+            opened: now,
+            last_use: now,
+        }
+    }
+    pub fn rotate_due(&self) -> bool {
+        self.opened.elapsed() >= Duration::from_secs(240)
+            || self.last_use.elapsed() >= Duration::from_secs(45)
+    }
+    pub async fn open(&mut self, device: &Device, target: &Value) -> Result<()> {
+        let mut cmd = device.child("mira-computer-worker-host.exe", false)?;
+        let driver = if target["scope"] == "displays" {
+            cmd.arg("--displays");
+            "windows-displays-v1".to_owned()
+        } else {
+            serde_json::from_str::<Value>(include_str!("../../../../package.json"))
+                .ok()
+                .and_then(|v| {
+                    v["dependencies"]["@trycua/cua-driver"]
+                        .as_str()
+                        .map(str::to_owned)
+                })
+                .ok_or(Failure::InvalidReceipt)?
+        };
+        let temp = tempfile::tempdir().map_err(|_| Failure::InvalidReceipt)?;
+        for key in ["TEMP", "TMP", "TMPDIR"] {
+            cmd.env(key, temp.path());
+        }
+        self.worker = Some((
+            Rpc::start(cmd, 4 * 1024 * 1024, Duration::from_secs(10), true)?,
+            temp,
+        ));
+        let (worker, _) = self.worker.as_ref().unwrap();
+        if worker.request("initialize", target).await?
+            != json!({"version":1,"driver":driver})
+        {
+            return Err(Failure::InvalidReceipt);
+        }
+        self.opened = Instant::now();
+        self.last_use = self.opened;
+        Ok(())
+    }
+    pub async fn close(&mut self) -> Result<()> {
+        self.observation = None;
+        if let Some((mut worker, temp)) = self.worker.take() {
+            if let Err(error) = worker.close().await {
+                // A process with unconfirmed exit might still own files under this directory.
+                let _ = temp.keep();
+                return Err(error);
+            }
+            temp.close().map_err(|_| Failure::InvalidReceipt)?;
+        }
+        Ok(())
+    }
+    pub async fn perform(&mut self, operation: &Operation) -> Result<Value> {
+        let (worker, _) = self.worker.as_ref().ok_or(Failure::InvalidReceipt)?;
+        self.last_use = Instant::now();
+        let observation = self.observation.take();
+        if operation.observe() {
+            let frame: Frame =
+                serde_json::from_value(worker.request("observe", &json!({})).await?)
+                    .map_err(|_| Failure::InvalidReceipt)?;
+            let (public, observation) = observed(frame)?;
+            self.observation = Some(observation);
+            return Ok(public);
+        }
+        let Some(o) = observation.filter(|v| v.time.elapsed() <= Duration::from_secs(60))
+        else {
+            return Ok(json!({"effect":"refused"}));
+        };
+        let (method, params) = match operation {
+            Operation::Click {
+                observation_id,
+                x,
+                y,
+            } if *observation_id == o.id
+                && o.coordinates
+                && *x < o.width
+                && *y < o.height =>
+            {
+                ("click", json!({"x":x,"y":y}))
+            }
+            Operation::ClickElement {
+                observation_id,
+                element_token,
+            } if *observation_id == o.id && o.elements.contains(element_token) => {
+                ("click_element", json!({"elementToken":element_token}))
+            }
+            Operation::Type {
+                observation_id,
+                text,
+            } if *observation_id == o.id
+                && !text.is_empty()
+                && text.encode_utf16().count() <= 4096 =>
+            {
+                ("type", json!({"text":text}))
+            }
+            _ => return Ok(json!({"effect":"refused"})),
+        };
+        let response = worker.request(method, &params).await;
+        match response {
+            Ok(v)
+                if v.as_object().is_some_and(|o| o.len() == 1)
+                    && matches!(
+                        v["effect"].as_str(),
+                        Some(
+                            "confirmed"
+                                | "partial"
+                                | "unverified"
+                                | "refused"
+                                | "unknown"
+                        )
+                    ) =>
+            {
+                Ok(v)
+            }
+            _ => Ok(json!({"effect":"unknown"})),
+        }
+    }
+}
+fn observed(frame: Frame) -> Result<(Value, Observation)> {
+    let invalid = Failure::InvalidReceipt;
+    if frame.snapshot.is_empty()
+        || frame.snapshot.len() > 4096
+        || !(1..=8192).contains(&frame.width)
+        || !(1..=8192).contains(&frame.height)
+        || frame.width * frame.height > 16_777_216
+        || !(1..=8).contains(&frame.content.content.len())
+    {
+        return Err(invalid);
+    }
+    let mut bytes = 0;
+    let mut image = None;
+    for item in frame.content.content {
+        match item["type"].as_str() {
+            Some("text") if item.as_object().is_some_and(|o| o.len() == 2) => {
+                bytes += item["text"].as_str().ok_or(invalid)?.len();
+                if bytes > 256 * 1024 {
+                    return Err(invalid);
+                }
+            }
+            Some("image")
+                if image.is_none() && item.as_object().is_some_and(|o| o.len() == 3) =>
+            {
+                let data = item["data"]
+                    .as_str()
+                    .filter(|s| s.len() <= 2_796_204)
+                    .ok_or(invalid)?;
+                let binary = STANDARD.decode(data).map_err(|_| invalid)?;
+                let signature: &[u8] = match item["mediaType"].as_str() {
+                    Some("image/png") => b"\x89PNG\r\n\x1a\n",
+                    Some("image/jpeg") => b"\xff\xd8\xff",
+                    _ => return Err(invalid),
+                };
+                if binary.len() > 2 << 20 || !binary.starts_with(signature) {
+                    return Err(invalid);
+                }
+                let dimensions = imagesize::blob_size(&binary).map_err(|_| invalid)?;
+                if (dimensions.width, dimensions.height) != (frame.width, frame.height) {
+                    return Err(invalid);
+                }
+                image = Some(item);
+            }
+            _ => return Err(invalid),
+        }
+    }
+    let elements = frame.elements.as_deref().unwrap_or_default();
+    if elements.len() > 200 {
+        return Err(invalid);
+    }
+    let mut tokens = HashSet::new();
+    for e in elements {
+        if !tokens.insert(e.token.clone())
+            || e.token.len() > 32
+            || e.role.encode_utf16().count() > 64
+            || e.label.encode_utf16().count() > 128
+            || !e
+                .token
+                .strip_prefix('s')
+                .and_then(|s| s.split_once(':'))
+                .is_some_and(|(a, b)| {
+                    a.len() == 8
+                        && a.bytes()
+                            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                        && !b.is_empty()
+                        && b.bytes().all(|c| c.is_ascii_digit())
+                })
+        {
+            return Err(invalid);
+        }
+    }
+    let o = Observation {
+        id: Uuid::new_v4(),
+        time: Instant::now(),
+        width: frame.width,
+        height: frame.height,
+        elements: tokens,
+        coordinates: frame.coordinate_input.unwrap_or(true),
+    };
+    let mut result = json!({"observationId":o.id,"width":o.width,"height":o.height,"content":[image.ok_or(invalid)?]});
+    if let Some(elements) = frame.elements {
+        result["elements"] = json!(elements);
+    }
+    if let Some(coordinates) = frame.coordinate_input {
+        result["coordinateInput"] = json!(coordinates);
+    }
+    Ok((result, o))
+}

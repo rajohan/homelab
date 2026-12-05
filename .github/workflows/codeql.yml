@@ -1,4 +1,4 @@
-name: CodeQL
+name: CodeQL security scans
 
 on:
     push:
@@ -13,11 +13,54 @@ permissions:
 
 concurrency:
     group: codeql-${{ github.ref }}
-    cancel-in-progress: true
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    scope:
+        name: Choose Linux and Windows scans
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        outputs:
+            linux: ${{ steps.changes.outputs.linux }}
+            windows: ${{ steps.changes.outputs.windows }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - id: changes
+              name: Compare the PR merge result to its base
+              shell: bash
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  linux=true
+                  windows=true
+                  changes="$RUNNER_TEMP/codeql-changes"
+                  if [[ "$(git rev-parse --verify 'HEAD^1')" == "$BASE" ]] &&
+                      git diff --no-ext-diff --no-renames --ignore-submodules=none --name-only -z "$BASE" HEAD -- > "$changes"; then
+                      linux=false
+                      windows=false
+                      while IFS= read -r -d '' path; do
+                          case "$path" in
+                              README.md|CONTRIBUTING.md|SECURITY.md|CHANGELOG.md|docs/*.md|.github/dependabot.yml) ;;
+                              apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css|packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/markdown/src/*.ts|packages/markdown/src/*.tsx) ;;
+                              # Both files are included by another workspace crate.
+                              backend/windows/src/installation.rs|backend/src/ops/source_pin.rs) linux=true; windows=true ;;
+                              backend/windows/src/*.rs) windows=true ;;
+                              backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
+                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
+                              *) linux=true; windows=true ;;
+                          esac
+                          if [[ "$linux" == true && "$windows" == true ]]; then break; fi
+                      done < "$changes"
+                  fi
+                  printf 'linux=%s\nwindows=%s\n' "$linux" "$windows" >> "$GITHUB_OUTPUT"
+                  printf 'Native CodeQL selected: Linux=%s, Windows=%s\n' "$linux" "$windows"
+
     analyze:
-        name: Analyze JavaScript and TypeScript
+        name: Scan JavaScript and TypeScript
         runs-on: ubuntu-latest
         timeout-minutes: 20
         permissions:
@@ -42,7 +85,9 @@ jobs:
                   category: /language:javascript-typescript
 
     analyze-rust:
-        name: Analyze Rust services
+        name: Scan Rust services on Linux
+        needs: scope
+        if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.linux != 'false') }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
@@ -54,6 +99,10 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  shared-key: codeql-rust
+                  workspaces: . -> ../homelab-codeql-target
             - name: Initialize Rust analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
@@ -62,65 +111,71 @@ jobs:
                   queries: security-extended
             - name: Analyze and upload results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+              env:
+                  CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/../homelab-codeql-target
               with:
                   category: /language:rust
 
     analyze-windows:
-        name: Analyze Windows consent host
+        name: Scan Windows app and screen capture
+        needs: scope
+        if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.windows != 'false') }}
         runs-on: windows-latest
-        timeout-minutes: 20
+        timeout-minutes: 30
         permissions:
             contents: read
             actions: read
             security-events: write
         steps:
-            - name: Check out source
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Set up Bun
-              uses: ./.github/actions/setup-bun
-            - name: Initialize C# analysis
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  shared-key: codeql-rust
+                  workspaces: . -> ../homelab-codeql-target
+            - name: Initialize Windows Rust analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               with:
-                  languages: csharp
-                  build-mode: manual
+                  languages: rust
+                  build-mode: none
                   queries: security-extended
-            - name: Install locked dependencies for the shared desktop UI
-              run: bun install --frozen-lockfile --ignore-scripts
-            - name: Compile the Windows app and consent host with the shared dialog
-              run: bun --no-env-file scripts/buildWindowsDialogHost.ts
-            - name: Compile the actual Windows worker supervisor without third-party restore
-              run: bun --no-env-file scripts/buildWindowsWorkerHost.ts
-            - name: Analyze and upload results
+                  db-location: ${{ runner.temp }}/windows-codeql
+            - name: Analyze and upload Windows results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+              env:
+                  CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/../homelab-codeql-target
               with:
-                  category: /language:csharp
+                  category: /language:rust-platform:windows
+            - name: Verify the extracted Windows shell and capture sources
+              shell: bash
+              env:
+                  CARGO_TARGET_DIR: ${{ github.workspace }}/../homelab-codeql-target
+              run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  cargo xtask-windows codeql-coverage "$RUNNER_TEMP/windows-codeql/rust/src.zip"
 
-    analyze-window-capture:
-        name: Analyze Windows window capture
-        runs-on: windows-latest
-        timeout-minutes: 20
-        permissions:
-            contents: read
-            actions: read
-            security-events: write
+    scan:
+        name: Verify security scans
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        needs: [scope, analyze, analyze-rust, analyze-windows]
+        runs-on: ubuntu-latest
+        timeout-minutes: 2
+        permissions: {}
         steps:
-            - name: Check out source
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-            - name: Set up Bun
-              uses: ./.github/actions/setup-bun
-            - name: Initialize C++ analysis
-              uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-              with:
-                  languages: c-cpp
-                  build-mode: manual
-                  queries: security-extended
-            - name: Compile the window-only capture candidate without third-party restore
-              run: bun --no-env-file scripts/buildWindowsCapture.ts "${{ runner.temp }}/mira-window-capture-analysis"
-            - name: Analyze and upload results
-              uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-              with:
-                  category: /language:c-cpp
+            - name: Require every selected analysis
+              env:
+                  SCOPE: ${{ needs.scope.result }}
+                  JAVASCRIPT: ${{ needs.analyze.result }}
+                  LINUX: ${{ needs.analyze-rust.result }}
+                  WINDOWS: ${{ needs.analyze-windows.result }}
+                  RUN_LINUX: ${{ needs.scope.outputs.linux }}
+                  RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
+              shell: bash
+              run: |
+                  passed() {
+                      [[ "$1" == success || ( "$1" == skipped && "$SCOPE" == success && "$2" == false ) ]]
+                  }
+                  [[ "$JAVASCRIPT" == success ]]
+                  passed "$LINUX" "$RUN_LINUX"
+                  passed "$WINDOWS" "$RUN_WINDOWS"

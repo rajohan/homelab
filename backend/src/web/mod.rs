@@ -1,10 +1,13 @@
 mod agentmail;
 mod files;
+pub(crate) use files::transports as attachment_transports;
+#[path = "../../auth/src/http/shared.rs"]
+mod auth_response;
 mod identity;
 
 use axum::{
     Json, Router,
-    body::{Bytes, to_bytes},
+    body::to_bytes,
     extract::{OriginalUri, Query, RawQuery, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{self, Next},
@@ -66,7 +69,10 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (
             self.status,
-            Json(json!({"code":self.code,"message":self.message})),
+            Json(auth_response::ErrorBody {
+                code: self.code,
+                message: self.message,
+            }),
         )
             .into_response()
     }
@@ -226,7 +232,7 @@ async fn upstream(
 }
 
 fn signed_out() -> Response {
-    Json(json!({"authenticated":false,"mfaRequired":false,"methods":[]})).into_response()
+    Json(auth_response::Session::default()).into_response()
 }
 fn same_origin(headers: &HeaderMap, identity: &Identity) -> bool {
     headers.get(header::ORIGIN).and_then(|h| h.to_str().ok())
@@ -445,7 +451,8 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
     {
         return Err("A dashboard browser-only build is required.".into());
     }
-    let index = Bytes::from(std::fs::read(assets.join("index.html"))?);
+    let index = assets.join("index.html");
+    std::fs::File::open(&index)?;
     let state = Arc::new(crate::App { pool: pool.clone() });
     let _private_receiver = crate::companion::serve_if_configured(pool.clone()).await?;
     let mut background = tokio::task::JoinSet::new();
@@ -496,16 +503,22 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         .merge(mail)
         .nest_service("/assets", ServeDir::new(assets.join("assets")))
         .route_service("/app-icon.svg", ServeFile::new(assets.join("app-icon.svg")))
-        .fallback(get(move |uri: Uri| async move {
-            if uri
-                .path()
-                .rsplit('/')
-                .next()
-                .is_some_and(|name| name.contains('.'))
-            {
-                Failure::missing().into_response()
-            } else {
-                Html(index).into_response()
+        .fallback(get(move |uri: Uri| {
+            let index = index.clone();
+            async move {
+                if uri
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|name| name.contains('.'))
+                {
+                    Failure::missing().into_response()
+                } else {
+                    match tokio::fs::read(index).await {
+                        Ok(html) => Html(html).into_response(),
+                        Err(_) => Failure::unavailable().into_response(),
+                    }
+                }
             }
         }))
         .layer(middleware::from_fn_with_state(csp, secure));

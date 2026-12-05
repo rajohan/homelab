@@ -207,7 +207,6 @@ pub(super) async fn dispatch(
                             manual: false,
                             task,
                             existing_message: None,
-                            daytona: false,
                         },
                         Some((automation, &kind, budget)),
                     )

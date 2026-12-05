@@ -1,12 +1,11 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type {
     MiraBrowserFileRequest,
-    miraBrowserHumanCommandSchema,
     MiraBrowserPreview,
 } from "@homelab/contracts/miraBrowser";
 import { FormField, Modal, RefreshButton, Select } from "@homelab/ui";
 import { Download, Upload } from "lucide-react";
 import { useState } from "react";
-import type * as v from "valibot";
 
 import { BrowserDownloadControls } from "./BrowserDownloadControls";
 import { BrowserUploadControls } from "./BrowserUploadControls";
@@ -16,7 +15,7 @@ export type BrowserFileTarget = Pick<
     "origin" | "label" | "observationId" | "ref"
 >;
 export type BrowserFileCommand = (
-    op: v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"]
+    op: ToolContracts["browser_command"]["input"]["operation"]
 ) => string | undefined;
 
 /** Review one file transfer from the clicked page element or a recent manually selected target.

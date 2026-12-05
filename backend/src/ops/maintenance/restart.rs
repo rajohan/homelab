@@ -40,9 +40,19 @@ async fn refusal(
     claim: &Claim,
     label: &str,
     reason: &str,
+    deferred: bool,
 ) -> Result<(), Error> {
     let mut tx = claim.transaction(pool).await?;
     let result = json!([{"label":label,"operation":"restart-not-started","installed":null,"health":"not-checked","rebootRequired":null,"warnings":[reason]}]);
+    if deferred {
+        crate::ops::audit(
+            &mut tx,
+            "system:worker",
+            "jobs.restart_deferred",
+            &claim.id.to_string(),
+        )
+        .await?;
+    }
     sqlx::query("UPDATE job_runs SET results=$2 WHERE id=$1")
         .bind(claim.id)
         .bind(result)
@@ -65,7 +75,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     async fn refuse(&self, message: &str) -> Result<(), Error> {
-        refusal(self.pool, self.claim, &self.target.label, message).await
+        refusal(self.pool, self.claim, &self.target.label, message, false).await
     }
     async fn confirmation(&self) -> Result<(i64, bool), Error> {
         let mut tx = self.claim.transaction(self.pool).await?;
@@ -180,6 +190,18 @@ impl Run<'_> {
                 && r["requestHash"] == hash
             {
                 if r["state"] == "refused" {
+                    if unit == Some("pvescheduler.service")
+                        && r["reason"] == "proxmox-backup"
+                    {
+                        return refusal(
+                            self.pool,
+                            self.claim,
+                            &self.target.label,
+                            super::plans::BACKUP_WAIT,
+                            true,
+                        )
+                        .await;
+                    }
                     return self.refuse("The host declined the restart before dispatch. Refresh the restart status.").await;
                 }
                 if r["state"] == "verified"
@@ -232,17 +254,13 @@ impl Run<'_> {
         let observed: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
             .fetch_one(&mut *tx)
             .await?;
-        let shared = self.connections.iter().any(|c| {
-            c.source == self.connection.source
-                && !c.host.eq_ignore_ascii_case(&self.connection.host)
-        });
         report::restart(
             &mut tx,
             &self.connection.source,
-            if shared {
-                Value::Null
-            } else {
+            if self.connection.sole_endpoint_for_source(self.connections) {
                 json!(after.reboot_required)
+            } else {
+                Value::Null
             },
             observed,
         )
@@ -320,11 +338,10 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         .iter()
         .find(|c| c.id == base.connection)
         .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
-    let address = c.address();
     let same_host = |r: &Recipe| {
         connections
             .iter()
-            .any(|t| t.id == r.connection && t.address() == address)
+            .any(|t| t.id == r.connection && t.same_endpoint(c))
     };
     if reported != request.unit.is_some()
         || request.unit.as_ref().is_some_and(|u| {
@@ -338,6 +355,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
             claim,
             &base.label,
             "This service requires its configured restart recipe.",
+            false,
         )
         .await;
     }

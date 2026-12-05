@@ -1,4 +1,5 @@
 import type { DeploymentPolicySummary } from "@homelab/contracts/deployment";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     DateTimePicker,
     dateTimePickerTimestamp,
@@ -32,7 +33,13 @@ export function DeploymentPauseDialog({
     const timestamp = dateTimePickerTimestamp(until);
     const invalidUntil = !Number.isFinite(timestamp) || timestamp <= openedAt;
     const update = useOperation(
-        (input: { reason: string; until: number | null }, signal) =>
+        (
+            input: Pick<
+                ToolContracts["ops_releases_deployment_pause"]["input"],
+                "reason" | "until"
+            >,
+            signal
+        ) =>
             api.releases.deployment.pause.mutate(
                 {
                     ...input,

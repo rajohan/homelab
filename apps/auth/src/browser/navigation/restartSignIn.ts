@@ -1,5 +1,5 @@
+import { authRestart } from "@homelab/contracts/generated/httpValidators";
 import type { IdentityClient } from "@homelab/ui/identity/client";
-import * as v from "valibot";
 
 const attemptKey = "homelab.sign-in-restart";
 
@@ -29,12 +29,9 @@ export async function restartSignIn(
     client: IdentityClient,
     address: URL
 ): Promise<string> {
-    const result = v.parse(
-        v.object({ redirect: v.string() }),
-        await client.request("/api/sign-in/restart", {
-            clientId: address.searchParams.get("client"),
-        })
-    );
+    const result = await client.request(authRestart, {
+        clientId: address.searchParams.get("client"),
+    });
     const destination = new URL(result.redirect);
     if (
         destination.username ||

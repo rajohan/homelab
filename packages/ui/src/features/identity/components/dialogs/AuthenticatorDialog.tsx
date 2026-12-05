@@ -1,6 +1,10 @@
+import type { HttpContracts } from "@homelab/contracts/generated/http";
+import {
+    authBeginTotp,
+    authFinishTotp,
+} from "@homelab/contracts/generated/httpValidators";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
-import * as v from "valibot";
 
 import { CopyTextButton, FieldsForm, Modal } from "../../../../index";
 import type { AccountDialogProps } from "../../types";
@@ -17,11 +21,8 @@ export function AuthenticatorDialog({
 }: AccountDialogProps & {
     readonly onRecoveryCodes: (codes: readonly string[]) => void;
 }) {
-    const [enrollment, setEnrollment] = useState<{
-        token: string;
-        secret: string;
-        uri: string;
-    }>();
+    const [enrollment, setEnrollment] =
+        useState<HttpContracts["authBeginTotp"]["output"]>();
     const [pending, setPending] = useState(false);
     return (
         <Modal
@@ -81,13 +82,10 @@ export function AuthenticatorDialog({
                         ]}
                         submitLabel="Verify and enable"
                         onSubmit={async (values) => {
-                            const result = v.parse(
-                                v.object({ recoveryCodes: v.array(v.string()) }),
-                                await client.action("totp/finish", {
-                                    token: enrollment.token,
-                                    code: values.code,
-                                })
-                            );
+                            const result = await client.action(authFinishTotp, {
+                                token: enrollment.token,
+                                code: values.code ?? "",
+                            });
                             await onComplete("Your authenticator app was registered.");
                             if (result.recoveryCodes.length > 0)
                                 onRecoveryCodes(result.recoveryCodes);
@@ -109,14 +107,9 @@ export function AuthenticatorDialog({
                     submitLabel="Set up authenticator"
                     onSubmit={async (values) => {
                         setEnrollment(
-                            v.parse(
-                                v.object({
-                                    token: v.string(),
-                                    secret: v.string(),
-                                    uri: v.string(),
-                                }),
-                                await client.action("totp/begin", { label: values.label })
-                            )
+                            await client.action(authBeginTotp, {
+                                label: values.label ?? "",
+                            })
                         );
                     }}
                 />

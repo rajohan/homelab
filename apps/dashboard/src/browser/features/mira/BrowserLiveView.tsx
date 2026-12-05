@@ -1,3 +1,4 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
 import {
     type BrowserViewport,
     serverBrowserScreen,
@@ -48,7 +49,7 @@ export function BrowserLiveView({
         if (!target) return;
         let active = true;
         let painting = 0;
-        const url = new URL("/api/mira/browser/display", location.href);
+        const url = new URL(httpOperations.browserDisplay.path, location.href);
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("id", accessId);
         const display = new RFB(target, url.href);

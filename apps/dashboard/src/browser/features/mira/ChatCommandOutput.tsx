@@ -1,9 +1,12 @@
 import { toolLabel } from "@homelab/contracts/miraChatCommand";
-import { ErrorNotice, LoadingState, Modal, SyntaxSource } from "@homelab/ui";
+import { Button, ErrorNotice, LoadingState, Modal, SyntaxSource } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Search, Terminal, Wrench } from "lucide-react";
+import { History, Search, Terminal, Wrench } from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../../api/client";
+import { RunDetailDialog } from "../jobs/RunDetailDialog";
+import { RestartActivityDialog } from "../maintenance/RestartActivityDialog";
 import type { ActivityRow } from "./ChatActivityRow";
 
 /** Read retained output only when the operator opens the command in its original run.
@@ -21,6 +24,8 @@ export function ChatCommandOutput({
     readonly onClose: () => void;
 }) {
     const command = row.command;
+    const receipt = row.maintenanceReceipt;
+    const [showRestart, setShowRestart] = useState(false);
     const output = useQuery({
         queryKey: [
             "operations",
@@ -36,6 +41,19 @@ export function ChatCommandOutput({
         enabled: command?.hasOutput === true,
     });
     const category = command ? (command.kind ?? "command") : "tool";
+    if (receipt && showRestart) {
+        const backToActivity = () => setShowRestart(false);
+        return receipt.channel === "job" ? (
+            <RunDetailDialog id={receipt.jobId} onClose={backToActivity} />
+        ) : (
+            <RestartActivityDialog
+                kind="controller"
+                id={receipt.jobId}
+                title="Service restart"
+                onClose={backToActivity}
+            />
+        );
+    }
     const channels = [
         ["Standard output", output.data?.stdout],
         ["Standard error", output.data?.stderr],
@@ -92,6 +110,15 @@ export function ChatCommandOutput({
                         {row.message}
                     </p>
                 )}
+                {receipt && (
+                    <Button
+                        icon={History}
+                        variant="secondary"
+                        onClick={() => setShowRestart(true)}
+                    >
+                        View restart
+                    </Button>
+                )}
                 {command?.hasOutput && output.isPending && (
                     <LoadingState label="Loading output…" />
                 )}
@@ -119,11 +146,16 @@ export function ChatCommandOutput({
                         Only part of this activity was retained.
                     </p>
                 )}
-                {!command?.hasOutput && !command?.withheld && !row.filePath && (
-                    <p className="text-sm text-primary-300">
-                        {row.state === "running" ? "Waiting for output…" : emptyOutput}
-                    </p>
-                )}
+                {!command?.hasOutput &&
+                    !command?.withheld &&
+                    !row.filePath &&
+                    !receipt && (
+                        <p className="text-sm text-primary-300">
+                            {row.state === "running"
+                                ? "Waiting for output…"
+                                : emptyOutput}
+                        </p>
+                    )}
             </div>
         </Modal>
     );

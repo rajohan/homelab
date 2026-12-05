@@ -1,0 +1,219 @@
+function cardDrag(
+    observation,
+    from,
+    dest,
+    input,
+    stamp,
+    geometry,
+    rect,
+    same,
+    excluded
+) {
+    const namedGroup =
+        ":is(section,ul,ol,[role=list],[role=group],[role=region]):is([aria-label],[aria-labelledby])";
+    const source = from.el,
+        left = source.closest(namedGroup),
+        right = dest.closest(namedGroup);
+    if (
+        !left ||
+        !right ||
+        left === right ||
+        left.parentElement !== right.parentElement ||
+        !stamp.drops.has(left) ||
+        !stamp.drops.has(right) ||
+        !same(rect(left), stamp.drops.get(left)) ||
+        !same(rect(right), stamp.drops.get(right)) ||
+        Math.hypot(input.x - input.toX, input.y - input.toY) < 12
+    )
+        return null;
+    const label = (el) =>
+        (el.getAttribute("aria-label") || el.innerText || el.title || "")
+            .trim()
+            .replace(/\s+/g, " ");
+    // React can remount the card under a different parent. A unique named handle
+    // lets us verify this case without reading the component's state or handlers.
+    const handles = (group) =>
+        [...group.querySelectorAll("button,[role=button],[aria-grabbed]")].filter(
+            (el) =>
+                el.closest(namedGroup) === group &&
+                el.tagName === source.tagName &&
+                el.getAttribute("role") === source.getAttribute("role") &&
+                !el.closest(excluded) &&
+                label(el) === from.label
+        );
+    if (handles(left).length !== 1 || handles(right).length !== 0) return null;
+    // Prefer the control's advertised accessible drag interaction. Key names
+    // come from this fixed sequence and never from a remote request or the page.
+    const hint = [
+        source.title,
+        source.getAttribute("aria-keyshortcuts"),
+        ...(source.getAttribute("aria-describedby") || "")
+            .split(/\s+/)
+            .slice(0, 4)
+            .map((id) => document.getElementById(id)?.textContent?.slice(0, 512)),
+    ].join(" ");
+    const keyboard =
+        source.getAttribute("aria-grabbed") === "false" &&
+        /\bspace(?:bar)?\b/i.test(hint) &&
+        /\barrow(?:s|keys?|left|right|up|down)?\b/i.test(hint);
+    const pointerId = 0x40000000,
+        sourceUrl = location.href;
+    let phase = "down",
+        timer,
+        strokes = 0;
+    function key(value) {
+        return !source.dispatchEvent(
+            new KeyboardEvent("keydown", {
+                key: value,
+                code: value === " " ? "Space" : value,
+                bubbles: true,
+                composed: true,
+                cancelable: true,
+            })
+        );
+    }
+    function under(x, y) {
+        return document.elementsFromPoint(x, y).find((el) => !source.contains(el));
+    }
+    function overColumn() {
+        const b = source.getBoundingClientRect();
+        return right.contains(under(b.left + b.width / 2, b.top + b.height / 2));
+    }
+    function emit(target, type, x, y) {
+        // This private pointer has no operating-system device or browser user activation.
+        target.dispatchEvent(
+            new PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+                pointerType: "mouse",
+                pointerId,
+                isPrimary: true,
+                button: type === "pointermove" || type === "pointercancel" ? -1 : 0,
+                buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0,
+                clientX: x,
+                clientY: y,
+            })
+        );
+    }
+    function clear() {
+        clearTimeout(timer);
+        if (globalThis.homelabCardDrag?.observation === observation)
+            delete globalThis.homelabCardDrag;
+    }
+    function cancel() {
+        clear();
+        if (phase === "down" || phase === "moving") {
+            phase = "canceled";
+            if (source.isConnected && location.href === sourceUrl) {
+                if (keyboard) key("Escape");
+                else emit(source, "pointercancel", input.x, input.y);
+            }
+        }
+    }
+    function step(op) {
+        if (
+            location.href !== sourceUrl ||
+            !left.isConnected ||
+            !right.isConnected ||
+            left.parentElement !== right.parentElement ||
+            !same(stamp.geometry, geometry())
+        ) {
+            cancel();
+            return null;
+        }
+        if (op === "moved" && phase === "released") {
+            const matches = handles(right);
+            if (handles(left).length || matches.length !== 1) return false;
+            const card = matches[0],
+                bounds = card.getBoundingClientRect();
+            const moved =
+                card.checkVisibility({
+                    opacityProperty: true,
+                    visibilityProperty: true,
+                }) &&
+                card.contains(
+                    document.elementFromPoint(
+                        bounds.left + bounds.width / 2,
+                        bounds.top + bounds.height / 2
+                    )
+                );
+            if (moved) clear();
+            return moved;
+        }
+        if (
+            !source.isConnected ||
+            !dest.isConnected ||
+            label(source) !== from.label ||
+            source.closest(namedGroup) !== left ||
+            dest.closest(namedGroup) !== right ||
+            source.closest(excluded) ||
+            dest.closest(excluded) ||
+            !same(rect(dest), stamp.drops.get(dest)) ||
+            (keyboard
+                ? under(input.toX, input.toY)
+                : document.elementFromPoint(input.toX, input.toY)) !== dest
+        ) {
+            cancel();
+            return null;
+        }
+        if (keyboard && op === "dragover" && (phase === "down" || phase === "moving")) {
+            if (source.getAttribute("aria-grabbed") !== "true") return "pending";
+            phase = "moving";
+            if (overColumn()) return true;
+            if (++strokes > 32) {
+                cancel();
+                return null;
+            }
+            const b = source.getBoundingClientRect(),
+                dx = input.toX - b.left - b.width / 2,
+                dy = input.toY - b.top - b.height / 2;
+            const direction =
+                Math.abs(dx) >= Math.abs(dy)
+                    ? dx < 0
+                        ? "ArrowLeft"
+                        : "ArrowRight"
+                    : dy < 0
+                      ? "ArrowUp"
+                      : "ArrowDown";
+            if (!key(direction)) {
+                cancel();
+                return null;
+            }
+            return "pending";
+        }
+        if (op === "dragover" && phase === "down") {
+            phase = "moving";
+            emit(dest, "pointermove", input.toX, input.toY);
+            return true;
+        }
+        if (op === "drop" && phase === "moving") {
+            if (
+                keyboard &&
+                (source.getAttribute("aria-grabbed") !== "true" || !overColumn())
+            ) {
+                cancel();
+                return null;
+            }
+            phase = "released";
+            if (keyboard) {
+                if (!key(" ")) {
+                    clear();
+                    return null;
+                }
+            } else emit(dest, "pointerup", input.toX, input.toY);
+            return { verifyMove: true };
+        }
+        cancel();
+        return null;
+    }
+    globalThis.homelabCardDrag = { observation, cancel, step };
+    timer = setTimeout(cancel, 1200);
+    if (keyboard) {
+        if (!key(" ")) {
+            clear();
+            return null;
+        }
+    } else emit(source, "pointerdown", input.x, input.y);
+    return { drag: true };
+}

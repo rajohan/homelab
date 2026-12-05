@@ -1,11 +1,8 @@
-import {
-    browserAddressRejected,
-    type miraBrowserHumanCommandSchema,
-} from "@homelab/contracts/miraBrowser";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import { browserAddressRejected } from "@homelab/contracts/miraBrowser";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type * as v from "valibot";
 
 import { api, requiresStepUp } from "../../api/client";
 import { DashboardError } from "../../api/mcp";
@@ -20,7 +17,7 @@ export function useBrowserCommand() {
     const queries = useQueryClient();
     const pending = useRef(false);
     const lifetime = useRef<AbortController | null>(null);
-    type Operation = v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"];
+    type Operation = ToolContracts["browser_command"]["input"]["operation"];
     const [pendingAction, setPendingAction] = useState<
         Operation["method"] | Extract<Operation, { method: "tabs" }>["input"]["action"]
     >();
@@ -31,7 +28,7 @@ export function useBrowserCommand() {
         },
         []
     );
-    const mutate = (input: v.InferOutput<typeof miraBrowserHumanCommandSchema>) => {
+    const mutate = (input: ToolContracts["browser_command"]["input"]) => {
         if (pending.current) return false;
         pending.current = true;
         setPendingAction(

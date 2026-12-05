@@ -1,11 +1,24 @@
 use super::{turns::Tx, *};
-use indexmap::IndexMap;
+pub(super) mod automatic;
+pub(super) mod coordinator;
+
 use serde::Serialize;
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
-// Field order is part of the fingerprint of existing operator grants.
-static POLICY: LazyLock<IndexMap<String, Value>> = LazyLock::new(|| {
+// Serialization order is part of the fingerprint of existing operator grants.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::mira) struct Policy {
+    version: i32,
+    scope: String,
+    maximum_files: usize,
+    pub(in crate::mira) maximum_file_bytes: usize,
+    maximum_plan_bytes: usize,
+    attempts_per_day: usize,
+    minutes_per_check: usize,
+}
+pub(in crate::mira) static POLICY: LazyLock<Policy> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../packages/contracts/src/miraImprovementPolicy.json"
     ))
@@ -19,28 +32,45 @@ pub(super) async fn code_action_allowed(
     id: Uuid,
     publishing: bool,
 ) -> Result<bool, Error> {
-    let version = POLICY["version"].as_i64().expect("bundled policy version");
-    Ok(sqlx::query_scalar("SELECT NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1) OR EXISTS(
+    permission(db, owner, id, true, publishing).await
+}
+
+async fn permission(
+    db: &mut PgConnection,
+    owner: &str,
+    id: Uuid,
+    require_check: bool,
+    publishing: bool,
+) -> Result<bool, Error> {
+    let version = i64::from(POLICY.version);
+    Ok(sqlx::query_scalar("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
       SELECT FROM mira_improvements i
       JOIN mira_improvement_grants g ON g.automation_id=i.automation_id AND g.owner=i.owner
       JOIN mira_automations a ON a.id=i.automation_id AND a.owner=i.owner
       JOIN mira_switches s ON s.owner=i.owner AND s.key='automation:'||a.id::text
       LEFT JOIN mira_switches u ON u.owner=i.owner AND u.key='autonomy'
-      JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
+      JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner AND r.automation_id=i.automation_id AND r.conversation_id=i.conversation_id AND r.automation_kind='improvement'
       JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner
-      JOIN mira_daytona_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.cloud_hash
+      LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner AND j.content_hash=i.check_hash
       LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner AND p.content_hash=i.publication_hash
-      WHERE i.id=$1 AND i.owner=$2 AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND i.created_at>clock_timestamp()-interval '1 hour'
+      WHERE i.id=$1 AND i.owner=$2 AND (NOT $5 OR j.id IS NOT NULL) AND (NOT $4 OR p.id IS NOT NULL) AND i.policy_version=$3 AND i.state IN ('queued','checking','publishing') AND i.created_at>clock_timestamp()-interval '1 hour'
       AND g.enabled AND g.version=i.grant_version AND g.binding_hash=i.binding_hash AND a.kind='improvement' AND a.version=g.automation_version AND a.deleted_at IS NULL
       AND s.enabled AND s.version=i.automation_control AND coalesce(u.enabled,true) AND coalesce(u.version,1)=i.autonomy_control
       AND NOT r.cancel_requested AND r.state IN ('running','completed','failed','interrupted','needs_attention') AND c.deleted_at IS NULL
-      AND j.execution_target=coalesce(r.settings->>'executionTarget','daytona') AND
-      (j.execution_target='daytona' OR EXISTS(SELECT FROM mira_integration_receivers h WHERE h.key='code:main' AND h.binding_hash=j.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'))
-      AND EXISTS(SELECT FROM mira_switches d WHERE d.owner=i.owner AND d.key=CASE WHEN j.execution_target='main' THEN 'code:main' ELSE 'integration:daytona' END AND d.enabled AND d.version=i.daytona_control)
+      AND EXISTS(SELECT FROM mira_switches d JOIN mira_integration_receivers h ON h.key=d.key AND h.binding_hash=d.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds' WHERE d.owner=i.owner AND d.key='code:main' AND d.enabled AND d.version=i.code_control AND (NOT $5 OR d.binding_hash=j.binding_hash))
       AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))")
-       .bind(id).bind(owner).bind(version).bind(publishing).fetch_one(db).await?)
+       .bind(id).bind(owner).bind(version).bind(publishing).bind(require_check).fetch_one(db).await?)
 }
+
 pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<automatic::Empty>(
+        "mira_improvement_status",
+        "Read this scheduled improvement's coding permission, limits and existing attempt.",
+    ),
+    Operation::operator::<automatic::Submission>(
+        "mira_improvement_submit",
+        "Submit one plan of complete text replacements against current main. Use a null beforeSha256 for a new file and null content for a deletion. The service checks source, competing Mira pull requests and the fixed Main job before publishing a draft PR. Changes to workflows or local actions require operator review in Jobs. Return the queued status until Jobs records an outcome.",
+    ),
     Operation::operator::<Record>(
         "mira_improvements_grant",
         "Read the permission for one scheduled repository improvement.",
@@ -73,7 +103,7 @@ struct Resolve {
     reason: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Block {
     id: Uuid,
@@ -81,9 +111,9 @@ struct Block {
     reason: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct Permission {
+pub(super) struct Permission {
     automation_id: Uuid,
     version: i32,
     enabled: bool,
@@ -118,12 +148,12 @@ async fn block(
     let row=sqlx::query_as::<_,(Uuid,bool,bool,bool)>("SELECT i.id,coalesce(j.cleanup='pending' OR j.state IN ('queued','running'),false),
         coalesce(p.state IN ('queued','publishing'),false),
         coalesce(p.id IS NULL OR p.state<>'needs_attention' OR p.observed_at>clock_timestamp()-interval '15 minutes',false)
-        FROM mira_improvements i LEFT JOIN mira_daytona_jobs j ON j.id=i.id AND j.owner=i.owner
+        FROM mira_improvements i LEFT JOIN mira_code_jobs j ON j.id=i.id AND j.owner=i.owner
         LEFT JOIN mira_code_publications p ON p.id=i.id AND p.owner=i.owner
         WHERE i.owner=$1 AND i.automation_id=$2 AND i.state='needs_attention' ORDER BY i.id LIMIT 1")
         .bind(owner).bind(id).fetch_optional(db).await?;
-    Ok(row.map(|(id,cloud,publishing,inspected)|Block{id,can_close:!cloud&&!publishing&&inspected,
-        reason:if cloud {"Sandbox cleanup must be confirmed or resolved in Code jobs first."} else if publishing {
+    Ok(row.map(|(id,cleanup_pending,publishing,inspected)|Block{id,can_close:!cleanup_pending&&!publishing&&inspected,
+        reason:if cleanup_pending {"Sandbox cleanup must be confirmed or resolved in Code jobs first."} else if publishing {
             "Publication is still running. Wait for its recorded outcome."
         } else if !inspected {
             "Use Inspect GitHub on the existing code proposal first; the observation must be less than 15 minutes old."
@@ -160,10 +190,7 @@ async fn read(
 }
 
 async fn save(tx: &mut Tx<'_>, owner: &str, q: Grant) -> Result<Value, Error> {
-    if q.automation_version < 1
-        || q.version < 0
-        || POLICY["version"].as_i64() != Some(i64::from(q.policy_version))
-    {
+    if q.automation_version < 1 || q.version < 0 || POLICY.version != q.policy_version {
         return Err(Error::bad("Review the current improvement policy."));
     }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_automations WHERE owner=$1 AND id=$2 AND version=$3 AND kind='improvement' AND deleted_at IS NULL FOR UPDATE")

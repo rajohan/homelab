@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use indexmap::IndexMap;
 use rmcp::model::Tool;
 use schemars::{JsonSchema, schema_for};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -28,7 +28,10 @@ struct Page {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Create {
     label: String,
+    #[schemars(schema_with = "grant_names")]
     capabilities: Vec<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schemars(schema_with = "Option::<i64>::json_schema")]
     expires_at: Option<i64>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -36,13 +39,17 @@ struct Create {
 struct Rotate {
     id: Uuid,
     version: i32,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schemars(schema_with = "Option::<i64>::json_schema")]
     expires_at: Option<i64>,
 }
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Permissions {
     id: Uuid,
     version: i32,
+    #[schemars(schema_with = "grant_names")]
     capabilities: Vec<String>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -62,6 +69,78 @@ struct Disable {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+fn grant_names(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "array", "items": {"type":"string", "enum":GRANTS.keys().collect::<Vec<_>>()},
+        "minItems":1, "maxItems": GRANTS.len(), "uniqueItems":true
+    })
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Account {
+    id: Uuid,
+    label: String,
+    capabilities: Vec<String>,
+    version: i32,
+    disabled_at: Option<String>,
+    created_at: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CredentialInfo {
+    id: Uuid,
+    account_id: Uuid,
+    prefix: String,
+    created_at: String,
+    expires_at: Option<String>,
+    revoked_at: Option<String>,
+    last_used_at: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Accounts {
+    accounts: Vec<Account>,
+    credentials: Vec<CredentialInfo>,
+    available_capabilities: Vec<String>,
+    next_cursor: Option<Uuid>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Access<'a> {
+    capabilities: &'a [String],
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Created {
+    id: Uuid,
+    credential_id: Uuid,
+    token: String,
+}
+
+pub(crate) fn output_schema(name: &str) -> Option<Value> {
+    use crate::mcp::serialized_schema;
+    Some(match name {
+        "automation_access" => serialized_schema::<Access>(),
+        "automation_list" => {
+            let mut schema = serialized_schema::<Accounts>();
+            schema["properties"]["availableCapabilities"]["items"]["enum"] =
+                json!(GRANTS.keys().collect::<Vec<_>>());
+            schema
+        }
+        "automation_create" => serialized_schema::<Created>(),
+        "automation_rotate" => serialized_schema::<Credential>(),
+        "automation_permissions" | "automation_disable" | "automation_revoke" => {
+            json!({"type":"object","properties":{"ok":{"const":true}},"required":["ok"],"additionalProperties":false})
+        }
+        _ => return None,
+    })
+}
 
 fn tool<T: JsonSchema>(name: &'static str, description: &'static str) -> Tool {
     Tool::new(
@@ -115,21 +194,23 @@ async fn list(pool: &PgPool, p: Page) -> Result<Value, Error> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let mut rows:Vec<(Uuid,Value)>=sqlx::query_as(r#"SELECT id,to_jsonb(a) FROM (SELECT id,label,capabilities,version,disabled_at::text AS "disabledAt",created_at::text AS "createdAt" FROM automation_accounts WHERE $1::uuid IS NULL OR id<$1 ORDER BY id DESC LIMIT $2) a ORDER BY id DESC"#)
+    let mut rows:Vec<sqlx::types::Json<Account>>=sqlx::query_scalar(r#"SELECT to_jsonb(a) FROM (SELECT id,label,capabilities,version,disabled_at::text AS "disabledAt",created_at::text AS "createdAt" FROM automation_accounts WHERE $1::uuid IS NULL OR id<$1 ORDER BY id DESC LIMIT $2) a ORDER BY id DESC"#)
         .bind(p.before).bind(i64::from(limit)+1).fetch_all(&mut *tx).await?;
     let has_more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
-    let ids: Vec<_> = rows.iter().map(|r| r.0).collect();
-    let creds:Vec<Value>=sqlx::query_scalar(r#"SELECT to_jsonb(c)-'position' FROM (
+    let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
+    let creds:Vec<sqlx::types::Json<CredentialInfo>>=sqlx::query_scalar(r#"SELECT to_jsonb(c)-'position' FROM (
         SELECT id,account_id AS "accountId",prefix,created_at::text AS "createdAt",expires_at::text AS "expiresAt",revoked_at::text AS "revokedAt", last_used_at::text AS "lastUsedAt",
         row_number() OVER(PARTITION BY account_id ORDER BY (revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())) DESC,id DESC) AS position
         FROM automation_credentials WHERE account_id=ANY($1)) c WHERE position<=10 ORDER BY "accountId",id DESC"#).bind(&ids).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     let next = if has_more { ids.last().copied() } else { None };
-    let accounts: Vec<_> = rows.into_iter().map(|(_, v)| v).collect();
-    Ok(
-        json!({"accounts":accounts,"credentials":creds,"availableCapabilities":GRANTS.keys().collect::<Vec<_>>(),"nextCursor":next}),
-    )
+    Ok(json!(Accounts {
+        accounts: rows.into_iter().map(|row| row.0).collect(),
+        credentials: creds.into_iter().map(|row| row.0).collect(),
+        available_capabilities: GRANTS.keys().cloned().collect(),
+        next_cursor: next,
+    }))
 }
 
 type Tx<'a> = Transaction<'a, Postgres>;
@@ -188,7 +269,10 @@ async fn lock(tx: &mut Tx<'_>, id: Uuid, version: i32) -> Result<(), Error> {
     }
     Ok(())
 }
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Credential {
+    #[serde(rename = "credentialId")]
     id: Uuid,
     token: String,
 }
@@ -236,9 +320,9 @@ pub(super) async fn call(
     if op == "automation_access" {
         let _: Empty = serde_json::from_value(input)?;
         return crate::CALLER.with(|caller| match caller {
-            Caller::Automation(machine) => {
-                Ok(json!({"capabilities": machine.capabilities()}))
-            }
+            Caller::Automation(machine) => Ok(json!(Access {
+                capabilities: machine.capabilities()
+            })),
             _ => Err(Error::forbidden("A machine account is required.")),
         });
     }
@@ -280,7 +364,11 @@ pub(super) async fn call(
             bind_grants(&mut tx, id, owner, &p.capabilities).await?;
             let c = issue(&mut tx, id, p.expires_at).await?;
             audit(&mut tx, &actor, "automation.created", id).await?;
-            json!({"id":id,"credentialId":c.id,"token":c.token})
+            json!(Created {
+                id,
+                credential_id: c.id,
+                token: c.token
+            })
         }
         "automation_rotate" => {
             let p: Rotate = serde_json::from_value(input)?;
@@ -302,7 +390,7 @@ pub(super) async fn call(
                 .execute(&mut *tx)
                 .await?;
             audit(&mut tx, &actor, "automation.token.created", c.id).await?;
-            json!({"credentialId":c.id,"token":c.token})
+            json!(c)
         }
         "automation_permissions" => {
             let p: Permissions = serde_json::from_value(input)?;

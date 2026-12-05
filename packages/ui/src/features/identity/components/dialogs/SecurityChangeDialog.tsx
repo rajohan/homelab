@@ -1,4 +1,11 @@
-import * as v from "valibot";
+import {
+    authRemoveFactor,
+    authRevokeAll,
+    authRevokeApplication,
+    authRevokeOthers,
+    authRevokeSession,
+    authRotateRecovery,
+} from "@homelab/contracts/generated/httpValidators";
 
 import { ConfirmDialog } from "../../../../index";
 import type { AccountDialogProps, ConfirmationAction } from "../../types";
@@ -27,24 +34,19 @@ export function SecurityChangeDialog({
                 if (typeof action === "object") {
                     await client.action(
                         {
-                            remove: "factor/remove",
-                            application: "application/revoke",
-                            session: "session/revoke",
+                            remove: authRemoveFactor,
+                            application: authRevokeApplication,
+                            session: authRevokeSession,
                         }[action.kind],
                         { id: action.id }
                     );
                 } else if (action === "recovery") {
-                    const result = v.parse(
-                        v.object({ recoveryCodes: v.array(v.string()) }),
-                        await client.action("recovery/rotate")
-                    );
+                    const result = await client.action(authRotateRecovery, {});
                     onRecoveryCodes(result.recoveryCodes);
+                } else if (action === "all") {
+                    await client.action(authRevokeAll, {});
                 } else {
-                    await client.action(
-                        action === "all"
-                            ? "sessions/revoke-all"
-                            : "sessions/revoke-others"
-                    );
+                    await client.action(authRevokeOthers, {});
                 }
                 await onComplete(confirmationMessage(action));
             }}

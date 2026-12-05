@@ -14,10 +14,7 @@ export async function readChatUpdate(
     id: string,
     previous: ConversationPage | undefined,
     signal: AbortSignal,
-    read: (
-        input: { id: string; before?: string },
-        options: { signal: AbortSignal }
-    ) => Promise<ConversationPage> = api.mira.conversations.read.query
+    read = api.mira.conversations.read.query
 ): Promise<ConversationPage> {
     const latest = await read({ id }, { signal });
     if (!previous) return latest;

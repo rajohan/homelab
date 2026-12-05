@@ -1,11 +1,12 @@
-import type {
-    MiraBrowserTabs,
-    miraBrowserWorkspaceCommandSchema,
-} from "@homelab/contracts/miraBrowser";
+import type { HttpContracts } from "@homelab/contracts/generated/http";
+import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
+type ChromeCommand = Extract<
+    HttpContracts["desktopChrome"]["input"],
+    { command: unknown }
+>["command"];
 import { ghostButtonHover, IconButton } from "@homelab/ui";
 import { ArrowLeft, ArrowRight, Globe2, Plus, RotateCw, X } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
-import type * as v from "valibot";
 
 import { BrowserAddressField } from "./BrowserAddressField";
 
@@ -34,7 +35,19 @@ export function BrowserNavigation({
     readonly busy: boolean;
     readonly pendingAction?: string | undefined;
     readonly onCommand: (
-        input: v.InferOutput<typeof miraBrowserWorkspaceCommandSchema>
+        input: Extract<
+            ChromeCommand,
+            {
+                action:
+                    | "open"
+                    | "select"
+                    | "close"
+                    | "back"
+                    | "forward"
+                    | "reload"
+                    | "navigate";
+            }
+        >
     ) => void;
 }) {
     const strip = useRef<HTMLDivElement>(null);

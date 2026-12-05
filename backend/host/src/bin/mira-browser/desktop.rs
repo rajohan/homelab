@@ -1,6 +1,5 @@
 //! Display :99 belongs to this disposable Linux browser. Only fixed X11 operations are accepted.
 mod input;
-use serde::Deserialize;
 use std::{
     io::{self, Read, Write},
     process::{Command, Stdio},
@@ -91,13 +90,7 @@ fn paste(text: &str) -> io::Result<()> {
     child.wait()?;
     send
 }
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub(super) enum Clipboard {
-    Copy,
-    Read,
-    Paste { text: String },
-}
+pub(super) use homelab_browser::wire::viewer::Clipboard;
 fn clipboard(action: Clipboard) -> io::Result<String> {
     match action {
         Clipboard::Paste { text } => {
@@ -107,11 +100,11 @@ fn clipboard(action: Clipboard) -> io::Result<String> {
             paste(&text)?;
             return Ok(String::new());
         }
-        Clipboard::Copy => {
+        Clipboard::Copy {} => {
             xdo(["key", "--clearmodifiers", "ctrl+c"])?;
             thread::sleep(Duration::from_millis(150));
         }
-        Clipboard::Read => (),
+        Clipboard::Read {} => (),
     }
     let mut child = tool("/usr/bin/xclip")?
         .args(["-selection", "clipboard", "-out", "-target", "UTF8_STRING"])

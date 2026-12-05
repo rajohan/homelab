@@ -9,6 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use homelab_browser::wire::viewer as wire;
 use std::time::Duration;
 
 pub(super) async fn viewer(
@@ -43,6 +44,18 @@ pub(super) fn private(mut response: Response) -> Response {
     );
     response
 }
+pub(super) fn checked<T: serde::de::DeserializeOwned>(
+    value: Value,
+) -> Result<Value, Error> {
+    T::deserialize(&value).map_err(|_| spec::invalid())?;
+    Ok(value)
+}
+fn json_response<T: serde::de::DeserializeOwned>(
+    value: Value,
+) -> Result<Response, Error> {
+    Ok(Json(checked::<T>(value)?).into_response())
+}
+
 async fn viewer_inner(
     pool: &PgPool,
     caller: Caller,
@@ -64,9 +77,13 @@ async fn viewer_inner(
     if req["kind"] == "foreground" {
         let reply = windows::foreground(pool, who, q.id, epoch, &r, req).await?;
         if reply["status"] == "verify" {
-            return Ok((StatusCode::ACCEPTED, Json(reply)).into_response());
+            return Ok((
+                StatusCode::ACCEPTED,
+                Json(checked::<wire::Verification>(reply)?),
+            )
+                .into_response());
         }
-        return Ok(Json(reply).into_response());
+        return json_response::<wire::Window>(reply);
     }
     let reply = host_http::json_request(
         r.host,
@@ -88,7 +105,6 @@ async fn viewer_inner(
 }
 fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
     let invalid = spec::invalid;
-    let json_response = |j: Value| Ok(Json(j).into_response());
     match req["kind"].as_str() {
         Some("embed")
             if matches!(
@@ -98,7 +114,7 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
                 && spec::id(&v["tabId"])
                 && spec::id(&v["documentId"]) =>
         {
-            json_response(
+            json_response::<wire::Surface>(
                 json!({"presentation":v["presentation"],"ticket":v["ticket"],"tabId":v["tabId"],"documentId":v["documentId"]}),
             )
         }
@@ -109,31 +125,33 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
             if let Some(f) = v.get("focused") {
                 j["focused"] = f.clone();
             }
-            json_response(j)
+            json_response::<wire::Window>(j)
         }
         Some("viewport") if v["ok"] == true && spec::viewport(&v["viewport"]) => {
-            json_response(json!({"ok":true,"viewport":v["viewport"]}))
+            json_response::<wire::Size>(json!({"ok":true,"viewport":v["viewport"]}))
         }
-        Some("clipboard") if v["ok"] == false => json_response(json!({"ok":false})),
+        Some("clipboard") if v["ok"] == false => {
+            json_response::<wire::ClipboardReply>(json!({"ok":false}))
+        }
         Some("clipboard")
             if v["ok"] == true
                 && v["text"]
                     .as_str()
                     .is_some_and(|s| s.encode_utf16().count() <= 8192) =>
         {
-            json_response(json!({"ok":true,"text":v["text"]}))
+            json_response::<wire::ClipboardReply>(json!({"ok":true,"text":v["text"]}))
         }
         Some("context") if v.get("link").is_some_and(spec::link) => {
-            json_response(json!({"link":v["link"]}))
+            json_response::<wire::Context>(json!({"link":v["link"]}))
         }
         Some("preview") => frame(v, &req["previousFrame"], control),
         Some("input") if v["effect"] == "unverified" => {
             if req["input"]["action"] == "move"
                 && let Some(cursor) = spec::cursor(&v["cursor"])
             {
-                let mut r = Json(json!({"effect":"unverified"})).into_response();
+                let mut r = json_response::<wire::Moved>(json!({"effect":"unverified"}))?;
                 r.headers_mut().insert(
-                    "x-browser-cursor",
+                    CURSOR,
                     HeaderValue::from_str(cursor).map_err(|_| invalid())?,
                 );
                 return Ok(r);
@@ -141,19 +159,20 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
             if req["preview"].is_object() && v["preview"].is_object() {
                 frame(&v["preview"], &req["preview"]["previousFrame"], control)
             } else {
-                json_response(json!({"effect":"unverified"}))
+                json_response::<wire::Moved>(json!({"effect":"unverified"}))
             }
         }
         _ => Err(invalid()),
     }
 }
+pub(super) const DOCUMENT: &str = "x-browser-document";
+pub(super) const TAB: &str = "x-browser-tab";
+pub(super) const FRAME: &str = "x-browser-frame";
+pub(super) const SECURITY: &str = "x-browser-windows-security";
+pub(super) const CURSOR: &str = "x-browser-cursor";
 fn frame(v: &Value, previous: &Value, control: bool) -> Result<Response, Error> {
     let mut h = HeaderMap::new();
-    for (name, key) in [
-        ("x-browser-document", "documentId"),
-        ("x-browser-tab", "tabId"),
-        ("x-browser-frame", "frameId"),
-    ] {
+    for (name, key) in [(DOCUMENT, "documentId"), (TAB, "tabId"), (FRAME, "frameId")] {
         if key == "frameId" && v.get(key).is_none() {
             continue;
         }
@@ -167,10 +186,7 @@ fn frame(v: &Value, previous: &Value, control: bool) -> Result<Response, Error> 
         );
     }
     if control && v["securityPrompt"] == true {
-        h.insert(
-            "x-browser-windows-security",
-            HeaderValue::from_static("pending"),
-        );
+        h.insert(SECURITY, HeaderValue::from_static("pending"));
     }
     if v["pending"] == true {
         return Ok((StatusCode::ACCEPTED, h).into_response());

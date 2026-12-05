@@ -21,7 +21,6 @@ export function TaskCard({
     const { ref, isDragging } = useDraggable({
         id: `task:${task.id}`,
         type: "task-card",
-        data: { task },
         disabled,
     });
     return (

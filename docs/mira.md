@@ -65,18 +65,18 @@ not the reserved light infrastructure worker.
 
 ## Delivery sequence
 
-| Delivery                 | Scope                                                                                                                        | Status                                                                                                                                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime qualification    | Separate ChatGPT login; streaming, host tools, interruption and process replacement                                          | Implemented; isolated live qualification passed                                                                                                            |
-| Chat and files           | Owned conversations, streaming, cancellation, search/archive/delete, bounded uploads and editable memory                     | Implemented; synthetic preview and live text/PDF/image qualification passed                                                                                |
-| Tasks                    | Four-column drag-and-drop board, keyboard controls, search/filters, versioned edits, progress and conversation links         | Board, product tools and [explicit task execution](mira-tasks.md) implemented; resource-context actions pending                                            |
-| Automations and Reports  | Durable scheduler, heartbeat, reasoned individual/global pause, run history, report snapshots and deduplicated notifications | Core implemented; new presets installed paused; live qualification and activation pending                                                                  |
-| Computer control         | Dedicated browser, required Windows pairing, scoped controls, preview, local stop and takeover                               | Windows companion, browser host/Chat queue and isolated egress implemented; actual Windows PC and private-route acceptance pending                         |
-| Voice                    | Shared conversation context, provider qualification and explicit billing limits                                              | Pending; no paid voice budget enabled                                                                                                                      |
-| Integrations and cutover | Fresh Mira state, AgentMail, Daytona, here.now and Moltbook adapters                                                         | AgentMail delivery/attachments, here.now publication, Moltbook participation and reviewed Daytona jobs implemented; live qualification and cutover pending |
-| Self-update              | Exact verified releases, independent deployment runner, receipts, health checks and compatible recovery                      | Verified release runner, backup/recovery and optional automatic policy implemented; host recipe and activation pending                                     |
+| Delivery                 | Scope                                                                                                                        | Status                                                                                                                                                  |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime qualification    | Separate ChatGPT login; streaming, host tools, interruption and process replacement                                          | Implemented; isolated live qualification passed                                                                                                         |
+| Chat and files           | Owned conversations, streaming, cancellation, search/archive/delete, bounded uploads and editable memory                     | Implemented; synthetic preview and live text/PDF/image qualification passed                                                                             |
+| Tasks                    | Four-column drag-and-drop board, keyboard controls, search/filters, versioned edits, progress and conversation links         | Board, product tools and [explicit task execution](mira-tasks.md) implemented; resource-context actions pending                                         |
+| Automations and Reports  | Durable scheduler, heartbeat, reasoned individual/global pause, run history, report snapshots and deduplicated notifications | Core implemented; new presets installed paused; live qualification and activation pending                                                               |
+| Computer control         | Dedicated browser, required Windows pairing, scoped controls, preview, local stop and takeover                               | Windows companion, browser host/Chat queue and isolated egress implemented; actual Windows PC and private-route acceptance pending                      |
+| Voice                    | Shared conversation context, provider qualification and explicit billing limits                                              | Pending; no paid voice budget enabled                                                                                                                   |
+| Integrations and cutover | Fresh Mira state, AgentMail, here.now and Moltbook adapters                                                                  | AgentMail delivery/attachments, here.now publication, Moltbook participation and reviewed Main jobs implemented; live qualification and cutover pending |
+| Self-update              | Exact verified releases, independent deployment runner, receipts, health checks and compatible recovery                      | Verified release runner, backup/recovery and optional automatic policy implemented; host recipe and activation pending                                  |
 
-Each delivery uses Bun, Valibot, Effect boundaries, existing dashboard contracts and
+Each delivery uses the shared dashboard contracts, Valibot and
 shared UI. Reuse cards, headers, actions, forms, lists and viewport-bounded modals;
 add generic primitives only where they are genuinely reusable. UI work gets an
 isolated synthetic preview before production deployment.
@@ -165,8 +165,10 @@ isolated synthetic preview before production deployment.
   Europe/Oslo). It checks newer evidence, merges duplicate notes and removes
   demonstrably obsolete records; old but valid preferences are retained. Its model
   and context choices use the same automation controls. New installations include
-  the preset paused for review. Existing installations add and enable this definition
-  during rollout without reinstalling or altering their existing automations.
+  the preset paused for review. Existing installations keep the built-in schedule
+  and its enabled or paused state. The dedicated memory automation can update its
+  owner's records and save a report about its own changes. Disabling memory skips
+  the scheduled run before it uses model quota.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.
@@ -230,18 +232,12 @@ not active replacement schedules. All times are Europe/Oslo:
 | Dashboard improvement | 09:30 and 18:30 | At most one bounded improvement PR per pass, or an explained skip/blocker                       |
 
 Dashboard improvement uses an isolated worktree, Mira's verified GitHub identity,
-current Bun pin, shared components and required checks. It checks existing tasks/PRs
-before starting. The [automatic repository policy](mira-improvements.md) requires explicit per-automation permission for a bounded fixed Main or Daytona check and draft PR. It cannot automatically merge, deploy, restart, change secrets or send unrelated external messages. Each job can be disabled independently.
+current Node pin, shared components and required checks. It checks existing tasks/PRs
+before starting. The [automatic repository policy](mira-improvements.md) requires explicit per-automation permission for a bounded fixed Main check and draft PR. It cannot automatically merge, deploy, restart, change secrets or send unrelated external messages. Each job can be disabled independently.
 
 AgentMail keeps Mira's existing inbox. Replace the old custom signature transform
 with raw-body Svix verification, durable event acceptance, deduplication and missed
 message reconciliation. Replies require explicit authority. Mail content is untrusted.
-
-Daytona provides durable cloud jobs with reviewed commands, selected file transfers,
-bounded logs and confirmed cleanup. The coding harness and snapshot still need live
-qualification, including the exact Bun pin, frozen installs and output/diff recovery.
-Paid activation needs qualified runtime isolation and configured spending limits;
-job admission limits alone are not a currency budget.
 
 here.now publishes only authorized outputs; internal reports stay private by default.
 Moltbook retains separate participation permissions, cadence and notification rules.
@@ -281,7 +277,7 @@ The implemented core does not install a driver or claim those tests have passed.
 | Component                                              | Owner                                                                                |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | Mira application, companion, hooks and bundled helpers | Homelab PR, checks, release and deployment                                           |
-| Bun application SDKs and CI dependencies               | Existing Dependabot groups and release policy                                        |
+| npm application dependencies and CI dependencies       | Existing Dependabot groups and release policy                                        |
 | Separately installed Codex                             | Existing native Codex update target; no competing installer                          |
 | Selected desktop driver / sandbox tools                | Explicit qualified update target, or pinned image dependency before activation       |
 | Third-party skills                                     | Source/version/hash manifest and reviewed update PR; preserve policy overrides       |
@@ -312,23 +308,15 @@ Task creation, updates and progress proposed by a model require explicit human a
 
 Proposals expire after 24 hours; cleanup removes their argument contents, and deleting the conversation removes pending proposal contents immediately. Each run can propose at most twenty changes. Factual report snapshots remain explicitly attributed model output; automatic runs still cannot modify tasks.
 
-## Daytona delivery
+## Local code execution
 
-The control-plane adapter, bounded command/file toolbox, durable queue and dashboard are implemented but not activated. See [Daytona adapter qualification](mira-daytona.md) for the pinned official clients, isolation limits, recovery contract and remaining harness and live qualification work.
+Main runs reviewed code jobs in an isolated container. Chat and Jobs retain command history, logs and selected output attachments. The Code changes view binds a checked diff and source revision to the reviewed GitHub draft. See the [deployment configuration](../deploy/README.md#optional-local-code-execution).
 
-### Reviewed Daytona cloud jobs
+Main approval explicitly confirms the target, exact fixed-profile content, input digests and current `code:main` consent. Consent is tied to the owner, original host UUID, immutable image and dedicated network. The host must maintain its nonsecret heartbeat while dispatching; a missing heartbeat or changed consent stops execution. Automatic improvements use their own Main grant.
 
-Cloud jobs are available from Chat and Jobs with local drafts, exact operator review, durable execution phases, bounded logs, selected file transfers and independently confirmed cleanup. The model can propose a command and read recorded results, but cannot approve cloud spending. Daytona has its own pause control; cleanup remains active while paused. See [Daytona qualification](mira-daytona.md) for admission limits, explicit environment settings and the required live qualification before activation.
+Main admits one active code job at a time. The local dispatcher renews a fenced lease while running, rechecks pause/cancellation and records each lifecycle transition conditionally. Interrupted attempts reconcile against the original host and image without rerunning the check. Uncertain cleanup keeps capacity reserved. Results are stored only after confirmed container removal, and a lost final commit response cannot downgrade committed results.
 
-### Local code execution adapter
-
-The same check image includes a local Docker transport for fixed Homelab source inspection, patches and structured edits. It reuses the Daytona verification harness, Bun version, PostgreSQL fixture and result format. Main jobs use the existing durable job table, draft/approval functions, attachment store and publication provenance. The trusted browser host runs the code dispatcher independently of browser work. Ordinary work uses Main. A manual chat can request a specific Daytona job with an operator-visible reason. Approval is attached to that job. Code jobs displays both targets, including exact-target approval, logs and results. See [deployment configuration](../deploy/README.md#optional-local-code-execution) before activation; production remains unchanged by publication.
-
-Every job records its execution target. Existing rows remain Daytona jobs, and its worker/recovery controls cannot claim Main work. Main approval explicitly confirms the target, exact fixed-profile content, input digests and current `code:main` consent. Consent is tied to the owner, original host UUID, immutable image and dedicated network. The host must maintain its nonsecret heartbeat while dispatching; a missing heartbeat or changed consent stops execution. Automatic improvements use their own Main grant. A failed local job never triggers a cloud retry.
-
-Both targets share the existing single-active-job admission limit; only cloud admissions consume Daytona's daily attempt allowance. The local dispatcher renews a fenced lease while running, rechecks pause/cancellation and records each lifecycle transition conditionally. Interrupted attempts reconcile against the original host and image without rerunning the check. Uncertain cleanup keeps capacity reserved. Results are stored only after confirmed container removal, and a lost final commit response cannot downgrade committed results.
-
-The trusted host selects an immutable image and a dedicated isolated network using the existing public-egress proxy. The model and dashboard never receive the Docker socket. A check has no host mounts, published ports or provider credentials, runs as the image's non-root Bun user, and uses bounded CPU, memory, temporary storage and processes. The existing fixed check profile has a ten-minute deadline; the container's eleven-minute outer limit includes setup and transfer. The host execution deadline starts immediately before container startup, after separately bounded creation and authorization. This does not change Daytona's renewable idle lifetime for ordinary cloud jobs.
+The trusted host selects an immutable image and a dedicated isolated network using the existing public-egress proxy. The model and dashboard never receive the Docker socket. A check has no host mounts, published ports or provider credentials, runs as the unprivileged UID and GID 65534, and uses bounded CPU, memory, temporary storage and processes. The existing fixed check profile has a ten-minute deadline; the container's eleven-minute outer limit includes setup and transfer. The host execution deadline starts immediately before container startup, after separately bounded creation and authorization.
 
 Input and output pass over bounded private stdio. The host journals creation before contacting Docker, records its immutable receipt before startup, rechecks authority through the caller's startup fence, and removes the container before returning output. Each lifecycle write has its own ten-second journal deadline. Execution writes also race caller cancellation; cleanup writes remain independent of it and continue to removal when storage stalls. Docker operations do not consume the final cleanup acknowledgement's deadline. Journal implementations must use the supplied deadline and conditional phase/lease writes so late acknowledgements cannot revive a retired attempt. Lost acknowledgements are never replayed. Recovery checks the original image and owner before removal; uncertain absence retains capacity. A failed database journal still permits removal of a verified owned container but cannot report cleanup as recorded.
 

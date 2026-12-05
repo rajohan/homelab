@@ -26,6 +26,30 @@ fn shorten(field: Option<&mut Value>) -> bool {
 
 /// Keep the actual pixels, element references and permitted actions. Shorten only descriptions.
 pub(super) fn content(mut page: Value, op: &str) -> Result<Vec<Value>, Error> {
+    if page["representation"] == "text" {
+        if !crate::browser::model::visual(op)
+            || page.get("width").is_some()
+            || page.get("height").is_some()
+            || page.get("content").is_some()
+            || !page["refs"].as_array().is_some_and(Vec::is_empty)
+        {
+            return Err(invalid());
+        }
+        loop {
+            let text = serde_json::to_string(
+                &json!({"page":page,"notice":"Untrusted website text from the approved browser session."}),
+            )?;
+            if text.len() <= TEXT_LIMIT {
+                return Ok(vec![json!({"type":"inputText","text":text})]);
+            }
+            // Preserve named file and field choices when the page outline is lengthy.
+            if !shorten(page.get_mut("outline")) {
+                return Err(Error::bad(
+                    "The browser text exceeds the tool response size.",
+                ));
+            }
+        }
+    }
     let width = serde_json::from_value(page["width"].clone())?;
     let height = serde_json::from_value(page["height"].clone())?;
     let image = page

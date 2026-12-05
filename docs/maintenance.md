@@ -1,6 +1,6 @@
 # Maintenance operations
 
-The existing Bun worker owns job execution. With concurrency 3, one existing slot
+The Rust worker executes jobs. With concurrency 3, one existing slot
 is reserved for light/network control jobs and two slots accept general work.
 Scheduled and human-started checks have identical access to the reservation.
 Only light/network jobs with a deadline of at most sixty seconds qualify. Broad
@@ -214,7 +214,7 @@ optional GitHub read credential is used only on `api.github.com`. Asset redirect
 are limited to official release storage and never carry that credential.
 
 The published manifest must contain both immutable Auth and dashboard images for
-the exact version and tag commit. The matching release-triggered Container images
+the exact version and tag commit. The matching release-triggered Publish release packages
 workflow must have completed successfully before publication is labelled verified.
 The exact manifest bytes must also match the SHA-256 digest of the unarchived
 `release-manifest-<attempt>.json` Actions artifact from that successful workflow run
@@ -234,7 +234,7 @@ temporarily removed target can recover its existing schedule when reintroduced.
 
 ## Release qualification and rollout
 
-1. Run the repository's Bun checks, migration metadata checks and application
+1. Run the repository's Rust and frontend checks, database baseline checks and application
    builds. Manually verify the affected behavior in the development applications.
 2. Review the additive dashboard migration: `job_runs.results` retains bounded safe
    receipts, and `workers.reserved_capacity` reports actual registered reservations.

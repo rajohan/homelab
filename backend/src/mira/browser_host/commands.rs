@@ -1,8 +1,11 @@
 //! One browser input per durable claim. Lost replies or expired grants never replay input.
 use super::files::{self, Transfers};
 use super::{channel::Channel, lease::Lease, lost, observation, tabs::Tabs, unavailable};
-use crate::attachments::{FileIdentity, PendingFile};
-use crate::{Error, browser::console};
+use crate::attachments::{FileIdentity, PendingFile, Reservations};
+use crate::{
+    Error,
+    browser::{console, output},
+};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
 use tokio::time::{Duration, Instant, timeout_at};
@@ -103,6 +106,9 @@ impl Command {
         if self.payload["method"] == "save_attachment" {
             files::approval(&mut tx, l, &self.payload).await?;
         }
+        if let Some(grant) = preview.as_ref().and_then(|p| p.get("downloadGrant")) {
+            files::approval(&mut tx, l, grant).await?;
+        }
         if let Some(file) = file {
             let run = if row.try_get::<bool, _>("retained")? {
                 None
@@ -125,7 +131,14 @@ impl Command {
                 &meta.id.to_string(),
             )
             .await?;
-            result = json!({"attachment":{"id":meta.id,"name":meta.name,"mediaType":meta.media_type,"bytes":meta.bytes}});
+            result = json!(output::Download {
+                attachment: output::SharedAttachment {
+                    id: meta.id,
+                    name: meta.name,
+                    media_type: meta.media_type,
+                    bytes: meta.bytes
+                }
+            });
         }
         if self.human && self.payload["destination"] == "device" {
             crate::event_as(
@@ -169,6 +182,7 @@ pub(super) async fn step(
     let Some(c) = Command::claim(pool, l).await? else {
         return Ok(false);
     };
+    let mut reservations = Reservations::new(pool);
     let execute = async {
         let _exclusive = if !c.human {
             Some(endpoint.control.model().await?)
@@ -185,7 +199,19 @@ pub(super) async fn step(
         let bytes;
         let mut delivery = None;
         let started = Instant::now();
-        if !matches!(method, "upload" | "download" | "save_attachment") {
+        let windows_model = !c.human && matches!(channel, Channel::Windows { .. });
+        if windows_model
+            && l.mode != "control"
+            && (method == "navigate"
+                || method == "tabs" && input != &json!({"action":"list"}))
+        {
+            return Err(lost());
+        }
+        let human_preview =
+            c.human && method == "observe" && matches!(channel, Channel::Windows { .. });
+        if !(matches!(method, "upload" | "download" | "save_attachment")
+            || human_preview && files.pending_gesture())
+        {
             files.clear();
         }
 
@@ -207,7 +233,7 @@ pub(super) async fn step(
                 strip
             }
             "observe" | "tabs" => {
-                let params =
+                let mut params =
                     if method == "tabs" {
                         if !matches!(
                             input["action"].as_str(),
@@ -221,12 +247,66 @@ pub(super) async fn step(
                     } else {
                         json!({"operator":c.human})
                     };
-                let result =
+                let mut interactive = false;
+                let mut page_origin = None;
+                let site = if windows_model && method == "observe" && l.mode == "control"
+                {
+                    channel
+                        .request("synchronize", json!({}))
+                        .await
+                        .map_err(unavailable)?;
+                    let mut tx = pool.begin().await?;
+                    let access = l.authority(&mut tx).await?;
+                    if access.try_get::<String, _>("controller")? != "mira"
+                        || access.try_get::<Uuid, _>("epoch")? != c.epoch
+                    {
+                        return Err(lost());
+                    }
+                    receipt(&mut tx, l, c.id, method).await?;
+                    let grant = files::permitted_site(&mut tx, l).await?;
+                    tx.commit().await?;
+                    interactive = access.try_get("manual_chat")?;
+                    if interactive {
+                        params["formFill"] = json!(true);
+                        params["pageLinks"] = json!(true);
+                        params["pageScroll"] = json!(true);
+                        page_origin = channel.page_origin(c.epoch).map(str::to_owned);
+                        if let Some(origin) = &page_origin {
+                            params["pageOrigin"] = json!(origin);
+                            params["pageInput"] = json!(true);
+                        }
+                    }
+                    grant
+                } else {
+                    None
+                };
+                if let Some(site) = &site {
+                    params["chatDownload"] = site.clone();
+                }
+                let mut result =
                     channel.request(method, params).await.map_err(unavailable)?;
-                let (result, frame) = observation::validate(result, &l.scope)?;
+                let pending = if human_preview {
+                    result
+                        .as_object_mut()
+                        .and_then(|o| o.remove("pendingFileRequest"))
+                        .map(serde_json::from_value::<Uuid>)
+                        .transpose()?
+                } else {
+                    None
+                };
+                let (result, frame) = observation::validate(
+                    result,
+                    &l.scope,
+                    windows_model,
+                    site.as_ref(),
+                    interactive,
+                    page_origin.as_deref(),
+                )?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
-                files.observed(c.epoch, c.human, frame.clone(), started);
-                preview = Some(frame);
+                if let Some(frame) = frame {
+                    preview =
+                        Some(files.preview(c.epoch, c.human, frame, pending, started)?);
+                }
                 result
             }
             "navigate" if !c.human => {
@@ -242,31 +322,45 @@ pub(super) async fn step(
                     .as_str()
                     .and_then(|u| homelab_browser::website(u, &l.scope))
                     .ok_or_else(lost)?;
-                json!({"url":url.as_str()})
+                json!(output::Location { url: url.as_str() })
             }
             "act" if !c.human => {
-                let frame:Option<Value>=sqlx::query_scalar("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds'").bind(l.access).bind(c.epoch).fetch_optional(pool).await?.flatten();
-                let frame = frame.ok_or_else(lost)?;
-                if frame["observationId"] != input["observationId"]
-                    || frame.get("fileRequest").is_some()
-                    || input.get("ref").is_some_and(|r| {
-                        !frame["refs"].as_array().is_some_and(|all| {
-                            all.iter().any(|e| {
-                                e["ref"] == *r
-                                    && e["actions"]
-                                        .as_array()
-                                        .is_some_and(|v| v.contains(&input["action"]))
-                            })
-                        })
-                    })
+                // Spend the observation before dispatch, including when the host loses its reply.
+                let mut tx = pool.begin().await?;
+                let access = l.authority(&mut tx).await?;
+                receipt(&mut tx, l, c.id, method).await?;
+                let frame: Value = sqlx::query_scalar(
+                    "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL
+                     WHERE access_id=$1 AND epoch=$2 AND controller='mira'
+                       AND frame->>'observationId'=$3
+                       AND frame_at>clock_timestamp()-interval '10 seconds'
+                     RETURNING OLD.frame",
+                )
+                .bind(l.access)
+                .bind(c.epoch)
+                .bind(input["observationId"].as_str().ok_or_else(lost)?)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(lost)?;
+                if windows_model
+                    && frame["representation"] != "text"
+                    && channel
+                        .page_origin(c.epoch)
+                        .is_none_or(|bound| frame["pageOrigin"] != bound)
                 {
                     return Err(lost());
                 }
+                crate::browser::model::confirm_input(
+                    &frame,
+                    input,
+                    access.try_get("manual_chat")?,
+                )?;
+                tx.commit().await?;
                 let result = channel
-                    .request("act", input.clone())
+                    .apply(input.clone(), c.epoch, frame["pageOrigin"].as_str())
                     .await
                     .map_err(unavailable)?;
-                if result != json!({"effect":"unverified"}) {
+                if result != json!(output::InputOutcome::Unverified) {
                     return Err(lost());
                 }
                 result
@@ -284,6 +378,9 @@ pub(super) async fn step(
                     files::approval(&mut tx, l, &c.payload).await?;
                     tx.commit().await?;
                     input["chatOrigin"] = c.payload["origin"].clone();
+                    if windows_model {
+                        input["chatApproval"] = c.payload["approval"].clone();
+                    }
                 }
                 let device = c.payload["destination"] == "device";
                 if device && (!c.human || !downloads.waiting(c.id, l, c.epoch)) {
@@ -294,14 +391,14 @@ pub(super) async fn step(
                     delivery = Some(bytes);
                 } else {
                     stored = Some(
-                        PendingFile::prepare(
-                            pool,
-                            &l.owner,
-                            FileIdentity::Upload(c.id),
-                            c.payload["name"].as_str().ok_or_else(lost)?.to_owned(),
-                            &bytes,
-                        )
-                        .await?,
+                        reservations
+                            .prepare(
+                                &l.owner,
+                                FileIdentity::Upload(c.id),
+                                c.payload["name"].as_str().ok_or_else(lost)?.to_owned(),
+                                &bytes,
+                            )
+                            .await?,
                     );
                 }
                 Value::Null
@@ -314,5 +411,6 @@ pub(super) async fn step(
         }
         Ok(true)
     };
-    timeout_at(c.until, execute).await.map_err(|_| lost())?
+    let result = timeout_at(c.until, execute).await.map_err(|_| lost())?;
+    reservations.finish(result).await
 }

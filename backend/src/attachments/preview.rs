@@ -13,7 +13,7 @@ use tokio::{
     process::Command,
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub(crate) struct Text {
     pub text: String,
     pub truncated: bool,

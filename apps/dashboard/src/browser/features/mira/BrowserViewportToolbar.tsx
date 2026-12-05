@@ -1,12 +1,11 @@
 import {
     type BrowserViewport,
     browserViewportLimit,
-    browserViewportSchema,
+    validBrowserViewport,
 } from "@homelab/contracts/miraBrowserViewport";
 import { Button, IconButton, Input, Select } from "@homelab/ui";
 import { Check, RotateCw, X } from "lucide-react";
 import { useState } from "react";
-import { is } from "valibot";
 
 const devices = {
     phone: { mode: "mobile", width: 390, height: 844 },
@@ -83,7 +82,7 @@ export function BrowserViewportToolbar({
             className="flex flex-wrap items-center gap-1.5 border-b border-primary-700 bg-surface-panel px-2 py-1.5"
             onSubmit={(event) => {
                 event.preventDefault();
-                if (!disabled && is(browserViewportSchema, size)) {
+                if (!disabled && validBrowserViewport(size)) {
                     setDraft(null);
                     apply(size);
                 }
@@ -151,7 +150,7 @@ export function BrowserViewportToolbar({
                     icon={Check}
                     size="sm"
                     type="submit"
-                    disabled={disabled || !is(browserViewportSchema, size)}
+                    disabled={disabled || !validBrowserViewport(size)}
                 >
                     Apply
                 </Button>
@@ -160,7 +159,7 @@ export function BrowserViewportToolbar({
                 label="Rotate viewport"
                 icon={RotateCw}
                 size="sm"
-                disabled={disabled || !is(browserViewportSchema, rotated)}
+                disabled={disabled || !validBrowserViewport(rotated)}
                 onClick={() => {
                     setDraft(null);
                     apply(rotated);

@@ -145,15 +145,34 @@ pub async fn run(raw: &str) -> Result<()> {
                     .and_then(|n| u32::try_from(n).ok()),
             )
             .await?;
+        let backup = if a.unit.as_deref() == Some(physical::SCHEDULER) {
+            let Some(guard) = physical::backup_guard().await? else {
+                return Ok(None);
+            };
+            if a.location.identity(a.unit.as_deref()).await? != intent.expected() {
+                return Err("maintenance_identity_changed".into());
+            }
+            Some(guard)
+        } else {
+            None
+        };
         if chrono::Utc::now().timestamp() >= intent.expires {
             return Err("confirmation_expired".into());
         }
-        Ok::<_, Box<dyn std::error::Error + Send + Sync>>((node_lock, a, guests))
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Some((
+            node_lock, a, guests, backup,
+        )))
     }
     .await;
-    let Ok((_node, approved, guests)) = prepared else {
-        r["state"] = "refused".into();
-        return store(&dir, &r, Some(&bytes));
+    let (_node, approved, guests, _backup) = match prepared {
+        Ok(Some(ready)) => ready,
+        declined => {
+            r["state"] = "refused".into();
+            if matches!(declined, Ok(None)) {
+                r["reason"] = "proxmox-backup".into();
+            }
+            return store(&dir, &r, Some(&bytes));
+        }
     };
     r["state"] = "verifying".into();
     r["guests"] = guests;

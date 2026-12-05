@@ -1,20 +1,12 @@
+import type { HttpContracts } from "@homelab/contracts/generated/http";
 import { ActionGroup, Button, Checkbox, Modal, Select } from "@homelab/ui";
 import { Monitor, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 
-export interface ComputerConsentState {
-    readonly kind: "consent";
-    readonly active: boolean;
-    readonly title: string;
-    readonly origin: string;
-    readonly detail: string;
-    readonly status: string;
-    readonly control: boolean;
-    readonly pickWindow: boolean;
-    readonly foregroundLabel: string;
-    readonly windows: readonly { value: string; label: string; disabled: boolean }[];
-    readonly selected: string;
-}
+type ComputerConsentState = Extract<
+    HttpContracts["desktopDialog"]["output"],
+    { kind: "consent" }
+>;
 
 /** Present the Windows host's request and its local stop control.
  * @returns The shared dialog for choosing, approving or ending access on this PC.

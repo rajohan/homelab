@@ -138,8 +138,9 @@ async fn list(p: &Provider, w: Window) -> Result<Value, Error> {
     }
     Ok(json!({"messages":messages,"nextCursor":page.next_page_token}))
 }
-#[derive(Deserialize, Serialize)]
-pub(super) struct Attached {
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(in crate::mira::integration_records) struct Attached {
     #[serde(rename(deserialize = "attachment_id", serialize = "id"))]
     pub id: String,
     #[serde(rename(deserialize = "size", serialize = "bytes"))]

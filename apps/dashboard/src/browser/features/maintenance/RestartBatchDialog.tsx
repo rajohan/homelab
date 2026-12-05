@@ -2,6 +2,7 @@ import { ConfirmDialog } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { restartGroups, type restartWorkload } from "./restartNavigation";
 
@@ -21,10 +22,12 @@ export function RestartBatchDialog({
     const operation = useJobOperation((_input: void, signal) =>
         api.maintenance.restartAll.mutate(
             {
-                targets: workload.eligible.map(({ target, revision }) => ({
-                    target,
-                    revision,
-                })),
+                targets: nonEmpty(
+                    workload.eligible.map(({ target, revision }) => ({
+                        target,
+                        revision,
+                    }))
+                ),
                 requestId,
             },
             { signal }

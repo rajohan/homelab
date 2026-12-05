@@ -181,5 +181,5 @@ pub(super) async fn change(
     }
     audit(&mut tx, actor, verb, &id).await?;
     tx.commit().await?;
-    Ok(json!({"ok":true}))
+    Ok(crate::ops::responses::ok())
 }
