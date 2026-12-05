@@ -154,11 +154,13 @@ export function ChatPanel({
     const visible = useSyncExternalStore(onVisibilityChange, pageVisible, () => true);
     const browser = browserQuery.data?.[0];
     const archived = Boolean(latest?.conversation.archivedAt);
-    const onBrowserList = useEffectEvent((latestGrant: string | undefined) => {
+    const onBrowserList = useEffectEvent((latestGrant: typeof browser) => {
         if (
             selectedTab !== "browser" ||
             !viewingBrowser ||
-            latestGrant === viewingBrowser ||
+            (latestGrant?.id === viewingBrowser &&
+                latestGrant.state !== "stopping" &&
+                latestGrant.state !== "closed") ||
             launch.isPending
         )
             return;
@@ -180,9 +182,7 @@ export function ChatPanel({
                 event.action.type === "success" &&
                 !event.action.manual
             )
-                onBrowserList(
-                    client.getQueryData<typeof browserQuery.data>(key)?.[0]?.id
-                );
+                onBrowserList(client.getQueryData<typeof browserQuery.data>(key)?.[0]);
         });
     }, [client, id]);
     function selectTab(tab: MiraWorkspaceTab) {

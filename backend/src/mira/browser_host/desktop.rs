@@ -13,12 +13,14 @@ use uuid::Uuid;
 
 struct Work {
     id: Uuid,
-    body: Option<Value>,
+    body: Value,
+    delivered_to: Option<Uuid>,
     reply: oneshot::Sender<Option<Value>>,
 }
 struct Session {
     access: Uuid,
     pending: Option<Work>,
+    last_receipt: Option<(Uuid, Uuid)>,
 }
 struct State {
     seen: Instant,
@@ -53,11 +55,16 @@ impl Device {
             state.ready = false;
             return Some(json!({"kind":"close"}));
         }
-        if let Some(reply) = poll.reply.take() {
+        if let Some(reply) = poll.reply.take()
+            && !(poll.session_id == Some(session.access)
+                && poll
+                    .poll_id
+                    .is_some_and(|id| session.last_receipt == Some((id, reply.id))))
+        {
             if !session
                 .pending
                 .as_ref()
-                .is_some_and(|w| w.id == reply.id && w.body.is_none())
+                .is_some_and(|w| w.id == reply.id && w.delivered_to.is_some())
                 || poll.session_id != Some(session.access)
             {
                 state.session = None;
@@ -65,6 +72,7 @@ impl Device {
                 return Some(json!({"kind":"close"}));
             }
             let work = session.pending.take().expect("matched outstanding command");
+            session.last_receipt = poll.poll_id.map(|id| (id, reply.id));
             // A matching negative reply settles this command. A stale viewer may refresh its
             // frame while the same authorized session continues serving other requests.
             let result = reply.ok.then(|| reply.result.unwrap_or(Value::Null));
@@ -76,15 +84,17 @@ impl Device {
             return None;
         }
         let work = session.pending.as_mut()?;
-        if let Some(body) = work.body.take()
-            && !work.reply.is_closed()
-            && (poll.session_id == Some(session.access) || body["method"] == "initialize")
+        if !work.reply.is_closed()
+            && (work.delivered_to.is_none() || work.delivered_to == poll.poll_id)
+            && (poll.session_id == Some(session.access)
+                || work.body["method"] == "initialize")
         {
-            // The PC is now processing this call. Its response window starts at delivery,
-            // even if it spent the previous three seconds waiting in this long poll.
+            // A transport retry receives the same dispatch only for the same poll.
+            // A new poll must acknowledge the command before another can be issued.
+            work.delivered_to = Some(poll.poll_id.unwrap_or_else(Uuid::new_v4));
             state.seen = Instant::now();
             return Some(
-                json!({"kind":"work","id":work.id,"sessionId":session.access,"body":body}),
+                json!({"kind":"work","id":work.id,"sessionId":session.access,"body":work.body}),
             );
         }
         // A second poll without the result cannot establish whether the command ran.
@@ -200,6 +210,7 @@ impl Devices {
         s.session = Some(Session {
             access,
             pending: None,
+            last_receipt: None,
         });
         drop(s);
         Some(Link { device, access })
@@ -252,7 +263,8 @@ impl Link {
                 .ok_or(io::ErrorKind::NotConnected)?;
             s.pending = Some(Work {
                 id: Uuid::new_v4(),
-                body: Some(json!({"method":method,"params":params})),
+                body: json!({"method":method,"params":params}),
+                delivered_to: None,
                 reply: tx,
             });
         }

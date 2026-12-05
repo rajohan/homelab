@@ -77,6 +77,18 @@ impl Lease {
             }
         }
         let pc = desktop.as_ref().map(|link| link.connection());
+        // Presence and the browser's outbound poll reconnect independently. Give an
+        // online Windows app a bounded chance to claim a new session before fallback.
+        if pc.is_none() && connected && grants::connected(&owner)
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT FROM mira_browser_access g JOIN mira_computers c ON c.owner=g.owner
+                 WHERE g.id=$1 AND g.created_at>clock_timestamp()-interval '8 seconds'
+                 AND c.platform='win32' AND c.state='paired' AND c.expires_at>clock_timestamp()
+                 AND c.connection_expires_at>clock_timestamp())"
+            ).bind(access).fetch_one(&mut *tx).await?
+        {
+            return Ok(None);
+        }
         let mode: String = g.try_get("mode")?;
         if !matches!(scope, "connected-web" | "internet-web" | "public-web")
             || connected != policy["connected"].as_bool().unwrap_or(false)

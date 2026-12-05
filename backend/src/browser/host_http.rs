@@ -32,6 +32,11 @@ pub(super) async fn post(
         .map_err(|_| unavailable())?;
     let response = sender.send_request(req).await.map_err(|_| unavailable())?;
     if !response.status().is_success() {
+        if path == "/viewer" && response.status().is_client_error() {
+            return Err(Error::conflict(
+                "The selected browser page or its control changed.",
+            ));
+        }
         return Err(unavailable());
     }
     Ok(response)

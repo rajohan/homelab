@@ -1,3 +1,4 @@
+import type { ApplicationMetric } from "@homelab/contracts/infrastructure";
 import { SectionPanel } from "@homelab/ui";
 import { Boxes } from "lucide-react";
 import { useState } from "react";
@@ -15,9 +16,8 @@ export function MonitoredDirectory({
 }: {
     readonly readings: OverviewReadings;
 }) {
-    const [selected, setSelected] = useState<string>();
+    const [selected, setSelected] = useState<ApplicationMetric>();
     const all = r.infra.inventory?.applications ?? [];
-    const active = all.find((item) => item.id === selected);
     const unknownApps = r.apps.filter((a) => a.state === "unknown").length;
     const failedChecks = r.probes.filter((p) => p.state === "unhealthy").length;
     return (
@@ -47,19 +47,20 @@ export function MonitoredDirectory({
             <MonitoredApplicationDirectory
                 applications={all}
                 stale={r.infra.stale}
-                onSelect={(item) => setSelected(item.id)}
+                onSelect={setSelected}
             />
             {r.inventory && all.length === 0 && (
                 <p className="text-sm text-primary-400">No applications reported.</p>
             )}
-            {active && r.infra.inventory && (
+            {selected && (
                 <ApplicationDetails
-                    application={active}
+                    application={selected}
                     applications={all}
-                    capturedAt={r.infra.inventory.capturedAt}
+                    capturedAt={r.infra.inventory?.capturedAt}
                     cores={
-                        r.infra.inventory?.hosts.find((host) => host.host === active.host)
-                            ?.cores ?? null
+                        r.infra.inventory?.hosts.find(
+                            (host) => host.host === selected.host
+                        )?.cores ?? null
                     }
                     stale={r.infra.stale}
                     onClose={() => setSelected(undefined)}

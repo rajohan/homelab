@@ -104,6 +104,10 @@ async fn handle(
     let release_status = headers
         .get("prefer")
         .is_some_and(|v| v == "homelab-release-status");
+    let poll_id = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| uuid::Uuid::parse_str(s).ok());
     if headers.contains_key(header::COOKIE)
         || headers.contains_key(header::ORIGIN)
         || headers.get_all(header::AUTHORIZATION).iter().count() != 1
@@ -159,7 +163,7 @@ async fn handle(
         "connect" => device::connect(&s.pool, &token, input).await,
         "update" => check_update(&s.pool, &token, input, release_status).await,
         "commands/claim" => super::commands::claim(&s.pool, &token, input).await,
-        "browser/poll" => super::browser::poll(&s.pool, &token, input).await,
+        "browser/poll" => super::browser::poll(&s.pool, &token, input, poll_id).await,
         "browser/navigation" => super::browser::navigate(&s.pool, &token, input).await,
         "commands/finish" => super::commands::finish(&s.pool, &token, input).await,
         "access/pending" | "access/accept" | "access/stop" | "access/permit" => {

@@ -40,6 +40,8 @@ pub struct Page {
     pub id: Uuid,
     pub document: Rc<Cell<Uuid>>,
     pub loaded: Rc<Cell<bool>>,
+    // Compositor scale and touch mode used to map the remote frame into this page.
+    pub presentation: Cell<(f64, bool)>,
     link: Rc<RefCell<Option<LinkNavigation>>>,
 }
 struct LinkNavigation {
@@ -320,6 +322,7 @@ impl Page {
             id,
             document: doc,
             loaded,
+            presentation: Cell::new((1., false)),
             link,
         })
     }

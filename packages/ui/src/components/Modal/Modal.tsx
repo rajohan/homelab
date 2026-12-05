@@ -42,7 +42,7 @@ export function Modal({
     icon?: LucideIcon | undefined;
     footer?: ReactNode;
     dismissible?: boolean;
-    size?: "md" | "wide" | "detail" | "screen";
+    size?: "md" | "wide" | "detail" | "inspector" | "screen";
 }) {
     return (
         <Dialog
@@ -52,10 +52,7 @@ export function Modal({
             }}
             className="relative z-50 outline-none"
         >
-            <DialogBackdrop
-                transition
-                className="fixed inset-0 bg-black/65 transition duration-200 data-closed:opacity-0 motion-reduce:transition-none"
-            />
+            <DialogBackdrop className="fixed inset-0 bg-black/65 transition-opacity duration-200 motion-reduce:transition-none starting:opacity-0" />
             <div
                 ref={trackVisualViewport}
                 className="fixed top-[calc(var(--visual-top,0px)+env(safe-area-inset-top))] right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)] h-[calc(var(--visual-height,100dvh)-env(safe-area-inset-top)-env(safe-area-inset-bottom))] p-3 sm:p-5 lg:p-8"
@@ -63,13 +60,13 @@ export function Modal({
                 <div className="flex h-full min-h-0 items-center justify-center">
                     <DialogPanel
                         data-ui="dialog-panel"
-                        transition
                         className={cn(
-                            "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition-opacity duration-150 data-closed:opacity-0 motion-reduce:transition-none",
+                            "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition-opacity duration-150 motion-reduce:transition-none starting:opacity-0",
                             {
                                 screen: "max-w-none",
                                 wide: "max-w-5xl",
                                 detail: "max-w-5xl",
+                                inspector: "h-full max-w-5xl",
                                 md: "max-w-lg",
                             }[size]
                         )}

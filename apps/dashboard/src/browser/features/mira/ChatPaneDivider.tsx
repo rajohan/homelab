@@ -145,10 +145,11 @@ export function ChatPaneDivider({
                     commit(actual);
             }}
         >
+            {/* Keep the drag target on the chat side of the native page. */}
             <span
                 aria-hidden="true"
                 data-browser-cutout=""
-                className="absolute -inset-x-1.5 inset-y-0"
+                className="absolute inset-y-0 right-0 w-3"
             />
         </div>
     );

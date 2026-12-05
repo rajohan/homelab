@@ -1,3 +1,4 @@
+import type { InfrastructureHost } from "@homelab/contracts/infrastructure";
 import { ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
 import { Server } from "lucide-react";
 import { useState } from "react";
@@ -17,8 +18,7 @@ export function InfrastructureHealth() {
     const hosts =
         inventory?.hosts.filter((host) => host.kind === "node" || host.kind === "host") ??
         [];
-    const [selectedId, setSelectedId] = useState<string>();
-    const selected = hosts.find((host) => host.id === selectedId);
+    const [selected, setSelected] = useState<InfrastructureHost>();
     return (
         <SectionPanel
             icon={Server}
@@ -40,18 +40,18 @@ export function InfrastructureHealth() {
                         filesystems={inventory?.filesystems ?? []}
                         hosts={hosts}
                         stale={stale}
-                        onSelect={(host) => setSelectedId(host.id)}
+                        onSelect={setSelected}
                     />
                     <PhysicalHostHistory hosts={hosts} />
                 </div>
             )}
-            {inventory && selected && (
+            {selected && (
                 <HostDetails
-                    host={selected}
+                    selected={selected}
                     key={selected.id}
                     stale={stale}
                     inventory={inventory}
-                    onClose={() => setSelectedId(undefined)}
+                    onClose={() => setSelected(undefined)}
                 />
             )}
             {!query.isPending && !query.isError && !inventory && (

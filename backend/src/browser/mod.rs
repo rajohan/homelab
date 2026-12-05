@@ -17,7 +17,7 @@ mod profiles;
 mod readiness;
 mod reserve;
 pub(crate) mod view_contract;
-mod viewer;
+pub(crate) mod viewer;
 pub(crate) mod windows;
 
 use crate::{Caller, Error};

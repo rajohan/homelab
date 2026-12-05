@@ -54,18 +54,6 @@ impl Viewport {
             height,
         }
     }
-    pub fn exceeds(self, area: RECT) -> bool {
-        self.mode != Mode::Auto && (self.width > area.right || self.height > area.bottom)
-    }
-    pub fn display(self, area: RECT, native: bool) -> (f64, bool) {
-        let scale = if native && !matches!(self.mode, Mode::Auto | Mode::Panel) {
-            1f64.min(f64::from(area.right) / f64::from(self.width))
-                .min(f64::from(area.bottom) / f64::from(self.height))
-        } else {
-            1.
-        };
-        (scale, self.mode == Mode::Mobile)
-    }
     pub fn follows(self) -> bool {
         self.mode == Mode::Panel
     }
@@ -82,19 +70,25 @@ impl Viewport {
         page: &Page,
         area: RECT,
         native: bool,
+        presented: bool,
         previous: &mut Option<(Viewport, RECT, bool)>,
     ) -> Result<()> {
-        if *previous == Some((self, area, native)) {
-            return Ok(());
-        }
         let effective = if native && self.follows() {
             Self::default()
         } else {
             self
         };
+        if *previous == Some((effective, area, presented)) {
+            return Ok(());
+        }
         let mobile = effective.mode == Mode::Mobile;
         let mut rect = area;
-        let (scale, _) = effective.display(area, native);
+        let scale = if presented && effective.mode != Mode::Auto {
+            1f64.min(f64::from(area.right) / f64::from(effective.width))
+                .min(f64::from(area.bottom) / f64::from(effective.height))
+        } else {
+            1.
+        };
         if effective.mode != Mode::Auto {
             let w = (f64::from(effective.width) * scale).round().max(1.) as i32;
             let h = (f64::from(effective.height) * scale).round().max(1.) as i32;
@@ -122,9 +116,10 @@ impl Viewport {
         devtools(
             core,
             "Emulation.setEmitTouchEventsForMouse",
-            json!({"enabled":native && mobile,"configuration":if native && mobile{"mobile"}else{"desktop"}}),
+            json!({"enabled":presented && mobile,"configuration":if presented && mobile{"mobile"}else{"desktop"}}),
         )?;
-        *previous = Some((self, area, native));
+        page.presentation.set((scale, mobile));
+        *previous = Some((effective, area, presented));
         Ok(())
     }
 }

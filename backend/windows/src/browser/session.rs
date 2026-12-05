@@ -48,7 +48,6 @@ pub struct Session {
     embed: Option<Embed>,
     environment: Option<ICoreWebView2Environment>,
     _profile: Option<Profile>,
-    mirror: super::mirror::Mirror,
     window: Window,
     operator: super::operator::Operator,
     remote_files_blocked: Option<Instant>,
@@ -102,7 +101,6 @@ impl Session {
             embed: None,
             environment: None,
             _profile: None,
-            mirror: super::mirror::Mirror::new(window.pages)?,
             window,
             operator: Default::default(),
             remote_files_blocked: None,
@@ -366,20 +364,9 @@ impl Session {
             &self.pages[self.selected],
             area,
             direct,
+            detached || embedded,
             &mut self.layout,
-        )?;
-        if !direct
-            && self.human
-            && self.epoch().is_some()
-            && self.verification.is_none()
-            && self.viewport.exceeds(area)
-        {
-            self.mirror
-                .refresh(&self.pages[self.selected], area.right, area.bottom)?;
-        } else {
-            self.mirror.hide();
-        }
-        Ok(())
+        )
     }
     fn workspace(&self) -> Result<Value> {
         Ok(json!(self.workspace_tabs()?))
@@ -551,7 +538,6 @@ impl Session {
         }
         self.files.reset();
         self.verification = None;
-        self.mirror.hide();
         match Verification::open(&self.window, id) {
             Ok(verification) => self.verification = Some(verification),
             Err(_) => {
@@ -1135,25 +1121,49 @@ impl Session {
                     return Err(UNAVAILABLE.into());
                 }
                 let epoch = guid(&data["epoch"])?;
+                let opener = unsafe {
+                    if self.embed.as_ref().is_some_and(Embed::active) {
+                        GetAncestor(self.window.pages, GA_ROOT)
+                    } else {
+                        GetForegroundWindow()
+                    }
+                };
                 self.detach()?;
-                if self.chrome.is_none() {
-                    let height =
-                        (92 * unsafe { GetDpiForWindow(self.window.host) } as i32 + 95)
-                            / 96;
-                    self.window.layout(true, height, false)?;
-                    let chrome = Chrome::new(
-                        self.window.controls,
-                        self.environment.as_ref().ok_or(UNAVAILABLE)?,
-                    )?;
-                    super::shortcuts::listen(&chrome.view, None, self.keys.0.clone())?;
-                    self.chrome = Some(chrome);
-                }
-                self.same(data)?;
-                self.fence();
+                // Use the operator's foreground grant before the first chrome WebView
+                // starts. Never move focus back if they switch windows while it loads.
                 self.foreground = Some(epoch);
                 self.native = true;
-                self.resize()?;
-                let focused = self.window.foreground();
+                let prepared = (|| -> Result<bool> {
+                    let activated = self.window.foreground(opener)?;
+                    if self.chrome.is_none() {
+                        let height = (92
+                            * unsafe { GetDpiForWindow(self.window.host) } as i32
+                            + 95)
+                            / 96;
+                        self.window.layout(true, height, false)?;
+                        let chrome = Chrome::new(
+                            self.window.controls,
+                            self.environment.as_ref().ok_or(UNAVAILABLE)?,
+                        )?;
+                        super::shortcuts::listen(
+                            &chrome.view,
+                            None,
+                            self.keys.0.clone(),
+                        )?;
+                        self.chrome = Some(chrome);
+                    }
+                    self.same(data)?;
+                    self.fence();
+                    self.resize()?;
+                    Ok(activated && self.window.visible_page())
+                })();
+                let focused = match prepared {
+                    Ok(focused) => focused,
+                    Err(error) => {
+                        self.reset_local()?;
+                        return Err(error);
+                    }
+                };
                 if focused {
                     unsafe {
                         self.selected()?
@@ -1220,8 +1230,7 @@ impl Session {
                 let idx = self.selected;
                 let page = &self.pages[idx];
                 let size = self.preview.size(page)?;
-                let area = window::bounds(self.window.pages)?;
-                let display = self.viewport.display(area, self.native);
+                let display = page.presentation.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
                 let doc = page.document.get();
                 self.files.disarm_input(page)?;
@@ -1447,12 +1456,7 @@ impl Session {
             self.checked = Instant::now();
         }
         let requested = self.window.take_claim() && self.foreground.is_some();
-        let clicked = self.mirror.claim()
-            && self.epoch().is_some()
-            && unsafe {
-                GetForegroundWindow() == GetAncestor(self.window.pages, GA_ROOT)
-            };
-        if (requested || clicked)
+        if requested
             && self.human
             && !self.native
             && !self.files.busy()
@@ -1723,7 +1727,6 @@ impl Drop for Session {
         self.verification = None;
         let _ = self.detach();
         let _ = self.inspector.close();
-        self.mirror.hide();
         self.window.hide();
         self.preview = Preview::default();
         self.chrome = None;

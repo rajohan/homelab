@@ -1,5 +1,6 @@
 //! Capture only the selected renderer's composited image; discard frames across document changes.
 use super::page::{Page, Result};
+use crate::view::wide;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -9,20 +10,20 @@ use std::{
 };
 use uuid::Uuid;
 use webview2_com::{
-    CapturePreviewCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
     Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
 };
 use webview2_windows::Win32::{
-    Foundation::HGLOBAL,
+    Foundation::{E_FAIL, HGLOBAL},
     Graphics::Imaging::*,
     System::Com::{StructuredStorage::CreateStreamOnHGlobal, *},
+    UI::Shell::SHCreateMemStream,
 };
 struct Capture {
     tab: Uuid,
     doc: Uuid,
     started: Instant,
-    stream: IStream,
-    done: mpsc::Receiver<webview2_windows::core::Result<()>>,
+    done: mpsc::Receiver<webview2_windows::core::Result<IStream>>,
 }
 #[derive(Default)]
 pub struct Reader {
@@ -72,39 +73,63 @@ impl Reader {
             self.pending = None;
         }
         if self.pending.is_none() {
-            let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }?;
             let (tx, done) = mpsc::channel();
             unsafe {
-                page.view.core.CapturePreview(
-                    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
-                    &stream,
-                    &CapturePreviewCompletedHandler::create(Box::new(move |status| {
-                        let _ = tx.send(status);
-                        Ok(())
-                    })),
-                )
+                if page.presentation.get().0 < 1. {
+                    // The local controller fits its window. Capture the composited page
+                    // at its requested viewport resolution for the remote operator.
+                    page.view.core.CallDevToolsProtocolMethod(
+                        &wide("Page.captureScreenshot"),
+                        &wide(r#"{"format":"jpeg","quality":80,"captureBeyondViewport":false}"#),
+                        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, data| {
+                            let _ = tx.send(status.and_then(|()| viewport_jpeg(&data)));
+                            Ok(())
+                        })),
+                    )
+                } else {
+                    let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+                    let captured = stream.clone();
+                    page.view.core.CapturePreview(
+                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+                        &stream,
+                        &CapturePreviewCompletedHandler::create(Box::new(
+                            move |status| {
+                                let _ = tx.send(status.map(|()| captured.clone()));
+                                Ok(())
+                            },
+                        )),
+                    )
+                }
             }?;
             self.pending = Some(Capture {
                 tab: page.id,
                 doc,
-                stream,
                 done,
                 started: Instant::now(),
             });
         }
         let capture = self.pending.as_ref().ok_or("No pending frame")?;
-        match capture.done.try_recv() {
-            Ok(Err(e)) => {
-                self.pending = None;
-                return Err(e.into());
-            }
-            Ok(Ok(())) => {}
+        let stream = match capture.done.try_recv() {
+            Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return Ok(None),
             Err(e) => return Err(e.into()),
-        }
-        let capture = self.pending.take().ok_or("No pending frame")?;
-        Ok(Some(Picture::decode(capture.stream)?))
+        };
+        self.pending = None;
+        Ok(Some(Picture::decode(stream?)?))
     }
+}
+
+fn viewport_jpeg(data: &str) -> webview2_windows::core::Result<IStream> {
+    #[derive(serde::Deserialize)]
+    struct Screenshot<'a> {
+        data: &'a str,
+    }
+    let image: Screenshot<'_> = serde_json::from_str(data).map_err(|_| E_FAIL)?;
+    if image.data.len() > 32 * 1024 * 1024 * 4 / 3 {
+        return Err(E_FAIL.into());
+    }
+    let bytes = STANDARD.decode(image.data).map_err(|_| E_FAIL)?;
+    unsafe { SHCreateMemStream(Some(&bytes)) }.ok_or(E_FAIL.into())
 }
 
 pub struct Picture {
@@ -179,17 +204,6 @@ impl Picture {
             )?;
             Ok(converter)
         }
-    }
-    pub fn pixels(&self, width: u32, height: u32) -> Result<(u32, u32, Vec<u8>)> {
-        let scale = (f64::from(width) / f64::from(self.width))
-            .min(f64::from(height) / f64::from(self.height))
-            .min(1.);
-        let w = (f64::from(self.width) * scale).round().max(1.) as u32;
-        let h = (f64::from(self.height) * scale).round().max(1.) as u32;
-        let converter = self.source(w, h, &GUID_WICPixelFormat32bppBGR)?;
-        let mut pixels = vec![0; (w * h * 4) as usize];
-        unsafe { converter.CopyPixels(std::ptr::null(), w * 4, &mut pixels) }?;
-        Ok((w, h, pixels))
     }
     fn encode(
         &self,

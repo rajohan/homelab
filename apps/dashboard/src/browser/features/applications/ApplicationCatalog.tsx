@@ -18,7 +18,7 @@ import { ApplicationReadings } from "../infrastructure/ApplicationReadings";
 import { resourceStateLabels } from "../infrastructure/resourceStateLabels";
 import { ResourceStatus } from "../infrastructure/ResourceStatus";
 import { ApplicationActions } from "./ApplicationActions";
-import { applicationDirectory } from "./applicationDirectory";
+import { applicationDirectory, type ApplicationEntry } from "./applicationDirectory";
 import { ApplicationInspector } from "./ApplicationInspector";
 import { ApplicationStatus } from "./ApplicationStatus";
 import { ContainerActions } from "./ContainerActions";
@@ -40,17 +40,19 @@ export function ApplicationCatalog({
 }) {
     const control = useApplicationControl();
     const [search, setSearch] = useState("");
-    const [selected, setSelected] = useState<string>();
+    const [selected, setSelected] =
+        useState<Pick<ApplicationEntry, "id" | "host" | "name" | "project">>();
     const entries = applicationDirectory(
         inventory?.applications ?? [],
         control.containers
     );
     // A container-only row gains a monitoring identity when the second inventory arrives.
-    const active = entries.find(
-        (entry) =>
-            entry.id === selected ||
-            (entry.container && "container:" + entry.container.id === selected)
-    );
+    const active =
+        entries.find(
+            (entry) =>
+                entry.id === selected?.id ||
+                (entry.container && "container:" + entry.container.id === selected?.id)
+        ) ?? selected;
     const matches = (value: string) =>
         value.toLowerCase().includes(search.trim().toLowerCase());
     const rows = entries.filter((row) =>
@@ -247,7 +249,9 @@ export function ApplicationCatalog({
                         />
                     )
                 }
-                onSelect={(row) => setSelected(row.id)}
+                onSelect={({ id, host, name, project }) =>
+                    setSelected({ id, host, name, project })
+                }
             />
             {groups.size === 0 && !loading && !control.query.isPending && (
                 <EmptyState
@@ -259,7 +263,7 @@ export function ApplicationCatalog({
             )}
             {active && (
                 <ApplicationInspector
-                    key={selected}
+                    key={selected?.id}
                     entry={active}
                     capturedAt={inventory?.capturedAt}
                     cores={cores(active.host)}

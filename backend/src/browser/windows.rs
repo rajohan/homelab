@@ -268,7 +268,12 @@ pub(super) async fn foreground(
             && w.binding.pc == pc
     });
     if !same {
-        who.revalidate(true).await?;
+        // Replacing another dashboard login's active verification pair is a
+        // handover. Presenting the operator's existing page creates no MFA receipt.
+        let replace_login = entry.as_ref().is_some_and(|w| {
+            w.alive() && w.attached && !w.binding.opener.same_login(&who)
+        });
+        who.revalidate(replace_login).await?;
         *entry = Some(Window {
             binding: Binding {
                 id,
@@ -285,11 +290,13 @@ pub(super) async fn foreground(
             receipt: None,
         });
     }
-    entry
-        .as_mut()
-        .ok_or_else(ended)?
-        .operate(pool, Action::Foreground(req), false)
-        .await
+    let window = entry.as_mut().ok_or_else(ended)?;
+    window.binding.live(pool).await?;
+    let result = Action::Foreground(req)
+        .apply(pool, &window.binding, window.lease)
+        .await?;
+    window.attached = true;
+    Ok(result)
 }
 pub(super) async fn dashboard(
     pool: &PgPool,

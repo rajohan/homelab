@@ -289,9 +289,19 @@ pub(super) async fn run(
         let pending = tokio::select! {
             biased;
             _ = cancelled(&mut stop) => return Ok(()),
-            result = device.post::<Pending>("access/pending", &generation) => result?,
+            result = device.post::<Pending>("access/pending", &generation) => result,
         };
-        if let Some(request) = pending.request {
+        // An unavailable read with no local consent grant can wait for the next
+        // poll. The shared presence lease still supervises the device worker.
+        let request = match pending {
+            Ok(pending) => pending.request,
+            Err(Failure::Unavailable) => None,
+            // No access grant is active. Let presence recheck pairing if this
+            // generation expired while Windows was asleep.
+            Err(Failure::Rejected) => return Err(Failure::Unavailable),
+            Err(failure) => return Err(failure),
+        };
+        if let Some(request) = request {
             if request.computer_id != device.id
                 || request.state != "pending"
                 || !matches!(request.mode.as_str(), "view" | "control")

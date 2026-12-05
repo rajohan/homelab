@@ -80,7 +80,8 @@ impl Endpoint {
         let (view, operator, mode) = if route.control {
             let viewer = self
                 .control
-                .connect(q.epoch.ok_or_else(lost)?, q.recipient())?;
+                .connect(q.epoch.ok_or_else(lost)?, q.recipient(), q.claim_input())
+                .await?;
             (
                 None,
                 Some(viewer),
@@ -131,6 +132,7 @@ impl Endpoint {
             tokio::select! {
                 biased;
                 _ = closed.wait_for(|closing| *closing) => Err(lost()),
+                _ = async { if let Some(ref operator) = operator { operator.displaced().await; } else { std::future::pending::<()>().await; } } => Ok(()),
                 result = renew => result,
                 result = tokio::io::copy(&mut client, &mut input) => result.map(|_| ()).map_err(unavailable),
                 result = display::framebuffer(&mut output, &mut screen) => result.map_err(unavailable),

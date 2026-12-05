@@ -17,7 +17,7 @@ export function ApplicationDetails({
 }: {
     readonly application: ApplicationMetric;
     readonly applications: readonly ApplicationMetric[];
-    readonly capturedAt: string;
+    readonly capturedAt: string | undefined;
     readonly cores: number | null;
     readonly stale?: boolean;
     readonly onClose: () => void;
@@ -27,16 +27,21 @@ export function ApplicationDetails({
         (row) => row.metric?.id === application.id
     );
     return (
-        entry && (
-            <ApplicationInspector
-                entry={entry}
-                capturedAt={capturedAt}
-                cores={cores}
-                stale={stale}
-                available={control.available(application.host)}
-                logsAvailable={control.logsAvailable(application.host)}
-                onClose={onClose}
-            />
-        )
+        <ApplicationInspector
+            entry={
+                entry ?? {
+                    id: "metric:" + application.id,
+                    name: application.name,
+                    host: application.host,
+                    project: application.project,
+                }
+            }
+            capturedAt={capturedAt}
+            cores={cores}
+            stale={stale}
+            available={control.available(application.host)}
+            logsAvailable={control.logsAvailable(application.host)}
+            onClose={onClose}
+        />
     );
 }

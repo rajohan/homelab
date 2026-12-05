@@ -1,4 +1,5 @@
 import type {
+    ApplicationMetric,
     InfrastructureHost,
     InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
@@ -23,11 +24,13 @@ function booleanLabel(value: boolean | null, yes: string, no: string): string {
 export function HostResources({
     host,
     inventory,
+    onSelectApplication,
     scoped,
     stale,
 }: {
     readonly host: InfrastructureHost;
     readonly inventory: InfrastructureInventory;
+    readonly onSelectApplication: (application: ApplicationMetric) => void;
     readonly scoped: ReturnType<typeof hostInventorySections>;
     readonly stale: boolean;
 }) {
@@ -78,8 +81,7 @@ export function HostResources({
                 <StoragePools pools={pools} anchor={sections.pools.value} />
             )}
             <HostApplications
-                capturedAt={inventory.capturedAt}
-                cores={host.cores}
+                onSelect={onSelectApplication}
                 anchor={sections.applications.value}
                 applications={inventory.applications.filter(
                     (row) => row.host === host.host

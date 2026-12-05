@@ -1,4 +1,4 @@
-import { DetailSection, Modal, SectionJumpMenu } from "@homelab/ui";
+import { DetailSection, EmptyState, Modal, SectionJumpMenu } from "@homelab/ui";
 import { Boxes, History } from "lucide-react";
 import { useId, useRef } from "react";
 
@@ -75,15 +75,23 @@ export function ApplicationInspector({
             icon={Boxes}
             contentRef={scrollRef}
             navigation={
-                <SectionJumpMenu
-                    label="Jump to application section"
-                    scrollRef={scrollRef}
-                    sections={sections}
-                />
+                sections.length > 0 && (
+                    <SectionJumpMenu
+                        label="Jump to application section"
+                        scrollRef={scrollRef}
+                        sections={sections}
+                    />
+                )
             }
-            size="detail"
+            size="inspector"
         >
             <div className="space-y-4">
+                {!metric && !container && (
+                    <EmptyState
+                        icon={Boxes}
+                        title="Application not present in the latest inventory"
+                    />
+                )}
                 {metric && capturedAt && (
                     <ApplicationMeasurements
                         application={metric}

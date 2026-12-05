@@ -24,9 +24,11 @@ export function BrowserInputLayer({
 }) {
     const target = useRef<HTMLDivElement>(null);
     const [attempt, setAttempt] = useState(0);
-    const [state, setState] = useState<"connecting" | "connected" | "disconnected">(
-        "connecting"
-    );
+    const claim = useRef(false);
+    const retryDelay = useRef(1000);
+    const [state, setState] = useState<
+        "connecting" | "claiming" | "connected" | "disconnected"
+    >("connecting");
     useEffect(() => {
         const element = target.current;
         if (!element) return;
@@ -34,23 +36,52 @@ export function BrowserInputLayer({
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("id", accessId);
         url.searchParams.set("epoch", epoch);
-        url.searchParams.set("input", "1");
+        // Only the operator's click may displace another view. Automatic
+        // reconnects and background windows can only claim a free input stream.
+        url.searchParams.set("input", claim.current ? "claim" : "1");
+        claim.current = false;
         url.searchParams.set("recipient", browserDownloadRecipient());
         const input = new RFB(element, url.href);
         input.scaleViewport = true;
         const canvas = element.querySelector("canvas");
         if (canvas) canvas.tabIndex = 0;
-        const connected = () => setState("connected");
-        const disconnected = () => setState("disconnected");
-        const credentials = () => input.disconnect();
+        let retry: ReturnType<typeof setTimeout> | undefined;
+        let waiting = false;
+        let refused = false;
+        const connected = () => {
+            retryDelay.current = 1000;
+            setState("connected");
+        };
+        const reconnect = () => {
+            if (waiting && !document.hidden) {
+                waiting = false;
+                clearTimeout(retry);
+                setAttempt((value) => value + 1);
+            }
+        };
+        const disconnected = () => {
+            setState("disconnected");
+            waiting = !refused;
+            if (waiting && !document.hidden) {
+                retry = setTimeout(reconnect, retryDelay.current);
+                retryDelay.current = Math.min(retryDelay.current * 2, 15_000);
+            }
+        };
+        const credentials = () => {
+            refused = true;
+            input.disconnect();
+        };
         const preserveEscape = (event: KeyboardEvent) => {
             if (event.key === "Escape") event.stopPropagation();
         };
         element.addEventListener("keydown", preserveEscape);
+        document.addEventListener("visibilitychange", reconnect);
         input.addEventListener("connect", connected);
         input.addEventListener("disconnect", disconnected);
         input.addEventListener("credentialsrequired", credentials);
         return () => {
+            clearTimeout(retry);
+            document.removeEventListener("visibilitychange", reconnect);
             element.removeEventListener("keydown", preserveEscape);
             input.removeEventListener("connect", connected);
             input.removeEventListener("disconnect", disconnected);
@@ -71,22 +102,19 @@ export function BrowserInputLayer({
             {overlay &&
                 createPortal(
                     <>
-                        {state === "connecting" && (
-                            <output className="absolute inset-x-0 top-3 mx-auto w-fit rounded-md bg-surface-panel px-3 py-1 text-xs text-primary-200 shadow">
-                                Connecting controls…
-                            </output>
-                        )}
-                        {state === "disconnected" && (
+                        {(state === "disconnected" || state === "claiming") && (
                             <Button
                                 icon={Unplug}
                                 variant="secondary"
+                                busy={state === "claiming"}
                                 className="pointer-events-auto absolute inset-x-0 top-3 mx-auto w-fit shadow"
                                 onClick={() => {
-                                    setState("connecting");
+                                    claim.current = true;
+                                    setState("claiming");
                                     setAttempt((value) => value + 1);
                                 }}
                             >
-                                Reconnect controls
+                                Use controls here
                             </Button>
                         )}
                         {state === "connected" && (

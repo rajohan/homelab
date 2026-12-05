@@ -126,6 +126,7 @@ struct Request {
     workspace: Option<bool>,
     clipboard: Option<crate::browser::Clipboard>,
     input_only: Option<bool>,
+    claim_input: Option<bool>,
     recipient: Option<Uuid>,
 }
 async fn respond(
@@ -150,6 +151,7 @@ async fn respond(
     if req.workspace == Some(false)
         || req.owner.is_empty()
         || req.input_only == Some(false)
+        || (req.claim_input.is_some() && req.input_only != Some(true))
         || req.input_only.is_some() && req.workspace.is_some()
         || req.recipient.is_some() && req.input_only.is_none()
         || req.workspace.is_some() && req.clipboard.is_some()
@@ -158,7 +160,7 @@ async fn respond(
     }
     let mut q = live::QueryParams::new(req.access_id, req.epoch);
     if req.input_only == Some(true) {
-        q.set_input(req.recipient);
+        q.set_input(req.recipient, req.claim_input == Some(true));
     }
     let route = timeout(Duration::from_secs(2), live::route(db, &req.owner, &q))
         .await
