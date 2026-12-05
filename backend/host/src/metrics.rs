@@ -1,4 +1,5 @@
 mod cgroup;
+pub(crate) use cgroup::cpus;
 
 use crate::{Result, command, files};
 use serde::Deserialize;
@@ -157,17 +158,18 @@ fn metric(out: &mut String, key: &str, tags: &str, value: impl Display) -> Resul
     writeln!(out, "homelab_native_{key}{{{tags}}} {value}")?;
     Ok(())
 }
-fn publish(text: &str) -> Result<()> {
-    let path = Path::new(TARGET);
+pub(crate) fn publish_textfile(path: &Path, text: &str) -> Result<()> {
     let parent = path.parent().ok_or("missing_metric_directory")?;
-    files::directory(parent, false)?;
+    if parent.canonicalize()? != parent {
+        return Err("unexpected_metric_directory".into());
+    }
     match fs::symlink_metadata(path) {
         Ok(m) if !m.is_file() => return Err("unexpected_metric_target".into()),
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
         _ => (),
     }
     let mut tmp = tempfile::Builder::new()
-        .prefix(".native-resources-")
+        .prefix(".homelab-metrics-")
         .tempfile_in(parent)?;
     tmp.write_all(text.as_bytes())?;
     #[cfg(unix)]
@@ -239,6 +241,8 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
         std::io::stdout().lock().write_all(text.as_bytes())?;
         Ok(())
     } else {
-        publish(&text)
+        let path = Path::new(TARGET);
+        files::directory(path.parent().ok_or("missing_metric_directory")?, false)?;
+        publish_textfile(path, &text)
     }
 }

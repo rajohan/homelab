@@ -5,7 +5,7 @@ use std::{
 };
 
 type Cpus = BTreeSet<u16>;
-pub(super) fn cpus(text: &str) -> Result<Cpus> {
+pub(crate) fn cpus(text: &str) -> Result<Cpus> {
     let mut cpus = Cpus::new();
     for part in text.split(',') {
         let (lo, hi) = part.split_once('-').unwrap_or((part, part));
