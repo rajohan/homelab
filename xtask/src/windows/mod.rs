@@ -269,6 +269,10 @@ fn execute(args: &[String]) -> Result {
             },
         );
     }
+    // The source check only reads the checkout and the archive, so it runs on the scan's host.
+    if let ["codeql-coverage", archive] = args.as_slice() {
+        return coverage::verify(&b, absolute(archive)?);
+    }
     if !cfg!(all(windows, target_arch = "x86_64")) {
         return Err("Windows packaging requires a Windows x64 host".into());
     }
@@ -284,7 +288,6 @@ fn execute(args: &[String]) -> Result {
     };
     match args.as_slice(){
         ["release",out,iscc]=>package::release(&b,absolute(out)?,absolute(iscc)?),
-        ["codeql-coverage",archive]=>coverage::verify(&b,absolute(archive)?),
         ["setup-inno",out]=>sdk::inno(&b,absolute(out)?),
         ["package",out]=>payload(&b,absolute(out)?).map(|_|()),
         ["qualify-capture",out]=>{
