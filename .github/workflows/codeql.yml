@@ -72,12 +72,14 @@ jobs:
                       while IFS= read -r -d '' path; do
                           case "$path" in
                               README.md|CONTRIBUTING.md|SECURITY.md|CHANGELOG.md|docs/*.md|.github/dependabot.yml) ;;
-                              apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css|packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/markdown/src/*.ts|packages/markdown/src/*.tsx) ;;
+                              apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css) ;;
+                              apps/auth/src/*.ts|apps/auth/src/*.tsx|apps/auth/src/*.css|packages/contracts/src/*.ts) ;;
+                              packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/ui/src/*.css|packages/markdown/src/*.ts|packages/markdown/src/*.tsx|packages/markdown/src/*.css) ;;
                               # Both files are included by another workspace crate.
                               backend/windows/src/installation.rs|backend/src/ops/source_pin.rs) linux=true; windows=true ;;
                               backend/windows/src/*.rs) windows=true ;;
-                              backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
-                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
+                              backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
+                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/events.rs|backend/src/events/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
                               *) linux=true; windows=true ;;
                           esac
                           if [[ "$linux" == true && "$windows" == true ]]; then break; fi
