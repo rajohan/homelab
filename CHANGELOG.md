@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/rajohan/homelab/compare/v1.0.1...v1.0.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **runtime:** restore memory upkeep and restart reporting, streamline releases ([#355](https://github.com/rajohan/homelab/issues/355)) ([185dbd8](https://github.com/rajohan/homelab/commit/185dbd82500195a6bd062a9ff7b5a14c4968d65a))
+
 ## [1.0.1](https://github.com/rajohan/homelab/compare/v1.0.0...v1.0.1) (2026-12-04)
 
 
