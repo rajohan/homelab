@@ -75,7 +75,9 @@ services:
         cpus: 2
         mem_limit: 2g
         pids_limit: 128
-        tmpfs: ["/tmp:rw,nosuid,nodev,size=128m,mode=1777"]
+        tmpfs:
+            - /tmp:rw,nosuid,nodev,size=128m,mode=1777
+            - /var/lib/mira/codex/skills:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid=1000,gid=1000
         healthcheck:
             test:
                 [

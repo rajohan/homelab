@@ -195,7 +195,7 @@ pub(super) enum Channel {
         link: super::desktop::Link,
         pool: sqlx::PgPool,
         lease: Box<super::lease::Lease>,
-        human: bool,
+        operator_epoch: Option<uuid::Uuid>,
         page_input: bool,
         page_origin: Option<(uuid::Uuid, String)>,
     },
@@ -213,7 +213,7 @@ impl Channel {
             link,
             pool: pool.clone(),
             lease: Box::new(lease.clone()),
-            human: false,
+            operator_epoch: None,
             page_input: false,
             page_origin: None,
         }
@@ -273,7 +273,7 @@ impl Channel {
                 link,
                 pool,
                 lease,
-                human,
+                operator_epoch,
                 page_input,
                 page_origin,
             } => {
@@ -315,8 +315,12 @@ impl Channel {
                 {
                     *page_origin = None;
                 }
-                if method != "initialize" && *human != current {
+                let next_operator = current.then_some(epoch);
+                if method != "initialize" && *operator_epoch != next_operator {
                     let mut control = json!({"human":current});
+                    if let Some(epoch) = next_operator {
+                        control["epoch"] = json!(epoch);
+                    }
                     let bind = *page_input && !current && protected.is_some();
                     if bind {
                         control["pageInput"] = json!(true);
@@ -344,7 +348,7 @@ impl Channel {
                     } else if reply != json!({"ok":true}) {
                         return Err(invalid());
                     }
-                    *human = current;
+                    *operator_epoch = next_operator;
                 }
                 if let Some((bound_epoch, origin)) = action
                     && (current

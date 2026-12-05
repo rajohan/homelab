@@ -2,8 +2,12 @@ import { type HttpContracts, httpOperations } from "@homelab/contracts/generated
 import { checkEventPositionsOutput } from "@homelab/contracts/generated/httpValidators";
 import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { Client } from "@modelcontextprotocol/client";
+import { config } from "zod/v4/core";
 
 import { version } from "../../../../../package.json";
+
+// Select interpreted validation before the lazy MCP import constructs its schemas.
+config({ jitless: true });
 
 const connections = new Map<boolean, Promise<Client>>();
 function connect(passive: boolean) {

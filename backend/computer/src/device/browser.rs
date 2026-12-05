@@ -352,7 +352,10 @@ impl Browser {
                             }
                             json!({"id":id,"ok":true,"result":result})
                         }
-                        Err(_) => json!({"id":id,"ok":false}),
+                        Err(Failure::Rejected) => json!({"id":id,"ok":false}),
+                        // An interrupted pipe has no confirmed result. End this session
+                        // rather than treating it as a refusal from a live renderer.
+                        Err(failure) => return Err(failure),
                     },
                 );
             }

@@ -29,7 +29,7 @@ export function RecoveryCodesDialog({
                     </li>
                 ))}
             </ul>
-            <ActionGroup className="mt-4">
+            <ActionGroup className="mt-4" stretch={false}>
                 <CopyTextButton label="Copy recovery codes" text={codes.join("\n")} />
                 <Button
                     variant="secondary"

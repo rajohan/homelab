@@ -70,6 +70,7 @@ pub struct Session {
     page_scroll: Option<super::scroll::Scroll>,
     form_generation: u64,
     human: bool,
+    operator_epoch: Option<Uuid>,
     operator_files: Option<Uuid>,
     foreground: Option<Uuid>,
     downloads: bool,
@@ -123,6 +124,7 @@ impl Session {
             page_scroll: None,
             form_generation: 0,
             human: false,
+            operator_epoch: None,
             operator_files: None,
             foreground: None,
             downloads: false,
@@ -170,6 +172,12 @@ impl Session {
     fn epoch(&self) -> Option<Uuid> {
         self.foreground
             .or_else(|| self.embed.as_ref().filter(|e| e.active()).map(|e| e.epoch))
+    }
+    // Streamed commands are bound to the server's operator grant. A local presentation
+    // is required only for older hosts that did not send the grant's epoch.
+    fn input_epoch(&self) -> Option<Uuid> {
+        self.operator_epoch
+            .or_else(|| self.epoch().filter(|_| self.window.visible_page()))
     }
     fn auth_pending(&mut self) -> bool {
         self.prompt.as_mut().is_some_and(Authenticator::pending)
@@ -970,6 +978,10 @@ impl Session {
                 if next && !self.writable {
                     return Err(UNAVAILABLE.into());
                 }
+                let next_epoch = data.get("epoch").map(guid).transpose()?;
+                if !next && next_epoch.is_some() {
+                    return Err(UNAVAILABLE.into());
+                }
                 let mut reply = json!({"ok":true});
                 self.granted_page = None;
                 if self.page_input
@@ -985,11 +997,13 @@ impl Session {
                     reply["pageOrigin"] = json!(origin);
                     self.granted_page = Some((self.selected()?.id, origin));
                 }
-                if self.human != next {
+                if self.human != next || self.operator_epoch != next_epoch {
+                    self.operator.cancel()?;
                     self.files.reset();
                     self.operator_files = next.then(Uuid::new_v4);
                 }
                 self.human = next;
+                self.operator_epoch = next_epoch;
                 if !next {
                     self.reset_local()?;
                 }
@@ -1014,9 +1028,19 @@ impl Session {
                 if data["epoch"].is_null() || guid(&data["epoch"])? != epoch {
                     return Ok(Value::Null);
                 }
-                let result =
-                    self.files
-                        .sample(&self.pages[self.selected], epoch, self.uploads)?;
+                let result = match self.files.sample(
+                    &self.pages[self.selected],
+                    epoch,
+                    self.uploads,
+                ) {
+                    Ok(result) => result,
+                    Err(_) => {
+                        // Navigation can replace the document during sampling. Discard
+                        // the old file references and re-arm on the next observation.
+                        self.files.reset();
+                        return Ok(Value::Null);
+                    }
+                };
                 if result.pointer("/fileRequest/destination") == Some(&json!("chat")) {
                     self.warning =
                         Some("Confirm the selected file in your Homelab chat.".into());
@@ -1187,8 +1211,7 @@ impl Session {
             "operatorInput" => {
                 self.same(data)?;
                 let epoch = guid(&data["epoch"])?;
-                if self.epoch() != Some(epoch)
-                    || !self.window.visible_page()
+                if self.input_epoch() != Some(epoch)
                     || self.auth_pending()
                     || self.files.picking()
                 {
@@ -1209,12 +1232,10 @@ impl Session {
                     page.document.get() == doc
                         && self.changes.load(std::sync::atomic::Ordering::Acquire)
                             == version
-                        && self.window.visible_page()
+                        && (self.operator_epoch == Some(epoch)
+                            || self.window.visible_page()
+                                && self.embed.as_ref().is_none_or(|e| !e.expired()))
                         && ready_desktop().ok() == Some(self.desktop)
-                        && self
-                            .embed
-                            .as_ref()
-                            .is_none_or(|e| !e.active() || !e.expired())
                 };
                 let mut result = self.operator.input(
                     page,
@@ -1497,8 +1518,8 @@ impl Session {
         let local_files = self
             .remote_files_blocked
             .is_none_or(|until| Instant::now() >= until);
-        let scope = self.epoch().filter(|_| {
-            self.window.visible_page() && self.granted().is_ok() && !self.auth_pending()
+        let scope = self.input_epoch().filter(|_| {
+            self.granted().is_ok() && !self.auth_pending() && !self.files.picking()
         });
         self.operator.revalidate(scope.map(|epoch| {
             (

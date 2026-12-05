@@ -79,6 +79,11 @@ page; the dashboard confirms verified success and refreshes the model catalog.
 The code is cleared after completion, cancellation, expiry or executor restart.
 Provider credentials stay in the existing private Codex home.
 
+In the Linux deployment, mount `/var/lib/mira/codex/skills` as a private tmpfs using
+the settings in `deploy/compose.mira.yaml`. Codex regenerates its system skills on
+startup and Mira verifies them against the running image. The rest of the profile
+persists across releases. Apply the same mount to separately managed Compose files.
+
 Messages waiting for authentication display the reason and retain their existing
 queue identity. The normal Stop control cancels them. Reconnecting resumes unstarted
 messages automatically; failed or uncertain turns that already reached the provider

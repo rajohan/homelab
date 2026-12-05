@@ -76,6 +76,8 @@ jobs:
                   provenance: false
             - name: Verify Auth startup and sign-in as the image user
               uses: ./.github/actions/check-auth-image
+            - name: Verify Mira starts with an existing Codex profile
+              uses: ./.github/actions/check-mira-image
             - name: Publish immutable image references
               env:
                   BUILD_METADATA: ${{ steps.bake.outputs.metadata }}

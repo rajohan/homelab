@@ -1,4 +1,4 @@
-import { AuthFrame, Button, LoadingState, Redirect } from "@homelab/ui";
+import { ActionGroup, AuthFrame, Button, LoadingState, Redirect } from "@homelab/ui";
 import { SecurityPrompt, useIdentitySession } from "@homelab/ui/identity";
 import { IdentityClient } from "@homelab/ui/identity/client";
 import { RotateCw } from "lucide-react";
@@ -34,14 +34,16 @@ export function IdentityBoundary({
                     The identity service is unavailable. Your session has not been
                     verified.
                 </p>
-                <Button
-                    icon={RotateCw}
-                    onClick={() => {
-                        void session.refetch();
-                    }}
-                >
-                    Try again
-                </Button>
+                <ActionGroup stretch={false}>
+                    <Button
+                        icon={RotateCw}
+                        onClick={() => {
+                            void session.refetch();
+                        }}
+                    >
+                        Try again
+                    </Button>
+                </ActionGroup>
             </AuthFrame>
         );
     if (!session.data.authenticated) {
