@@ -257,7 +257,7 @@ export function TaskDetail({
                                 className="space-y-2 border-b border-primary-700 pb-3"
                             >
                                 <p className="text-xs text-primary-400">
-                                    {progressAuthor(entry.actor)} Â·{" "}
+                                    {progressAuthor(entry.actor)} ·{" "}
                                     {formatDateTime(entry.createdAt)}
                                 </p>
                                 <Markdown>{entry.content}</Markdown>

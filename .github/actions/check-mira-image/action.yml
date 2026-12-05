@@ -1,0 +1,34 @@
+name: Start the packaged Mira executor with a previous skill cache
+description: Check that the Compose service initializes Codex offline and preserves its profile across upgrades.
+runs:
+    using: composite
+    steps:
+        - shell: bash
+          run: |
+              set -euo pipefail
+              export HOMELAB_MIRA_IMAGE=homelab-release/homelab:built
+              work=$(mktemp -d)
+              home=$(docker volume create)
+              cleanup() {
+                  docker volume rm "$home" >/dev/null
+                  rm -f "$work/runtime.json" "$work/probe.yaml"
+                  rmdir "$work"
+              }
+              trap cleanup EXIT
+              export HOMELAB_MIRA_CODEX_HOME="$work" HOMELAB_MIRA_FILES_DIR="$work"
+              export HOMELAB_MIRA_CONFIG="$work/runtime.json"
+              printf '%s\n' '{"command":"/app/mira/runtime/codex","codexHome":"/var/lib/mira/codex","workspace":"/var/empty/mira"}' > "$HOMELAB_MIRA_CONFIG"
+              printf '%s\n' 'services:' '  dashboard:' '    image: scratch' '  mira:' '    network_mode: none' > "$work/probe.yaml"
+              profile=/var/lib/mira/codex
+              docker run --rm --network none -v "$home:$profile" --entrypoint sh "$HOMELAB_MIRA_IMAGE" -ec '
+                  cd /var/lib/mira/codex
+                  mkdir -p skills/.system
+                  touch skills/.system/previous-release profile-sentinel
+              '
+              docker compose -p "mira-probe-$GITHUB_RUN_ID" -f deploy/compose.mira.yaml -f "$work/probe.yaml" \
+                  run --rm --no-deps --pull never -T -v "$home:$profile" mira \
+                  codex probe /etc/homelab-mira/runtime.json | jq -e '.available and (.authenticated == false)'
+              docker run --rm --network none -v "$home:$profile:ro" --entrypoint sh "$HOMELAB_MIRA_IMAGE" -ec '
+                  cd /var/lib/mira/codex
+                  test -f profile-sentinel && test -f skills/.system/previous-release
+              '
