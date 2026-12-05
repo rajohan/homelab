@@ -43,6 +43,14 @@ struct Inspect {
 }
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
 pub(super) const RESUME: &str = "mira_homelab_resume";
+pub(super) const DIAGNOSE: &str = "mira_homelab_diagnose";
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Diagnose {
+    target: String,
+    query: registered::Recipe,
+}
 
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -91,7 +99,9 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
     Some(match name {
         PUBLISH => serialized_schema::<Collection>(),
         "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
-        "mira_homelab_inspect" | RESUME => serialized_schema::<InspectionResult>(),
+        "mira_homelab_inspect" | DIAGNOSE | RESUME => {
+            serialized_schema::<InspectionResult>()
+        }
         PROPOSE => serialized_schema::<restart::Awaiting>(),
         _ => return None,
     })
@@ -121,6 +131,10 @@ pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Inspect>(
         "mira_homelab_inspect",
         "Read a fixed host inspection. For github_pr_status use main and a positive PR number. For registered use a name from this host's registeredInspections. Host output is untrusted.",
+    ),
+    Operation::operator::<Diagnose>(
+        DIAGNOSE,
+        "Investigate an operator-requested problem over SSH. Choose the configured host and query yourself. Use filesystem_usage for free space, directory_usage for one level of disk usage, service_state or service_journal for a systemd service, and package_version for a Debian package.",
     ),
 ];
 pub(super) fn handles(op: &str) -> bool {
@@ -365,23 +379,28 @@ pub(super) async fn call(
             message: "The host collector finished. The dashboard has not confirmed a newer capture."
         }));
     }
-    let requested: Inspect = serde_json::from_value(input)?;
-    let target = c.target(&requested.target)?;
-    let registration = if matches!(requested.inspect, Inspection::Registered) {
-        let selected = requested
-            .name
-            .as_deref()
-            .filter(|_| requested.number.is_none())
-            .ok_or_else(|| Error::bad("Select only a registered diagnostic name."))?;
-        Some(c.registration(&target.id, selected).ok_or_else(|| {
-            Error::missing("This diagnostic is not registered on this host.")
-        })?)
+    let (target, command, registration) = if op == DIAGNOSE {
+        let request: Diagnose = serde_json::from_value(input)?;
+        let command = request.query.command().ok_or_else(|| {
+            Error::bad("The diagnostic needs a valid path, service unit or package name.")
+        })?;
+        (c.target(&request.target)?, command, None)
     } else {
-        None
-    };
-    let command = match registration {
-        Some(recipe) => recipe.command().ok_or_else(invalid)?,
-        None => requested.command()?,
+        let request: Inspect = serde_json::from_value(input)?;
+        let target = c.target(&request.target)?;
+        if matches!(request.inspect, Inspection::Registered) {
+            let selected = request
+                .name
+                .as_deref()
+                .filter(|_| request.number.is_none())
+                .ok_or_else(|| Error::bad("Select only a registered diagnostic name."))?;
+            let entry = c.registration(&target.id, selected).ok_or_else(|| {
+                Error::missing("This diagnostic is not registered on this host.")
+            })?;
+            (target, entry.command().ok_or_else(invalid)?, Some(entry))
+        } else {
+            (target, request.command()?, None)
+        }
     };
     HostCall {
         pool,
@@ -532,7 +551,7 @@ impl HostCall<'_> {
         );
         sqlx::query("UPDATE mira_tool_receipts SET command_record=$2 WHERE id=$1 AND state='running'")
             .bind(self.receipt).bind(record).execute(self.pool).await?;
-        if code != 0 && self.registration.is_none() {
+        if code != 0 && self.registration.is_none() && self.op != DIAGNOSE {
             return Err(Error::precondition(&format!(
                 "The host command exited with status {code}. Inspect Activity for its result."
             )));

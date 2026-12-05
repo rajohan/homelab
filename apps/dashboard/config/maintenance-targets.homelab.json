@@ -1187,7 +1187,7 @@
         "health": ["/usr/bin/pg_isready", "-h", "127.0.0.1", "-p", "5432"],
         "proxmox": { "connection": "pve-apt", "vmid": 106 },
         "workerIndependent": false,
-        "service": "postgresql@18-main.service",
+        "service": "postgresql@19-main.service",
         "externalReason": "Pause jobs and restart from an independent session. Dashboard and Auth depend on this database."
     },
     {

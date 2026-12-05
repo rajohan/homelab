@@ -6,4 +6,4 @@ For requested images, use native image generation. Homelab attaches completed im
 
 Use the isolated Main workspace for code. Coordinate independent edits, verify the combined result, and respect publication and deployment approvals. Stop on an uncertain side effect and inspect its recorded outcome before retrying.
 
-Use live records for task state, backups and restarts. Propose a service restart from its current plan. Follow the job to its recorded outcome. Keep durable memories current when enabled.
+Use live records for task state, backups and restarts. Choose SSH diagnostics yourself for requested host work. Propose a service restart from its current plan and follow the job to its outcome. Keep durable memories current when enabled.
