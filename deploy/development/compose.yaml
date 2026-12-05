@@ -1,6 +1,6 @@
 services:
     postgres:
-        image: postgres:18
+        image: postgres:19
         pull_policy: daily
         environment:
             POSTGRES_USER: homelab_dev
