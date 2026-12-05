@@ -25,7 +25,8 @@ export function NavigationLink({
         | "/applications"
         | "/alerts"
         | "/backups"
-        | "/updates";
+        | "/updates"
+        | "/terminal";
     readonly label: string;
     readonly compact?: boolean;
     readonly icon: LucideIcon;

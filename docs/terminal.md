@@ -1,0 +1,131 @@
+# Operator terminal
+
+The dashboard's **Terminal** page opens an interactive login shell on a configured host. Each
+shell has the same access as an SSH login with that host's operator account. That account's
+existing `sudo` rules decide what it can change. Reach containers, LXC guests and VMs from their
+host's shell, for example with `docker exec`, `pct enter` or `qm terminal`.
+
+The terminal is opt-in. Without `deploy/compose.terminal.yaml` the page reports that no terminal
+host is configured. The dashboard process never receives the SSH identities.
+
+## Authority
+
+- **Who.** Only signed-in dashboard operators listed in the terminal host's `owners` can open
+  shells. Machine tokens and Mira cannot use the terminal.
+- **Recent MFA.** Opening a shell, switching to another host and resuming a disconnected
+  shell each need a security verification from the last five minutes. This uses Auth's
+  existing step-up check and the dashboard's shared verification prompt. Both the dashboard
+  and the terminal host check it with Auth independently.
+- **Binding.** A shell belongs to the dashboard sign-in that opened it and to one configured
+  target. Another sign-in, including another browser of the same operator, cannot see or
+  resume it.
+- **Sign-out.** The dashboard checks the sign-in every two seconds while a view is attached.
+  Sign-out, revocation or an account that loses access ends the shell. The terminal host also
+  checks every shell's sign-in every 15 seconds, including detached ones. If Auth cannot be
+  reached for about a minute, it ends the shells.
+- **Idle sign-in.** Typing in a shell does not renew the dashboard sign-in's idle lifetime.
+  When the sign-in idles out (after one hour by default), its shells close.
+
+## How it works
+
+```text
+browser (xterm.js) ── WebSocket ──> dashboard ── private Unix socket ──> terminal host
+                                                                   └── ssh -tt ──> host
+```
+
+The browser sends keystrokes as binary WebSocket messages and resizes as JSON. The dashboard
+relays one view per WebSocket and keeps no shell state. The terminal host runs
+`/usr/bin/ssh -tt` on a local pseudoterminal with the target's dedicated identity and pinned
+host key. It uses the same hardened options as the worker's SSH client: no agent, no
+forwarding, no user or system SSH configuration, and strict host-key checking. The remote
+`TERM` is `xterm-256color`.
+
+The terminal host keeps the latest 256 KiB of each shell's output. When a view disconnects,
+the shell keeps running for two minutes. The browser reconnects automatically and resumes
+from the last byte it received; if that output is no longer retained, the screen is cleared
+and redrawn from what is. After two minutes the shell is closed. One view is attached at a
+time. Resuming in another tab moves the shell there.
+
+Each operator can run eight shells and the host 32 in total. Closing a connected tab ends its
+shell. Leaving the page only disconnects it, and a disconnected shell stays under **Running
+shells** until it expires. The terminal host logs when a shell opens, with the
+target and operator ID, and when it closes. It never records input or output.
+
+Copy with **Ctrl+Shift+C** and paste with **Ctrl+Shift+V**, because **Ctrl+C** belongs to the
+shell.
+
+## Deployment
+
+1. Create a dedicated SSH key for each target (or one key for the terminal host). Do not reuse
+   the worker's update identity or Mira's administration keys.
+2. On each host, add the public key to the operator account's `authorized_keys`. Restrict it
+   to the terminal host's address and disable forwarding, for example
+   `from="192.0.2.2",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 …`.
+   Do not use `restrict` without `pty`, because the shell needs a remote terminal.
+3. Pin each host key in a `known_hosts` file. Compare it with the fingerprint printed on the
+   host itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`).
+4. Put the keys and `known_hosts` in a private directory owned by UID 1000 with mode `0700`.
+   Private keys need mode `0600`, or OpenSSH refuses them.
+5. Write the target list. Mount it read-only; it contains no secrets.
+
+```json
+{
+    "owners": ["00000000-0000-4000-8000-000000000001"],
+    "targets": [
+        {
+            "id": "main",
+            "label": "Main",
+            "host": "192.0.2.2",
+            "user": "operator",
+            "port": 22,
+            "identityFile": "/run/secrets/terminal/main",
+            "knownHostsFile": "/run/secrets/terminal/known_hosts"
+        },
+        {
+            "id": "home-assistant",
+            "label": "Home Assistant",
+            "host": "192.0.2.30",
+            "user": "operator",
+            "identityFile": "/run/secrets/terminal/home-assistant",
+            "knownHostsFile": "/run/secrets/terminal/known_hosts"
+        }
+    ]
+}
+```
+
+Replace the synthetic owner with the intended Homelab account ID. `owners` takes 1–16 account
+IDs and `targets` up to 64 entries. An `id` is lowercase letters, digits and hyphens and starts
+with a letter. `port` defaults to 22. Paths must be absolute. Use each host's own SSH endpoint,
+for example Home Assistant's rather than the Proxmox host that runs it. The terminal host
+refuses to start if the file is invalid.
+
+Start it with the dashboard's deployment and the same dashboard image:
+
+```bash
+HOMELAB_TERMINAL_CONFIG=/srv/homelab/terminal.json \
+HOMELAB_TERMINAL_KEYS=/srv/homelab/secrets/terminal \
+docker compose -f deploy/compose.yaml -f deploy/compose.dashboard-image.yaml \
+    -f deploy/compose.terminal.yaml up -d --no-build dashboard terminal-host
+```
+
+The overlay passes `HOMELAB_DASHBOARD_AUTH_ISSUER` and `HOMELAB_DASHBOARD_ORIGIN` to the terminal
+host, which verifies sign-ins with Auth directly. It shares a private socket volume with the
+dashboard and gives the dashboard only `HOMELAB_TERMINAL_SOCKET`. The terminal host needs no
+database and no dashboard secrets.
+
+## Qualification
+
+After deploying, as a listed operator:
+
+1. Open **Terminal**, choose each host and open a shell. Confirm that the prompt asks for
+   verification when the last one is older than five minutes.
+2. In each shell, check `whoami`, `tty` and `sudo -l`. Resize the window and confirm that
+   `stty size` follows.
+3. Run `top`, then close the browser tab. Reopen **Terminal** within two minutes and resume the
+   shell from **Running shells**; `top` should still be running.
+4. Sign out in another tab. The open shell should close within a few seconds.
+5. Sign in as an account that is not in `owners`. The page should report that terminal access
+   is not granted.
+
+Check that each target's interactive login and shell work. Some appliances give the operator
+account a restricted shell or none.

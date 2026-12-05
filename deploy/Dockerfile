@@ -110,7 +110,7 @@ COPY --from=dashboard-ui /source/apps/dashboard/dist/web/ /app/web/
 COPY apps/dashboard/config/update-targets.json /app/config/update-targets.json
 COPY --from=codex-runtime /output/ /app/mira/runtime/
 RUN groupadd --gid 1000 homelab && useradd --uid 1000 --gid homelab --home-dir /var/lib/mira --no-create-home --shell /usr/sbin/nologin homelab && \
-    install -d -o homelab -g homelab -m 0700 /var/lib/mira/codex /var/lib/mira/files /var/lib/mira/workspaces /var/lib/mira-browser-profile /run/mira-workspace /var/empty/mira /tmp/homelab-mira
+    install -d -o homelab -g homelab -m 0700 /var/lib/mira/codex /var/lib/mira/files /var/lib/mira/workspaces /var/lib/mira-browser-profile /run/mira-workspace /run/homelab-terminal /var/empty/mira /tmp/homelab-mira
 ENV HOME=/var/lib/mira NODE_ENV=production HOMELAB_DASHBOARD_WEB_DIST=/app/web HOMELAB_MIRA_FILES_DIR=/var/lib/mira/files
 WORKDIR /app
 USER 1000:1000

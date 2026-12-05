@@ -13,6 +13,7 @@ import {
     PackageCheck,
     Server,
     Settings,
+    SquareTerminal,
     X,
 } from "lucide-react";
 
@@ -33,6 +34,7 @@ const navigationGroups = [
         ["/alerts", "Incidents", BellRing],
         ["/backups", "Backups", Archive],
         ["/updates", "Updates", PackageCheck],
+        ["/terminal", "Terminal", SquareTerminal],
     ],
     [["/settings", "Settings", Settings]],
 ] as const;

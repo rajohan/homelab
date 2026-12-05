@@ -29,7 +29,7 @@ Audit packages already on alpha, beta or RC channels separately from `latest`. C
 
 ## Native and system dependencies
 
-The Rust worker talks directly to Chromium. Dependabot covers the web viewer, `@novnc/novnc`, and its type declarations in the root manifest. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
+The Rust worker talks directly to Chromium. Dependabot covers the web viewer, `@novnc/novnc`, and its type declarations in the root manifest, and the terminal's `@xterm/xterm` and `@xterm/addon-fit`. The terminal host uses the Debian `openssh-client` already in the Main image. Windows input retains `@trycua/cua-driver` and its platform libraries. There is no separate browser CLI download or unmanaged installer.
 Chromium, x11vnc, Xvfb/Openbox, xdotool, scrot and xclip come from Debian packages in the Main Dockerfile. The existing release job refreshes that package layer using `PACKAGES_WEEK`; the weekly cache key takes effect when a release is built, rather than scheduling an independent deployment. Dependabot monitors both
 application and proxy base images. A separate Compose check tracks the PostgreSQL image shared by local development and CI. Installed Homelab images update through releases.
 Windows build-tool pins are centralized in `package.json` under `config.windows`,

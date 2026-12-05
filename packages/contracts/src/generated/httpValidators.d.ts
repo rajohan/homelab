@@ -657,3 +657,21 @@ export declare const proposalQuestions: {
     readonly checkInput: typeof checkProposalQuestionsInput;
     readonly checkOutput: typeof checkProposalQuestionsOutput;
 };
+export declare function checkTerminalSessionClient(
+    value: unknown
+): value is HttpContracts["terminalSession"]["client"];
+export declare function checkTerminalSessionServer(
+    value: unknown
+): value is HttpContracts["terminalSession"]["server"];
+export declare const terminalSession: {
+    readonly name: "terminalSession";
+    readonly checkClient: typeof checkTerminalSessionClient;
+    readonly checkServer: typeof checkTerminalSessionServer;
+};
+export declare function checkTerminalTargetsOutput(
+    value: unknown
+): value is HttpContracts["terminalTargets"]["output"];
+export declare const terminalTargets: {
+    readonly name: "terminalTargets";
+    readonly checkOutput: typeof checkTerminalTargetsOutput;
+};

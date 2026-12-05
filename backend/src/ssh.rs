@@ -1,4 +1,4 @@
-//! Both the maintenance worker and Mira use only the deployment's SSH identity and known-hosts file.
+//! The maintenance worker, Mira and the terminal host use only the deployment's SSH identity and known-hosts file.
 use tokio::process::Command;
 
 pub(crate) fn client(
@@ -8,11 +8,39 @@ pub(crate) fn client(
     identity: &str,
     known_hosts: &str,
 ) -> Command {
+    command(host, port, user, identity, known_hosts, false)
+}
+
+/// An interactive login shell. The caller supplies a local pseudoterminal as the
+/// controlling terminal, so OpenSSH requests a remote one and forwards window changes.
+#[cfg(target_os = "linux")]
+pub(crate) fn interactive(
+    host: &str,
+    port: u16,
+    user: &str,
+    identity: &str,
+    known_hosts: &str,
+) -> Command {
+    command(host, port, user, identity, known_hosts, true)
+}
+
+fn command(
+    host: &str,
+    port: u16,
+    user: &str,
+    identity: &str,
+    known_hosts: &str,
+    terminal: bool,
+) -> Command {
     let mut ssh = Command::new("/usr/bin/ssh");
+    ssh.args(["-F", "/dev/null"]);
+    if terminal {
+        // Pass every byte, including the `~.` escape, to the remote shell.
+        ssh.args(["-tt", "-e", "none"]);
+    } else {
+        ssh.arg("-T");
+    }
     ssh.args([
-        "-F",
-        "/dev/null",
-        "-T",
         "-o",
         "BatchMode=yes",
         "-o",
@@ -53,5 +81,9 @@ pub(crate) fn client(
         ("LANG", "C"),
     ])
     .kill_on_drop(true);
+    if terminal {
+        // OpenSSH sends TERM with the pseudoterminal request.
+        ssh.env("TERM", "xterm-256color");
+    }
     ssh
 }

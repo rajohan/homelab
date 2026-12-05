@@ -568,6 +568,67 @@ export type Reply1 =
     | {
           redirect: string;
       };
+/**
+ * A text message from the browser. Keyboard input travels in binary messages.
+ */
+export type TerminalClientMessage =
+    | {
+          cols: number;
+          rows: number;
+          target: string;
+          type: "open";
+      }
+    | {
+          cols: number;
+          offset: number;
+          rows: number;
+          session: string;
+          type: "attach";
+      }
+    | {
+          cols: number;
+          rows: number;
+          type: "resize";
+      }
+    | {
+          type: "close";
+      };
+/**
+ * A text message to the browser. Terminal output travels in binary messages.
+ */
+export type TerminalServerMessage =
+    | {
+          label: string;
+          offset: number;
+          reset: boolean;
+          session: string;
+          target: string;
+          type: "ready";
+          [k: string]: unknown;
+      }
+    | {
+          code: number | null;
+          type: "exit";
+          [k: string]: unknown;
+      }
+    | {
+          reason: "replaced" | "signedOut" | "expired" | "stopped";
+          type: "closed";
+          [k: string]: unknown;
+      }
+    | {
+          code:
+              | "STEP_UP_REQUIRED"
+              | "UNAUTHORIZED"
+              | "FORBIDDEN"
+              | "NOT_FOUND"
+              | "BAD_REQUEST"
+              | "BUSY"
+              | "UNAVAILABLE";
+          message: string;
+          type: "error";
+          [k: string]: unknown;
+      };
 
 export interface HttpContracts {
     attachmentDelete: {
@@ -1004,6 +1065,13 @@ export interface HttpContracts {
     proposalQuestions: {
         input: Request;
         output: Request1;
+    };
+    terminalSession: {
+        client: TerminalClientMessage;
+        server: TerminalServerMessage;
+    };
+    terminalTargets: {
+        output: TerminalCatalog;
     };
 }
 export interface FileId {
@@ -1840,6 +1908,38 @@ export interface Request1 {
         }[],
     ];
 }
+/**
+ * Targets this operator can open and their shells that can be resumed.
+ */
+export interface TerminalCatalog {
+    /**
+     * A terminal host is configured for this dashboard.
+     */
+    configured: boolean;
+    /**
+     * This operator is allowed to open shells.
+     */
+    granted: boolean;
+    /**
+     * Running shells that belong to this dashboard sign-in.
+     */
+    sessions: {
+        /**
+         * A browser view is currently connected to this shell.
+         */
+        attached: boolean;
+        id: string;
+        label: string;
+        target: string;
+        [k: string]: unknown;
+    }[];
+    targets: {
+        id: string;
+        label: string;
+        [k: string]: unknown;
+    }[];
+    [k: string]: unknown;
+}
 
 export const httpOperations = {
     attachmentDelete: {
@@ -2132,4 +2232,12 @@ export const httpOperations = {
         tool: "mira_request_user_input",
         transport: "mcp-field",
     },
+    terminalSession: {
+        method: "GET",
+        path: "/api/terminal/session",
+        payloadProtocol: "terminal",
+        subprotocol: "homelab-terminal",
+        transport: "websocket",
+    },
+    terminalTargets: { method: "POST", path: "/api/terminal/targets", transport: "http" },
 } as const;

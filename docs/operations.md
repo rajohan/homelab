@@ -3,7 +3,8 @@
 The Rust dashboard and worker are independent processes sharing a dedicated
 PostgreSQL database. Auth keeps its own database and remains independent of both.
 No Docker socket, root SSH access, arbitrary shell command or client-provided URL is
-exposed by this foundation.
+exposed by this foundation. The optional [operator terminal](terminal.md) is a separate,
+opt-in process with its own SSH identities and recent-MFA check.
 
 ## Job progress
 
@@ -154,7 +155,8 @@ and the grouped Settings picker. The service checks each requested operation.
 Choosing one permission does not silently grant the others. Future integrations must
 register and enforce their permissions together. [Application controls](applications.md) add
 separate read/log/start/stop/restart permissions; [notifications](notifications.md) add read and
-publish permissions. No arbitrary terminal or filesystem authority is exposed.
+publish permissions. Machine permissions grant no terminal or filesystem authority; the
+[operator terminal](terminal.md) is available only to signed-in operators it lists.
 Machine tokens cannot manage other accounts.
 
 ## Monitoring and development

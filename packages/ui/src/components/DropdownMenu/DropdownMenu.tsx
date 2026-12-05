@@ -37,6 +37,9 @@ export function DropdownMenu({
     disabled = false,
     triggerText,
     triggerRef,
+    icon: TriggerIcon = EllipsisVertical,
+    triggerClassName,
+    align = "end",
     point,
     closeOnWindowBlur = false,
 }: {
@@ -44,6 +47,11 @@ export function DropdownMenu({
     readonly actions: readonly DropdownMenuAction[];
     readonly triggerRef?: RefObject<HTMLButtonElement | null>;
     readonly triggerText?: string | undefined;
+    /** The trigger's icon, for menus that create something rather than act on it. */
+    readonly icon?: LucideIcon;
+    readonly triggerClassName?: string | undefined;
+    /** Which edge of the trigger the menu lines up with. */
+    readonly align?: "start" | "end";
     readonly disabled?: boolean;
     readonly point?: { x: number; y: number; restoreFocus: () => void };
     readonly closeOnWindowBlur?: boolean;
@@ -79,14 +87,17 @@ export function DropdownMenu({
                                 : buttonStyles({
                                       variant: "ghost",
                                       size: "sm",
-                                      className: triggerText
-                                          ? "border border-primary-700"
-                                          : "size-11 shrink-0 p-0",
+                                      className: cn(
+                                          triggerText
+                                              ? "border border-primary-700"
+                                              : "size-11 shrink-0 p-0",
+                                          triggerClassName
+                                      ),
                                   })
                         }
                     >
                         {!point && (
-                            <EllipsisVertical
+                            <TriggerIcon
                                 aria-hidden="true"
                                 size={triggerText ? 16 : 20}
                             />
@@ -96,7 +107,7 @@ export function DropdownMenu({
                     <MenuItems
                         modal={false}
                         anchor={{
-                            to: point ? "bottom start" : "bottom end",
+                            to: point ? "bottom start" : `bottom ${align}`,
                             gap: 4,
                             padding: 8,
                         }}
