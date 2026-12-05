@@ -219,14 +219,15 @@ pub(super) async fn collect(host: &str, now: f64, metrics: &mut Metrics) -> Resu
             let unit = Unit::observe("smbd.service", boot_epoch).await?;
             let (mounted, writable) = storage_mount(Path::new("/srv/storage"))?;
             let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 445));
-            TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
+            let listening =
+                TcpStream::connect_timeout(&addr, Duration::from_secs(3)).is_ok();
             metrics.emit("homelab_storage_mounted", u8::from(mounted), &[]);
             metrics.emit("homelab_storage_writable_mount", u8::from(writable), &[]);
-            unit.emit(metrics, "samba", mounted && writable);
+            unit.emit(metrics, "samba", mounted && writable && listening);
         }
         "nextcloud" => {
             let unit = Unit::observe("php8.4-fpm.service", boot_epoch).await?;
-            let healthy = nextcloud_status().await?;
+            let healthy = unit.running && nextcloud_status().await.unwrap_or(false);
             let (ok, stamp) = backup_status(Path::new("/var/lib/nextcloud-backup"), now)?;
             job(metrics, "nextcloud-pbs-database", ok, stamp);
             for (name, max_age) in

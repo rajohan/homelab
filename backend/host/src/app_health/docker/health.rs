@@ -106,7 +106,7 @@ pub(super) fn render(
         let labels = [project_label, ("service", service.as_str())];
         let mut emit =
             |name, value| metrics.emit(name, format_args!("{value:.6}"), &labels);
-        let mut ready = state.running && state.healthy;
+        let mut ready = state.running && (!state.healthcheck || state.healthy);
         if project
             .namespace
             .as_ref()
