@@ -220,12 +220,10 @@ jobs:
                   [[ "$JAVASCRIPT" == success ]]
                   passed "$LINUX" "$RUN_LINUX"
                   passed "$WINDOWS" "$RUN_WINDOWS"
-            - name: Check uploaded reports and blocking findings
+            - name: Check uploaded reports
               if: needs.scope.outputs.release-only != 'true'
               env:
                   GH_TOKEN: ${{ github.token }}
-                  PR: ${{ github.event.pull_request.number }}
-                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
                   RUN_LINUX: ${{ needs.scope.outputs.linux }}
                   RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
               shell: bash
@@ -235,8 +233,9 @@ jobs:
                   reports=$(gh api --method GET "$api/analyses" -f ref="$GITHUB_REF" -f tool_name=CodeQL -F per_page=100 --paginate --slurp)
                   require_report() {
                       if ! jq -e --arg sha "$GITHUB_SHA" --arg category "$1" --arg job ".github/workflows/codeql.yml:$2" '
+                          type == "array" and all(.[]; type == "array") and
                           any(.[][]; .commit_sha == $sha and .category == $category and .analysis_key == $job
-                              and .error == "" and .rules_count > 0)
+                              and .error == "" and (.rules_count | type == "number" and . > 0))
                       ' <<< "$reports" >/dev/null; then
                           echo "::error::Missing successful CodeQL report for $1 at $GITHUB_SHA."
                           exit 1
@@ -246,13 +245,19 @@ jobs:
                   if [[ "$RUN_LINUX" == true ]]; then require_report /language:rust analyze-rust; fi
                   if [[ "$RUN_WINDOWS" == true ]]; then require_report /language:rust-platform:windows analyze-windows; fi
 
-                  for severity in error high critical; do
-                      findings=$(gh api --method GET "$api/alerts" -F pr="$PR" -f tool_name=CodeQL \
-                          -f state=open -f severity="$severity" -F per_page=1)
-                      if ! jq -e '. == []' <<< "$findings" >/dev/null; then
-                          echo "::error::CodeQL reported a blocking $severity finding. See the PR's code scanning alerts."
-                          exit 1
-                      fi
-                  done
+            - name: Require zero open CodeQL alerts on the current PR
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR: ${{ github.event.pull_request.number }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if ! gh api --method GET "repos/$GITHUB_REPOSITORY/code-scanning/alerts" \
+                      -F pr="$PR" -f tool_name=CodeQL -f state=open -F per_page=1 |
+                      jq -es '. == [[]]' >/dev/null; then
+                      echo "::error::Could not confirm zero open CodeQL alerts. Check the PR's code scanning alerts and API response."
+                      exit 1
+                  fi
                   current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
                   [[ "$current_head" == "$HEAD_SHA" ]]
