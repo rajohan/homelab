@@ -126,7 +126,20 @@ pub(super) struct NewProgress {
     pub task_id: Uuid,
     #[schemars(length(min = 1, max = MAX_PROGRESS))]
     pub text: String,
+    /// A working Mira run records its board column and note together using the current task version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<WorkProgress>,
 }
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WorkProgress {
+    #[schemars(range(min = 1))]
+    pub version: i32,
+    pub status: WorkStatus,
+}
+
+choices!(WorkStatus { InProgress => "in_progress", Blocked => "blocked", Done => "done" });
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

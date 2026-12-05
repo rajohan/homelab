@@ -2,6 +2,8 @@
 use super::*;
 use std::{fs::File, io};
 use tempfile::{NamedTempFile, tempdir};
+#[path = "../../../backend/src/ops/dependencies/webview2/url.rs"]
+mod webview2_url;
 
 pub(super) fn digest(path: &Path) -> Result<String> {
     Ok(hash_reader(File::open(path)?)?.1)
@@ -194,17 +196,7 @@ pub(super) fn runtime(b: &Build, dir: &Path) -> Result {
     let version = string(&pin["version"])?;
     let stem = format!("Microsoft.WebView2.FixedVersionRuntime.{version}.x64");
     let url = string(&pin["url"])?;
-    let valid = url
-        .strip_prefix(
-            "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/",
-        )
-        .and_then(|s| s.split_once('/'))
-        .is_some_and(|(id, f)| {
-            !id.is_empty()
-                && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-                && f == format!("{stem}.cab")
-        });
-    if !numeric_version(version, 4) || !valid {
+    if !webview2_url::valid(version, url) {
         return Err("Invalid fixed browser runtime pin.".into());
     }
     // Windows can only rename an unpacked directory on the destination volume.

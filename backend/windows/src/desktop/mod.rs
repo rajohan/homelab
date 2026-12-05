@@ -196,9 +196,6 @@ impl App {
         if model.is_some() && changed {
             if self.displayed.is_none() {
                 self.slot.close();
-                if let Some(p) = &self.page {
-                    p.display(self.page_ready, false);
-                }
             }
             let runtime_missing = self.failure == Some(Failure::RuntimeMissing)
                 && self.state.dialog.model.is_none();
@@ -226,6 +223,10 @@ impl App {
                     .is_err()
                 {
                     self.events.push(Event::DialogFailed);
+                } else if let Some(p) = &self.page {
+                    // Showing the local WebView can create a new sibling window.
+                    // Stack the dashboard behind it before accepting any input.
+                    p.display(self.page_ready, false);
                 }
             } else if self.state.dialog.model.is_none() {
                 if let Some(d) = &self.dialog {

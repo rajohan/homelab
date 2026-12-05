@@ -30,8 +30,13 @@ impl Pending {
             None
         };
         let mut selected = vec![];
-        let (guidance, text) = if let Some(id) = edit {
-            (Guidance::Edit(id), "The operator edited this task. Read its current details and progress, then adapt the ongoing work.".to_owned())
+        let (guidance, text) = if let Some((id, note)) = edit {
+            let mut text = "The operator updated your task. Read its current details and progress for all changes before continuing.".to_owned();
+            if let Some(note) = note {
+                text.push_str("\n\nLatest operator progress note:\n");
+                text.push_str(&note);
+            }
+            (Guidance::Edit(id), text)
         } else if let Some((id, text)) = claim.claim_message(pool, turn).await? {
             selected = super::native_skills::mentions(&text, skills);
             (

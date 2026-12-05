@@ -109,11 +109,18 @@ fn run(
     let mut result = None;
     let mut interrupted = !sent;
     while !interrupted {
-        if let Ok(out) = out_rx.try_recv() {
-            result = Some(out);
-            break;
+        match out_rx.try_recv() {
+            Ok(out) => {
+                result = Some(out);
+                break;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Empty) => (),
         }
-        if job.exited()? {
+        // The local reader may still be flushing and verifying the installer
+        // after the downloader exits. Its operation deadline and cancellation
+        // remain in effect until the verified artifact is ready.
+        if job.exited()? && (op != Operation::Download || job.exit_code()? != 0) {
             break;
         }
         if timeout.is_some_and(|dur| started.elapsed() >= dur) {
@@ -135,7 +142,6 @@ fn run(
     let interval = Duration::from_millis(1500);
     let result = result.or_else(|| out_rx.recv_timeout(interval).ok());
     let err = err_rx.recv_timeout(interval);
-    let clean = clean && result.is_some() && err.is_ok();
     let ok = clean && success && err.is_ok_and(|read| read.is_ok());
     Ok((
         clean,

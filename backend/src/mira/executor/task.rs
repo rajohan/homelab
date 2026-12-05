@@ -66,11 +66,12 @@ impl Claim {
     pub(in crate::mira) async fn next_edit(
         &self,
         pool: &PgPool,
-    ) -> Result<Option<Uuid>, Error> {
-        Ok(sqlx::query_scalar("SELECT a.id FROM mira_runs r JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
+    ) -> Result<Option<(Uuid, Option<String>)>, Error> {
+        Ok(sqlx::query_as("SELECT a.id,p.content FROM mira_runs r JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
             CROSS JOIN LATERAL (SELECT id FROM mira_audit WHERE owner=r.owner AND target=t.id::text AND actor='human:'||owner
                 AND action IN ('task.created','task.updated','task.progress_added') AND (r.task_change_id IS NULL OR id>r.task_change_id)
                 ORDER BY id DESC LIMIT 1) a
+            LEFT JOIN mira_progress p ON p.id=a.id AND p.task_id=t.id AND p.actor='human:'||t.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.manual AND r.automation_id IS NULL AND r.state='running'
             AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
             AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')

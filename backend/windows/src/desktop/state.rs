@@ -345,13 +345,13 @@ impl State {
                 (clean, result)
             }
             Notice::Connected => {
-                if !self.stopping {
+                if !self.stopping && !self.blocked {
                     self.message = "Connected".into();
                 }
                 return;
             }
             Notice::Reconnecting => {
-                if !self.stopping {
+                if !self.stopping && !self.blocked {
                     self.message = "Reconnecting".into();
                 }
                 return;
@@ -399,8 +399,15 @@ impl State {
                 }
             }
             Operation::Download => {
-                if self.blocked || stopped || self.closing {
+                if stopped || self.closing {
                     self.end(None);
+                    return;
+                }
+                if self.blocked {
+                    self.end(Some((
+                        "Reopen Homelab to check for updates",
+                        "Windows could not confirm that the previous process stopped. Exit Homelab and open it again.",
+                    )));
                     return;
                 }
                 self.available = None;

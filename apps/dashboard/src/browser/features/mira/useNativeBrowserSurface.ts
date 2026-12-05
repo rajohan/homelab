@@ -51,6 +51,7 @@ export function useNativeBrowserSurface(
         let lastBounds = "";
         let stopLayout: (() => void) | undefined;
         let acquiring = false;
+        let refreshRequested = false;
         let takeRequested = false;
         let positioning = false;
         let dirty = false;
@@ -87,7 +88,9 @@ export function useNativeBrowserSurface(
                         if (ticket !== owner || signal.aborted) return;
                         lastBounds = key;
                     }
-                    setSurface(bounds.width ? current : null);
+                    // A dialog can cover the slot without releasing the renderer. Keep its
+                    // document identity and suspend streamed input until the ticket ends.
+                    setSurface(current);
                 }
             } catch {
                 if (owner === ticket) release();
@@ -96,8 +99,13 @@ export function useNativeBrowserSurface(
             }
         };
         const refresh = async () => {
-            if (acquiring || signal.aborted) return;
+            if (signal.aborted) return;
+            if (acquiring) {
+                refreshRequested = true;
+                return;
+            }
             acquiring = true;
+            refreshRequested = false;
             const takeover = takeRequested;
             takeRequested = false;
             clearTimeout(timer);
@@ -145,6 +153,10 @@ export function useNativeBrowserSurface(
                         throw new Error("Local browser did not attach.");
                     lastBounds = JSON.stringify(bounds);
                     stopLayout = observeNativeBrowserLayout(element, () => void layout());
+                    // Claiming the panel fences the pre-claim frame. Read the mounted
+                    // document from the ticket before exposing it to window commands.
+                    refreshRequested = true;
+                    return;
                 } else if (offer.ticket !== ticket || offer.presentation !== "embedded") {
                     throw new Error("Local presentation changed.");
                 }
@@ -165,7 +177,10 @@ export function useNativeBrowserSurface(
             } finally {
                 acquiring = false;
                 if (!signal.aborted)
-                    timer = setTimeout(() => void refresh(), takeRequested ? 0 : 3000);
+                    timer = setTimeout(
+                        () => void refresh(),
+                        refreshRequested || takeRequested ? 0 : 3000
+                    );
             }
         };
         position.current = () => void layout();

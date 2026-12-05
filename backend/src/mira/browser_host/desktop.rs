@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tokio::sync::{Notify, oneshot};
-use tokio::time::{Duration, Instant, timeout};
+use tokio::time::{Duration, Instant, timeout, timeout_at};
 use uuid::Uuid;
 
 struct Work {
@@ -162,10 +162,19 @@ impl Devices {
             state.polling = true;
         }
         let _waiting = Polling(d.clone());
-        let _ = timeout(Duration::from_secs(3), d.wake.notified()).await;
-        let mut state = d.state.lock().expect("device state");
-        Ok(d.exchange(&mut state, &mut poll)
-            .unwrap_or_else(|| json!({"kind":"idle"})))
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let elapsed = timeout_at(deadline, d.wake.notified()).await.is_err();
+            let mut state = d.state.lock().expect("device state");
+            if let Some(dispatch) = d.exchange(&mut state, &mut poll) {
+                return Ok(dispatch);
+            }
+            // A previous poll may have picked up work before consuming its notification.
+            // Keep this poll available for the next command instead of sending the PC to sleep.
+            if elapsed {
+                return Ok(json!({"kind":"idle"}));
+            }
+        }
     }
     pub fn reserve(&self, owner: &str, access: Uuid) -> Option<Link> {
         let entries = self.0.lock().expect("desktop connections");

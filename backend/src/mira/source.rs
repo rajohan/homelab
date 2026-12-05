@@ -75,7 +75,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Package>(
         "mira_dependency_package",
-        "Read the official NuGet archive size and SHA-256 or the Bun Canary npm package records and SHA-512 integrities for the exact selected version.",
+        "Read the official URL, byte size and SHA-256 for a NuGet archive or the Microsoft WebView2 fixed x64 runtime CAB (dependency windows:browserRuntime). For Bun Canary, read the npm package records and SHA-512 integrities. Supply the exact selected version.",
     ),
     Operation::operator::<Prepare>(
         "mira_source_prepare",
@@ -189,7 +189,7 @@ async fn prepare(
     offered.sort_by(|a, b| a.pin.dependency.cmp(&b.pin.dependency));
     let key = key(owner, repository, &offered)?;
     let mut description = format!(
-        "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nVerify each upstream release and update its pins. For NuGet packages, use mira_dependency_package to read the official artifact SHA-256. For bundled skills, use mira_skill_update_plan with the selected versions and the current main commit; include the edit plan for other pins when preparing a mixed batch. For other code changes use the native Main workspace and capture them with mira_code_workspace_snapshot. Check the resulting edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator. Record its URL on the task. Leave merge, release and deployment to the operator.",
+        "In an isolated checkout of {repository}, prepare these source dependency updates together:\n{}\nOpen the Main workspace and use its returned commit as the base for all edits. Verify each upstream release and update its pins. For NuGet and WebView2 Runtime, use mira_dependency_package to obtain the exact archive URL and SHA-256. For the runtime, update config.windows.browserRuntime.version, url and sha256 in package.json. Capture non-skill edits with mira_code_workspace_snapshot. For bundled skills, pass the selected versions, the same commit and the snapshot editsId (when present) to mira_skill_update_plan. Check the combined edit plan with mira_code_edit on Main. After successful checks and cleanup, use mira_github_create_pr to open one pull request for the operator. Record its URL on the task. Leave merge, release and deployment to the operator.",
         lines(&offered)
     );
     if offered

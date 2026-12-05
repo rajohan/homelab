@@ -7666,6 +7666,13 @@ export interface Weather {
 export interface NewProgress {
     taskId: string;
     text: string;
+    /**
+     * A working Mira run records its board column and note together using the current task version.
+     */
+    work?: {
+        status: "in_progress" | "blocked" | "done";
+        version: number;
+    } | null;
 }
 export interface Added {
     id: string;
@@ -7820,6 +7827,17 @@ export const taskFields = {
 export const taskProgressFields = {
     taskId: { format: "uuid", type: "string" },
     text: { maxLength: 4000, minLength: 1, type: "string" },
+    work: {
+        additionalProperties: false,
+        description:
+            "A working Mira run records its board column and note together using the current task version.",
+        properties: {
+            status: { enum: ["in_progress", "blocked", "done"], type: "string" },
+            version: { format: "int32", minimum: 1, type: "integer" },
+        },
+        required: ["version", "status"],
+        type: ["object", "null"],
+    },
 } as const;
 
 export const calendarFields = {

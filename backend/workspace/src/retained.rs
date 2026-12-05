@@ -156,6 +156,28 @@ impl Store {
         }))
     }
 
+    /// Resume edits for this task on the bootstrapped main commit, including edits
+    /// made before the operator refreshed the task's selected dependency versions.
+    pub fn load_preparation(
+        &self,
+        chat_key: &str,
+        task: uuid::Uuid,
+        base: &str,
+    ) -> io::Result<(String, Option<Checkpoint>)> {
+        if !is_key(chat_key) || !commit_id(base) {
+            return Err(invalid());
+        }
+        let scoped = key(chat_key, &format!("{task}/{base}"));
+        let checkpoint = match self.load(&scoped)? {
+            Some(saved) if saved.revision == base => Some(saved),
+            Some(_) => return Err(invalid()),
+            // Previous releases saved source work under the chat key. Never overwrite
+            // that archive, even when importing it into a matching preparation.
+            None => self.load(chat_key)?.filter(|saved| saved.revision == base),
+        };
+        Ok((scoped, checkpoint))
+    }
+
     pub fn stage(&self, key: &str, revision: &str) -> io::Result<Staged<'_>> {
         if !is_key(key) || !commit_id(revision) {
             return Err(invalid());

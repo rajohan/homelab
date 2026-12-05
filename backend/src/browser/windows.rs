@@ -2,7 +2,7 @@ use super::{commands::Command, live::QueryParams, *};
 use crate::web::Browser;
 use std::{
     collections::HashMap,
-    sync::{Arc, LazyLock, OnceLock},
+    sync::{Arc, LazyLock, OnceLock, Weak},
     time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, watch};
@@ -11,7 +11,12 @@ const LEASE: Duration = Duration::from_secs(120);
 
 /// The private companion listener and the dashboard share these short-lived, per-window bindings.
 /// The PC receives opaque challenge IDs; the dashboard session stays in the web process.
-type Slot = Arc<Mutex<Option<Window>>>;
+#[derive(Clone, Default)]
+struct Slot {
+    window: Arc<Mutex<Option<Window>>>,
+    // Resolving, expiring or replacing the window drops the owning pending challenge.
+    child: Arc<std::sync::Mutex<Weak<Uuid>>>,
+}
 static WINDOWS: LazyLock<std::sync::Mutex<HashMap<Uuid, Slot>>> =
     LazyLock::new(Default::default);
 static SWEEP: OnceLock<()> = OnceLock::new();
@@ -22,8 +27,9 @@ fn slot(id: Uuid, create: bool) -> Option<Slot> {
             loop {
                 tokio::time::sleep(LEASE).await;
                 WINDOWS.lock().expect("windows registry").retain(|_, v| {
-                    Arc::strong_count(v) > 1
-                        || v.try_lock()
+                    Arc::strong_count(&v.window) > 1
+                        || v.window
+                            .try_lock()
                             .map_or(true, |w| w.as_ref().is_some_and(Window::alive))
                 });
             }
@@ -150,7 +156,7 @@ impl Action {
 
 struct Pending {
     parent: Uuid,
-    child: Uuid,
+    child: Arc<Uuid>,
     child_login: Option<Browser>,
     deadline: Instant,
     action: Action,
@@ -159,6 +165,7 @@ struct Pending {
 
 struct Window {
     binding: Binding,
+    advertised: Arc<std::sync::Mutex<Weak<Uuid>>>,
     attached: bool,
     lease: Instant,
     receipt: Option<(Instant, Browser)>,
@@ -221,20 +228,23 @@ impl Window {
         }
         let p = Pending {
             parent: Uuid::new_v4(),
-            child: Uuid::new_v4(),
+            child: Arc::new(Uuid::new_v4()),
             deadline: Instant::now() + LEASE,
             child_login: None,
             action,
             done: watch::channel(()).0,
         };
         let result = prompt(&p, device);
+        if self.attached {
+            *self.advertised.lock().expect("window prompt") = Arc::downgrade(&p.child);
+        }
         self.pending = Some(p);
         Ok(result)
     }
 }
 fn prompt(p: &Pending, device: bool) -> Value {
     json!(output::CommandStatus::Verify {
-        challenge_id: if device { p.child } else { p.parent }
+        challenge_id: if device { *p.child } else { p.parent }
     })
 }
 
@@ -248,7 +258,7 @@ pub(super) async fn foreground(
 ) -> Result<Value, Error> {
     let pc = r.desktop.filter(|_| r.control).ok_or_else(ended)?;
     let slot = slot(id, true).expect("requested slot");
-    let mut entry = slot.lock().await;
+    let mut entry = slot.window.lock().await;
     let same = entry.as_ref().is_some_and(|w| {
         w.alive()
             && w.binding.opener.same_login(&who)
@@ -268,6 +278,7 @@ pub(super) async fn foreground(
                 host: r.host,
                 opener: who,
             },
+            advertised: slot.child.clone(),
             lease: Instant::now() + LEASE,
             attached: false,
             pending: None,
@@ -288,7 +299,7 @@ pub(super) async fn dashboard(
     if c.navigation().is_some()
         && let Some(slot) = slot(c.id, false)
     {
-        let mut entry = slot.lock().await;
+        let mut entry = slot.window.lock().await;
         if let Some(w) = entry.as_mut().filter(|w| {
             w.attached
                 && w.alive()
@@ -308,7 +319,7 @@ pub(super) async fn pending(
     epoch: Option<Uuid>,
 ) -> Option<Uuid> {
     let slot = slot(id, false)?;
-    let mut guard = slot.lock().await;
+    let mut guard = slot.window.lock().await;
     let w = guard.as_mut().filter(|w| {
         w.alive()
             && w.binding.opener.same_login(who)
@@ -318,7 +329,7 @@ pub(super) async fn pending(
 }
 pub(super) async fn release(owner: &str, id: Uuid, epoch: Option<Uuid>) {
     if let Some(slot) = slot(id, false) {
-        let mut entry = slot.lock().await;
+        let mut entry = slot.window.lock().await;
         if entry.as_ref().is_some_and(|w| {
             w.binding.opener.owner == owner && epoch.is_none_or(|e| w.binding.epoch == e)
         }) {
@@ -327,9 +338,15 @@ pub(super) async fn release(owner: &str, id: Uuid, epoch: Option<Uuid>) {
     }
 }
 
-pub(crate) async fn device_prompt(owner: &str, id: Uuid, connection: Uuid) -> Value {
+pub(crate) fn device_prompt(owner: &str, id: Uuid, connection: Uuid) -> Option<Value> {
     if let Some(slot) = slot(id, false) {
-        let mut entry = slot.lock().await;
+        // Foreground can hold the window lock until this poll delivers its work.
+        // Keep a live prompt on contention, but clear a resolved one before the PC
+        // executes the approved action, including when it was confirmed in chat.
+        let Ok(mut entry) = slot.window.try_lock() else {
+            return (slot.child.lock().expect("window prompt").strong_count() == 0)
+                .then_some(Value::Null);
+        };
         if let Some(w) = entry.as_mut().filter(|w| {
             w.alive() && w.binding.opener.owner == owner && w.binding.pc == connection
         }) {
@@ -338,11 +355,11 @@ pub(crate) async fn device_prompt(owner: &str, id: Uuid, connection: Uuid) -> Va
             if w.attached
                 && let Some(p) = w.pending()
             {
-                return json!({"epoch":epoch,"id":p.child});
+                return Some(json!({"epoch":epoch,"id":*p.child}));
             }
         }
     }
-    Value::Null
+    Some(Value::Null)
 }
 
 #[derive(Deserialize)]
@@ -374,7 +391,7 @@ pub(crate) async fn device(
         return Err(Error::bad("Unsupported detached window command."));
     }
     if let Some(slot) = slot(req.access_id, false) {
-        let mut entry = slot.lock().await;
+        let mut entry = slot.window.lock().await;
         if let Some(w) = entry.as_mut().filter(|w| {
             w.attached
                 && w.alive()
@@ -414,7 +431,7 @@ fn belongs(w: &mut Window, id: Uuid, who: &Browser) -> bool {
     if p.parent == id {
         return original;
     }
-    if attached && p.child == id {
+    if attached && *p.child == id {
         return p
             .child_login
             .get_or_insert_with(|| who.clone())
@@ -433,7 +450,7 @@ async fn find(
         .cloned()
         .collect::<Vec<_>>();
     for slot in slots {
-        let mut guard = slot.lock_owned().await;
+        let mut guard = slot.window.lock_owned().await;
         if guard.as_mut().is_some_and(|w| belongs(w, id, who)) {
             return Some(guard);
         }
@@ -494,6 +511,7 @@ pub(super) async fn resolve(
         return Ok(json!(false));
     }
     let p = w.pending.take().ok_or_else(ended)?;
+    drop(p.child);
     if req.approve {
         let attach = matches!(p.action, Action::Foreground(_));
         p.action
