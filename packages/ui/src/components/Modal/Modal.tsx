@@ -65,12 +65,11 @@ export function Modal({
                         data-ui="dialog-panel"
                         transition
                         className={cn(
-                            "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition duration-150 data-closed:translate-y-2 data-closed:opacity-0 motion-reduce:transition-none",
+                            "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition-opacity duration-150 data-closed:opacity-0 motion-reduce:transition-none",
                             {
                                 screen: "max-w-none",
                                 wide: "max-w-5xl",
-                                // Keep the title in place as asynchronously loaded details grow.
-                                detail: "max-w-5xl self-start",
+                                detail: "max-w-5xl",
                                 md: "max-w-lg",
                             }[size]
                         )}
