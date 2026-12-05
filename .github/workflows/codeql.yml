@@ -21,10 +21,13 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         runs-on: ubuntu-latest
         timeout-minutes: 3
+        permissions:
+            contents: read
+            pull-requests: read
         outputs:
             linux: ${{ steps.changes.outputs.linux }}
             windows: ${{ steps.changes.outputs.windows }}
-            release-only: ${{ steps.metadata.outputs.release-only }}
+            release-only: ${{ steps.changes.outputs.release-only }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -36,15 +39,29 @@ jobs:
               with:
                   base: ${{ github.event.pull_request.base.sha || github.event.before }}
             - id: changes
-              name: Compare the PR merge result to its base
+              name: Select scans for the checked-out commit
               shell: bash
               env:
                   BASE: ${{ github.event.pull_request.base.sha }}
-                  RELEASE_ONLY: ${{ steps.metadata.outputs.release-only }}
+                  RELEASE_ONLY: ${{ steps.metadata.outputs.release-only || 'false' }}
+                  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+                  GH_TOKEN: ${{ github.token }}
               run: |
                   linux=true
                   windows=true
                   changes="$RUNNER_TEMP/codeql-changes"
+                  if [[ "$GITHUB_EVENT_NAME" == push && "$RELEASE_ONLY" == true ]]; then
+                      # A matching diff on main must also come from the merged release-app PR.
+                      if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+                          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --arg branch "$DEFAULT_BRANCH" '
+                              any(.[][]; .merged_at != null and .merge_commit_sha == $sha
+                                  and .user.login == "mira-release[bot]" and .base.ref == $branch
+                                  and .base.repo.full_name == $repo and .head.repo.full_name == $repo
+                                  and .head.ref == "release-please--branches--main--components--homelab")
+                          ' >/dev/null; then
+                          RELEASE_ONLY=false
+                      fi
+                  fi
                   if [[ "$RELEASE_ONLY" == true ]]; then
                       linux=false
                       windows=false
@@ -66,7 +83,7 @@ jobs:
                           if [[ "$linux" == true && "$windows" == true ]]; then break; fi
                       done < "$changes"
                   fi
-                  printf 'linux=%s\nwindows=%s\n' "$linux" "$windows" >> "$GITHUB_OUTPUT"
+                  printf 'linux=%s\nwindows=%s\nrelease-only=%s\n' "$linux" "$windows" "$RELEASE_ONLY" >> "$GITHUB_OUTPUT"
                   printf 'Native CodeQL selected: Linux=%s, Windows=%s\n' "$linux" "$windows"
 
     analyze:
