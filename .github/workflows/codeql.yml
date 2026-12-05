@@ -154,7 +154,7 @@ jobs:
         name: Scan Windows app and screen capture
         needs: scope
         if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.windows != 'false') }}
-        # The extractor resolves Windows code from any host. Linux runners finish the same scan much sooner.
+        # The extractor resolves Windows code from any host, so the scan does not need a Windows runner.
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
