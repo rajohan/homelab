@@ -81,7 +81,7 @@ export function ApplicationInspector({
                     sections={sections}
                 />
             }
-            size="wide"
+            size="detail"
         >
             <div className="space-y-4">
                 {metric && capturedAt && (

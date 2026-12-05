@@ -122,8 +122,10 @@ An explicit stop stands until the operator resumes work or adds a new progress n
 If Mira loses the final confirmation of an operator request, the scheduler can
 continue it once in the same chat. It reuses the original message, attachments
 and settings, and checks the current task, newer instructions and recorded actions.
-A pending decision or unknown write outcome prevents automatic continuation.
-A second loss of confirmation pauses a still-active task and records the reason.
+Mira inspects failed attempts, pending decisions and uncertain actions, continues
+the remaining authorized work, and moves a task to Blocked if it needs external
+input. Running code checks wake the continuation after they finish. A second
+loss of confirmation pauses a still-active task and records the reason.
 
 Before Mira moves a task to **Blocked** or **Done**, the worker checks for unread
 board edits and pending messages in the task's chat. If Mira closes the task first,

@@ -81,12 +81,12 @@ pub(super) async fn prepare(
                      SELECT jsonb_agg(m.content ORDER BY i.id) FROM mira_chat_inputs i
                      JOIN mira_messages m ON m.id=i.id AND m.conversation_id=i.conversation_id AND m.role='user' AND m.state='completed'
                      WHERE i.owner=$1 AND i.conversation_id=$2 AND i.run_id=p.id AND i.state='delivered'
-                 ) END) FROM previous p CROSS JOIN recovery WHERE state IN ('failed','needs_attention','interrupted')"
+                 ) END) FROM previous p CROSS JOIN recovery WHERE recovery.active OR state IN ('failed','needs_attention','interrupted')"
         ).bind(&claim.owner).bind(claim.chat).bind(claim.id).bind(p.allows("mira_conversation_history")).fetch_optional(pool).await?;
         if let Some(mut prior) = prior {
             followups = prior.as_object_mut().and_then(|row| row.remove("guidance"));
             let context = if prior["recovering"] == true {
-                "You are resuming the same operator request after an unexpected interruption. The original message and attachments follow. Verify what has already happened, report completed work, and continue only what remains."
+                "You are continuing the same operator request after a background check or interrupted turn. The original message and attachments follow. Read the current task and relevant job, approval or destination record. Use their outcomes to decide how to continue. A failed attempt can have another approach. Leave pending requests in place, continue other authorized work, and record a concrete blocker on the task only if you cannot make further progress."
             } else {
                 "The previous run in this chat ended before its outcome could be confirmed."
             };

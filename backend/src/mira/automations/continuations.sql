@@ -45,14 +45,15 @@ FROM mira_runs r JOIN mira_audit e ON e.id=r.assistant_message_id AND e.owner=r.
 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
 JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=c.id AND m.role='user' AND m.state='completed'
 LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
-WHERE e.actor='mira:executor' AND (e.action='run.recovery_requested'
-        OR (e.action='run.recovery_exhausted' AND r.task_id IS NOT NULL
+WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='completed')
+        OR (e.action='run.recovery_requested' AND r.state='needs_attention')
+        OR (e.action='run.recovery_exhausted' AND r.state='needs_attention' AND r.task_id IS NOT NULL
             AND NOT EXISTS (SELECT FROM mira_progress p WHERE p.id=e.id)
             AND NOT EXISTS (SELECT FROM edits a WHERE a.owner=r.owner AND a.target=t.id::text
                 AND a.created_at>=r.started_at AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))
     AND ($2::uuid IS NULL OR e.id=$2)
     AND e.created_at BETWEEN $1::timestamptz-interval '24 hours' AND $1::timestamptz
-    AND r.manual AND r.automation_id IS NULL AND r.state='needs_attention' AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
+    AND r.manual AND r.automation_id IS NULL AND r.state IN ('completed','needs_attention') AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
     AND c.archived_at IS NULL AND c.deleted_at IS NULL
     AND (r.task_id IS NULL OR (t.status='in_progress' AND t.assignee='mira' AND t.conversation_id=c.id AND t.deleted_at IS NULL
         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
@@ -69,14 +70,10 @@ WHERE e.actor='mira:executor' AND (e.action='run.recovery_requested'
         AND a.action IN ('task.progress_added','task.resume_requested'))
     AND NOT EXISTS (SELECT FROM jsonb_array_elements_text(m.attachment_ids) f WHERE NOT EXISTS
         (SELECT FROM mira_attachments a WHERE a.id=f.value::uuid AND a.owner=r.owner AND a.ready_at IS NOT NULL AND a.deleted_at IS NULL))
-    AND NOT EXISTS (SELECT FROM mira_tool_receipts x WHERE x.run_id=r.id AND (x.state='awaiting_approval'
-        OR (NOT x.read_only AND x.state NOT IN ('succeeded','failed'))))
-    AND NOT EXISTS (SELECT FROM mira_code_jobs j WHERE j.owner=r.owner AND j.conversation_id=c.id AND j.created_at>=r.created_at
-        AND j.state NOT IN ('completed','failed','cancelled'))
-    AND NOT EXISTS (SELECT FROM mira_code_publications p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('published','cancelled'))
-    AND NOT EXISTS (SELECT FROM mira_publications p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('published','cancelled'))
-    AND NOT EXISTS (SELECT FROM mira_mail_drafts p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('sent','cancelled'))
-    AND NOT EXISTS (SELECT FROM mira_social_drafts p WHERE p.owner=r.owner AND p.conversation_id=c.id AND p.created_at>=r.created_at AND p.state NOT IN ('submitted','cancelled'))
+    -- A running check will supply a result. A draft, failed attempt or unresolved
+    -- receipt is evidence for Mira to inspect as soon as the conversation resumes.
+    AND NOT EXISTS (SELECT FROM mira_code_jobs j WHERE j.owner=r.owner AND j.conversation_id=c.id
+        AND j.created_at>=r.created_at AND j.state IN ('queued','running'))
     AND NOT EXISTS (SELECT FROM mira_runs used WHERE used.request_key=r.owner||':'||e.id::text)
 )
 SELECT * FROM candidates a ORDER BY CASE WHEN a.id>COALESCE(

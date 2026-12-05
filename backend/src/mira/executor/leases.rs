@@ -43,9 +43,8 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
     for r in expired {
         let id: Uuid = r.get("id");
         let owner: String = r.get("owner");
-        if !settle_receipts(&mut tx, id).await? {
-            crate::mira::automations::request_recovery(&mut tx, id).await?;
-        }
+        settle_receipts(&mut tx, id).await?;
+        crate::mira::automations::request_continuation(&mut tx, id).await?;
         sqlx::query("UPDATE mira_messages SET state='failed' WHERE id=$1")
             .bind(r.get::<Uuid, _>("assistant_message_id"))
             .execute(&mut *tx)
@@ -342,9 +341,11 @@ impl Claim {
         .execute(&mut *tx)
         .await?;
         notifications::notify(&mut tx, self.id).await?;
-        if state == "needs_attention" && !uncertain && matches!(outcome, Outcome::Unknown)
+        if state == "completed" && self.task.is_some()
+            || state == "needs_attention"
+                && (uncertain || matches!(outcome, Outcome::Unknown))
         {
-            crate::mira::automations::request_recovery(&mut tx, self.id).await?;
+            crate::mira::automations::request_continuation(&mut tx, self.id).await?;
         }
         crate::event_as(
             &mut tx,

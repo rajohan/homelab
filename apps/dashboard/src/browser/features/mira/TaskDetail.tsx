@@ -131,7 +131,7 @@ export function TaskDetail({
                 </>
             }
             onClose={onClose}
-            size="wide"
+            size="detail"
         >
             <div className="space-y-4">
                 <DetailSection

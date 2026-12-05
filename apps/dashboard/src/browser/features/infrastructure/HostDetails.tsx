@@ -59,7 +59,7 @@ export function HostDetails({
                 />
             }
             onClose={onClose}
-            size="wide"
+            size="detail"
         >
             <div className="space-y-5">
                 {stale && (

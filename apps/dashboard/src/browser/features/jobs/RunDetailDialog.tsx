@@ -53,7 +53,7 @@ export function RunDetailDialog({
             title={run?.label ?? "Run details"}
             titleAccessory={run && <JobStatus state={run.state} />}
             keepTitleAccessoryInline
-            size="wide"
+            size="detail"
             description="Execution status and recorded events."
             onClose={onClose}
         >

@@ -2,8 +2,8 @@ use super::{DateTime, Error, Row, Turn, Tx, Utc, Uuid, events, turns};
 
 const CANDIDATES: &str = include_str!("continuations.sql");
 
-/// Only new, unconfirmed operator runs can request recovery. A recovery never requests another.
-pub(in crate::mira) async fn request_recovery(
+/// Continue interrupted operator work or deliver the result of a check the task started.
+pub(in crate::mira) async fn request_continuation(
     tx: &mut Tx<'_>,
     run: Uuid,
 ) -> Result<(), Error> {
@@ -11,12 +11,18 @@ pub(in crate::mira) async fn request_recovery(
     // an automatic continuation. Both keys are stable across retries.
     sqlx::query("INSERT INTO mira_audit(id,owner,actor,action,target,created_at)
         SELECT r.assistant_message_id,r.owner,'mira:executor',
-            CASE WHEN previous.id IS NULL THEN 'run.recovery_requested' ELSE 'run.recovery_exhausted' END,r.id::text,clock_timestamp()
+            CASE WHEN r.state='completed' THEN 'run.check_pending'
+                 WHEN previous.id IS NULL THEN 'run.recovery_requested' ELSE 'run.recovery_exhausted' END,r.id::text,clock_timestamp()
         FROM mira_runs r LEFT JOIN mira_audit previous ON previous.id=r.id AND previous.owner=r.owner
             AND previous.action='run.recovery_queued' AND previous.actor='mira:scheduler'
         WHERE r.id=$1 AND r.manual AND r.automation_id IS NULL AND r.provider_turn IS NOT NULL
-        AND r.state='needs_attention' AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
-        AND (previous.id IS NULL OR r.task_id IS NOT NULL) ON CONFLICT (id) DO NOTHING")
+        AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
+        AND ((r.state='needs_attention' AND (previous.id IS NULL OR r.task_id IS NOT NULL))
+             OR (r.state='completed' AND r.task_id IS NOT NULL AND EXISTS (
+                SELECT FROM mira_code_jobs j JOIN mira_tool_receipts t ON t.id=j.source_receipt_id AND t.run_id=r.id
+                WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id
+                AND j.state IN ('queued','running'))))
+        ON CONFLICT (id) DO NOTHING")
         .bind(run).execute(&mut **tx).await?;
     Ok(())
 }

@@ -43,7 +43,7 @@ export function AttachmentPreview({
         },
     });
     return (
-        <Modal title={file.name} onClose={onClose} size="wide">
+        <Modal title={file.name} onClose={onClose} size="detail">
             <div className="space-y-4">
                 {image && (
                     <img

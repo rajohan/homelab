@@ -42,7 +42,7 @@ export function Modal({
     icon?: LucideIcon | undefined;
     footer?: ReactNode;
     dismissible?: boolean;
-    size?: "md" | "wide" | "screen";
+    size?: "md" | "wide" | "detail" | "screen";
 }) {
     return (
         <Dialog
@@ -66,9 +66,13 @@ export function Modal({
                         transition
                         className={cn(
                             "flex max-h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border border-primary-700 bg-surface-panel text-primary-50 shadow-xl shadow-black/40 transition duration-150 data-closed:translate-y-2 data-closed:opacity-0 motion-reduce:transition-none",
-                            { screen: "max-w-none", wide: "max-w-5xl", md: "max-w-lg" }[
-                                size
-                            ]
+                            {
+                                screen: "max-w-none",
+                                wide: "max-w-5xl",
+                                // Keep the title in place as asynchronously loaded details grow.
+                                detail: "max-w-5xl self-start",
+                                md: "max-w-lg",
+                            }[size]
                         )}
                     >
                         <div className="flex max-h-[calc(var(--visual-height,100dvh)*0.44)] shrink-0 flex-wrap items-start gap-3 overflow-y-auto border-b border-primary-700 bg-surface-heading px-4 py-3 sm:px-6 sm:py-4">

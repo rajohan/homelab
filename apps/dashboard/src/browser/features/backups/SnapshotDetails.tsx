@@ -53,7 +53,7 @@ export function SnapshotDetails({
     const unavailable = stale || query.isError || (query.data?.pages[0]?.stale ?? true);
     return (
         <Modal
-            size="wide"
+            size="detail"
             title={group.name}
             description="Snapshot sizes, protection and recorded verification results."
             onClose={onClose}

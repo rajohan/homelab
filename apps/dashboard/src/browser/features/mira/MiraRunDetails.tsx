@@ -41,7 +41,7 @@ export function MiraRunDetails({
         <Modal
             title={run?.title ?? "Run details"}
             icon={History}
-            size="wide"
+            size="detail"
             keepTitleAccessoryInline
             onClose={onClose}
             titleAccessory={

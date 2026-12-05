@@ -45,7 +45,12 @@ export function ApplicationCatalog({
         inventory?.applications ?? [],
         control.containers
     );
-    const active = entries.find((entry) => entry.id === selected);
+    // A container-only row gains a monitoring identity when the second inventory arrives.
+    const active = entries.find(
+        (entry) =>
+            entry.id === selected ||
+            (entry.container && "container:" + entry.container.id === selected)
+    );
     const matches = (value: string) =>
         value.toLowerCase().includes(search.trim().toLowerCase());
     const rows = entries.filter((row) =>
@@ -254,7 +259,7 @@ export function ApplicationCatalog({
             )}
             {active && (
                 <ApplicationInspector
-                    key={active.id}
+                    key={selected}
                     entry={active}
                     capturedAt={inventory?.capturedAt}
                     cores={cores(active.host)}
