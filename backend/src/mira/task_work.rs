@@ -168,6 +168,9 @@ async fn start(
         text.push_str("\n\nAdditional instructions:\n");
         text.push_str(&q.instructions);
     }
+    if selection.is_some() {
+        text.push_str("\nInspect the retained Git changes against the updated dependency list. Keep compatible edits and reconcile superseded pins, URLs and hashes. Capture and check the revised plan before proposing publication. If an edit conflicts with the approved versions and its intent is unclear, preserve it and report the conflict on the task.");
+    }
     if let Some(previous) = q.reviewed_run_id {
         text.push_str(&format!("\n\nI reviewed uncertain run {previous}. Reconcile its effects before continuing. Do not replay actions automatically."));
     }

@@ -156,17 +156,18 @@ impl Store {
         }))
     }
 
-    /// Called after bootstrapping main: resume only work that belongs on this base.
+    /// Resume edits for this task on the bootstrapped main commit, including edits
+    /// made before the operator refreshed the task's selected dependency versions.
     pub fn load_preparation(
         &self,
         chat_key: &str,
-        selection: uuid::Uuid,
+        task: uuid::Uuid,
         base: &str,
     ) -> io::Result<(String, Option<Checkpoint>)> {
         if !is_key(chat_key) || !commit_id(base) {
             return Err(invalid());
         }
-        let scoped = key(chat_key, &format!("{selection}/{base}"));
+        let scoped = key(chat_key, &format!("{task}/{base}"));
         let checkpoint = match self.load(&scoped)? {
             Some(saved) if saved.revision == base => Some(saved),
             Some(_) => return Err(invalid()),

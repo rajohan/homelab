@@ -27,8 +27,15 @@ impl Key {
 #[derive(Clone, Eq, PartialEq)]
 pub(super) struct Grant {
     pub conversation: Uuid,
-    pub preparation: Option<Uuid>,
+    pub preparation: Option<Preparation>,
     control: i32,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) struct Preparation {
+    pub task: Uuid,
+    // Rotating the reviewed versions revokes the old grant, even on the same task.
+    selection: Uuid,
 }
 
 pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> {
@@ -50,7 +57,11 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         .ok_or(StatusCode::FORBIDDEN)?;
     Ok(Grant {
         conversation,
-        preparation: preparation.or_else(|| task.filter(|id| id.get_version_num() == 8)),
+        preparation: task.and_then(|task| {
+            let selection =
+                preparation.or_else(|| (task.get_version_num() == 8).then_some(task))?;
+            Some(Preparation { task, selection })
+        }),
         control,
     })
 }

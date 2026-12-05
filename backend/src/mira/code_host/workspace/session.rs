@@ -47,9 +47,9 @@ impl Live {
             .map_err(|_| UNAVAILABLE)?;
         let guest = Arc::new(guest);
         let (storage_key, checkpoint) = match permission.preparation {
-            Some(selection) => ctx
+            Some(preparation) => ctx
                 .store
-                .load_preparation(&chat_key, selection, &base)
+                .load_preparation(&chat_key, preparation.task, &base)
                 .map_err(|_| UNAVAILABLE)?,
             None => (chat_key, checkpoint),
         };
