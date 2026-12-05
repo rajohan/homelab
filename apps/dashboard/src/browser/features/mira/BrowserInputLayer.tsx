@@ -25,6 +25,7 @@ export function BrowserInputLayer({
     const target = useRef<HTMLDivElement>(null);
     const [attempt, setAttempt] = useState(0);
     const claim = useRef(false);
+    const retryDelay = useRef(1000);
     const [state, setState] = useState<
         "connecting" | "claiming" | "connected" | "disconnected"
     >("connecting");
@@ -45,28 +46,42 @@ export function BrowserInputLayer({
         const canvas = element.querySelector("canvas");
         if (canvas) canvas.tabIndex = 0;
         let retry: ReturnType<typeof setTimeout> | undefined;
-        let online = false;
+        let waiting = false;
+        let refused = false;
         const connected = () => {
-            online = true;
+            retryDelay.current = 1000;
             setState("connected");
+        };
+        const reconnect = () => {
+            if (waiting && !document.hidden) {
+                waiting = false;
+                clearTimeout(retry);
+                setAttempt((value) => value + 1);
+            }
         };
         const disconnected = () => {
             setState("disconnected");
-            if (online && !document.hidden) {
-                retry = setTimeout(() => setAttempt((value) => value + 1), 1000);
+            waiting = !refused;
+            if (waiting && !document.hidden) {
+                retry = setTimeout(reconnect, retryDelay.current);
+                retryDelay.current = Math.min(retryDelay.current * 2, 15_000);
             }
-            online = false;
         };
-        const credentials = () => input.disconnect();
+        const credentials = () => {
+            refused = true;
+            input.disconnect();
+        };
         const preserveEscape = (event: KeyboardEvent) => {
             if (event.key === "Escape") event.stopPropagation();
         };
         element.addEventListener("keydown", preserveEscape);
+        document.addEventListener("visibilitychange", reconnect);
         input.addEventListener("connect", connected);
         input.addEventListener("disconnect", disconnected);
         input.addEventListener("credentialsrequired", credentials);
         return () => {
             clearTimeout(retry);
+            document.removeEventListener("visibilitychange", reconnect);
             element.removeEventListener("keydown", preserveEscape);
             input.removeEventListener("connect", connected);
             input.removeEventListener("disconnect", disconnected);
