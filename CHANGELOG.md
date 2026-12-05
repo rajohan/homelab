@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3](https://github.com/rajohan/homelab/compare/v1.0.2...v1.0.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **operations:** repair image publishing and update PostgreSQL and Windows support ([#359](https://github.com/rajohan/homelab/issues/359)) ([7136c45](https://github.com/rajohan/homelab/commit/7136c45f882e3f5431416d128bcaa45c0f0db589))
+
 ## [1.0.2](https://github.com/rajohan/homelab/compare/v1.0.1...v1.0.2) (2026-12-05)
 
 
