@@ -3,6 +3,12 @@ name: Prepare releases with Release Please
 on:
     push:
         branches: [main]
+        paths-ignore:
+            - ".github/workflows/**"
+            - ".github/actions/**"
+            - ".github/codeql/**"
+            - "CONTRIBUTING.md"
+            - "docs/releases.md"
     workflow_dispatch:
 
 permissions:

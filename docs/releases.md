@@ -10,9 +10,11 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
 1. CI checks the frontend and builds the Rust workspace. It also initializes and
    inspects fresh identity and dashboard databases in PostgreSQL.
 2. After review, squash merge with a Conventional Commit title.
-3. Release Please proposes the next version. Merge its reviewed release PR when ready.
-4. **Publish release packages** runs CI on the release commit and publishes the images,
-   Windows package and Linux host archives.
+3. Release Please proposes the next version. CI compares the release PR with its base
+   and reproduces the expected version edits. A pure version bump runs the metadata,
+   title and JavaScript security checks. Any other change gets the usual PR checks.
+4. **Publish release packages** builds and qualifies the tagged images, Windows installer
+   and Linux archives. It checks both database baselines with the compiled release binary.
 5. For the first production switch to 1.0, follow the operator-approved write pause,
    database adoption and recovery procedure. [First production switch](rust-backend.md#first-production-switch)
 
@@ -65,10 +67,10 @@ to CI. Keep `main` protected with `verify` and the required review policy.
 See [Release Please](https://github.com/googleapis/release-please-action),
 [dependency updates](dependencies.md) and [deployment](release-deployment.md).
 
-Every pull request runs the required Windows package check. Changes confined
+Ordinary pull requests check the inputs to the Windows package. Changes confined
 to independent server, deployment or documentation files finish after comparison
-with the PR base. Other changes build the installer and verify the extracted
-package and native driver. Stable releases always build and qualify their own assets.
+with the PR base. Changes affecting the package build the installer and verify its
+contents. A weekly default-branch build keeps the Linux release cache warm for tags.
 
 ## Publication status
 

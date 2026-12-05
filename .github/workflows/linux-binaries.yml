@@ -1,21 +1,10 @@
 name: Build Linux release binaries
 
 on:
-    push:
-        branches: [main]
-        paths:
-            - "backend/**"
-            - "packages/contracts/**"
-            - "apps/dashboard/config/**"
-            - "apps/mira/src/server/skills/packages.json"
-            - "Cargo.*"
-            - "rust-toolchain.toml"
-            - ".bun-version"
-            - ".bun-revision"
-            - "package.json"
-            - "xtask/**"
-            - ".cargo/config.toml"
-            - ".github/workflows/linux-binaries.yml"
+    # Keep a release cache on the default branch that future tags can restore.
+    schedule:
+        - cron: "15 3 * * 1"
+    workflow_dispatch:
     workflow_call:
         inputs:
             arm-host:
@@ -51,6 +40,11 @@ jobs:
                       -v "$HOME/.cargo/registry:/tmp/registry" -v "$PWD:/source" \
                       -v /tmp/homelab-linux:/output -w /source "rust:$channel-bookworm" \
                       cargo run --release --locked -p homelab-xtask --no-default-features -- linux /output "$BUILD_KIND"
+            - name: Verify databases with the release binary
+              if: github.event_name == 'release' && !inputs.arm-host
+              uses: ./.github/actions/check-database
+              with:
+                  binary: /tmp/homelab-linux/homelab-db
             - if: github.event_name == 'release' && !inputs.arm-host
               run: tar -C /tmp/homelab-linux -cf linux-binaries.tar .
             - if: github.event_name == 'release' && !inputs.arm-host

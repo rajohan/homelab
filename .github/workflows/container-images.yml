@@ -12,16 +12,6 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
-    verify:
-        name: Check release source
-        if: "!github.event.release.prerelease"
-        permissions:
-            contents: read
-            pull-requests: read
-        uses: ./.github/workflows/ci.yml
-        with:
-            build: false
-
     binaries:
         name: Build Linux services
         if: "!github.event.release.prerelease"
@@ -29,7 +19,7 @@ jobs:
 
     images:
         name: Publish container images
-        needs: [verify, binaries]
+        needs: binaries
         if: "!github.event.release.prerelease"
         runs-on: ubuntu-latest
         timeout-minutes: 60
@@ -130,7 +120,7 @@ jobs:
 
     linux-host:
         name: Publish Linux host archives
-        needs: [verify, binaries, arm-host-binaries]
+        needs: [binaries, arm-host-binaries]
         if: "!github.event.release.prerelease"
         runs-on: ubuntu-24.04
         timeout-minutes: 10
@@ -170,7 +160,6 @@ jobs:
 
     computer:
         name: Publish the Windows installer
-        needs: verify
         if: "!github.event.release.prerelease"
         runs-on: windows-latest
         timeout-minutes: 15

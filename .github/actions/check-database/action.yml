@@ -1,0 +1,30 @@
+name: Verify native database baselines
+description: Initialize and inspect both databases with the supplied Homelab executable.
+inputs:
+    binary:
+        description: Path to the database executable being verified
+        required: true
+runs:
+    using: composite
+    steps:
+        - shell: bash
+          env:
+              DB_BINARY: ${{ inputs.binary }}
+              PGHOST: 127.0.0.1
+              PGUSER: homelab_dev
+              PGPASSWORD: ci-baseline
+              POSTGRES_PASSWORD: ci-baseline
+              COMPOSE_FILE: deploy/development/compose.yaml
+              COMPOSE_PROJECT_NAME: homelab-ci-postgres
+          run: |
+              set -euo pipefail
+              trap 'docker compose down --timeout 5 --volumes' EXIT
+              docker compose up --detach --wait
+              binding="$(docker compose port postgres 5432)"
+              export PGPORT="${binding#127.0.0.1:}"
+              for component in identity dashboard; do
+                  createdb "homelab_${component}"
+                  export DATABASE_URL="postgres://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/homelab_${component}"
+                  "$DB_BINARY" "$component" init
+                  "$DB_BINARY" "$component" inspect
+              done

@@ -43,7 +43,9 @@ never bypass branch protection. The two required Actions checks are `Verify buil
 enforces its code-scanning findings policy. Every PR runs JavaScript/TypeScript CodeQL.
 PRs run native CodeQL for the affected products. Documentation and frontend-only
 changes can skip both native jobs. Shared code, build inputs and unclassified
-paths select both. Pushes to `main`, weekly scans and manual runs analyze all platforms.
+paths select both. A verified release-version bump skips the native scans and PR builds.
+Code changes merged to `main`, weekly scans and manual runs analyze all platforms.
+PR builds run before merge. Release tags build and qualify the distributable packages.
 
 Release Please owns version/changelog changes. The release workflow builds the
 publishable artifacts directly, without rerunning PR checks or transferring large
