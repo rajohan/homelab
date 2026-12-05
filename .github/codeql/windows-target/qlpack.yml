@@ -1,0 +1,4 @@
+name: homelab/windows-target
+version: 0.0.0
+dependencies:
+    codeql/rust-all: "*"
