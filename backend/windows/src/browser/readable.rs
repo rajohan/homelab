@@ -159,9 +159,6 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
             let name = field(node, "name").trim();
             let label = bounded(name, 256);
             if !label.is_empty() {
-                if !full.line(readable_role, label) && passages.is_none() {
-                    break;
-                }
                 if let Some(passages) = passages {
                     let excerpt = node["backendDOMNodeId"]
                         .as_i64()
@@ -184,6 +181,8 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
                         controls.line(readable_role, label);
                         last_control = Some((id, label));
                     }
+                } else if !full.line(readable_role, label) {
+                    break;
                 }
             }
         }
@@ -198,7 +197,7 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
             }
         }
     }
-    if reading.text.is_empty() {
+    if passages.is_none() {
         return Ok(full.text);
     }
     if !controls.text.is_empty() {

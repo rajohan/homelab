@@ -65,8 +65,9 @@ impl Scroll {
         {
             return Err(UNAVAILABLE.into());
         }
-        let passages =
-            passages.and_then(|texts| scroll.bind_text(page, texts, current).ok());
+        // An observed pane stays scoped even when its text nodes change before binding.
+        let passages = passages
+            .map(|texts| scroll.bind_text(page, texts, current).unwrap_or_default());
         result["pageScroll"] = json!(directions);
         scroll.directions = directions;
         Ok((Some(scroll), passages))
