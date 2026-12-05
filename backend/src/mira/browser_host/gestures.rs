@@ -37,11 +37,10 @@ impl Gestures {
         if let Some((previous, _)) = self.last
             && Some(previous) != current
         {
-            let Some(result) = io.file_gesture(None).await? else {
-                forget(pool, l, previous, files).await?;
-                return Ok(());
-            };
-            publish(pool, l, previous, result, files, false).await?;
+            match io.file_gesture(None).await? {
+                Some(result) => publish(pool, l, previous, result, files, false).await?,
+                None => forget(pool, l, previous, files).await?,
+            }
             self.last = None;
         }
         let Some(viewer) = current else {

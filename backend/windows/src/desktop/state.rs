@@ -198,9 +198,13 @@ impl State {
         }
     }
     pub fn session_unavailable(&mut self) {
+        // Accepting an update already asked the connection to stop. Its completion
+        // must still install the verified artifact and honor the chosen reconnect.
+        if self.install_after_stop {
+            return;
+        }
         let resume = self.resume_on_unlock
             || (!self.stopping
-                && !self.install_after_stop
                 && !self.closing
                 && self
                     .connection
