@@ -83,7 +83,7 @@ export function ChatPaneDivider({
             aria-valuemax={limits.max}
             aria-valuetext={actual + "% chat width"}
             title="Resize chat · Double-click to reset"
-            className="chat-split:flex relative z-10 m-0 hidden h-auto w-px shrink-0 cursor-col-resize touch-none items-center justify-center self-stretch border-0 bg-primary-700 outline-none select-none before:absolute before:-inset-x-1.5 before:inset-y-0 hover:bg-accent-400 focus-visible:bg-accent-400"
+            className="chat-split:flex relative z-10 m-0 hidden h-auto w-px shrink-0 cursor-col-resize touch-none items-center justify-center self-stretch border-0 bg-primary-700 outline-none select-none hover:bg-accent-400 focus-visible:bg-accent-400"
             onPointerDown={(event) => {
                 if (event.button !== 0 || !event.isPrimary) return;
                 const bar = event.currentTarget;
@@ -144,6 +144,12 @@ export function ChatPaneDivider({
                 )
                     commit(actual);
             }}
-        />
+        >
+            <span
+                aria-hidden="true"
+                data-browser-cutout=""
+                className="absolute -inset-x-1.5 inset-y-0"
+            />
+        </div>
     );
 }

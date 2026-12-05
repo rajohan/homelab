@@ -50,7 +50,10 @@ export function useOpenChatBrowser(
             },
             { signal }
         );
-        queries.setQueryData(browserKey(id), [grant]);
+        const key = browserKey(id);
+        // A list request started before opening can still contain the previous grant.
+        await queries.cancelQueries({ queryKey: key, exact: true });
+        queries.setQueryData(key, [grant]);
         opened(grant);
     });
 }

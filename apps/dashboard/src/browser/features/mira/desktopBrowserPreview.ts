@@ -145,7 +145,7 @@ export function watchDesktopBrowserPreview(
             }
         }
         report(
-            { tabId, documentId },
+            response.status === 202 && !token && frame ? null : { tabId, documentId },
             frame,
             response.headers.get(frameHeaders.security) === "pending",
             false
@@ -163,11 +163,21 @@ export function watchDesktopBrowserPreview(
         const current = generation;
         lastRequest = performance.now();
         let retry = false;
+        let response: Response | undefined;
         try {
-            await paint(await request(token), current);
+            response = await request(token);
+            await paint(response, current);
         } catch {
             if (!signal.aborted && current === generation) {
-                clear(true);
+                if (!response || [502, 503, 504].includes(response.status)) {
+                    // Preserve the current canvas through transport outages. A fresh capture
+                    // must confirm the document before the operator can send input again.
+                    token = null;
+                    pendingCaptures = 0;
+                    report(null, frame, false, true);
+                } else {
+                    clear(true);
+                }
                 retry = true;
             }
         } finally {

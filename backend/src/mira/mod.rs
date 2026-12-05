@@ -23,6 +23,7 @@ mod improvements;
 mod integration_records;
 pub(crate) mod integrations;
 mod lifecycle;
+pub(crate) use lifecycle::reopen as reopen_task_chat;
 mod memory;
 mod observations;
 mod operations;

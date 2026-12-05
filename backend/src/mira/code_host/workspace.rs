@@ -77,14 +77,30 @@ impl HostState {
         stop: &mut watch::Receiver<bool>,
     ) -> ResultReply {
         let key = request.key;
+        if matches!(&request.action, Action::Close) {
+            // Finishing or blocking the task revokes permission to work. The same
+            // lease can still close its own guest or collect its cleanup receipt.
+            if self.live.as_ref().is_some_and(|live| live.key == key) {
+                self.close().await?;
+                return Ok(Reply::Closed);
+            }
+            if let Some((_, saved)) =
+                self.last_close.filter(|(previous, _)| *previous == key)
+            {
+                return saved.then_some(Reply::Closed).ok_or(UNAVAILABLE);
+            }
+        }
         let grant = time::timeout(Duration::from_secs(10), access::grant(&self.ctx, key))
             .await
             .map_err(|_| UNAVAILABLE)??;
-        if matches!(&request.action, Action::Close)
-            && self.live.as_ref().is_none_or(|s| s.key.run != key.run)
-        {
-            return if self.last_close == Some((key, false)) {
-                Err(UNAVAILABLE)
+        if matches!(&request.action, Action::Close) {
+            // A prepare that failed before opening a guest has nothing to release.
+            return if self
+                .live
+                .as_ref()
+                .is_some_and(|live| live.key.run == key.run)
+            {
+                Err(BUSY)
             } else {
                 Ok(Reply::Closed)
             };
@@ -135,10 +151,6 @@ impl HostState {
                 )
                 .map_err(|_| UNAVAILABLE)?,
             )),
-            Action::Close => {
-                self.close().await?;
-                Ok(Reply::Closed)
-            }
             action => {
                 let operate = async {
                     match action {

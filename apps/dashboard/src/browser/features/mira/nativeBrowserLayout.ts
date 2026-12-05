@@ -2,8 +2,9 @@ import { checkDesktopRequestMenuEdges } from "@homelab/contracts/generated/httpV
 
 import type { NativeBrowserBounds } from "./desktopClient";
 
+const cutouts = '[role="menu"],[role="listbox"],[data-browser-cutout]';
 const overlays =
-    '[aria-modal="true"],dialog[open],[role="menu"],[role="listbox"],[role="tooltip"],[data-browser-overlay]';
+    '[aria-modal="true"],dialog[open],[role="tooltip"],[data-browser-overlay],' + cutouts;
 
 // The native child applies the same rounded clipping as the dashboard. Hit testing
 // through the cutout can legitimately find an ancestor behind the workspace.
@@ -40,7 +41,7 @@ export function nativeBrowserBounds(
     const right = Math.min(innerWidth, Math.floor(r.right));
     const bottom = Math.min(innerHeight, Math.floor(r.bottom));
     if (right <= x || bottom <= y) return hidden;
-    const menus: Element[] = [];
+    const clipped: Element[] = [];
     const menuEdges: number[] = [];
     for (const item of document.querySelectorAll(overlays)) {
         const box = item.getBoundingClientRect();
@@ -48,9 +49,8 @@ export function nativeBrowserBounds(
         if (item.matches("[aria-modal=true],dialog[open]")) return hidden;
         if (box.right <= x || box.left >= right || box.bottom <= y || box.top >= bottom)
             continue;
-        if (!item.matches('[role="menu"],[role="listbox"]') || menus.length >= 8)
-            return hidden;
-        menus.push(item);
+        if (!item.matches(cutouts) || clipped.length >= 8) return hidden;
+        clipped.push(item);
         menuEdges.push(
             Math.max(x, Math.floor(box.left)),
             Math.max(y, Math.floor(box.top)),
@@ -62,7 +62,7 @@ export function nativeBrowserBounds(
     for (const px of [x + 1, (x + right) / 2, right - 1])
         for (const py of [y + 1, (y + bottom) / 2, bottom - 1]) {
             const hit = document.elementFromPoint(px, py);
-            if (element.contains(hit) || menus.some((menu) => menu.contains(hit)))
+            if (element.contains(hit) || clipped.some((item) => item.contains(hit)))
                 continue;
             if (!hit?.contains(element) || !inRoundedCutout(element, px, py))
                 return hidden;

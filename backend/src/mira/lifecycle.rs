@@ -1,6 +1,10 @@
 use super::*;
 use sqlx::{Postgres, Transaction};
 
+mod task_archive;
+pub(super) use task_archive::archive_completed;
+pub(crate) use task_archive::reopen;
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Action {
@@ -46,33 +50,49 @@ pub(super) async fn change(
             "The conversation changed. Refresh before continuing.",
         ));
     }
-    let blocker=sqlx::query_scalar::<_,Option<String>>("SELECT CASE
+    if let Some(message) = blocker(&mut tx, owner, q.id).await? {
+        return Err(Error::conflict(&message));
+    }
+    apply(&mut tx, owner, q.id, q.action, &crate::actor(owner)).await?;
+    tx.commit().await?;
+    Ok(Value::Null)
+}
+
+async fn blocker(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    id: Uuid,
+) -> Result<Option<String>, Error> {
+    Ok(sqlx::query_scalar("SELECT CASE
         WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','publishing')) THEN 'Cancel or finish code publication before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$1 AND conversation_id=$2 AND (state IN ('queued','running') OR cleanup='pending')) THEN 'Cancel or finish code jobs before changing this conversation.'
         WHEN EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','running')) THEN 'Stop the active run before changing the conversation.' END")
-        .bind(owner).bind(q.id).fetch_one(&mut *tx).await?;
-    if let Some(message) = blocker {
-        return Err(Error::conflict(&message));
-    }
+        .bind(owner).bind(id).fetch_one(&mut **tx).await?)
+}
 
-    let (archive, delete, event) = match q.action {
+async fn apply(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    id: Uuid,
+    action: Action,
+    actor: &str,
+) -> Result<(), Error> {
+    let (archive, delete, event) = match action {
         Action::Archive => (true, false, "conversation.archive"),
         Action::Restore => (false, false, "conversation.restore"),
         Action::Delete => (false, true, "conversation.delete"),
     };
     if archive || delete {
-        retire(&mut tx, owner, q.id).await?;
+        retire(tx, owner, id).await?;
     }
     if delete {
-        scrub(&mut tx, owner, q.id).await?;
+        scrub(tx, owner, id).await?;
     }
     sqlx::query("UPDATE mira_conversations SET archived_at=CASE WHEN $3 THEN now() END,deleted_at=CASE WHEN $4 THEN now() END,
         title=CASE WHEN $4 THEN 'Deleted conversation' ELSE title END,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
-        .bind(owner).bind(q.id).bind(archive).bind(delete).execute(&mut *tx).await?;
-    crate::event(&mut tx, owner, event, &q.id.to_string()).await?;
-    tx.commit().await?;
-    Ok(Value::Null)
+        .bind(owner).bind(id).bind(archive).bind(delete).execute(&mut **tx).await?;
+    crate::event_as(tx, owner, actor, event, &id.to_string()).await
 }
 
 async fn retire(

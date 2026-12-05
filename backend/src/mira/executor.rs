@@ -207,6 +207,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         }
         integrations.cycle(pool).await?;
         runner::run(pool, &runtime, worker, true).await?;
+        super::lifecycle::archive_completed(pool, None).await?;
         cleanup(pool, &runtime).await?;
         session.close().await?;
         return Ok(());
@@ -265,9 +266,21 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
             }
         }
     };
+    let archives = async {
+        let mut tick = timer(15);
+        let mut after = None;
+        loop {
+            tick.tick().await;
+            match super::lifecycle::archive_completed(pool, after).await {
+                Ok(next) => after = next,
+                Err(_) => eprintln!("Mira will retry archiving completed task chats."),
+            }
+        }
+    };
     let result = tokio::select! {
       res=health::serve(listener,vec![(health_rx,Duration::from_secs(30))])=>res,res=persistence=>res,res=logins=>res,res=files=>res,res=runner::run(pool,&runtime,worker,false)=>res,
       _=providers=>Err(Error::precondition("Mira integration polling stopped unexpectedly.")),
+      _=archives=>Err(Error::precondition("Mira task chat archiving stopped unexpectedly.")),
       _=inspections=>Err(Error::precondition("Mira provider polling stopped unexpectedly.")),
       _=crate::worker::shutdown()=>Ok(()),
     };
