@@ -220,17 +220,59 @@ filesystem sensors are scraped every sixty seconds; unrelated monitoring remains
 unchanged. Source-side caching (including PVE's own statistics) still limits how
 often an underlying value can change.
 
-On Docker hosts, the existing approved collector supports a resource-only mode,
-run by `homelab-container-resources.timer` every five seconds. Health checks retain
-their minute cadence. Resource-only collection excludes native HTTP health probes
-and writes atomically to its own textfile. No containers are restarted. The worker's
-minute snapshots remain for background summaries, independently of live reads.
+`homelab-host app-health` publishes application health every minute on Main, Edge,
+DB, NAS and Nextcloud. Main and Edge also run `app-health --resources-only` every
+five seconds with `homelab-container-resources.timer`. The two jobs atomically replace
+separate node_exporter textfiles. The worker's minute snapshots feed background summaries.
+
+For Main, Edge and DB, install the host's application inventory as
+`/etc/homelab/app-health.json`, owned by root. Keep the existing Compose project
+order, expected services, namespace dependencies and pgAdmin probe address. For example:
+
+```json
+{
+    "host": "main",
+    "projects": [
+        {
+            "project": "example",
+            "services": ["gateway", "worker"],
+            "namespace": { "provider": "gateway", "dependents": ["worker"] }
+        }
+    ]
+}
+```
+
+Omit `namespace` for independent services. DB's native project uses a `pgadmin`
+object with the configured `address` (IP and port). NAS and Nextcloud use their native
+service profiles directly. Before switching, run the new executable as the service user
+with `app-health --stdout` and compare the metric names, labels and health values with
+the installed collector. Repeat with `--resources-only --stdout` on Main and Edge.
+
+After qualification, put `deploy/monitoring/homelab-app-health.conf` in
+`/etc/systemd/system/homelab-app-health.service.d/` as `exec.conf`. On Main and Edge
+also install `homelab-container-resources.conf` in the corresponding resource service's
+drop-in directory. Run `systemctl daemon-reload` and check both the timer result and
+the timestamps in node_exporter. Removing these drop-ins and reloading restores the
+previous collector while the old executable is still installed.
 
 `homelab-native-resources.timer` collects the native allowlist every five seconds.
 The existing fast scrape includes these metrics and the slower scrape excludes
 them to avoid duplicate series. `metrics_success` and sample freshness guard both
 current values and history; an accounting failure never changes app health.
 Native history begins at deployment, without copying host history into app graphs.
+
+On PVE and Sentinel the same unprivileged resource collector also supplies application
+inventory and readiness. Install `native-resources.json` as `/etc/homelab-native-resources.json`
+and the native resource service and timer in `/etc/systemd/system/`. Install
+`homelab-native-unit-health.conf` as `homelab-native-resources.service.d/health.conf`
+on these two hosts only. Earlier host packages keep collecting resources with this
+configuration. Unit health starts with the first collection after the host binary
+is upgraded. After reloading systemd, enable and start the timer. Expose
+`/var/lib/homelab-native-resources/native-resources.prom` via a symlink of the same
+filename in the node exporter's textfile directory. Check both the local exporter
+and VictoriaMetrics for `homelab_app_expected` and `homelab_native_app_info`.
+Each application groups its required daemons. Readiness means every daemon is running;
+DNS, HTTPS and UPS probes continue to measure their respective functions separately.
 
 ## Local development
 

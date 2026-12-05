@@ -1,4 +1,6 @@
 mod cgroup;
+mod unit_health;
+pub(crate) use cgroup::cpus;
 
 use crate::{Result, command, files};
 use serde::Deserialize;
@@ -14,7 +16,7 @@ use std::{
 const ROOT: &str = "/sys/fs/cgroup";
 const ONLINE: &str = "/sys/devices/system/cpu/online";
 const TARGET: &str = "/var/lib/homelab-native-resources/native-resources.prom";
-const PROPERTIES: &str = "--property=Id,LoadState,ActiveState,ControlGroup,IPAccounting,IPIngressBytes,IPEgressBytes,IOAccounting,IOReadBytes,IOWriteBytes";
+const PROPERTIES: &str = "--property=Id,LoadState,ActiveState,SubState,NRestarts,ActiveEnterTimestampMonotonic,ControlGroup,IPAccounting,IPIngressBytes,IPEgressBytes,IOAccounting,IOReadBytes,IOWriteBytes";
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 #[derive(Deserialize)]
 struct App {
@@ -116,18 +118,15 @@ fn sample(
     }
     let bound = cgroup::limits(Path::new(ROOT), &running, online)?;
     metric(&mut rows, "cpu_capacity_cores", labels, bound.cores)?;
-    metric(
-        &mut rows,
-        "memory_limit_bytes",
-        labels,
-        bound.memory.unwrap_or(0),
-    )?;
-    metric(
-        &mut rows,
-        "memory_working_set_bytes",
-        labels,
-        running.iter().map(|u| u.memory).sum::<u128>(),
-    )?;
+    if let Some(memory) = running.iter().map(|u| u.memory).sum::<Option<u128>>() {
+        metric(
+            &mut rows,
+            "memory_limit_bytes",
+            labels,
+            bound.memory.unwrap_or(0),
+        )?;
+        metric(&mut rows, "memory_working_set_bytes", labels, memory)?;
+    }
     metric(
         &mut rows,
         "pids",
@@ -157,17 +156,18 @@ fn metric(out: &mut String, key: &str, tags: &str, value: impl Display) -> Resul
     writeln!(out, "homelab_native_{key}{{{tags}}} {value}")?;
     Ok(())
 }
-fn publish(text: &str) -> Result<()> {
-    let path = Path::new(TARGET);
+pub(crate) fn publish_textfile(path: &Path, text: &str) -> Result<()> {
     let parent = path.parent().ok_or("missing_metric_directory")?;
-    files::directory(parent, false)?;
+    if parent.canonicalize()? != parent {
+        return Err("unexpected_metric_directory".into());
+    }
     match fs::symlink_metadata(path) {
         Ok(m) if !m.is_file() => return Err("unexpected_metric_target".into()),
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
         _ => (),
     }
     let mut tmp = tempfile::Builder::new()
-        .prefix(".native-resources-")
+        .prefix(".homelab-metrics-")
         .tempfile_in(parent)?;
     tmp.write_all(text.as_bytes())?;
     #[cfg(unix)]
@@ -183,6 +183,7 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     let mut args = args.iter().map(String::as_str);
     let mut config = "/etc/homelab-native-resources.json";
     let mut stdout = false;
+    let unit_health = std::env::var("HOMELAB_NATIVE_UNIT_HEALTH").as_deref() == Ok("1");
     while let Some(arg) = args.next() {
         match arg {
             "--stdout" => stdout = true,
@@ -204,7 +205,7 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     )
     .await
     .ok()
-    .filter(|(s, b)| s.success() && b.len() <= 131072)
+    .filter(|(s, b)| (s.success() || s.code() == Some(4)) && b.len() <= 131072)
     .map(|(_, b)| b)
     .unwrap_or_default();
     let mut states = BTreeMap::new();
@@ -218,9 +219,25 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     }
     let online = read(Path::new(ONLINE)).and_then(|s| cgroup::cpus(&s)).ok();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    let boot_epoch = if unit_health {
+        Some(now - crate::app_health::monotonic()?)
+    } else {
+        None
+    };
     let mut text = String::new();
+    if unit_health {
+        writeln!(text, "homelab_app_last_run_timestamp_seconds {now}")?;
+        writeln!(
+            text,
+            "homelab_app_collector_success {}",
+            u8::from(!states.is_empty())
+        )?;
+    }
     for app in &apps {
         let labels = format!("project=\"{}\",service=\"{}\"", app.project, app.service);
+        if let Some(boot) = boot_epoch {
+            unit_health::write(&mut text, app, &states, &labels, boot)?;
+        }
         metric(&mut text, "app_info", &labels, 1)?;
         let rows = online
             .as_ref()
@@ -239,6 +256,8 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
         std::io::stdout().lock().write_all(text.as_bytes())?;
         Ok(())
     } else {
-        publish(&text)
+        let path = Path::new(TARGET);
+        files::directory(path.parent().ok_or("missing_metric_directory")?, false)?;
+        publish_textfile(path, &text)
     }
 }

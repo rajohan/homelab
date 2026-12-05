@@ -1,3 +1,4 @@
+mod app_health;
 mod apt;
 mod command;
 mod compose_file;
@@ -59,6 +60,9 @@ async fn run() -> Result<()> {
         }
         [verb, options @ ..] if verb == "native-metrics" => {
             return metrics::collect(options).await;
+        }
+        [verb, options @ ..] if verb == "app-health" => {
+            return app_health::run(options).await;
         }
         [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
         [verb, hash, id, options @ ..] if verb == "release-recover" => {
