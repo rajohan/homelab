@@ -94,7 +94,7 @@ fn job(metrics: &mut Metrics, name: &str, ok: bool, timestamp: f64) {
 }
 
 #[cfg(unix)]
-pub(super) fn monotonic() -> Result<f64> {
+pub(crate) fn monotonic() -> Result<f64> {
     let mut ts = std::mem::MaybeUninit::uninit();
     // systemd's *TimestampMonotonic properties use this clock, not CLOCK_BOOTTIME.
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, ts.as_mut_ptr()) } != 0 {
@@ -128,7 +128,7 @@ fn storage_mount(path: &Path) -> Result<(bool, bool)> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn monotonic() -> Result<f64> {
+pub(crate) fn monotonic() -> Result<f64> {
     Err("app_health_requires_linux".into())
 }
 

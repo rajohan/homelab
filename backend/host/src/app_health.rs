@@ -3,6 +3,7 @@ mod native;
 mod resources;
 
 use crate::Result;
+pub(crate) use native::monotonic;
 use std::{
     fmt::{Display, Write as _},
     fs,

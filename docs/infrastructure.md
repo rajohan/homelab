@@ -261,6 +261,17 @@ them to avoid duplicate series. `metrics_success` and sample freshness guard bot
 current values and history; an accounting failure never changes app health.
 Native history begins at deployment, without copying host history into app graphs.
 
+On PVE and Sentinel the same unprivileged resource collector also supplies application
+inventory and readiness. Install `native-resources.json` as `/etc/homelab-native-resources.json`
+and the native resource service and timer in `/etc/systemd/system/`. Install
+`homelab-native-unit-health.conf` as `homelab-native-resources.service.d/exec.conf`
+on these two hosts only. After reloading systemd, enable and start the timer. Expose
+`/var/lib/homelab-native-resources/native-resources.prom` via a symlink of the same
+filename in the node exporter's textfile directory. Check both the local exporter
+and VictoriaMetrics for `homelab_app_expected` and `homelab_native_app_info`.
+Each application groups its required daemons. Readiness means every daemon is running;
+DNS, HTTPS and UPS probes continue to measure their respective functions separately.
+
 ## Local development
 
 `bun run dev` uses the real applications with a temporary database and synthetic

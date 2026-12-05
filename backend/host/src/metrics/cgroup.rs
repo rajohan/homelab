@@ -44,7 +44,7 @@ fn fields(s: &str, key: &str) -> Result<u128> {
 pub(super) struct Unit {
     pub path: PathBuf,
     pub seconds: f64,
-    pub memory: u128,
+    pub memory: Option<u128>,
     pub pids: u128,
     pub network: [Option<u128>; 2],
     pub disk: [Option<u128>; 2],
@@ -65,8 +65,13 @@ impl Unit {
             return Err("invalid_unit_cgroup".into());
         }
         let stat = |name: &str| read(&path.join(name));
-        let current = integer(&stat("memory.current")?)?;
-        let cache = fields(&stat("memory.stat")?, "inactive_file")?;
+        let memory = optional(&path.join("memory.current"))?
+            .as_deref()
+            .map(|current| -> Result<u128> {
+                Ok(integer(current)?
+                    .saturating_sub(fields(&stat("memory.stat")?, "inactive_file")?))
+            })
+            .transpose()?;
         let optional = |flag: &str, name: &str| {
             if fields_.get(flag) == Some(&"yes") {
                 fields_.get(name).and_then(|v| integer(v).ok())
@@ -76,7 +81,7 @@ impl Unit {
         };
         Ok(Self {
             seconds: fields(&stat("cpu.stat")?, "usage_usec")? as f64 / 1e6,
-            memory: current.saturating_sub(cache),
+            memory,
             pids: integer(&stat("pids.current")?)?,
             network: [
                 optional("IPAccounting", "IPIngressBytes"),

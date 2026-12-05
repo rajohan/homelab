@@ -1,4 +1,5 @@
 mod cgroup;
+mod unit_health;
 pub(crate) use cgroup::cpus;
 
 use crate::{Result, command, files};
@@ -15,7 +16,7 @@ use std::{
 const ROOT: &str = "/sys/fs/cgroup";
 const ONLINE: &str = "/sys/devices/system/cpu/online";
 const TARGET: &str = "/var/lib/homelab-native-resources/native-resources.prom";
-const PROPERTIES: &str = "--property=Id,LoadState,ActiveState,ControlGroup,IPAccounting,IPIngressBytes,IPEgressBytes,IOAccounting,IOReadBytes,IOWriteBytes";
+const PROPERTIES: &str = "--property=Id,LoadState,ActiveState,SubState,NRestarts,ActiveEnterTimestampMonotonic,ControlGroup,IPAccounting,IPIngressBytes,IPEgressBytes,IOAccounting,IOReadBytes,IOWriteBytes";
 type Fields<'a> = BTreeMap<&'a str, &'a str>;
 #[derive(Deserialize)]
 struct App {
@@ -117,18 +118,15 @@ fn sample(
     }
     let bound = cgroup::limits(Path::new(ROOT), &running, online)?;
     metric(&mut rows, "cpu_capacity_cores", labels, bound.cores)?;
-    metric(
-        &mut rows,
-        "memory_limit_bytes",
-        labels,
-        bound.memory.unwrap_or(0),
-    )?;
-    metric(
-        &mut rows,
-        "memory_working_set_bytes",
-        labels,
-        running.iter().map(|u| u.memory).sum::<u128>(),
-    )?;
+    if let Some(memory) = running.iter().map(|u| u.memory).sum::<Option<u128>>() {
+        metric(
+            &mut rows,
+            "memory_limit_bytes",
+            labels,
+            bound.memory.unwrap_or(0),
+        )?;
+        metric(&mut rows, "memory_working_set_bytes", labels, memory)?;
+    }
     metric(
         &mut rows,
         "pids",
@@ -185,9 +183,11 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     let mut args = args.iter().map(String::as_str);
     let mut config = "/etc/homelab-native-resources.json";
     let mut stdout = false;
+    let mut unit_health = false;
     while let Some(arg) = args.next() {
         match arg {
             "--stdout" => stdout = true,
+            "--unit-health" => unit_health = true,
             "--config" => config = args.next().ok_or("missing_resource_inventory")?,
             _ => return Err("invalid_metric_option".into()),
         }
@@ -206,7 +206,7 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     )
     .await
     .ok()
-    .filter(|(s, b)| s.success() && b.len() <= 131072)
+    .filter(|(s, b)| (s.success() || s.code() == Some(4)) && b.len() <= 131072)
     .map(|(_, b)| b)
     .unwrap_or_default();
     let mut states = BTreeMap::new();
@@ -220,9 +220,25 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     }
     let online = read(Path::new(ONLINE)).and_then(|s| cgroup::cpus(&s)).ok();
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
+    let boot_epoch = if unit_health {
+        Some(now - crate::app_health::monotonic()?)
+    } else {
+        None
+    };
     let mut text = String::new();
+    if unit_health {
+        writeln!(text, "homelab_app_last_run_timestamp_seconds {now}")?;
+        writeln!(
+            text,
+            "homelab_app_collector_success {}",
+            u8::from(!states.is_empty())
+        )?;
+    }
     for app in &apps {
         let labels = format!("project=\"{}\",service=\"{}\"", app.project, app.service);
+        if let Some(boot) = boot_epoch {
+            unit_health::write(&mut text, app, &states, &labels, boot)?;
+        }
         metric(&mut text, "app_info", &labels, 1)?;
         let rows = online
             .as_ref()
