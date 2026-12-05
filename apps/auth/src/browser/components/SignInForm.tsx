@@ -1,4 +1,5 @@
 import { passwordPolicy } from "@homelab/contracts";
+import { authLogin } from "@homelab/contracts/generated/httpValidators";
 import { FieldsForm, Switch } from "@homelab/ui";
 import type { IdentityClient } from "@homelab/ui/identity/client";
 import { useState } from "react";
@@ -35,9 +36,9 @@ export function SignInForm({
             ]}
             submitLabel="Sign in"
             onSubmit={async (values) => {
-                await client.request("/api/login", {
-                    username: values.username,
-                    password: values.password,
+                await client.request(authLogin, {
+                    username: values.username ?? "",
+                    password: values.password ?? "",
                     remember,
                 });
                 await onComplete();

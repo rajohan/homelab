@@ -24,6 +24,13 @@ pub(super) fn valid_hash(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum DecisionResult {
+    Approved,
+    Rejected,
+}
+
 pub(super) async fn lock_owner(tx: &mut Tx<'_>, owner: &str) -> Result<(), Error> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('mira:proposals:'||$1,0))",
@@ -62,7 +69,11 @@ pub(super) async fn decide(
     } else {
         "rejected"
     };
-    let result = json!({"state":state});
+    let result = json!(if decision.approve {
+        DecisionResult::Approved
+    } else {
+        DecisionResult::Rejected
+    });
     let (chat,hash,prior): (Uuid,String,String) = sqlx::query_as(
         "SELECT r.conversation_id,t.input_hash,t.state FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
          WHERE t.id=$1 AND r.owner=$2",

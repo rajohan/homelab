@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::sync::OnceLock;
 mod metadata;
-pub(in crate::mira) use metadata::valid_slug;
+pub(in crate::mira) use metadata::{output_schema, valid_slug};
 
 pub(in crate::mira) struct Provider {
     pub(in crate::mira) owner: String,
@@ -164,5 +164,5 @@ pub(in crate::mira) async fn read(
     if access().await? != version {
         return Err(paused());
     }
-    Ok(json!({"data":data,"trust":"untrusted_site_metadata"}))
+    Ok(metadata::envelope(data))
 }

@@ -7,13 +7,12 @@ import {
 import { type MiraTask, miraTaskStates } from "@homelab/contracts/mira";
 import { ErrorNotice } from "@homelab/ui";
 import { useState } from "react";
-import * as v from "valibot";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { TaskCardContent } from "./TaskCardContent";
 import { TaskColumn } from "./TaskColumn";
-import { taskDragSchema, taskMoveForDrop } from "./taskPresentation";
+import { taskMoveForDrop } from "./taskPresentation";
 import type { useTaskColumn } from "./useTaskColumn";
 
 const sensors = [
@@ -52,11 +51,12 @@ export function TaskBoard({
                 sensors={sensors}
                 onDragStart={({ operation }) => {
                     setArrival(undefined);
-                    const parsed = v.safeParse(
-                        taskDragSchema,
-                        operation.source?.data.task
-                    );
-                    setDragged(parsed.success ? parsed.output : undefined);
+                    const id = operation.source?.id;
+                    const task = Object.values(columns)
+                        .flatMap((column) => column.data?.pages ?? [])
+                        .flatMap((page) => page.rows)
+                        .find((row) => `task:${row.id}` === id);
+                    setDragged(task);
                 }}
                 onDragEnd={({ canceled, operation }) => {
                     if (!canceled && !move.isPending) {

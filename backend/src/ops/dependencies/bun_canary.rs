@@ -2,7 +2,7 @@ use super::{Source, upstream};
 use crate::{Error, ops::http::failed};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{StreamExt, TryStreamExt, stream};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 async fn npm(name: &str, version: &str) -> Result<Value, Error> {
@@ -36,7 +36,28 @@ pub(super) async fn latest() -> Result<String, Error> {
     Ok(release(&npm("bun", "canary").await?)?.into())
 }
 
-fn lock_metadata(package: &Value) -> Result<Value, Error> {
+#[derive(serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Package {
+    name: String,
+    version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    os: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    libc: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bin: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dependencies: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    optional_dependencies: Option<Value>,
+    integrity: String,
+    has_install_script: bool,
+}
+
+fn lock_metadata(package: &Value) -> Result<Package, Error> {
     let integrity = package["dist"]["integrity"].as_str().ok_or_else(failed)?;
     if !integrity
         .strip_prefix("sha512-")
@@ -45,31 +66,20 @@ fn lock_metadata(package: &Value) -> Result<Value, Error> {
     {
         return Err(failed());
     }
-    let mut record = Map::new();
-    for key in [
-        "name",
-        "version",
-        "os",
-        "cpu",
-        "libc",
-        "bin",
-        "dependencies",
-        "optionalDependencies",
-    ] {
-        if let Some(value) = package.get(key) {
-            record.insert(key.into(), value.clone());
-        }
-    }
-    record.insert("integrity".into(), json!(integrity));
-    record.insert(
-        "hasInstallScript".into(),
-        json!(
-            ["preinstall", "install", "postinstall"]
-                .iter()
-                .any(|name| package["scripts"][name].is_string())
-        ),
-    );
-    Ok(Value::Object(record))
+    Ok(Package {
+        name: package["name"].as_str().ok_or_else(failed)?.into(),
+        version: package["version"].as_str().ok_or_else(failed)?.into(),
+        os: package.get("os").cloned(),
+        cpu: package.get("cpu").cloned(),
+        libc: package.get("libc").cloned(),
+        bin: package.get("bin").cloned(),
+        dependencies: package.get("dependencies").cloned(),
+        optional_dependencies: package.get("optionalDependencies").cloned(),
+        integrity: integrity.into(),
+        has_install_script: ["preinstall", "install", "postinstall"]
+            .iter()
+            .any(|name| package["scripts"][name].is_string()),
+    })
 }
 
 /// Supply exact registry records to the network-isolated source preparation workspace.
@@ -109,5 +119,8 @@ pub(super) async fn packages(version: &str) -> Result<Value, Error> {
         .try_collect()
         .await?;
     packages.insert("bun".into(), lock_metadata(&wrapper)?);
-    Ok(json!({ "version": version, "packages": packages }))
+    Ok(json!(super::Package::Bun {
+        version: version.into(),
+        packages
+    }))
 }

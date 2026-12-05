@@ -1,3 +1,4 @@
+use crate::http::contracts::Recovery;
 use crate::{
     config::Configuration,
     crypto, factor,
@@ -6,7 +7,6 @@ use crate::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 use webauthn_rs::prelude::*;
@@ -71,6 +71,22 @@ impl Factor {
     }
 }
 
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RegistrationOptions {
+    token: String,
+    #[schemars(schema_with = "crate::http::contracts::registration_options")]
+    options: webauthn_rs_core::proto::PublicKeyCredentialCreationOptions,
+}
+
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AuthenticationOptions {
+    token: String,
+    #[schemars(schema_with = "crate::http::contracts::authentication_options")]
+    options: webauthn_rs_core::proto::PublicKeyCredentialRequestOptions,
+}
+
 async fn issue<S: Serialize>(
     db: &mut PgConnection,
     p: &Principal,
@@ -78,9 +94,8 @@ async fn issue<S: Serialize>(
     purpose: &str,
     origin: &str,
     state: S,
-    options: impl Serialize,
-) -> Result<Value, Failure> {
-    let token = crate::challenges::issue(
+) -> Result<String, Failure> {
+    crate::challenges::issue(
         db,
         key,
         p.user,
@@ -92,8 +107,7 @@ async fn issue<S: Serialize>(
             state,
         },
     )
-    .await?;
-    Ok(json!({"token":token,"options":options}))
+    .await
 }
 async fn take<S: DeserializeOwned>(
     db: &mut PgConnection,
@@ -119,7 +133,7 @@ pub async fn registration(
     p: &Principal,
     cfg: &Configuration,
     origin: &str,
-) -> Result<Value, Failure> {
+) -> Result<RegistrationOptions, Failure> {
     // A key that can no longer sign in must be able to register a replacement.
     let keys = registered_keys(db, p.user, &cfg.encryption_key).await?;
     factor::enrollment_slot(db, p.user, keys.oldest_unusable).await?;
@@ -131,16 +145,19 @@ pub async fn registration(
     let (options, state) = site(cfg, origin)?
         .start_passkey_registration(p.user, &p.username, &p.username, Some(excluded))
         .map_err(|_| Failure::unavailable())?;
-    issue(
+    let token = issue(
         db,
         p,
         &cfg.encryption_key,
         "webauthn-enrollment",
         origin,
         state,
-        options.public_key,
     )
-    .await
+    .await?;
+    Ok(RegistrationOptions {
+        token,
+        options: options.public_key,
+    })
 }
 
 pub async fn enroll(
@@ -151,7 +168,7 @@ pub async fn enroll(
     token: &str,
     label: &str,
     r: RegisterPublicKeyCredential,
-) -> Result<Value, Failure> {
+) -> Result<Recovery, Failure> {
     let state: PasskeyRegistration = take(
         db,
         p,
@@ -247,7 +264,7 @@ pub async fn authentication(
     p: &Principal,
     cfg: &Configuration,
     origin: &str,
-) -> Result<Value, Failure> {
+) -> Result<AuthenticationOptions, Failure> {
     let keys = registered_keys(db, p.user, &cfg.encryption_key).await?;
     if keys.usable.is_empty() && keys.oldest_unusable.is_none() {
         return Err(Failure::proof());
@@ -262,16 +279,12 @@ pub async fn authentication(
     let (options, state) = site(cfg, origin)?
         .start_passkey_authentication(&keys.usable)
         .map_err(|_| Failure::proof())?;
-    issue(
-        db,
-        p,
-        &cfg.encryption_key,
-        "webauthn-proof",
-        origin,
-        state,
-        options.public_key,
-    )
-    .await
+    let token =
+        issue(db, p, &cfg.encryption_key, "webauthn-proof", origin, state).await?;
+    Ok(AuthenticationOptions {
+        token,
+        options: options.public_key,
+    })
 }
 pub async fn verify(
     db: &mut PgConnection,

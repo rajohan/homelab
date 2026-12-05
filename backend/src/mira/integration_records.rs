@@ -4,9 +4,13 @@ pub(super) mod code;
 pub(super) mod execution;
 pub(super) mod mail;
 pub(super) mod management;
+mod output;
 pub(super) mod publication;
 pub(super) mod reviews;
 pub(super) mod social;
+pub(super) fn output_schema(name: &str) -> Option<Value> {
+    output::schema(name)
+}
 use serde::Serialize;
 use sqlx::Row;
 

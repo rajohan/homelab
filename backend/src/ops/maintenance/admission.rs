@@ -93,7 +93,7 @@ pub(in crate::ops) async fn control(
         batch(&mut tx, actor, serde_json::from_value(input)?).await?
     };
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 
 async fn request(

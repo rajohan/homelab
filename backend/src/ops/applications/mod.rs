@@ -118,20 +118,20 @@ fn targets() -> Result<Vec<Target>, Error> {
     Ok(list)
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct Inventory {
+pub(super) struct Inventory {
     captured_at: String,
     hosts: Vec<Host>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 struct Host {
     id: String,
     label: String,
     available: bool,
     applications: Vec<App>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct App {
     id: String,
@@ -147,23 +147,26 @@ struct App {
     started_at: String,
     revision: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<String>")]
     namespace_parents: Option<Vec<String>>,
     ports: Vec<Port>,
     mounts: Vec<Mount>,
     networks: Vec<String>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
     action_revision: Option<String>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<String>")]
     related_applications: Option<Vec<String>>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Port {
     container: String,
     host_address: String,
     host_port: String,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Mount {
     r#type: String,
@@ -311,7 +314,11 @@ pub(super) async fn inventory(pool: &PgPool, input: Value) -> Result<Value, Erro
                         .iter()
                         .filter(|r| r.project == a.project)
                         .collect::<Vec<_>>();
-                    projects.push(json!({"host":h.id,"name":a.project,"revision":revision(&group,Selection::Project(&a.project))}));
+                    projects.push(crate::ops::responses::applications::Project {
+                        host: h.id.clone(),
+                        name: a.project.clone(),
+                        revision: revision(&group, Selection::Project(&a.project)),
+                    });
                 }
             }
             if fresh && h.available {
@@ -337,7 +344,15 @@ pub(super) async fn inventory(pool: &PgPool, input: Value) -> Result<Value, Erro
         }
     }
     let logs = http::Endpoint::optional("LOGS")?.is_some();
-    Ok(
-        json!({"inventory":inventory,"fresh":fresh,"configured":!targets.is_empty(),"logHosts":targets.iter().filter(|t|logs&&t.logs.is_some()).map(|t|&t.id).collect::<Vec<_>>(),"projects":projects}),
-    )
+    Ok(json!(crate::ops::responses::applications::Applications {
+        inventory,
+        fresh,
+        configured: !targets.is_empty(),
+        log_hosts: targets
+            .iter()
+            .filter(|t| logs && t.logs.is_some())
+            .map(|t| t.id.clone())
+            .collect(),
+        projects
+    }))
 }

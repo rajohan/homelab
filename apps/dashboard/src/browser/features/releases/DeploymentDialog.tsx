@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import { buttonStyles, ConfirmDialog, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -76,12 +77,12 @@ export function DeploymentDialog({
         !plan ||
         plan.repair?.canStop === false;
     const operation = useOperation(
-        (input: { target: string; revision: string; requestId: string }, signal) =>
+        (input: ToolContracts["ops_releases_deployment_request"]["input"], signal) =>
             api.releases.deployment.request.mutate(input, { signal })
     );
     const repair = useOperation(
         async (
-            input: { target: string; revision: string; requestId: string },
+            input: ToolContracts["ops_releases_deployment_stopMira"]["input"],
             signal
         ) => {
             const { id } = await api.releases.deployment.stopMira.mutate(input, {

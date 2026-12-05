@@ -1,3 +1,7 @@
+import {
+    checkDesktopVerificationInput,
+    checkDesktopVerificationOutput,
+} from "@homelab/contracts/generated/httpValidators";
 import { Button, ErrorNotice, LoadingState, Modal } from "@homelab/ui";
 import { VerificationMethods } from "@homelab/ui/identity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -121,16 +125,21 @@ export function BrowserVerificationDialog({
         const layout = () => {
             const { x, y, width, height } = panel.getBoundingClientRect();
             const scale = window.devicePixelRatio;
-            host.postMessage([
+            const clip = [
                 Math.floor(x * scale),
                 Math.floor(y * scale),
                 Math.ceil(width * scale),
                 Math.ceil(height * scale),
-            ]);
+            ];
+            if (checkDesktopVerificationInput(clip)) host.postMessage(clip);
         };
         const observer = new ResizeObserver(layout);
         const cancel = (event: Event) => {
-            if ("data" in event && event.data === "cancel-browser-verification:" + id)
+            if (
+                "data" in event &&
+                checkDesktopVerificationOutput(event.data) &&
+                event.data === "cancel-browser-verification:" + id
+            )
                 dismissFromHost();
         };
         host.addEventListener("message", cancel);

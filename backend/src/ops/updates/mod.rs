@@ -1,10 +1,10 @@
 pub(in crate::ops) mod automatic;
 pub(in crate::ops) mod checker;
 pub(in crate::ops) mod config;
-mod feeds;
+pub(super) mod feeds;
 mod install;
 mod oci;
-mod policies;
+pub(super) mod policies;
 pub(in crate::ops) mod report;
 mod selection;
 pub(in crate::ops) mod worker;
@@ -44,7 +44,10 @@ async fn publisher_observation(
     .bind(source)
     .fetch_optional(pool)
     .await?;
-    Ok(json!({"publisher":publisher,"capturedAt":captured}))
+    Ok(json!(crate::ops::responses::SourceCapture {
+        publisher,
+        captured_at: captured
+    }))
 }
 
 pub(crate) fn host_installers(connection: &str) -> Result<Value, Error> {
@@ -272,7 +275,7 @@ async fn check(
     } else {
         let key = format!("{actor}:check-updates:{}", p.request_id);
         if let Some(id)=sqlx::query_scalar::<_,Uuid>("SELECT id FROM job_runs WHERE action='updates.releases' AND (idempotency_key=$1 OR(state IN('queued','running') AND NOT cancel_requested AND payload->>'source' IS NULL AND payload->>'purpose' IS NULL)) ORDER BY(idempotency_key=$1) DESC,created_at DESC LIMIT 1").bind(&key).fetch_optional(&mut *tx).await?{
-            tx.commit().await?;return Ok(json!({"id":id}));
+            tx.commit().await?;return Ok(crate::ops::responses::id(id));
         }
         let keys = conf
             .sources
@@ -284,7 +287,7 @@ async fn check(
     };
     let id = registry::enqueue(&mut tx, &definition, &raw, actor, &key, input).await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 pub(super) fn schema(op: &str) -> Value {
     let text = |n| json!({"type":"string","minLength":1,"maxLength":n});
@@ -399,4 +402,8 @@ pub(super) async fn call(
         }
         _ => Err(Error::missing("Unknown update operation.")),
     }
+}
+
+pub(super) fn batch_plan_schema() -> Value {
+    crate::mcp::serialized_schema::<install::Plan>()
 }

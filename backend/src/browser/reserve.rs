@@ -79,9 +79,9 @@ pub(super) async fn open(
         if former.try_get::<String, _>("state")? != "closed"
             || !former.try_get::<bool, _>("slept")?
         {
-            let out = grants::summary(&former)?;
+            let out = grants::summary(&former, ())?;
             tx.commit().await?;
-            return Ok(out);
+            return Ok(json!(out));
         }
         let latest:Uuid=sqlx::query_scalar("SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1")
             .bind(owner).bind(cid).fetch_one(&mut *tx).await?;
@@ -89,9 +89,9 @@ pub(super) async fn open(
             let row = grants::get(&mut tx, owner, latest)
                 .await?
                 .ok_or_else(|| Error::conflict("Browser changed."))?;
-            let out = grants::summary(&row)?;
+            let out = grants::summary(&row, ())?;
             tx.commit().await?;
-            return Ok(out);
+            return Ok(json!(out));
         }
     }
     let live:Option<Uuid>=sqlx::query_scalar("SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','active')")
@@ -172,7 +172,7 @@ pub(super) async fn open(
     let row = grants::get(&mut tx, owner, id)
         .await?
         .ok_or_else(|| Error::conflict("Browser changed."))?;
-    let out = grants::summary(&row)?;
+    let out = grants::summary(&row, ())?;
     tx.commit().await?;
-    Ok(out)
+    Ok(json!(out))
 }

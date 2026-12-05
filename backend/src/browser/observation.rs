@@ -1,28 +1,29 @@
-use crate::{
-    Error,
-    browser::{console, download::valid_reference, image::Image},
-};
+use crate::browser::{console, image::Image};
+#[cfg(unix)]
+use crate::{Error, browser::download::valid_reference};
 use serde::Deserialize;
 use serde_json::{Value, json};
+#[cfg(unix)]
 use std::collections::HashSet;
 use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Content<'a> {
     #[serde(borrow)]
     content: [Image<'a>; 1],
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Element<'a> {
     #[serde(rename = "ref")]
     reference: &'a str,
     role: &'a str,
     label: &'a str,
+    #[schemars(with = "Vec<console::Action>", length(min = 1, max = 3))]
     actions: Vec<&'a str>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Frame<'a> {
     observation_id: Uuid,
@@ -43,13 +44,43 @@ struct Frame<'a> {
     page_links: Option<Vec<PageLink<'a>>>,
     page_scroll: Option<Vec<&'a str>>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PageLink<'a> {
     label: &'a str,
     url: &'a str,
 }
 
+const SCROLL_DIRECTIONS: [&[&str]; 3] = [&["up"], &["down"], &["up", "down"]];
+
+/// The host forwards the validated frame, preserving optional keys as received. The
+/// two accepted representations have mutually exclusive pixel and text fields.
+pub(super) fn schema() -> Value {
+    let mut settings =
+        schemars::generate::SchemaSettings::draft2020_12().for_deserialize();
+    settings.inline_subschemas = true;
+    settings.meta_schema = None;
+    let mut shape = settings
+        .into_generator()
+        .into_root_schema_for::<Frame>()
+        .to_value();
+    // The host replaces a supplied tab strip with the serialized, scoped tabs.
+    shape["properties"]["tabs"] =
+        crate::mcp::serialized_schema::<Option<console::Tabs>>();
+    shape["properties"]["pageScroll"] =
+        json!({"anyOf":[{"enum":SCROLL_DIRECTIONS},{"type":"null"}]});
+    shape["oneOf"] = json!([
+        {"required":["width","height","content"],
+         "properties":{"width":{"type":"integer","minimum":1,"maximum":8192},"height":{"type":"integer","minimum":1,"maximum":8192},"content":{"type":"object"},
+                       "representation":false,"pageLinks":{"type":"null"},"pageScroll":{"type":"null"},"fillFields":{"type":"null"},"downloadLinks":{"type":"null"}}},
+        {"required":["representation","tabs"],
+         "properties":{"representation":{"const":"text"},"tabs":{"type":"object"},"refs":{"maxItems":0},"complete":{"const":false},
+                       "width":false,"height":false,"content":false}}
+    ]);
+    shape
+}
+
+#[cfg(unix)]
 fn check_links(links: &[PageLink<'_>], source: &str, scope: &str) -> Result<(), Error> {
     let source = url::Url::parse(source).map_err(|_| invalid())?;
     if source.scheme() != "https" || !(1..=24).contains(&links.len()) {
@@ -79,13 +110,14 @@ fn check_links(links: &[PageLink<'_>], source: &str, scope: &str) -> Result<(), 
     }
     Ok(())
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NamedReference<'a> {
     #[serde(rename = "ref")]
     reference: &'a str,
     label: &'a str,
 }
+#[cfg(unix)]
 fn check_named_refs(refs: &[NamedReference<'_>], prefix: char) -> Result<(), Error> {
     if !(1..=100).contains(&refs.len()) {
         return Err(invalid());
@@ -104,10 +136,12 @@ fn check_named_refs(refs: &[NamedReference<'_>], prefix: char) -> Result<(), Err
     }
     Ok(())
 }
+#[cfg(unix)]
 fn invalid() -> Error {
     Error::precondition("The browser returned an invalid observation.")
 }
-pub(super) fn validate(
+#[cfg(unix)]
+pub(crate) fn validate(
     mut result: Value,
     scope: &str,
     allow_text: bool,
@@ -196,9 +230,7 @@ pub(super) fn validate(
         }
         let mut text_frame = json!({"representation":"text","observationId":frame.observation_id,"url":frame.url,"title":title,"refs":[]});
         if let Some(directions) = frame.page_scroll {
-            if !interactive
-                || !matches!(directions.as_slice(), ["up"] | ["down"] | ["up", "down"])
-            {
+            if !interactive || !SCROLL_DIRECTIONS.contains(&directions.as_slice()) {
                 return Err(invalid());
             }
             text_frame["pageScroll"] = json!(directions);

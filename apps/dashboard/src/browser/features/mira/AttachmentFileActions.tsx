@@ -5,6 +5,7 @@ import { Download } from "lucide-react";
 import { useState } from "react";
 
 import { AttachmentPreview } from "./AttachmentPreview";
+import { attachmentUrl } from "./attachmentUrl";
 
 /**
  * Preview or download the exact immutable file described by an approval snapshot.
@@ -29,7 +30,7 @@ export function AttachmentFileActions({
                     Preview
                 </Button>
                 <a
-                    href={`/api/mira/files/${file.id}`}
+                    href={attachmentUrl(file.id)}
                     download={file.name}
                     className={buttonStyles({ variant: "secondary" })}
                 >

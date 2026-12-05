@@ -4,11 +4,15 @@ use rmcp::{
     ErrorData,
     model::{CustomRequest, CustomResult, ErrorCode},
 };
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
+mod contracts;
 mod webhooks;
+use contracts::{Definition, Definitions, Delivery, Event, EventData, PollResult};
+pub(crate) use contracts::{EXTENSION, transports};
 pub(crate) use webhooks::{check_configuration, deliver};
 
 #[derive(Clone, Copy)]
@@ -267,14 +271,18 @@ pub(crate) async fn capture_subscribers(
     Ok(())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Poll {
+    #[schemars(schema_with = "contracts::stream_name")]
     name: String,
     #[serde(default)]
+    #[schemars(schema_with = "contracts::arguments")]
     arguments: serde_json::Map<String, Value>,
     cursor: Option<String>,
+    #[schemars(default, schema_with = "contracts::positive_count")]
     max_events: Option<u32>,
+    #[schemars(default, schema_with = "contracts::nonnegative")]
     max_age_ms: Option<u64>,
     #[serde(rename = "_meta")]
     _meta: Option<Value>,
@@ -313,7 +321,7 @@ struct Page {
     start: i64,
     next: i64,
     more: bool,
-    events: Vec<Value>,
+    events: Vec<Event>,
     truncated: bool,
 }
 
@@ -366,8 +374,16 @@ async fn page(
         if more {
             next = pos;
         }
-        events.push(json!({"eventId":row.get::<Uuid,_>("id"),"name":name,"timestamp":row.get::<DateTime<Utc>,_>("occurred_at"),
-            "data":{"kind":row.get::<String,_>("kind"),"subject":row.get::<String,_>("subject")},"cursor":cursor(name,owner,pos)}));
+        events.push(Event {
+            event_id: row.get("id"),
+            name: name.into(),
+            timestamp: row.get("occurred_at"),
+            data: EventData {
+                kind: row.get("kind"),
+                subject: row.get("subject"),
+            },
+            cursor: cursor(name, owner, pos),
+        });
     }
     Ok(Page {
         start: first.map_or(head, |pos| pos - 1),
@@ -392,10 +408,13 @@ async fn poll(pool: &PgPool, caller: &Caller, p: Poll) -> Result<Value, ErrorDat
         p.max_age_ms,
     )
     .await?;
-    Ok(
-        json!({"events":result.events,"cursor":cursor(name,&owner,result.next),"truncated":result.truncated,"hasMore":result.more,
-              "nextPollMs":if result.more{0}else{15000}}),
-    )
+    Ok(json!(PollResult {
+        events: result.events,
+        cursor: cursor(name, &owner, result.next),
+        truncated: result.truncated,
+        has_more: result.more,
+        next_poll_ms: if result.more { 0 } else { 15_000 },
+    }))
 }
 
 pub async fn request(
@@ -405,25 +424,33 @@ pub async fn request(
 ) -> Result<CustomResult, ErrorData> {
     let params = req.params.unwrap_or_else(|| json!({}));
     match req.method.as_str() {
-        "events/list" => {
+        contracts::LIST => {
             if params.get("cursor").is_some_and(|v| !v.is_null()) {
                 return Err(invalid());
             }
             let enabled =
                 matches!(caller, Caller::Automation(_)) && webhooks::configured();
             let delivery = if enabled {
-                &["poll", "webhook"][..]
+                &[Delivery::Poll, Delivery::Webhook][..]
             } else {
-                &["poll"][..]
+                &[Delivery::Poll][..]
             };
-            let list:Vec<_>=STREAMS.iter().filter(|s|caller.allows(s.1)).map(|(name,_,_,description)|json!({
-                "name":name,"description":description,"delivery":delivery,
-                "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
-                "payloadSchema":{"type":"object","properties":{"kind":{"type":"string"},"subject":{"type":"string"}},"required":["kind","subject"]}
-            })).collect();
-            Ok(CustomResult(json!({"events":list})))
+            let input = contracts::empty_arguments().to_value();
+            let payload = contracts::payload_schema();
+            let events = STREAMS
+                .iter()
+                .filter(|s| caller.allows(s.1))
+                .map(|(name, _, _, description)| Definition {
+                    name,
+                    description,
+                    delivery,
+                    input_schema: &input,
+                    payload_schema: &payload,
+                })
+                .collect();
+            Ok(CustomResult(json!(Definitions { events })))
         }
-        "events/poll" => Ok(CustomResult(
+        contracts::POLL => Ok(CustomResult(
             poll(
                 pool,
                 caller,
@@ -431,10 +458,10 @@ pub async fn request(
             )
             .await?,
         )),
-        "events/subscribe" => Ok(CustomResult(
+        contracts::SUBSCRIBE => Ok(CustomResult(
             webhooks::subscribe(pool, caller, params).await?,
         )),
-        "events/unsubscribe" => Ok(CustomResult(
+        contracts::UNSUBSCRIBE => Ok(CustomResult(
             webhooks::unsubscribe(pool, caller, params).await?,
         )),
         _ => Err(ErrorData::new(

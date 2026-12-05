@@ -7,6 +7,7 @@ import { ChoiceBar, ConfirmDialog, Switch } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { nonEmpty } from "../../api/nonEmpty";
 import { useOperation } from "../operations/useOperation";
 
 /** Let the operator review a host-wide or fleet-wide policy change before saving it.
@@ -67,12 +68,12 @@ export function PolicyGroupControl({
                         await mutation.mutateAsync({
                             host,
                             enabled: intent.enabled,
-                            expected: intent.policies.map(
-                                ({ target, version, revision }) => ({
+                            expected: nonEmpty(
+                                intent.policies.map(({ target, version, revision }) => ({
                                     target,
                                     version,
                                     revision,
-                                })
+                                }))
                             ),
                         });
                         setIntent(undefined);

@@ -1,13 +1,14 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
+import type { HttpContracts } from "@homelab/contracts/generated/http";
 import {
-    browserClipboardCommandSchema,
-    browserClipboardResultSchema,
-} from "@homelab/contracts/miraBrowserClipboard";
+    browserClipboard,
+    browserViewerClipboard,
+} from "@homelab/contracts/generated/httpValidators";
 import { ActionGroup, Button, FormField, Textarea } from "@homelab/ui";
 import { ClipboardPaste, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import * as v from "valibot";
 
-type Command = v.InferOutput<typeof browserClipboardCommandSchema>;
+type Command = HttpContracts["browserClipboard"]["input"];
 
 export interface BrowserClipboardControls {
     readonly copy: () => void;
@@ -49,33 +50,27 @@ export function BrowserClipboard({
         let busy = false;
         const transfer = async (command: Command) => {
             lifetime.signal.throwIfAborted();
-            const payload = v.parse(browserClipboardCommandSchema, command);
-            const url = new URL(
-                displayedPage
-                    ? "/api/mira/browser/viewer"
-                    : "/api/mira/browser/clipboard",
-                location.href
-            );
+            const operation = displayedPage ? browserViewerClipboard : browserClipboard;
+            const payload = displayedPage
+                ? { kind: "clipboard", ...displayedPage, command }
+                : command;
+            if (!operation.checkInput(payload))
+                throw new Error("Invalid clipboard message.");
+            const route = httpOperations[operation.name];
+            const url = new URL(route.path, location.href);
             url.searchParams.set("id", accessId);
             url.searchParams.set("epoch", epoch);
             const response = await fetch(url, {
-                method: "POST",
+                method: route.method,
                 credentials: "same-origin",
                 cache: "no-store",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(
-                    displayedPage
-                        ? {
-                              kind: "clipboard",
-                              tabId: displayedPage.tabId,
-                              documentId: displayedPage.documentId,
-                              command: payload,
-                          }
-                        : payload
-                ),
+                body: JSON.stringify(payload),
                 signal: lifetime.signal,
             });
-            const result = v.parse(browserClipboardResultSchema, await response.json());
+            const result: unknown = await response.json();
+            if (!operation.checkOutput(result))
+                throw new Error("Invalid clipboard response.");
             lifetime.signal.throwIfAborted();
             if (!response.ok || !result.ok)
                 throw new Error("Clipboard transfer did not finish.");

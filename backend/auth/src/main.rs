@@ -20,6 +20,10 @@ use std::sync::Arc;
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["contract-schemas"] {
+        println!("{}", serde_json::Value::Array(http::contracts::catalog()));
+        return std::process::ExitCode::SUCCESS;
+    }
     if !args.is_empty() && args != ["serve"] {
         if admin::run(&args).await.is_err() {
             eprintln!(

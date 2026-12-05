@@ -1,4 +1,15 @@
-import type { TableSort } from "@homelab/contracts/tableSort";
+import {
+    incidentSortColumns,
+    jobSortColumns,
+    snapshotSortColumns,
+    updateSortColumns,
+} from "@homelab/contracts/generated/tools";
+import { tablePage, type TableSort } from "@homelab/contracts/tableSort";
+
+export const incidentPage = tablePage(incidentSortColumns);
+export const snapshotPage = tablePage(snapshotSortColumns);
+export const jobPage = tablePage(jobSortColumns);
+export const softwarePage = tablePage(updateSortColumns);
 
 /**
  * Keep a paged table mounted while the server applies a different ordering.

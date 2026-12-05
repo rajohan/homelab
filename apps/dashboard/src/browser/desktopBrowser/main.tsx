@@ -1,4 +1,7 @@
-import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
+import {
+    checkDesktopChromeInput,
+    checkDesktopChromeOutput,
+} from "@homelab/contracts/generated/httpValidators";
 import { createRoot } from "react-dom/client";
 
 import { BrowserChrome } from "./BrowserChrome";
@@ -10,17 +13,7 @@ const host = (
                 /** Deliver the actual selected tab, history and input state. */
                 addEventListener(
                     type: "message",
-                    handler: (
-                        event: MessageEvent<{
-                            tabs: MiraBrowserTabs;
-                            busy: boolean;
-                            downloads: boolean;
-                            warning?: string;
-                            focusAddress: number;
-                            documentId: string;
-                            deviceToolbar: boolean;
-                        }>
-                    ) => void
+                    handler: (event: MessageEvent<unknown>) => void
                 ): void;
                 /** Return a bounded navigation or layout request to the local window. */
                 postMessage(message: unknown): void;
@@ -32,12 +25,17 @@ const element = document.querySelector("#root");
 if (!element) throw new Error("Browser controls are unavailable.");
 const root = createRoot(element);
 host.addEventListener("message", ({ data }) => {
-    root.render(
-        <BrowserChrome {...data} send={(command) => host.postMessage({ command })} />
-    );
+    if (!checkDesktopChromeOutput(data)) {
+        root.render(null);
+        return;
+    }
+    root.render(<BrowserChrome {...data} send={(command) => send({ command })} />);
 });
 new ResizeObserver(() => {
     const height = Math.ceil(element.getBoundingClientRect().height);
-    if (height) host.postMessage({ height });
+    if (height) send({ height });
 }).observe(element);
-host.postMessage({ ready: true });
+function send(message: unknown) {
+    if (checkDesktopChromeInput(message)) host.postMessage(message);
+}
+send({ ready: true });

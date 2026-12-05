@@ -27,7 +27,9 @@ impl Attempt {
         let Some((id,owner))=sqlx::query_as::<_,(Uuid,String)>("SELECT id,owner FROM mira_improvements WHERE state IN ('queued','checking','publishing') AND (lease_expires_at IS NULL OR lease_expires_at<=clock_timestamp()) ORDER BY id LIMIT 1")
             .fetch_optional(pool).await? else {return Ok(None)};
         let mut tx = pool.begin().await?;
-        automations::controls(&mut tx, &owner).await?;
+        if !automations::try_controls(&mut tx, &owner).await? {
+            return Ok(None);
+        }
         let token = Uuid::now_v7();
         let row=sqlx::query("UPDATE mira_improvements SET lease_token=$2,lease_expires_at=clock_timestamp()+interval '3 minutes'
             WHERE id=$1 AND owner=$3 AND state IN ('queued','checking','publishing') AND (lease_expires_at IS NULL OR lease_expires_at<=clock_timestamp())

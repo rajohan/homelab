@@ -151,18 +151,16 @@ export function MiraComputers() {
                                             : "Complete pairing in the companion app."
                                     }
                                 />
-                                {computer.state !== "revoked" && (
-                                    <Button
-                                        variant="secondary"
-                                        className="w-full @min-[32rem]/computer:w-auto"
-                                        onClick={() => setSelected(computer)}
-                                    >
-                                        <Unplug size={16} aria-hidden="true" />
-                                        {computer.state === "pending"
-                                            ? "Cancel pairing"
-                                            : "Revoke"}
-                                    </Button>
-                                )}
+                                <Button
+                                    variant="secondary"
+                                    className="w-full @min-[32rem]/computer:w-auto"
+                                    onClick={() => setSelected(computer)}
+                                >
+                                    <Unplug size={16} aria-hidden="true" />
+                                    {computer.state === "pending"
+                                        ? "Cancel pairing"
+                                        : "Revoke"}
+                                </Button>
                             </div>
                         </section>
                     );
@@ -194,7 +192,6 @@ export function MiraComputers() {
 }
 
 function computerStatus(computer: MiraComputerSummary, checkedAt: number): string {
-    if (computer.state === "revoked") return "Revoked";
     if (Date.parse(computer.expiresAt) <= checkedAt) return "Pairing expired";
     if (computer.state === "pending") return "Waiting for pairing";
     return computer.connected ? "Connected" : "Disconnected";

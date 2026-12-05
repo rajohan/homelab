@@ -1,35 +1,19 @@
-import * as v from "valibot";
+import type { ToolContracts } from "./generated/tools";
 
-export const sourceVersionSchema = v.pipe(
-    v.string(),
-    v.regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}(?:\.\d{1,9}|-canary\.\d{8}\.\d{1,9})?$/)
-);
-const reviewedUpdateSchema = v.strictObject({
-    dependency: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
-    pinned: sourceVersionSchema,
-    available: sourceVersionSchema,
-});
-export const prepareSourceUpdatesSchema = v.union([
-    reviewedUpdateSchema,
-    v.strictObject({ all: v.pipe(v.array(reviewedUpdateSchema), v.minLength(1)) }),
-]);
-export type PrepareSourceUpdates = v.InferOutput<typeof prepareSourceUpdatesSchema>;
-export type AvailableSourceUpdate = v.InferOutput<typeof reviewedUpdateSchema> & {
-    name: string;
-};
+export type PrepareSourceUpdates = ToolContracts["mira_source_prepare"]["input"];
+type Pin = Exclude<PrepareSourceUpdates, { all: unknown }>;
+type Snapshot = NonNullable<
+    ToolContracts["ops_releases_dependencies"]["unpagedOutput"]["snapshot"]
+>;
+export type AvailableSourceUpdate = Pin &
+    Pick<Snapshot["value"]["items"][number], "name">;
 
 /** Collect updates confirmed by the upstream checks.
  * @param items - Dependency observations from the current manifest.
  * @returns Available updates with their installed and proposed versions.
  */
 export function availableSourceUpdates(
-    items: readonly {
-        id: string;
-        name: string;
-        status: string;
-        pinned: string;
-        available: string | null;
-    }[]
+    items: Readonly<Snapshot["value"]["items"]>
 ): AvailableSourceUpdate[] {
     return items.flatMap((item) =>
         item.status === "available" && item.available

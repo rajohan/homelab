@@ -1,3 +1,4 @@
+import { authChangeEmail } from "@homelab/contracts/generated/httpValidators";
 import { useState } from "react";
 
 import { FieldsForm, Modal } from "../../../../index";
@@ -42,7 +43,7 @@ export function EmailDialog({
                 ]}
                 submitLabel="Send verification email"
                 onSubmit={async (values) => {
-                    await client.action("email", { email: values.email });
+                    await client.action(authChangeEmail, { email: values.email ?? "" });
                     await onComplete("Check your inbox for a verification link.");
                 }}
             />

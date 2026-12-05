@@ -1,11 +1,10 @@
-import * as v from "valibot";
+import type { ToolContracts } from "./generated/tools";
 
-const sortSchema = v.strictObject({
-    id: v.pipe(v.string(), v.minLength(1), v.maxLength(50)),
-    direction: v.picklist(["ascending", "descending"]),
-});
-export type TableSort = v.InferOutput<typeof sortSchema>;
-export type TableSortValue = string | number | boolean | null | undefined;
+export type TableCursor = NonNullable<
+    ToolContracts["ops_jobs_list"]["unpagedOutput"]["nextSortCursor"]
+>;
+export type TableSort = TableCursor["sort"];
+export type TableSortValue = TableCursor["value"] | undefined;
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
 function missing(value: TableSortValue): boolean {
@@ -36,27 +35,24 @@ export function compareTableValues(
             : collator.compare(String(left), String(right));
     return direction === "ascending" ? result : -result;
 }
-export const tableCursorSchema = v.strictObject({
-    id: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
-    sort: sortSchema,
-    value: v.nullable(
-        v.union([
-            v.pipe(v.string(), v.maxLength(500)),
-            v.pipe(v.number(), v.finite()),
-            v.boolean(),
-        ])
-    ),
-});
-export type TableCursor = v.InferOutput<typeof tableCursorSchema>;
 
 /**
- * Limit remote sorting to this endpoint's explicitly exposed column identifiers.
- * @param columns - Public, code-owned sort identifiers, never SQL expressions.
- * @returns A strict optional-sort value schema.
+ * Restrict the selected column and continuation to the list's published sorting options.
+ * @param columns - Sort identifiers from the operation's MCP contract.
+ * @returns A builder that preserves the page's other filters.
  */
-export function tableSortSchema(columns: readonly string[]) {
-    return v.pipe(
-        sortSchema,
-        v.check((sort) => columns.includes(sort.id), "Unknown sort column")
-    );
+export function tablePage<const Column extends string>(columns: readonly Column[]) {
+    function order(sort: TableSort) {
+        const id = columns.find((column) => column === sort.id);
+        if (id === undefined) throw new Error("Unknown sort column");
+        return { id, direction: sort.direction };
+    }
+    return <Page extends object>(
+        { cursor, ...page }: Page & { cursor?: TableCursor },
+        sort?: TableSort | null
+    ) => ({
+        ...page,
+        ...(sort ? { sort: order(sort) } : {}),
+        ...(cursor ? { cursor: { ...cursor, sort: order(cursor.sort) } } : {}),
+    });
 }

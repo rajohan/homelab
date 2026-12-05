@@ -20,6 +20,10 @@ pub enum Schedule {
     Cron { expression: String },
 }
 
+const MIN_INTERVAL_SECONDS: i64 = 60;
+const MAX_INTERVAL_SECONDS: i64 = 2_592_000;
+const MAX_CRON_LENGTH: usize = 200;
+
 fn invalid() -> Error {
     Error::bad("Enter a valid schedule with a future occurrence.")
 }
@@ -51,7 +55,9 @@ impl Schedule {
     ) -> Result<DateTime<Utc>, Error> {
         let expression = match self {
             Self::Interval { interval_seconds } => {
-                if !(60..=2_592_000).contains(interval_seconds) {
+                if !(MIN_INTERVAL_SECONDS..=MAX_INTERVAL_SECONDS)
+                    .contains(interval_seconds)
+                {
                     return Err(invalid());
                 }
                 if anchor > after {
@@ -81,7 +87,7 @@ impl Schedule {
             Self::Cron { expression } => expression.trim().to_string(),
         };
         let fields: Vec<_> = expression.split_whitespace().collect();
-        if expression.len() > 200
+        if expression.len() > MAX_CRON_LENGTH
             || fields.len() != 5
             || !fields.iter().enumerate().all(|(index, field)| {
                 let aliases: &[&str] = match index {
@@ -132,9 +138,9 @@ impl Schedule {
 
 fn schedule_schema() -> Value {
     json!({"type":"object","oneOf":[
-    object(json!({"kind":{"const":"interval"},"intervalSeconds":{"type":"integer","minimum":60,"maximum":2592000}}),&["kind","intervalSeconds"]),
+    object(json!({"kind":{"const":"interval"},"intervalSeconds":{"type":"integer","minimum":MIN_INTERVAL_SECONDS,"maximum":MAX_INTERVAL_SECONDS}}),&["kind","intervalSeconds"]),
     object(json!({"kind":{"const":"daily"},"time":{"type":"string","pattern":"^([01][0-9]|2[0-3]):[0-5][0-9]$"}}),&["kind","time"]),
-    object(json!({"kind":{"const":"cron"},"expression":{"type":"string","minLength":9,"maxLength":200}}),&["kind","expression"])]})
+    object(json!({"kind":{"const":"cron"},"expression":{"type":"string","minLength":9,"maxLength":MAX_CRON_LENGTH,"pattern":r"^\s*\S+(?:\s+\S+){4}\s*$"}}),&["kind","expression"])]})
 }
 
 pub(super) fn schema(op: &str) -> Value {
@@ -230,7 +236,7 @@ pub(super) async fn call(
             )
             .await?;
             tx.commit().await?;
-            Ok(json!({"ok":true}))
+            Ok(crate::ops::responses::ok())
         }
         "ops_schedules_setEnabled" => {
             if !input
@@ -283,7 +289,7 @@ pub(super) async fn call(
             )
             .await?;
             tx.commit().await?;
-            Ok(json!({"ok":true}))
+            Ok(crate::ops::responses::ok())
         }
         _ => Err(Error::missing("Unknown schedule operation.")),
     }

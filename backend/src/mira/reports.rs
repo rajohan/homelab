@@ -28,7 +28,7 @@ pub(super) const OPS: &[Operation] = &[
 
 macro_rules! filter_enum {
     ($name:ident { $($variant:ident => $str:literal),+ }) => {
-        #[derive(Deserialize,JsonSchema)]
+        #[derive(Deserialize,serde::Serialize,JsonSchema)]
         #[serde(rename_all="snake_case")]
         enum $name { $($variant),+ }
         impl $name {
@@ -40,6 +40,33 @@ filter_enum!(Kind { Brief => "brief", Summary => "summary", Improvement => "impr
 filter_enum!(Source { Manual => "manual", Chat => "chat", Automation => "automation" });
 filter_enum!(Outcome { Queued => "queued", Running => "running", Completed => "completed", Interrupted => "interrupted", Failed => "failed", NeedsAttention => "needs_attention" });
 filter_enum!(Action { Archive => "archive", Restore => "restore", Delete => "delete" });
+
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
+pub(super) struct Report {
+    id: Uuid,
+    title: String,
+    kind: String,
+    markdown: String,
+    task_id: Option<Uuid>,
+    run_id: Option<Uuid>,
+    version: i32,
+    archived_at: Option<String>,
+    created_at: String,
+    automation_id: Option<Uuid>,
+    conversation_id: Option<Uuid>,
+    outcome: Option<Outcome>,
+    source: Source,
+}
+
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct Detail {
+    #[serde(flatten)]
+    report: Report,
+    deleted: bool,
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -99,7 +126,7 @@ pub(super) async fn call(
     match op {
         "mira_reports_list" => {
             let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,Value>(report_query!("","
+            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Report>>(report_query!("","
                 AND p.deleted_at IS NULL AND (p.archived_at IS NOT NULL)=$2
                 AND ($3::uuid IS NULL OR p.id<$3) AND strpos(lower(p.title || ' ' || p.markdown || ' ' || p.kind),lower($4))>0
                 AND ($5::text IS NULL OR p.kind=$5) AND ($6::text IS NULL OR r.state=$6)
@@ -110,11 +137,11 @@ pub(super) async fn call(
                 .bind(owner).bind(q.archived).bind(q.before).bind(bounded(&q.search,0,160)?)
                 .bind(q.kind.as_ref().map(Kind::value)).bind(q.outcome.as_ref().map(Outcome::value))
                 .bind(q.source.as_ref().map(Source::value)).bind(q.from).bind(q.until).fetch_all(pool).await?;
-            Ok(page(rows, 30))
+            Ok(output::Page::from_rows(rows, 30, |r| r.id))
         }
         "mira_reports_read" => {
             let q: Record = serde_json::from_value(input)?;
-            sqlx::query_scalar(report_query!(
+            sqlx::query_scalar::<_, sqlx::types::Json<Detail>>(report_query!(
                 ",p.deleted_at IS NOT NULL AS deleted",
                 "AND p.id=$2"
             ))
@@ -122,6 +149,7 @@ pub(super) async fn call(
             .bind(q.id)
             .fetch_optional(pool)
             .await?
+            .map(|row| json!(row.0))
             .ok_or_else(|| Error::missing("Report not found."))
         }
         "mira_reports_create" => {
@@ -180,5 +208,5 @@ pub(in crate::mira) async fn create_as(
         .bind(id).bind(owner).bind(bounded(&q.title,1,160)?).bind(q.kind.value())
         .bind(bounded(&q.markdown,1,32000)?).bind(q.task_id).bind(run).execute(&mut **tx).await?;
     crate::event_as(tx, owner, actor, "report.created", &id.to_string()).await?;
-    Ok(json!({ "id":id }))
+    Ok(json!(Record { id }))
 }

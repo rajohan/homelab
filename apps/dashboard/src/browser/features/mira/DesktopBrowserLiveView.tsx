@@ -1,10 +1,12 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
+import {
+    checkBrowserCursorOutput,
+    checkBrowserViewerDevtoolsOutput,
+    checkBrowserViewerForegroundOutput,
+    checkBrowserViewerViewportOutput,
+} from "@homelab/contracts/generated/httpValidators";
 import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
 import type { DesktopBrowserWindowAction } from "@homelab/contracts/miraDesktopBrowserView";
-import {
-    desktopBrowserCursorSchema,
-    desktopBrowserViewportResultSchema,
-    desktopBrowserWindowResultSchema,
-} from "@homelab/contracts/miraDesktopBrowserView";
 import { Button, ErrorNotice, IconButton } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Keyboard, KeyRound, Monitor, RotateCw } from "lucide-react";
@@ -16,7 +18,6 @@ import {
     useRef,
     useState,
 } from "react";
-import { is, parse } from "valibot";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
@@ -76,7 +77,8 @@ export function DesktopBrowserLiveView({
     const [inputReady, setInputReady] = useState(false);
     const [clipboard, setClipboard] = useState<BrowserClipboardControls | null>(null);
     const url =
-        "/api/mira/browser/viewer?" +
+        httpOperations.browserViewerPreview.path +
+        "?" +
         new URLSearchParams({ id: accessId, epoch }).toString();
     const openWindow = useRef<
         ((action: DesktopBrowserWindowAction) => Promise<void>) | null
@@ -123,7 +125,8 @@ export function DesktopBrowserLiveView({
                 AbortSignal.timeout(10_000)
             );
             if (!response.ok) throw new Error("The paired PC could not resize this tab.");
-            parse(desktopBrowserViewportResultSchema, await response.json());
+            if (!checkBrowserViewerViewportOutput(await response.json()))
+                throw new Error("Invalid browser viewport.");
             wakePreview.current?.();
         },
         [control, frame, native, url]
@@ -175,17 +178,22 @@ export function DesktopBrowserLiveView({
                           )
                         : await viewerRequest(url, request, lifetime.signal);
                 if (kind === "foreground" && response.status === 202) {
+                    const challenge: unknown = await response.json();
+                    if (
+                        !checkBrowserViewerForegroundOutput(challenge) ||
+                        !("status" in challenge)
+                    )
+                        throw new Error("Invalid browser verification response.");
                     void queries.invalidateQueries({
                         queryKey: ["operations", "mira", "browser-console"],
                     });
                     return;
                 }
                 if (!response.ok) throw new Error("The browser could not be opened.");
+                const result: unknown = await response.json();
+                if (!checkBrowserViewerDevtoolsOutput(result))
+                    throw new Error("Invalid browser window response.");
                 if (kind === "foreground") {
-                    const result = parse(
-                        desktopBrowserWindowResultSchema,
-                        await response.json()
-                    );
                     if (!lifetime.signal.aborted && result.focused === false)
                         setBackgroundDocument(frame.documentId);
                     renew.current?.();
@@ -258,7 +266,7 @@ export function DesktopBrowserLiveView({
                             documentId: frame.documentId,
                             tabId: frame.tabId,
                             input,
-                            preview,
+                            ...(preview ? { preview } : {}),
                         },
                         AbortSignal.timeout(9000)
                     );
@@ -272,10 +280,12 @@ export function DesktopBrowserLiveView({
                     const response = await request();
                     if (!response.ok) throw new Error("Browser input did not complete.");
                     if (input.action === "move") {
-                        const cursor = response.headers.get("X-Browser-Cursor");
+                        const cursor = response.headers.get(
+                            httpOperations.browserCursor.header
+                        );
                         setCursor(
                             input,
-                            is(desktopBrowserCursorSchema, cursor) ? cursor : "default"
+                            checkBrowserCursorOutput(cursor) ? cursor : "default"
                         );
                     }
                     if (input.action !== "pointer_cancel") current.wake();

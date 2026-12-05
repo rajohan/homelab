@@ -19,13 +19,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub(crate) fn router(pool: PgPool) -> Router {
     Router::new()
-        .route("/api/mira/browser/display", get(display))
-        .route("/api/mira/browser/viewer", post(viewer::viewer))
+        .route(transports::DISPLAY, get(display))
+        .route(transports::VIEWER, post(viewer::viewer))
         .route(
-            "/api/mira/browser/download",
+            transports::DOWNLOAD,
             post(download::download).layer(DefaultBodyLimit::max(4096)),
         )
-        .route("/api/mira/browser/clipboard", post(clipboard))
+        .route(transports::CLIPBOARD, post(clipboard))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .with_state(pool)
 }
@@ -96,21 +96,7 @@ async fn rfb(mut ws: WebSocket, mut stream: live::Stream) {
     }
 }
 
-#[derive(Deserialize, serde::Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub(crate) enum Clipboard {
-    Copy,
-    Read,
-    Paste { text: String },
-}
-impl Clipboard {
-    pub(crate) fn validate(&self) -> Result<(), Error> {
-        if matches!(self, Self::Paste{text} if text.encode_utf16().count()>8192) {
-            return Err(Error::bad("Clipboard text is too long."));
-        }
-        Ok(())
-    }
-}
+pub(crate) use homelab_browser::wire::viewer::Clipboard;
 async fn clipboard(
     State(pool): State<PgPool>,
     Extension(caller): Extension<Caller>,
@@ -122,7 +108,9 @@ async fn clipboard(
     };
     let result = async {
         let Json(cmd) = body.map_err(|_| Error::bad("Invalid clipboard request."))?;
-        cmd.validate()?;
+        if !cmd.valid() {
+            return Err(Error::bad("Clipboard text is too long."));
+        }
         let r = live::route(&pool, &who.owner, &q).await?;
         if !r.control {
             return Err(Error::forbidden("Take control to use the clipboard."));
@@ -139,9 +127,13 @@ async fn clipboard(
                 .as_str()
                 .filter(|s| s.encode_utf16().count() <= 8192)
         {
-            return Ok(json!({"ok":true,"text":s}));
+            return viewer::checked::<homelab_browser::wire::viewer::ClipboardReply>(
+                json!({"ok":true,"text":s}),
+            );
         }
-        Ok(json!({"ok":false}))
+        viewer::checked::<homelab_browser::wire::viewer::ClipboardReply>(
+            json!({"ok":false}),
+        )
     }
     .await;
     match result {

@@ -40,7 +40,7 @@ struct Source {
 }
 #[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Reviewed {
+pub(super) struct Reviewed {
     #[serde(flatten)]
     proposal: Proposal,
     edits: Source,

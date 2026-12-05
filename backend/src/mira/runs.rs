@@ -1,5 +1,7 @@
+use super::conversations::output::{Receipt, RunActivity, RunState};
 use super::*;
 use crate::ops::page::{self, Cursor, Direction, Field, Kind, Sort};
+use serde::Serialize;
 use sqlx::{Postgres, QueryBuilder, Row};
 
 const READ: &str = "mira:runs:read";
@@ -44,11 +46,77 @@ struct List {
     #[schemars(length(max = 160))]
     search: String,
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Outcome {
     Reviewed,
     Dismissed,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Resolution {
+    outcome: Outcome,
+    reason: String,
+    closed_at: String,
+    closed_by: String,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
+pub(super) struct Summary {
+    id: Uuid,
+    followup_resolution: Option<Resolution>,
+    conversation_id: Uuid,
+    automation_id: Option<Uuid>,
+    task_id: Option<Uuid>,
+    state: RunState,
+    cancel_requested: bool,
+    message: Option<String>,
+    created_at: String,
+    started_at: Option<String>,
+    finished_at: Option<String>,
+    title: String,
+    automation_name: Option<String>,
+    conversation_available: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Next<'a> {
+    id: Uuid,
+    sort: &'a Sort,
+    value: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
+struct RunDetails {
+    #[serde(flatten)]
+    summary: Summary,
+    needs_followup: bool,
+    activity: Option<RunActivity>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(super) struct Details {
+    run: RunDetails,
+    #[serde(flatten)]
+    receipts: output::Page<Receipt>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
+pub(super) struct TaskHistory {
+    pub version: i32,
+    pub conversation_id: Option<Uuid>,
+    pub review_run_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub runs: output::Page<Summary>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -121,16 +189,23 @@ async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value, Error> {
         .push(sort.direction.sql());
     let fetched = query.build().fetch_all(pool).await?;
     let mut rows = Vec::new();
-    let mut next = Value::Null;
+    let mut next = None;
     for row in fetched.iter().take(30) {
-        let data: Value = row.try_get("data")?;
+        let sqlx::types::Json(data): sqlx::types::Json<Summary> = row.try_get("data")?;
         if rows.len() == 29 && fetched.len() > 30 {
-            let key: Value = row.try_get("key")?;
-            next = json!({"id":data["id"],"sort":sort,"value":key});
+            let sqlx::types::Json(key) = row.try_get("key")?;
+            next = Some(Next {
+                id: data.id,
+                sort: &sort,
+                value: key,
+            });
         }
         rows.push(data);
     }
-    Ok(json!({"rows":rows,"nextCursor":next}))
+    Ok(json!(output::Page {
+        rows,
+        next_cursor: next
+    }))
 }
 
 pub(super) async fn task_page(
@@ -138,10 +213,10 @@ pub(super) async fn task_page(
     owner: &str,
     task: Uuid,
     before: Option<Uuid>,
-) -> Result<Value, Error> {
-    let rows=sqlx::query_scalar::<_,Value>(concat!("SELECT to_jsonb(s) FROM (SELECT ",project!(),joins!(),"$1 AND r.task_id=$2 AND ($3::uuid IS NULL OR r.id<$3) ORDER BY r.id DESC LIMIT 30) s"))
+) -> Result<output::Page<Summary>, Error> {
+    let rows=sqlx::query_scalar::<_,sqlx::types::Json<Summary>>(concat!("SELECT to_jsonb(s) FROM (SELECT ",project!(),joins!(),"$1 AND r.task_id=$2 AND ($3::uuid IS NULL OR r.id<$3) ORDER BY r.id DESC LIMIT 30) s"))
         .bind(owner).bind(task).bind(before).fetch_all(&mut **tx).await?;
-    Ok(page(rows, 30))
+    Ok(output::Page::with_cursor(rows, 30, |row| row.id))
 }
 
 pub(super) async fn call(
@@ -154,7 +229,7 @@ pub(super) async fn call(
         "mira_runs_list" => list(pool, owner, serde_json::from_value(input)?).await,
         "mira_runs_read" => {
             let q: Read = serde_json::from_value(input)?;
-            let run = sqlx::query_scalar::<_, Value>(concat!(
+            let run = sqlx::query_scalar::<_, sqlx::types::Json<RunDetails>>(concat!(
                 "SELECT to_jsonb(s) FROM (SELECT ",
                 review!(),
                 r#" AS "needsFollowup",r.activity,"#,
@@ -167,12 +242,13 @@ pub(super) async fn call(
             .fetch_optional(pool)
             .await?
             .ok_or_else(|| Error::missing("Run not found."))?;
-            let rows=sqlx::query_scalar::<_,Value>(r#"SELECT to_jsonb(x) FROM (SELECT t.id,t.tool,t.state,t.message,t.created_at::text AS "createdAt",t.finished_at::text AS "finishedAt"
+            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Receipt>>(r#"SELECT to_jsonb(x) FROM (SELECT t.id,t.tool,t.state,t.message,t.created_at::text AS "createdAt",t.finished_at::text AS "finishedAt"
                 FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE r.owner=$1 AND r.id=$2 AND ($3::uuid IS NULL OR t.id<$3)
                 ORDER BY t.id DESC LIMIT 32) x"#).bind(owner).bind(q.id).bind(q.before).fetch_all(pool).await?;
-            let mut report = page(rows, 32);
-            report["run"] = run;
-            Ok(report)
+            Ok(json!(Details {
+                run: run.0,
+                receipts: output::Page::with_cursor(rows, 32, |r| r.id)
+            }))
         }
         "mira_runs_cancel" => {
             let q: Record = serde_json::from_value(input)?;

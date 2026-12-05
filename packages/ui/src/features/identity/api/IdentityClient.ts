@@ -1,22 +1,38 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
+import {
+    authAccount,
+    authActivity,
+    authBeginAssertion,
+    authBeginRegistration,
+    authFinishAssertion,
+    authFinishRegistration,
+    authSession,
+    checkAuthErrorOutput,
+} from "@homelab/contracts/generated/httpValidators";
 import type { TableSort } from "@homelab/contracts/tableSort";
 import {
-    type PublicKeyCredentialCreationOptionsJSON,
-    type PublicKeyCredentialRequestOptionsJSON,
     startAuthentication,
     startRegistration,
     WebAuthnAbortService,
 } from "@simplewebauthn/browser";
-import * as v from "valibot";
 
 import { IdentityError } from "./IdentityError";
-import {
-    accountSchema,
-    type AccountSnapshot,
-    type ActivityPage,
-    activityPageSchema,
-    sessionSchema,
-} from "./schemas";
+import type { AccountSnapshot, ActivityPage } from "./schemas";
 import { VerificationCoordinator } from "./verificationCoordinator";
+
+type RouteName = {
+    [N in keyof typeof httpOperations]: (typeof httpOperations)[N] extends {
+        method: "GET" | "POST";
+        path: string;
+    }
+        ? N
+        : never;
+}[keyof typeof httpOperations];
+type Guard<T> = (value: unknown) => value is T;
+type Endpoint<I, O> = { name: RouteName; checkOutput: Guard<O> } & (
+    | { checkInput: Guard<I> }
+    | { checkQuery: Guard<I> }
+);
 
 export class IdentityClient {
     readonly verification = new VerificationCoordinator();
@@ -55,39 +71,58 @@ export class IdentityClient {
 
     /**
      * Send a same-origin JSON request with bounded time and explicit error decoding.
-     * @param path - The identity API path.
-     * @param input - A POST payload; omitting it selects GET.
+     * @param operation - The generated endpoint and its runtime contract.
+     * @param input - The operation’s request body or GET parameters.
      * @param signal - Optional caller cancellation signal.
-     * @returns The decoded response, to be schema-validated by the caller.
+     * @returns The decoded and validated response.
      */
-    async request(path: string, input?: unknown, signal?: AbortSignal): Promise<unknown> {
+    async request<I extends object, O>(
+        operation: Endpoint<I, O>,
+        input: NoInfer<I>,
+        signal?: AbortSignal
+    ): Promise<O> {
+        const { method, path } = httpOperations[operation.name];
+        const check =
+            "checkQuery" in operation ? operation.checkQuery : operation.checkInput;
+        if (!check(input))
+            throw new IdentityError("INVALID_INPUT", 400, "Check the submitted fields.");
+        const query = new URLSearchParams();
+        if ("checkQuery" in operation) {
+            for (const [key, value] of Object.entries(input)) {
+                if (typeof value === "string") query.set(key, value);
+            }
+        }
         try {
             signal?.throwIfAborted();
-            const response = await fetch(path, {
-                method: input === undefined ? "GET" : "POST",
-                headers: { "Content-Type": "application/json" },
-                credentials: "same-origin",
-                cache: "no-store",
-                ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-                signal: signal
-                    ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
-                    : AbortSignal.timeout(20_000),
-            });
+            const response = await fetch(
+                query.size > 0 ? path + "?" + query.toString() : path,
+                {
+                    method,
+                    headers: { "Content-Type": "application/json" },
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    ...(method === "POST" ? { body: JSON.stringify(input) } : {}),
+                    signal: signal
+                        ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+                        : AbortSignal.timeout(20_000),
+                }
+            );
             const value: unknown = await response.json();
             if (!response.ok) {
-                const result = v.safeParse(
-                    v.object({ code: v.string(), message: v.string() }),
-                    value
-                );
+                const decoded = checkAuthErrorOutput(value);
                 if (response.status === 401) this.bindIdentity(undefined);
                 throw new IdentityError(
-                    result.success ? result.output.code : "REQUEST_FAILED",
+                    decoded ? value.code : "REQUEST_FAILED",
                     response.status,
-                    result.success
-                        ? result.output.message
-                        : "The request could not be completed."
+                    decoded ? value.message : "The request could not be completed."
                 );
             }
+            if (!operation.checkOutput(value))
+                throw new IdentityError(
+                    "INVALID_RESPONSE",
+                    response.status,
+                    "The server returned an unexpected response."
+                );
             return value;
         } catch (error) {
             if (error instanceof Error && error.name === "TimeoutError")
@@ -124,7 +159,7 @@ export class IdentityClient {
      * @returns The validated account snapshot.
      */
     async snapshot(): Promise<AccountSnapshot> {
-        const snapshot = v.parse(accountSchema, await this.request("/api/account"));
+        const snapshot = await this.request(authAccount, {});
         this.bindIdentity(
             `${snapshot.user.id}:${snapshot.sessions.find((session) => session.current)?.id ?? "missing"}`
         );
@@ -143,16 +178,13 @@ export class IdentityClient {
         signal?: AbortSignal,
         sort?: TableSort | null
     ): Promise<ActivityPage> {
-        const parameters = new URLSearchParams();
-        if (cursor) parameters.set("cursor", cursor);
-        if (sort) parameters.set("sort", JSON.stringify(sort));
-        return v.parse(
-            activityPageSchema,
-            await this.request(
-                `/api/account/activity${parameters.size > 0 ? `?${parameters}` : ""}`,
-                undefined,
-                signal
-            )
+        return this.request(
+            authActivity,
+            {
+                ...(cursor ? { cursor } : {}),
+                ...(sort ? { sort: JSON.stringify(sort) } : {}),
+            },
+            signal
         );
     }
 
@@ -161,25 +193,25 @@ export class IdentityClient {
      * @returns The validated session and available verification methods.
      */
     async session() {
-        return v.parse(sessionSchema, await this.request("/api/session"));
+        return this.request(authSession, {});
     }
 
     /**
      * Run an account mutation and retry once after shared step-up if its identity is unchanged.
-     * @param path - The account action path below /api/account/.
+     * @param operation - The generated account mutation.
      * @param input - The JSON action payload.
      * @param signal - Optional cancellation tied to the caller's operation.
      * @returns The decoded action response.
      */
-    async action(
-        path: string,
-        input: unknown = {},
+    async action<I extends object, O>(
+        operation: Endpoint<I, O>,
+        input: NoInfer<I>,
         signal?: AbortSignal
-    ): Promise<unknown> {
+    ): Promise<O> {
         signal = AbortSignal.any([this.#actions.signal, ...(signal ? [signal] : [])]);
         const identity = this.#identity;
         try {
-            return await this.request(`/api/account/${path}`, input, signal);
+            return await this.request(operation, input, signal);
         } catch (error) {
             if (
                 !(error instanceof IdentityError) ||
@@ -196,7 +228,7 @@ export class IdentityClient {
                 );
             // One replay, and only after an explicit pre-mutation rejection. Network
             // errors and ambiguous outcomes are never automatically resubmitted.
-            return this.request(`/api/account/${path}`, input, signal);
+            return this.request(operation, input, signal);
         }
     }
 
@@ -238,21 +270,18 @@ export class IdentityClient {
      */
     async securityKeyProof(): Promise<void> {
         const signal = this.#actions.signal;
-        const value = v.parse(
-            v.object({ token: v.string(), options: v.record(v.string(), v.unknown()) }),
-            await this.request("/api/account/proof/webauthn/begin", {}, signal)
-        );
+        const value = await this.request(authBeginAssertion, {}, signal);
         this.#assertActiveAction(signal);
         const response = await this.#runCeremony(signal, () =>
             startAuthentication({
                 optionsJSON: {
-                    ...(value.options as unknown as PublicKeyCredentialRequestOptionsJSON),
+                    ...value.options,
                     hints: ["security-key"],
                 },
             })
         );
         await this.request(
-            "/api/account/proof/webauthn/finish",
+            authFinishAssertion,
             {
                 token: value.token,
                 response,
@@ -268,26 +297,21 @@ export class IdentityClient {
      */
     async enrollSecurityKey(label: string): Promise<string[]> {
         const signal = this.#actions.signal;
-        const value = v.parse(
-            v.object({ token: v.string(), options: v.record(v.string(), v.unknown()) }),
-            await this.action("webauthn/begin", {}, signal)
-        );
+        const value = await this.action(authBeginRegistration, {}, signal);
         this.#assertActiveAction(signal);
         const response = await this.#runCeremony(signal, () =>
             startRegistration({
                 optionsJSON: {
-                    ...(value.options as unknown as PublicKeyCredentialCreationOptionsJSON),
+                    ...value.options,
                     hints: ["security-key"],
                 },
             })
         );
-        return v.parse(
-            v.object({ recoveryCodes: v.array(v.string()) }),
-            await this.action(
-                "webauthn/finish",
-                { token: value.token, label, response },
-                signal
-            )
-        ).recoveryCodes;
+        const result = await this.action(
+            authFinishRegistration,
+            { token: value.token, label, response },
+            signal
+        );
+        return result.recoveryCodes;
     }
 }

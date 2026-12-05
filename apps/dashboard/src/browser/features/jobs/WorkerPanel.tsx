@@ -1,4 +1,5 @@
-import { jobStates } from "@homelab/contracts/operations";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
+import type { JobState } from "@homelab/contracts/operations";
 import {
     Badge,
     Button,
@@ -20,6 +21,15 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { workerOverviewQuery } from "./workerOverviewQuery";
 
+const jobStateLabels = {
+    queued: "Queued",
+    running: "Running",
+    succeeded: "Succeeded",
+    failed: "Failed",
+    timed_out: "Timed out",
+    cancelled: "Cancelled",
+} satisfies Record<JobState, string>;
+
 function processState(worker: { readonly draining: boolean; readonly online: boolean }) {
     if (worker.draining) return "Stopped";
     return worker.online ? "Online" : "Offline";
@@ -35,8 +45,9 @@ export function WorkerPanel() {
         paused: boolean;
     }>();
     const query = useQuery(workerOverviewQuery);
-    const toggle = useOperation((input: { version: number; paused: boolean }, signal) =>
-        api.worker.setPaused.mutate(input, { signal })
+    const toggle = useOperation(
+        (input: ToolContracts["ops_worker_setPaused"]["input"], signal) =>
+            api.worker.setPaused.mutate(input, { signal })
     );
     const data = query.data;
     const online = data?.workers.filter((worker) => worker.online) ?? [];
@@ -81,15 +92,15 @@ export function WorkerPanel() {
                     <>
                         <SummaryStrip
                             label="Job counts by state"
-                            items={jobStates.map((state) => ({
-                                label:
-                                    state.charAt(0).toUpperCase() +
-                                    state.slice(1).replaceAll("_", " "),
-                                tone: state === "running" ? "info" : "neutral",
-                                value:
-                                    data.counts.find((count) => count.state === state)
-                                        ?.count ?? 0,
-                            }))}
+                            items={Object.entries(jobStateLabels).map(
+                                ([state, label]) => ({
+                                    label,
+                                    tone: state === "running" ? "info" : "neutral",
+                                    value:
+                                        data.counts.find((count) => count.state === state)
+                                            ?.count ?? 0,
+                                })
+                            )}
                         />
                         {data.control.paused && (
                             <p className="rounded-lg border border-primary-700 bg-surface-card p-3 text-sm text-primary-300">

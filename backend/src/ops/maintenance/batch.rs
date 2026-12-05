@@ -194,7 +194,9 @@ async fn child(tx: &mut Tx<'_>, step: &Step) -> Result<Child, Error> {
             CASE WHEN value->>'phase'='refused' THEN 'The controller declined the restart before dispatch. Review the current requirement.' END
             FROM operation_snapshots WHERE key='maintenance.proxmox.run:'||$1").bind(id.to_string()).fetch_optional(&mut **tx).await?
     } else {
-        sqlx::query_as::<_,(String,bool,Option<String>)>("SELECT CASE WHEN state='succeeded' AND EXISTS(SELECT FROM jsonb_array_elements(results) r WHERE jsonb_array_length(r->'warnings')>0) THEN 'warnings' ELSE state END,
+        sqlx::query_as::<_,(String,bool,Option<String>)>("SELECT CASE
+            WHEN state='failed' AND EXISTS(SELECT FROM operation_audit a WHERE a.target=$1::uuid::text AND a.actor='system:worker' AND a.action='jobs.restart_deferred') THEN 'deferred'
+            WHEN state='succeeded' AND EXISTS(SELECT FROM jsonb_array_elements(results) r WHERE jsonb_array_length(r->'warnings')>0) THEN 'warnings' ELSE state END,
             COALESCE(finished_at>=now()-interval '1 hour',false),(SELECT r#>>'{warnings,0}' FROM jsonb_array_elements(results) r WHERE r->>'operation'='restart-not-started' LIMIT 1)
             FROM job_runs WHERE id=$1").bind(id).fetch_optional(&mut **tx).await?
     };
@@ -202,6 +204,7 @@ async fn child(tx: &mut Tx<'_>, step: &Step) -> Result<Child, Error> {
     Ok(Child {
         state: match (controller, state.as_str()) {
             (true, "verified") | (false, "succeeded") => State::Done,
+            (false, "deferred") if step.unit == "pvescheduler.service" => State::Waiting,
             (true, "waiting" | "submitted") | (false, "running" | "queued") => {
                 State::Running
             }
@@ -319,6 +322,7 @@ impl Step {
                     attempt.commit().await?;
                     self.state = State::Running;
                     self.child = Some(id);
+                    self.reason = None;
                     self.channel =
                         Some(if controller { "controller" } else { "job" }.into());
                     self.resource_keys = keys.map(<[_]>::to_vec);
@@ -337,7 +341,11 @@ impl Step {
     }
 }
 impl Batch {
-    async fn reconcile(&mut self, tx: &mut Tx<'_>) -> Result<(Busy, bool, bool), Error> {
+    async fn reconcile(
+        &mut self,
+        tx: &mut Tx<'_>,
+        now: i64,
+    ) -> Result<(Busy, bool, bool), Error> {
         let mut busy = Busy::default();
         let mut changed = false;
         let mut recent = false;
@@ -351,7 +359,15 @@ impl Batch {
             changed = true;
             recent |= c.recent;
             s.state = c.state;
-            if c.state == State::Failed {
+            if c.state == State::Waiting {
+                // Only a fenced, pre-dispatch refusal can return a child to this state.
+                s.checked_after = now;
+                s.child = None;
+                s.channel = None;
+                s.resource_keys = None;
+                s.waiting_since = None;
+                s.reason = c.refusal;
+            } else if c.state == State::Failed {
                 if let Some(refusal) = c.refusal {
                     s.not_started = Some(true);
                     s.reason = Some(refusal);
@@ -416,7 +432,7 @@ impl Batch {
         let mut changed = false;
         for s in self.steps.iter_mut().filter(|s| s.state == State::Waiting) {
             let addr = s.host.to_ascii_lowercase();
-            if !visited.insert(addr.clone()) {
+            if visited.contains(&addr) {
                 continue;
             }
             let Some(port) = s
@@ -433,6 +449,18 @@ impl Batch {
                     .copied()
                     .find(|e| s.target.as_ref().is_none_or(|t| *t == e.target.id))
             });
+            if service.is_some_and(|e| {
+                e.backup_active == Some(true) && e.plan.required == Some(true)
+            }) {
+                if s.reason.as_deref() != Some(plans::BACKUP_WAIT) {
+                    s.reason = Some(plans::BACKUP_WAIT.into());
+                    s.waiting_since = None;
+                    changed = true;
+                }
+                // The scheduler is waiting for vzdump, not using a worker or the host.
+                continue;
+            }
+            visited.insert(addr.clone());
             let keys = service
                 .and_then(|e| registry.get(&e.job_action()))
                 .map(|(d, _)| d.resource_keys.as_slice());
@@ -515,13 +543,14 @@ pub(super) async fn tick(pool: &PgPool, registry: &Registry) -> Result<(), Error
         FROM operation_snapshots s WHERE starts_with(key,'maintenance.batch:') AND value->>'phase' IN ('waiting','running')
         AND NOT EXISTS(SELECT FROM release_deployments WHERE finished_at IS NULL) AND NOT EXISTS(SELECT FROM operation_snapshots WHERE key='maintenance.proxmox.active')
         AND NOT EXISTS(SELECT FROM job_runs WHERE id=(s.value->>'parent')::uuid AND state IN ('queued','running'))
+        AND coalesce((value->>'nextBackupCheck')::bigint,0)<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint
         ORDER BY (value->>'phase'='running') DESC,(value->>'requested')::bigint,key LIMIT 1 FOR UPDATE").fetch_optional(&mut *tx).await?;
     if let Some((key, value, expired, now)) = row {
         let mut b: Batch = serde_json::from_value(value)?;
         if key != format!("maintenance.batch:{}", b.id) || b.steps.len() > 8192 {
             return Err(Error::conflict("Invalid restart batch."));
         }
-        let (busy, mut changed, recent) = b.reconcile(&mut tx).await?;
+        let (busy, mut changed, recent) = b.reconcile(&mut tx, now).await?;
         let (paused,capacity):(bool,i32)=sqlx::query_as("SELECT coalesce((SELECT paused FROM worker_control WHERE id=1),false),coalesce(sum(capacity-reserved_capacity),0)::int FROM workers WHERE NOT draining AND heartbeat_at>clock_timestamp()-interval '30 seconds'").fetch_one(&mut *tx).await?;
         if !paused && b.steps.iter().any(|s| s.state == State::Waiting) {
             if expired && !recent {
@@ -537,6 +566,19 @@ pub(super) async fn tick(pool: &PgPool, registry: &Registry) -> Result<(), Error
         }
         if changed {
             b.save(&mut tx, &key).await?;
+        }
+        if b.steps.iter().any(|s| s.state == State::Waiting)
+            && b.steps
+                .iter()
+                .filter(|s| matches!(s.state, State::Waiting | State::Running))
+                .all(|s| {
+                    s.state == State::Waiting
+                        && s.reason.as_deref() == Some(plans::BACKUP_WAIT)
+                })
+        {
+            // Let other batches run between probes. Polling must not renew the confirmation.
+            sqlx::query("UPDATE operation_snapshots SET value=jsonb_set(value,'{nextBackupCheck}',to_jsonb($2::bigint)) WHERE key=$1")
+                .bind(&key).bind(now+30_000).execute(&mut *tx).await?;
         }
     }
     tx.commit().await?;

@@ -43,24 +43,19 @@ enum Access {
     Choose,
 }
 impl Access {
-    fn summary(&self) -> Value {
-        let state = match self {
-            Self::Active(row) => {
-                let mut value =
-                    json!({"state":"ready","mode":row.get::<String,_>("mode")});
-                let scope = row.get::<String, _>("scope");
-                if scope != "window" {
-                    value["scope"] = json!(scope);
-                }
-                return value;
-            }
-            Self::Pending => "pending",
-            Self::Stopped => "stopped",
-            Self::Offline => "offline",
-            Self::Waiting => "waiting",
-            Self::Choose => "chooseComputer",
-        };
-        json!({"state":state})
+    fn summary(&self) -> Result<super::output::Status, Error> {
+        use super::output::{SharedScope, Status};
+        Ok(match self {
+            Self::Active(row) => Status::Ready {
+                mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
+                scope: SharedScope::from_row(row.try_get("scope")?)?,
+            },
+            Self::Pending => Status::Pending,
+            Self::Stopped => Status::Stopped,
+            Self::Offline => Status::Offline,
+            Self::Waiting => Status::Waiting,
+            Self::Choose => Status::ChooseComputer,
+        })
     }
 }
 
@@ -162,7 +157,7 @@ async fn wait(pool: &PgPool, who: &RunPrincipal, options: Wait) -> Result<Value,
         let access = status(pool, who, invite.take()).await?;
         if !matches!(access, Access::Pending | Access::Waiting) || Instant::now() >= until
         {
-            return Ok(access.summary());
+            return Ok(json!(access.summary()?));
         }
         sleep_until(until.min(Instant::now() + Duration::from_millis(250))).await;
     }
@@ -353,7 +348,7 @@ pub(crate) async fn call(
         }
         "mira_live_assistance_finish" => {
             let _: Empty = serde_json::from_value(input)?;
-            Ok(json!({"state":"finishing_after_reply"}))
+            Ok(json!(super::output::Finish::FinishingAfterReply))
         }
         _ => Err(Error::missing("Unknown computer operation.")),
     }

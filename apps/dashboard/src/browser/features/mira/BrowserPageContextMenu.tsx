@@ -1,8 +1,8 @@
+import { checkBrowserViewerContextOutput } from "@homelab/contracts/generated/httpValidators";
 import type {
     MiraBrowserTabs,
-    miraBrowserWorkspaceCommandSchema,
+    MiraBrowserWorkspaceCommand,
 } from "@homelab/contracts/miraBrowser";
-import { desktopBrowserContextSchema } from "@homelab/contracts/miraDesktopBrowserView";
 import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import {
     ArrowLeft,
@@ -15,14 +15,11 @@ import {
     SquareArrowOutUpRight,
 } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
-import { type InferOutput, parse } from "valibot";
 
 import type { BrowserClipboardControls } from "./BrowserClipboard";
 import { type DesktopPageFrame, viewerRequest } from "./desktopBrowserPreview";
 
-export type PageNavigation = (
-    command: InferOutput<typeof miraBrowserWorkspaceCommandSchema>
-) => void;
+export type PageNavigation = (command: MiraBrowserWorkspaceCommand) => void;
 
 /** Show page actions at the operator's pointer in a streamed Windows tab.
  * @returns A dashboard menu bound to the displayed document.
@@ -94,7 +91,9 @@ export function BrowserPageContextMenu({
             )
                 .then(async (response) => {
                     if (!response.ok) return;
-                    const hit = parse(desktopBrowserContextSchema, await response.json());
+                    const hit: unknown = await response.json();
+                    if (!checkBrowserViewerContextOutput(hit))
+                        throw new Error("Invalid browser context.");
                     if (!signal.aborted) setLink(hit.link);
                     return;
                 })

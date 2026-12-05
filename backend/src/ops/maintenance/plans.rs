@@ -123,7 +123,7 @@ fn local<'a>(
     view
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Plan {
     pub target: String,
@@ -149,13 +149,16 @@ pub(super) struct Plan {
     last_reported_at: Option<String>,
     pub required: Option<bool>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
 pub(super) struct Host {
     id: String,
     pub label: String,
 }
+pub(super) const BACKUP_WAIT: &str =
+    "Waiting for the active Proxmox backup to finish before restarting the scheduler.";
 pub(super) struct Entry {
     pub target: Recipe,
+    pub backup_active: Option<bool>,
     pub configuration: String,
     pub observation: Option<Observation>,
     pub measured_at: Option<i64>,
@@ -238,6 +241,25 @@ impl Group<'_> {
             );
         }
         allowed = allowed && !denied && bus.is_none();
+        let mut backup_active = None;
+        if unit == Some("pvescheduler.service") {
+            backup_active = self
+                .sample
+                .filter(|s| s.fresh)
+                .and_then(|s| s.current.as_ref()?.fleet.as_ref())
+                .and_then(|f| {
+                    f.services.iter().find(|s| s.unit == "pvescheduler.service")
+                })
+                .and_then(|s| s.backup_active);
+            if allowed && backup_active != Some(false) {
+                allowed = false;
+                reason = Some(if backup_active == Some(true) {
+                    BACKUP_WAIT
+                } else {
+                    "Refresh the host to check for active Proxmox backups."
+                });
+            }
+        }
         let label = found.and_then(|e| e.label.as_deref()).unwrap_or(&r.label);
         let required = read.reported.unwrap_or_else(|| {
             state.and_then(|s| {
@@ -259,6 +281,7 @@ impl Group<'_> {
         };
         Ok(Entry {
             target: r.clone(),
+            backup_active,
             measured_at: self
                 .sample
                 .filter(|_| fleet == Some(Evidence::Measured))

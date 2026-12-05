@@ -31,6 +31,56 @@ struct Inspect {
     number: Option<i32>,
 }
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct HostSummary<'a> {
+    id: &'a str,
+    label: &'a str,
+    host: &'a str,
+    user: &'a str,
+    #[schemars(extend("const" = false))]
+    commands: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Collection {
+    Published {
+        source: String,
+        captured_at: chrono::DateTime<chrono::Utc>,
+    },
+    PublisherCompleted {
+        source: String,
+        message: &'static str,
+    },
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InspectionResult {
+    exit_code: i32,
+    stdout: String,
+    stderr: String,
+    truncated: bool,
+    #[schemars(extend("const" = "untrusted_host_output"))]
+    trust: &'static str,
+}
+
+pub(super) fn output_schema(name: &str) -> Option<Value> {
+    use crate::mcp::serialized_schema;
+    Some(match name {
+        PUBLISH => serialized_schema::<Collection>(),
+        "mira_homelab_targets" => serialized_schema::<Vec<HostSummary>>(),
+        "mira_homelab_inspect" => serialized_schema::<InspectionResult>(),
+        _ => return None,
+    })
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Publish {
@@ -209,7 +259,18 @@ pub(super) async fn call(
     let bound = epoch(pool, who, receipt, op).await?;
     if op == "mira_homelab_targets" {
         let _: Empty = serde_json::from_value(input)?;
-        return Ok(json!(c.targets.iter().map(|t|json!({"id":t.id,"label":t.label,"host":t.host,"user":t.user,"commands":false})).collect::<Vec<_>>()));
+        return Ok(json!(
+            c.targets
+                .iter()
+                .map(|t| HostSummary {
+                    id: &t.id,
+                    label: &t.label,
+                    host: &t.host,
+                    user: &t.user,
+                    commands: false,
+                })
+                .collect::<Vec<_>>()
+        ));
     }
     if op == PUBLISH {
         let Publish { source } = serde_json::from_value(input)?;
@@ -234,11 +295,15 @@ pub(super) async fn call(
             && let Some(at) = after
             && before.is_none_or(|prior| prior < at)
         {
-            return Ok(json!({"source":source,"state":"published","capturedAt":at}));
+            return Ok(json!(Collection::Published {
+                source,
+                captured_at: at
+            }));
         }
-        return Ok(
-            json!({"source":source,"state":"publisher_completed","message":"The host collector finished. The dashboard has not confirmed a newer capture."}),
-        );
+        return Ok(json!(Collection::PublisherCompleted {
+            source,
+            message: "The host collector finished. The dashboard has not confirmed a newer capture."
+        }));
     }
     let requested: Inspect = serde_json::from_value(input)?;
     let command = requested.command()?;
@@ -366,8 +431,12 @@ impl HostCall<'_> {
                 "The host command exited with status {code}. Inspect Activity for its result."
             )));
         }
-        Ok(
-            json!({"exitCode":code,"stdout":out,"stderr":err,"truncated":cut_out||cut_err,"trust":"untrusted_host_output"}),
-        )
+        Ok(json!(InspectionResult {
+            exit_code: code,
+            stdout: out,
+            stderr: err,
+            truncated: cut_out || cut_err,
+            trust: "untrusted_host_output"
+        }))
     }
 }

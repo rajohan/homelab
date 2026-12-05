@@ -396,6 +396,11 @@ impl Approved {
                     .copied()
                     .filter(|s| unit_name(s))
                     .ok_or("unknown_unit")?;
+                if canonical == physical::SCHEDULER
+                    && (unit != canonical || !matches!(loc, Location::Local))
+                {
+                    return Err("local_canonical_scheduler_required".into());
+                }
                 if matches!(canonical, "dbus.service" | "dbus-broker.service")
                     && !(self.system_bus()
                         && matches!(request.scope, Some(Scope::Local))

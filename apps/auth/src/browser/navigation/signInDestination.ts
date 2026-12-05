@@ -1,6 +1,9 @@
-import { type OidcConsent, oidcInteractionSchema } from "@homelab/contracts";
+import type { OidcConsent, OidcInteraction } from "@homelab/contracts";
+import {
+    authSsoComplete,
+    oidcInteraction,
+} from "@homelab/contracts/generated/httpValidators";
 import { type IdentityClient, IdentityError } from "@homelab/ui/identity/client";
-import * as v from "valibot";
 
 import { claimSignInRestart, restartSignIn } from "./restartSignIn";
 /**
@@ -17,22 +20,19 @@ export async function signInDestination(
     if (address.pathname === "/sso") {
         const target = address.searchParams.get("target");
         const nonce = address.searchParams.get("nonce");
-        const result = v.parse(
-            v.object({ redirect: v.string() }),
-            await client.request("/api/sso/complete", { target, nonce })
-        );
+        if (!target || !nonce) throw new Error("Invalid return address.");
+        const result = await client.request(authSsoComplete, { target, nonce });
         const destination = new URL(result.redirect);
         if (
-            !target ||
             destination.origin !== new URL(target).origin ||
             destination.pathname !== "/.homelab/sso/callback"
         )
             throw new Error("Invalid return address.");
         return destination.href;
     } else if (address.searchParams.has("interaction")) {
-        let response: unknown;
+        let result: OidcInteraction;
         try {
-            response = await client.request("/sign-in/complete", {});
+            result = await client.request(oidcInteraction, {});
         } catch (error) {
             if (
                 error instanceof IdentityError &&
@@ -42,7 +42,6 @@ export async function signInDestination(
                 return restartSignIn(client, address);
             throw error;
         }
-        const result = v.parse(oidcInteractionSchema, response);
         if ("consent" in result) return result.consent;
         const destination = new URL(result.redirect, address.origin);
         if (destination.origin !== address.origin)

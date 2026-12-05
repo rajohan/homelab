@@ -1,3 +1,5 @@
+#[cfg(feature = "runtime")]
+mod contracts;
 #[cfg(feature = "dev")]
 mod dev;
 mod linux;
@@ -215,6 +217,8 @@ fn run() -> Result {
         "windows" => windows::run(args),
         #[cfg(feature = "runtime")]
         "lint" => lint(args),
+        #[cfg(feature = "runtime")]
+        "contracts" => contracts::run(args),
         #[cfg(feature = "runtime")]
         "check" if args.is_empty() => check(),
         #[cfg(feature = "runtime")]

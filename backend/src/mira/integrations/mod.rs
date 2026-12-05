@@ -119,6 +119,23 @@ pub(crate) fn start_receivers(
     Ok(())
 }
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Integration {
+    key: String,
+    title: &'static str,
+    description: &'static str,
+    configured: bool,
+    ready: bool,
+    message: Option<String>,
+    last_success_at: Option<String>,
+}
+
+/// Raw list returned by the integrations dashboard.
+pub(crate) fn output_schema() -> Value {
+    crate::mcp::serialized_schema::<Vec<Integration>>()
+}
+
 struct Status {
     key: String,
     bound: bool,
@@ -129,7 +146,7 @@ struct Status {
     last_success_at: Option<String>,
 }
 impl Card {
-    fn display(&self, s: Status) -> Value {
+    fn display(&self, s: Status) -> Integration {
         let main = self.key == "code:main";
         let mail = self.key == "agentmail";
         let configured = s.bound && (main || s.matched);
@@ -158,7 +175,19 @@ impl Card {
         } else {
             None
         };
-        json!({"key":s.key,"title":self.title,"description":self.description,"configured":configured,"ready":ready,"message":message,"lastSuccessAt":if mail&&configured{s.last_success_at}else{None}})
+        Integration {
+            key: s.key,
+            title: self.title,
+            description: self.description,
+            configured,
+            ready,
+            message,
+            last_success_at: if mail && configured {
+                s.last_success_at
+            } else {
+                None
+            },
+        }
     }
 }
 
@@ -201,11 +230,11 @@ pub(super) async fn list(
             fresh:row.try_get("fresh")?, granted:row.try_get("granted")?, message:row.try_get("message")?,
             last_success_at:row.try_get("last_success_at")?,
         })).fetch_all(pool).await?;
-    Ok(Value::Array(
+    Ok(json!(
         CARDS
             .iter()
             .zip(rows)
             .map(|(card, row)| card.display(row))
-            .collect(),
+            .collect::<Vec<_>>()
     ))
 }

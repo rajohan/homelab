@@ -12,7 +12,7 @@ import { History, ListTodo } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
-import { sortedListQuery } from "../../api/sortedListQuery";
+import { jobPage, sortedListQuery } from "../../api/sortedListQuery";
 import { JobRunTable } from "./JobRunTable";
 import { RunDetailDialog } from "./RunDetailDialog";
 
@@ -39,8 +39,7 @@ export function JobHistory({
         queryFn: ({ pageParam, signal }) =>
             api.jobs.list.query(
                 {
-                    ...pageParam,
-                    ...(sort ? { sort } : {}),
+                    ...jobPage(pageParam, sort),
                     ...(action ? { action } : {}),
                     view,
                 },

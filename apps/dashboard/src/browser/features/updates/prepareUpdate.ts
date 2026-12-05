@@ -1,11 +1,9 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
+
 import { api } from "../../api/client";
 import { waitForJob } from "../jobs/waitForJob";
 
-interface PreparationInput {
-    readonly requestId: string;
-    readonly source?: string;
-    readonly target?: string;
-}
+type PreparationInput = ToolContracts["ops_updates_prepare"]["input"];
 const transport = {
     start: async (input: PreparationInput, signal: AbortSignal) =>
         api.updates.prepare.mutate(input, { signal }),

@@ -34,9 +34,9 @@ impl Kind {
         crate::has_grant(self.collection().1)
     }
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Cursor {
+pub(super) struct Cursor {
     id: Uuid,
     kind: Kind,
     pending: bool,

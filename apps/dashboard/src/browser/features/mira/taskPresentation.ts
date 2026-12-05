@@ -1,11 +1,6 @@
-import {
-    type MiraTask,
-    miraTaskInputSchema,
-    miraTaskStates,
-    miraTaskUpdateSchema,
-} from "@homelab/contracts/mira";
+import { taskFields } from "@homelab/contracts/generated/tools";
+import { type MiraTask, miraTaskStates } from "@homelab/contracts/mira";
 import { Circle, CircleAlert, CircleCheck, CircleDot } from "lucide-react";
-import * as v from "valibot";
 
 export const taskStates = {
     todo: {
@@ -33,13 +28,6 @@ export const taskStates = {
         iconClass: "[&>svg]:text-emerald-300",
     },
 };
-export const taskDragSchema = v.object({
-    ...miraTaskUpdateSchema.entries,
-    number: v.pipe(v.number(), v.integer(), v.minValue(1)),
-    completedAt: v.optional(v.nullable(v.string()), null),
-    createdAt: v.string(),
-    updatedAt: v.string(),
-});
 
 // PostgreSQL keeps microseconds. Preserve them when two tasks share a millisecond.
 function creationTime(task: MiraTask): number {
@@ -61,7 +49,7 @@ export function taskDropIndex(
     rows: readonly MiraTask[]
 ): number {
     if (status === "done") return 0;
-    const priorities = miraTaskInputSchema.entries.priority.options;
+    const priorities = taskFields.priority.enum;
     const rank = priorities.indexOf(dragged.priority);
     const time = creationTime(dragged);
     const index = rows.findIndex((row) => {
@@ -79,11 +67,23 @@ export function taskDropIndex(
  * @param target - Droppable column identifier, or an unrelated target.
  * @returns A strict update payload, or undefined for invalid and same-column drops.
  */
-export function taskMoveForDrop(task: unknown, target: unknown) {
-    const parsed = v.safeParse(taskDragSchema, task);
+export function taskMoveForDrop(task: MiraTask | undefined, target: unknown) {
     const status = miraTaskStates.find((state) => target === `task-column:${state}`);
-    if (!parsed.success || !status || parsed.output.status === status) return;
-    return v.parse(v.object(miraTaskUpdateSchema.entries), { ...parsed.output, status });
+    if (!task || !status || task.status === status) return;
+    return {
+        id: task.id,
+        version: task.version,
+        title: task.title,
+        description: task.description,
+        autoStart: task.autoStart,
+        status,
+        assignee: task.assignee,
+        priority: task.priority,
+        labels: task.labels,
+        dueAt: task.dueAt,
+        conversationId: task.conversationId,
+        completionCriteria: task.completionCriteria,
+    };
 }
 
 /**

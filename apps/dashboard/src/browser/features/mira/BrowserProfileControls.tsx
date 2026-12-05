@@ -75,7 +75,9 @@ export function BrowserProfileControls() {
                     title="Delete saved sign-ins"
                     description={`Delete ${deleting.name} (${profileDescription(deleting)}) and its saved website sign-ins? This cannot be undone.`}
                     confirmLabel="Delete saved sign-ins"
-                    onConfirm={() => remove.mutateAsync(deleting.id)}
+                    onConfirm={async () => {
+                        await remove.mutateAsync(deleting.id);
+                    }}
                     onClose={() => setDeleting(undefined)}
                 />
             )}

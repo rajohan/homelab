@@ -12,6 +12,7 @@ use super::{
 };
 use crate::Error;
 use chrono::SecondsFormat;
+use futures_util::{FutureExt, StreamExt, stream};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgPool, Row};
 use std::{path::Path, sync::Arc, time::Duration};
@@ -68,20 +69,21 @@ impl Integrations {
             }
             Ok::<(), Error>(())
         };
-        let (delivery, intake, publications, sites, social, improvements) = tokio::join!(
-            delivery,
-            intake,
-            publications,
-            super::integration_records::publication::cycle(pool, self.herenow),
-            super::integration_records::social::cycle(pool, self.moltbook),
-            super::improvements::coordinator::cycle(pool, self.github)
-        );
-        delivery
-            .and(intake)
-            .and(publications)
-            .and(sites)
-            .and(social)
-            .and(improvements)
+        // Leave connections for heartbeats and run leases while providers wait on I/O.
+        let mut providers = stream::iter([
+            delivery.boxed(),
+            intake.boxed(),
+            publications.boxed(),
+            super::integration_records::publication::cycle(pool, self.herenow).boxed(),
+            super::integration_records::social::cycle(pool, self.moltbook).boxed(),
+            super::improvements::coordinator::cycle(pool, self.github).boxed(),
+        ])
+        .buffer_unordered(2);
+        let mut result = Ok(());
+        while let Some(completed) = providers.next().await {
+            result = result.and(completed);
+        }
+        result
     }
 }
 async fn heartbeat(

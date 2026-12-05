@@ -78,7 +78,9 @@ impl Control {
         epoch: Uuid,
         command: Clipboard,
     ) -> Result<Value, Error> {
-        command.validate()?;
+        if !command.valid() {
+            return Err(Error::bad("Clipboard text is too long."));
+        }
         let viewer = self
             .current()
             .filter(|v| v.epoch == epoch && *self.armed.borrow() == Some(v.id))

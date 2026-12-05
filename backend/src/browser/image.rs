@@ -1,13 +1,14 @@
 use crate::Error;
 use base64::{Engine, engine::general_purpose::STANDARD};
-#[cfg(unix)]
 use serde::Deserialize;
-#[cfg(unix)]
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Image<'a> {
+    #[schemars(extend("const" = "image"))]
     r#type: &'a str,
+    #[schemars(extend("enum" = ["image/png", "image/jpeg"]))]
     media_type: &'a str,
+    #[schemars(length(max = 2796204))]
     data: &'a str,
 }
 pub(crate) fn validate(

@@ -1,5 +1,9 @@
+mod output;
 use super::*;
+use crate::attachments::Metadata as File;
 use chrono::{DateTime, Utc};
+pub(super) use output::output_schema;
+use sqlx::types::Json;
 
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Attached>(
@@ -62,33 +66,38 @@ pub(super) async fn call(
     match op {
         "mira_files_changes" => {
             let q: Chat = serde_json::from_value(input)?;
-            let mut rows = sqlx::query_scalar::<_, Value>(include_str!("chat_files.sql"))
-                .bind(owner)
-                .bind(q.id)
-                .bind(q.before.as_ref().map(|c| c.id))
-                .bind(q.before.as_ref().map(|c| c.created_at))
-                .fetch_all(pool)
-                .await?;
+            let mut rows = sqlx::query_scalar::<_, Json<output::Change>>(include_str!(
+                "chat_files.sql"
+            ))
+            .bind(owner)
+            .bind(q.id)
+            .bind(q.before.as_ref().map(|c| c.id))
+            .bind(q.before.as_ref().map(|c| c.created_at))
+            .fetch_all(pool)
+            .await?;
             let more = rows.len() > 30;
             rows.truncate(30);
-            let last = rows
-                .last()
-                .filter(|_| more)
-                .map(|r| json!({"id":r["id"],"createdAt":r["createdAt"]}));
-            Ok(json!({"rows":rows,"nextCursor":last}))
+            let last = rows.last().filter(|_| more).map(|r| output::Next {
+                id: r.id,
+                created_at: &r.created_at,
+            });
+            Ok(json!(super::output::Page {
+                rows: rows.iter().map(|r| &r.0).collect(),
+                next_cursor: last
+            }))
         }
         "mira_files_list" => {
             let q: FilePage = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,Value>(files_query!("AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM mira_attachments WHERE id=$2 AND owner=$1)) ORDER BY created_at DESC,id DESC LIMIT 30"))
+            let rows=sqlx::query_scalar::<_,Json<File>>(files_query!("AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM mira_attachments WHERE id=$2 AND owner=$1)) ORDER BY created_at DESC,id DESC LIMIT 30"))
                 .bind(owner).bind(q.before).fetch_all(pool).await?;
-            Ok(page(rows, 30))
+            Ok(super::output::Page::from_rows(rows, 30, |f| f.id))
         }
         "mira_files_metadata" => {
             let q: Metadata = serde_json::from_value(input)?;
             if q.ids.len() > 100 {
                 return Err(Error::bad("Select at most 100 attachments."));
             }
-            let rows = sqlx::query_scalar::<_, Value>(files_query!(
+            let rows = sqlx::query_scalar::<_, Json<File>>(files_query!(
                 "AND id=ANY($2) ORDER BY created_at DESC,id DESC"
             ))
             .bind(owner)
@@ -131,7 +140,10 @@ pub(super) async fn deliver(
     pending: crate::attachments::PendingFile<'_>,
 ) -> Result<Value, Error> {
     let file = link(tx, run, pending, "file.generated").await?;
-    Ok(json!({"file":file,"message":"Created in this conversation."}))
+    Ok(json!(output::Created {
+        file,
+        message: output::CREATED
+    }))
 }
 pub(in crate::mira) async fn link(
     tx: &mut turns::Tx<'_>,
@@ -187,9 +199,9 @@ pub(super) async fn read_attached(pool: &PgPool, input: Value) -> Result<Value, 
     let run = super::active_run()?;
     let (file, bytes) = attached_file(pool, run.owner(), run.chat(), q.id).await?;
     if file.media_type.starts_with("image/") {
-        return Ok(
-            json!({"message":"Images are supplied with their message. Ask the operator to reattach an older image when its pixels are needed."}),
-        );
+        return Ok(json!(output::Attached::Image {
+            message: output::IMAGE_NOTICE
+        }));
     }
     let document = if file.media_type == "application/pdf" {
         Some(crate::attachments::preview::pdf(&bytes).await?)
@@ -205,7 +217,10 @@ pub(super) async fn read_attached(pool: &PgPool, input: Value) -> Result<Value, 
         }
     };
     let page = super::text_page::Page::read(raw, q.offset, 48_000);
-    Ok(
-        json!({"name":file.name,"text":page.as_ref().map_or("",|p|p.text),"nextOffset":page.and_then(|p|p.next),"extractionTruncated":document.is_some_and(|d|d.truncated)}),
-    )
+    Ok(json!(output::Attached::Text {
+        name: &file.name,
+        text: page.as_ref().map_or("", |p| p.text),
+        next_offset: page.as_ref().and_then(|p| p.next),
+        extraction_truncated: document.as_ref().is_some_and(|d| d.truncated)
+    }))
 }

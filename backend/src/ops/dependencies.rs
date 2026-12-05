@@ -139,6 +139,25 @@ fn build_pins() -> Result<Pins, Error> {
     })
 }
 
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+enum Package {
+    Nuget {
+        dependency: String,
+        version: String,
+        url: String,
+        bytes: u64,
+        sha256: String,
+    },
+    Bun {
+        version: String,
+        packages: std::collections::BTreeMap<String, bun_canary::Package>,
+    },
+}
+pub(crate) fn package_schema() -> Value {
+    crate::mcp::serialized_schema::<Package>()
+}
+
 /// Resolve an operator-selected version against the same manifest used by the Updates page.
 pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Error> {
     use sha2::{Digest, Sha256};
@@ -190,9 +209,13 @@ pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Er
     if bytes == 0 {
         return Err(Error::precondition("The NuGet archive was empty."));
     }
-    Ok(
-        json!({"dependency":dependency,"version":version,"url":url,"bytes":bytes,"sha256":hex::encode(hash.finalize())}),
-    )
+    Ok(json!(Package::Nuget {
+        dependency: dependency.into(),
+        version: version.into(),
+        url,
+        bytes,
+        sha256: hex::encode(hash.finalize())
+    }))
 }
 
 #[derive(Clone, Deserialize, Serialize)]

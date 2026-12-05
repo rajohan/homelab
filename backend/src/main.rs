@@ -56,8 +56,19 @@ impl From<serde_json::Error> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
-            eprintln!("Database operation failed (SQLSTATE {code})");
+        match &error {
+            sqlx::Error::PoolTimedOut => {
+                eprintln!("Database connection pool acquisition timed out.")
+            }
+            sqlx::Error::PoolClosed => eprintln!("Database connection pool is closed."),
+            sqlx::Error::Io(io) => {
+                eprintln!("Database connection I/O failed ({:?}).", io.kind())
+            }
+            _ => {
+                if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
+                    eprintln!("Database operation failed (SQLSTATE {code})");
+                }
+            }
         }
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -236,6 +247,25 @@ pub(crate) async fn dispatch_run(
 }
 
 fn main() -> Result<(), Box<dyn StdError>> {
+    if env::args().skip(1).eq(["transport-schemas"]) {
+        let mut transports = web::attachment_transports();
+        transports.extend(events::transports());
+        transports.extend(browser::transports());
+        transports.push(mira::proposal_questions_transport());
+        serde_json::to_writer(std::io::stdout().lock(), &transports)?;
+        return Ok(());
+    }
+    if env::args().skip(1).eq(["contract-schemas"]) {
+        let stdout = std::io::stdout().lock();
+        serde_json::to_writer(
+            stdout,
+            &mcp::catalog()
+                .iter()
+                .map(|(_, tool)| tool)
+                .collect::<Vec<_>>(),
+        )?;
+        return Ok(());
+    }
     if env::args().skip(1).eq(["pdf-text"]) {
         return attachments::preview::extract();
     }

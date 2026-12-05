@@ -1,3 +1,5 @@
+import { checkDesktopRequestMenuEdges } from "@homelab/contracts/generated/httpValidators";
+
 import type { NativeBrowserBounds } from "./desktopClient";
 
 const overlays =
@@ -65,14 +67,9 @@ export function nativeBrowserBounds(
             if (!hit?.contains(element) || !inRoundedCutout(element, px, py))
                 return hidden;
         }
-    return {
-        x,
-        y,
-        width: right - x,
-        height: bottom - y,
-        zoom,
-        ...(menus.length > 0 && { menuEdges }),
-    };
+    const bounds = { x, y, width: right - x, height: bottom - y, zoom };
+    if (menuEdges.length === 0) return bounds;
+    return checkDesktopRequestMenuEdges(menuEdges) ? { ...bounds, menuEdges } : hidden;
 }
 
 /** Coalesce layout changes into at most one bridge write per frame.

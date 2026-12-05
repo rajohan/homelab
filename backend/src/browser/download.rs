@@ -13,18 +13,24 @@ use http_body_util::BodyExt;
 use std::io;
 use tokio::time::{Duration, Instant, timeout_at};
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Download {
     observation_id: Uuid,
     #[serde(rename = "ref")]
+    #[schemars(regex(pattern = r"^p[0-9]{1,16}:[0-9]{1,6}$"))]
     reference: String,
+    #[schemars(length(min=1),extend("x-maxUtf16Length"=2048))]
     origin: String,
     name: String,
 }
+const NAME_LIMIT: usize = 200;
+pub(super) fn name_schema() -> Value {
+    json!({"type":"string","minLength":1,"x-maxUtf16Length":NAME_LIMIT,"pattern":r"^[^\p{Cc}\p{Cs}/\\]*$"})
+}
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
-        && name.encode_utf16().count() <= 200
+        && name.encode_utf16().count() <= NAME_LIMIT
         && !name
             .chars()
             .any(|c| c.is_control() || matches!(c, '/' | '\\'))

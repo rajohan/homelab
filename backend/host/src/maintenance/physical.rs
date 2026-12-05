@@ -56,6 +56,63 @@ async fn services() -> Result<()> {
     }
     Ok(())
 }
+async fn has_active_tasks(node: &str, kind: Option<&str>) -> Result<bool> {
+    let path = format!("/nodes/{node}/tasks");
+    let mut args = vec![
+        "/usr/bin/pvesh",
+        "get",
+        &path,
+        "--source",
+        "active",
+        "--limit",
+        "1",
+        "--output-format",
+        "json",
+    ];
+    if let Some(kind) = kind {
+        args.extend(["--typefilter", kind]);
+    }
+    let data = Location::Local.run(&args, 8).await?;
+    Ok(!serde_json::from_str::<Vec<Value>>(&data)?.is_empty())
+}
+pub(super) const SCHEDULER: &str = "pvescheduler.service";
+pub(super) async fn backup_active() -> Result<bool> {
+    has_active_tasks(&node().await?, Some("vzdump")).await
+}
+
+/// vzdump holds this flock for its entire backup. Keep it across the service restart
+/// so a backup cannot start between the active-task check and systemctl.
+pub(super) async fn backup_guard() -> Result<Option<std::fs::File>> {
+    let path = Path::new("/run/vzdump.lock");
+    files::trusted_ancestors(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options
+            .mode(0o644)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err("invalid_vzdump_lock".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.uid() != 0 || meta.nlink() != 1 || meta.mode() & 0o022 != 0 {
+            return Err("untrusted_vzdump_lock".into());
+        }
+    }
+    match file.try_lock_shared() {
+        Ok(()) if !backup_active().await? => Ok(Some(file)),
+        Ok(()) | Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 pub(super) async fn prepare() -> Result<BTreeSet<u32>> {
     let n = node().await?;
     if Location::Local
@@ -66,21 +123,7 @@ pub(super) async fn prepare() -> Result<BTreeSet<u32>> {
         return Err("guest_startup_disabled".into());
     }
     services().await?;
-    let tasks = Location::Local
-        .run(
-            &[
-                "/usr/bin/pvesh",
-                "get",
-                &format!("/nodes/{n}/tasks"),
-                "--source",
-                "active",
-                "--output-format",
-                "json",
-            ],
-            15,
-        )
-        .await?;
-    if !serde_json::from_str::<Vec<Value>>(&tasks)?.is_empty() {
+    if has_active_tasks(&n, None).await? {
         return Err("node_tasks_active".into());
     }
     let mut running = BTreeSet::new();

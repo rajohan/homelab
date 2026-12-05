@@ -1,13 +1,15 @@
 mod input;
+mod output;
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
-use chrono_tz::Tz;
-use input::{Appointment, Range, Reference, Revision, zone};
-use serde_json::{Value, json};
+use chrono::{DateTime, Duration, Utc};
+use input::{Appointment, Cursor, Range, Reference, Revision, Update, zone};
+use output::{Event, PAGE, Page, item};
+use schemars::{JsonSchema, generate::SchemaSettings};
+use serde_json::Value;
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
-use crate::Error;
+use crate::{Error, mcp::serialized_schema};
 
 const STALE: &str =
     "This event changed or was deleted. Reopen it to see the current details.";
@@ -16,51 +18,35 @@ const WAKE_RESTRICTED: &str =
 
 /// Describe one externally callable calendar operation for MCP discovery.
 pub fn schema(op: &str) -> Value {
-    let instant = json!({"type": "string", "format": "date-time"});
-    let id = json!({"type": "string", "format": "uuid"});
-    let version = json!({"type": "integer", "minimum": 1});
-    let time_zone = json!({"type": "string", "minLength": 1, "maxLength": 100,
-        "description": "IANA time zone, for example Europe/Oslo."});
-    let (properties, required) = match op {
-        "calendar.list" => (
-            json!({
-                "start": instant, "end": instant, "timeZone": time_zone,
-                "after": {"type": "object", "additionalProperties": false,
-                    "properties": {"id": id, "startsAt": instant},
-                    "required": ["id", "startsAt"]}
-            }),
-            json!(["start", "end", "timeZone"]),
-        ),
-        "calendar.get" => (json!({"id": id, "timeZone": time_zone}), json!(["id"])),
-        "calendar.delete" => (
-            json!({"id": id, "version": version}),
-            json!(["id", "version"]),
-        ),
-        "calendar.create" | "calendar.update" => {
-            let mut fields = json!({
-                "title": {"type": "string", "minLength": 1, "maxLength": 160},
-                "notes": {"type": "string", "maxLength": 8000},
-                "location": {"type": "string", "maxLength": 240},
-                "allDay": {"type": "boolean", "description": "All-day dates use midnight UTC and an exclusive end."},
-                "startsAt": instant, "endsAt": instant, "timeZone": time_zone,
-                "miraReminderAt": {"anyOf": [instant, {"type": "null"}],
-                    "description": "Mira wake time. Changing a wake requires the signed-in operator."},
-                "operatorReminderAt": {"anyOf": [instant, {"type": "null"}],
-                    "description": "Omit to keep the reminder (off on creation), or set null to disable."}
-            });
-            let mut required =
-                vec!["title", "notes", "location", "allDay", "startsAt", "endsAt"];
-            if op == "calendar.update" {
-                fields["id"] = id;
-                fields["version"] = version;
-                required.extend(["id", "version"]);
-            }
-            (fields, json!(required))
-        }
-        _ => return Value::Null,
-    };
-    json!({"type": "object", "additionalProperties": false, "properties": properties,
-        "required": required})
+    match op {
+        "calendar.list" => shape::<Range>(),
+        "calendar.get" => shape::<Reference>(),
+        "calendar.create" => shape::<Appointment>(),
+        "calendar.update" => shape::<Update>(),
+        "calendar.delete" => shape::<Revision>(),
+        _ => Value::Null,
+    }
+}
+
+/// Describe the serialized domain result before MCP wraps it.
+pub(crate) fn output_schema(op: &str) -> Value {
+    match op {
+        "calendar.list" => serialized_schema::<Page>(),
+        "calendar.get" => serialized_schema::<Option<Event>>(),
+        "calendar.create" | "calendar.update" => serialized_schema::<Revision>(),
+        "calendar.delete" => serialized_schema::<()>(),
+        _ => Value::Null,
+    }
+}
+
+fn shape<T: JsonSchema>() -> Value {
+    let mut settings = SchemaSettings::draft2020_12();
+    settings.inline_subschemas = true;
+    settings.meta_schema = None;
+    settings
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
 }
 
 /// Execute an owner-scoped calendar operation for the dashboard or MCP transport.
@@ -71,8 +57,12 @@ pub async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
-        "calendar.get" => get(pool, owner, serde_json::from_value(input)?).await,
-        "calendar.list" => list(pool, owner, serde_json::from_value(input)?).await,
+        "calendar.get" => Ok(serde_json::to_value(
+            get(pool, owner, serde_json::from_value(input)?).await?,
+        )?),
+        "calendar.list" => Ok(serde_json::to_value(
+            list(pool, owner, serde_json::from_value(input)?).await?,
+        )?),
         "calendar.create" | "calendar.update" | "calendar.delete" => {
             let mut tx = pool.begin().await?;
             let result = write_in(&mut tx, owner, op, input, false).await?;
@@ -91,78 +81,37 @@ pub(crate) async fn write_in(
     proposed_by_mira: bool,
 ) -> Result<Value, Error> {
     match op {
-        "calendar.create" | "calendar.update" => {
-            let update = op == "calendar.update";
-            if !update && (input.get("id").is_some() || input.get("version").is_some()) {
-                return Err(Error::bad(
-                    "An event ID and version are assigned on creation.",
-                ));
-            }
-            let mut appointment: Appointment = serde_json::from_value(input)?;
-            appointment.validate()?;
-            if update
-                && (appointment.id.is_none() || appointment.version.unwrap_or(0) < 1)
-            {
-                return Err(Error::bad(
-                    "Editing an event requires its ID and current version.",
-                ));
-            }
-            save(tx, owner, appointment, proposed_by_mira).await
+        "calendar.create" => {
+            let event = serde_json::from_value(input)?;
+            Ok(serde_json::to_value(
+                save(tx, owner, event, None, proposed_by_mira).await?,
+            )?)
         }
-        "calendar.delete" => delete(tx, owner, serde_json::from_value(input)?).await,
+        "calendar.update" => {
+            let Update {
+                id,
+                version,
+                fields,
+            } = serde_json::from_value(input)?;
+            let revision = Revision { id, version }.checked()?;
+            Ok(serde_json::to_value(
+                save(tx, owner, fields, Some(revision), proposed_by_mira).await?,
+            )?)
+        }
+        "calendar.delete" => {
+            let revision = serde_json::from_value::<Revision>(input)?.checked()?;
+            delete(tx, owner, revision).await?;
+            Ok(Value::Null)
+        }
         _ => Err(Error::missing("Unknown calendar operation.")),
     }
 }
 
-fn item(row: &PgRow, display_zone: Option<Tz>) -> Result<Value, Error> {
-    let starts_at: DateTime<Utc> = row.try_get("starts_at")?;
-    let ends_at: DateTime<Utc> = row.try_get("ends_at")?;
-    let operator_at: Option<DateTime<Utc>> = row.try_get("operator_reminder_at")?;
-    let mira_at: Option<DateTime<Utc>> = row.try_get("mira_reminder_at")?;
-    let all_day: bool = row.try_get("all_day")?;
-    let stored_zone: Option<&str> = row.try_get("time_zone")?;
-    let (tz, zone_source) = match (stored_zone, display_zone) {
-        (Some(name), _) => (zone(name)?, "event"),
-        (None, Some(tz)) => (tz, "requested display zone"),
-        (None, None) => (chrono_tz::Europe::Oslo, "Mira schedule default"),
-    };
-    let iso = |at: DateTime<Utc>| at.to_rfc3339_opts(SecondsFormat::Millis, true);
-    let local = |at: DateTime<Utc>| {
-        at.with_timezone(&tz)
-            .to_rfc3339_opts(SecondsFormat::Millis, false)
-    };
-    let local_event = |at: DateTime<Utc>| {
-        if all_day {
-            at.date_naive().to_string()
-        } else {
-            local(at)
-        }
-    };
-    Ok(json!({
-        "id": row.try_get::<Uuid, _>("id")?,
-        "title": row.try_get::<&str, _>("title")?,
-        "notes": row.try_get::<&str, _>("notes")?,
-        "location": row.try_get::<&str, _>("location")?,
-        "allDay": all_day,
-        "startsAt": iso(starts_at),
-        "endsAt": iso(ends_at),
-        "timeZone": stored_zone,
-        "createdBy": row.try_get::<&str, _>("created_by")?,
-        "version": row.try_get::<i32, _>("version")?,
-        "operatorReminderAt": operator_at.map(iso),
-        "miraReminderAt": mira_at.map(iso),
-        "localTimes": {
-            "timeZone": tz.name(),
-            "zoneSource": zone_source,
-            "startsAt": local_event(starts_at),
-            "endsAt": local_event(ends_at),
-            "operatorReminderAt": operator_at.map(local),
-            "miraReminderAt": mira_at.map(local)
-        }
-    }))
-}
-
-async fn get(pool: &PgPool, owner: &str, reference: Reference) -> Result<Value, Error> {
+async fn get(
+    pool: &PgPool,
+    owner: &str,
+    reference: Reference,
+) -> Result<Option<Event>, Error> {
     let display_zone = reference.time_zone.as_deref().map(zone).transpose()?;
     let reminder = crate::CALLER.with(|caller| match caller {
         crate::Caller::MiraRun(run) => run.reminder_run(),
@@ -173,16 +122,18 @@ async fn get(pool: &PgPool, owner: &str, reference: Reference) -> Result<Value, 
         .bind(owner).bind(reference.id).bind(reminder)
         .fetch_optional(pool)
         .await?;
-    match row {
-        Some(row) => item(&row, display_zone),
-        None => Ok(Value::Null),
-    }
+    row.as_ref().map(|row| item(row, display_zone)).transpose()
 }
 
-async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Value, Error> {
+async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Page, Error> {
     let tz = zone(&range.time_zone)?;
-    if range.start >= range.end || range.end - range.start > Duration::days(93) {
-        return Err(Error::bad("Choose a range of up to 93 days."));
+    if range.start >= range.end
+        || range.end - range.start > Duration::days(input::MAX_RANGE_DAYS)
+    {
+        return Err(Error::bad(&format!(
+            "Choose a range of up to {} days.",
+            input::MAX_RANGE_DAYS
+        )));
     }
     let rows = sqlx::query(
         "SELECT * FROM mira_calendar_events WHERE owner=$1 AND (
@@ -190,7 +141,7 @@ async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Value, Error> 
         (all_day AND starts_at < (($3::timestamptz AT TIME ZONE $4) AT TIME ZONE 'UTC')
              AND ends_at > (($2::timestamptz AT TIME ZONE $4) AT TIME ZONE 'UTC')))
         AND ($6::uuid IS NULL OR (starts_at,id) > ($5::timestamptz,$6::uuid))
-        ORDER BY starts_at,id LIMIT 101",
+        ORDER BY starts_at,id LIMIT $7",
     )
     .bind(owner)
     .bind(range.start)
@@ -198,33 +149,36 @@ async fn list(pool: &PgPool, owner: &str, range: Range) -> Result<Value, Error> 
     .bind(tz.name())
     .bind(range.after.as_ref().map(|c| c.starts_at))
     .bind(range.after.as_ref().map(|c| c.id))
+    .bind(PAGE as i64 + 1)
     .fetch_all(pool)
     .await?;
     let items = rows
         .iter()
-        .take(100)
+        .take(PAGE)
         .map(|row| item(row, Some(tz)))
         .collect::<Result<Vec<_>, _>>()?;
-    let next = if rows.len() > 100 {
-        let row = &rows[99];
-        json!({
-            "startsAt": row.try_get::<DateTime<Utc>, _>("starts_at")?,
-            "id": row.try_get::<Uuid, _>("id")?
+    let next = if rows.len() > PAGE {
+        let row = &rows[PAGE - 1];
+        Some(Cursor {
+            starts_at: row.try_get("starts_at")?,
+            id: row.try_get("id")?,
         })
     } else {
-        Value::Null
+        None
     };
-    Ok(json!({"items": items, "next": next}))
+    Ok(Page { items, next })
 }
 
 async fn save(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
-    event: Appointment,
+    mut event: Appointment,
+    current: Option<Revision>,
     proposed_by_mira: bool,
-) -> Result<Value, Error> {
-    let (id, version, kind) = if let Some(id) = event.id {
-        let old = lock_event(tx, owner, id, event.version).await?;
+) -> Result<Revision, Error> {
+    event.validate()?;
+    let (id, version, kind) = if let Some(Revision { id, version }) = current {
+        let old = lock_event(tx, owner, id, version).await?;
         let old_mira_at: Option<DateTime<Utc>> = old.try_get("mira_reminder_at")?;
         let mira_at = event.mira_reminder_at.resolve(old_mira_at);
         if crate::is_machine() && mira_at != old_mira_at {
@@ -302,7 +256,7 @@ async fn save(
         .bind(event.all_day)
         .bind(event.starts_at)
         .bind(event.ends_at)
-        .bind(&event.time_zone)
+        .bind(event.time_zone.as_deref())
         .bind(operator_at)
         .bind(mira_at)
         .bind(deadline)
@@ -313,23 +267,20 @@ async fn save(
         (id, 1, "calendar.created")
     };
     crate::event(tx, owner, kind, &id.to_string()).await?;
-    Ok(json!({"id": id, "version": version}))
+    Ok(Revision { id, version })
 }
 
 async fn delete(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
     reference: Revision,
-) -> Result<Value, Error> {
-    if reference.version < 1 {
-        return Err(Error::bad("Use the current event version."));
-    }
+) -> Result<(), Error> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("mira:proposals:{owner}"))
         .execute(&mut **tx)
         .await?;
     let id = reference.id;
-    let row = lock_event(tx, owner, id, Some(reference.version)).await?;
+    let row = lock_event(tx, owner, id, reference.version).await?;
     sqlx::query("DELETE FROM mira_calendar_events WHERE owner=$1 AND id=$2")
         .bind(owner)
         .bind(id)
@@ -357,14 +308,14 @@ async fn delete(
     .execute(&mut **tx)
     .await?;
     crate::event(tx, owner, "calendar.deleted", &id.to_string()).await?;
-    Ok(Value::Null)
+    Ok(())
 }
 
 async fn lock_event(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
     id: Uuid,
-    version: Option<i32>,
+    version: i32,
 ) -> Result<PgRow, Error> {
     let row = sqlx::query(
         "SELECT time_zone, operator_reminder_at, mira_reminder_at, mira_reminder_run_id, now() AS checked_at,

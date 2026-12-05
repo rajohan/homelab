@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     type AvailableSourceUpdate,
     availableSourceUpdates,
@@ -22,6 +23,7 @@ import { ExternalLink, GitPullRequest, PackageSearch } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { useOperation } from "../operations/useOperation";
 import { SourcePreparationResult } from "./SourcePreparationResult";
@@ -47,7 +49,7 @@ export function BuildDependencies() {
         retry: false,
     });
     const refresh = useJobOperation(
-        (input: { action: string; requestId: string }, signal) =>
+        (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
         true
     );
@@ -77,7 +79,8 @@ export function BuildDependencies() {
             pinned,
             available: version,
         }));
-        setSelection({ request: all ? { all: versions } : versions[0]!, items });
+        const selected = nonEmpty(versions);
+        setSelection({ request: all ? { all: selected } : selected[0], items });
     }
     const selectionChanged =
         selection && !matchSourceUpdates(selection.request, available);

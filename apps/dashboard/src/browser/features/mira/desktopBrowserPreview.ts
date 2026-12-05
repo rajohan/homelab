@@ -1,4 +1,27 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
+import {
+    browserViewerClipboard,
+    browserViewerContext,
+    browserViewerDevtools,
+    browserViewerEmbed,
+    browserViewerForeground,
+    browserViewerInput,
+    browserViewerPreview,
+    browserViewerViewport,
+} from "@homelab/contracts/generated/httpValidators";
 import type { DesktopBrowserViewerRequest } from "@homelab/contracts/miraDesktopBrowserView";
+
+const frameHeaders = httpOperations.browserViewerPreview.frameHeaders;
+const operations = {
+    preview: browserViewerPreview,
+    viewport: browserViewerViewport,
+    embed: browserViewerEmbed,
+    context: browserViewerContext,
+    clipboard: browserViewerClipboard,
+    foreground: browserViewerForeground,
+    devtools: browserViewerDevtools,
+    input: browserViewerInput,
+} as const;
 
 /** Send a same-origin operator request for one browser grant and control generation.
  * @param url - Session-scoped dashboard endpoint.
@@ -11,8 +34,11 @@ export function viewerRequest(
     request: DesktopBrowserViewerRequest,
     signal: AbortSignal
 ) {
+    const operation = operations[request.kind];
+    if (!operation.checkInput(request))
+        throw new Error("Invalid browser viewer request.");
     return fetch(url, {
-        method: "POST",
+        method: httpOperations[operation.name].method,
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Homelab-Passive": "1" },
@@ -69,9 +95,9 @@ export function watchDesktopBrowserPreview(
     const paint = async (response: Response, current: number) => {
         if (current !== generation || signal.aborted) return;
         if (!response.ok) throw new Error("Browser display disconnected.");
-        const documentId = response.headers.get("X-Browser-Document");
-        const tabId = response.headers.get("X-Browser-Tab");
-        const nextToken = response.headers.get("X-Browser-Frame");
+        const documentId = response.headers.get(frameHeaders.document);
+        const tabId = response.headers.get(frameHeaders.tab);
+        const nextToken = response.headers.get(frameHeaders.frame);
         if (!documentId || !tabId) throw new Error("Missing browser frame identity.");
         if (response.status === 202) {
             if (frame && (frame.documentId !== documentId || frame.tabId !== tabId))
@@ -105,11 +131,7 @@ export function watchDesktopBrowserPreview(
                 image.close();
             }
         }
-        report(
-            frame,
-            response.headers.get("X-Browser-Windows-Security") === "pending",
-            false
-        );
+        report(frame, response.headers.get(frameHeaders.security) === "pending", false);
     };
     let inputPending = false;
     const schedule = (wait: number) => {
@@ -151,7 +173,7 @@ export function watchDesktopBrowserPreview(
         try {
             const response = await submit(token);
             if (!response.ok) throw new Error("Browser input did not complete.");
-            if (response.headers.has("X-Browser-Document")) {
+            if (response.headers.has(frameHeaders.document)) {
                 await paint(response, current);
             }
         } finally {

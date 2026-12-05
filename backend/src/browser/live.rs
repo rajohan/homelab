@@ -54,7 +54,7 @@ pub(super) async fn connect(
     );
     Ok(Box::new(ClientOptions::new().open(name)?))
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QueryParams {
     pub(super) id: Uuid,

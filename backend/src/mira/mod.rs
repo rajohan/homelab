@@ -26,9 +26,11 @@ mod lifecycle;
 mod memory;
 mod observations;
 mod operations;
+pub(crate) mod output;
 pub(crate) mod product;
 mod proposals;
 mod questions;
+pub(crate) use questions::proposal_questions_transport;
 pub(crate) mod reminders;
 mod reports;
 mod runs;
@@ -425,7 +427,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
     )
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Record {
     id: Uuid,

@@ -1,11 +1,12 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
+import { checkBrowserDownloadInput } from "@homelab/contracts/generated/httpValidators";
 import {
-    miraBrowserDownloadNameSchema,
+    browserDownloadName,
     type MiraBrowserFileRequest,
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice } from "@homelab/ui";
 import { Download, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { is } from "valibot";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
@@ -35,9 +36,7 @@ export function BrowserDeviceDownload({
     const attach = useOperation((download: { file: File; fileId: string }, signal) =>
         attachBrowserFile(download.file, download.fileId, accessId, epoch, signal)
     );
-    const name = is(miraBrowserDownloadNameSchema, request.suggestedName)
-        ? request.suggestedName
-        : "download";
+    const name = browserDownloadName(request.suggestedName) ?? "download";
     useEffect(() => {
         if (!started) return;
         const lifetime = new AbortController();
@@ -45,19 +44,23 @@ export function BrowserDeviceDownload({
         const receive = async () => {
             const response = await identity.verifiedOperation(
                 async (signal) => {
+                    const download = {
+                        observationId: request.observationId,
+                        ref: request.ref,
+                        origin: request.origin,
+                        name,
+                    };
+                    if (!checkBrowserDownloadInput(download))
+                        throw new Error("Invalid browser download.");
                     const response = await fetch(
-                        "/api/mira/browser/download?" +
+                        httpOperations.browserDownload.path +
+                            "?" +
                             new URLSearchParams({ id: accessId, epoch }).toString(),
                         {
-                            method: "POST",
+                            method: httpOperations.browserDownload.method,
                             credentials: "same-origin",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                observationId: request.observationId,
-                                ref: request.ref,
-                                origin: request.origin,
-                                name,
-                            }),
+                            body: JSON.stringify(download),
                             signal: AbortSignal.any([signal, lifetime.signal]),
                         }
                     );

@@ -16,7 +16,6 @@ sha2.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webview2-com.workspace = true
-windows-core.workspace = true
 windows = { workspace = true, features = [
     "Foundation",
     "Graphics_Capture",

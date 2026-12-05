@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { UpdateItem } from "@homelab/contracts/updates";
 import { ConfirmDialog, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -52,16 +53,8 @@ export function UpdateDialog({
         retry: false,
     });
     const operation = useJobOperation(
-        (
-            input: {
-                target: string;
-                item: string;
-                revision: string;
-                requestId: string;
-                installLatest?: true;
-            },
-            signal
-        ) => api.updates.request.mutate(input, { signal })
+        (input: ToolContracts["ops_updates_request"]["input"], signal) =>
+            api.updates.request.mutate(input, { signal })
     );
     const plan = query.data;
     let description = "Reading current versions before preparing the update.";

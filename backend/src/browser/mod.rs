@@ -5,9 +5,14 @@ pub(crate) mod download;
 pub(crate) mod grants;
 pub(crate) mod host_http;
 mod http;
+mod transports;
+pub(crate) use transports::transports;
 pub(crate) mod image;
 pub(crate) mod live;
 pub(crate) mod model;
+pub(crate) mod observation;
+pub(crate) mod output;
+pub(crate) use output::output_schema;
 mod profiles;
 mod readiness;
 mod reserve;
@@ -222,12 +227,11 @@ pub(crate) async fn call(
         "browser_console" => {
             let id = serde_json::from_value::<Id>(input)?.id;
             let mut out = console::read(pool, owner, id).await?;
-            if out["controller"] == "human" && out["placement"] == "windows" {
-                let epoch = serde_json::from_value(out["epoch"].clone())?;
-                out["verification"] =
-                    json!(windows::pending(&browser_login()?, id, Some(epoch)).await);
+            if out.windows_operator() {
+                out.verification =
+                    Some(windows::pending(&browser_login()?, id, Some(out.epoch)).await);
             }
-            Ok(out)
+            Ok(json!(out))
         }
         "browser_transfer" => {
             console::transfer(pool, owner, serde_json::from_value(input)?).await
@@ -264,13 +268,12 @@ pub(crate) async fn call(
             let login = browser_login()?;
             let mut results = Vec::with_capacity(rows.len());
             for r in rows {
-                let mut grant = grants::summary(&r)?;
-                grant["verification"] = json!(
-                    windows::pending(&login, r.try_get("id")?, r.try_get("epoch")?).await
-                );
+                let verification =
+                    windows::pending(&login, r.try_get("id")?, r.try_get("epoch")?).await;
+                let grant = grants::summary(&r, verification)?;
                 results.push(grant);
             }
-            Ok(Value::Array(results))
+            Ok(json!(results))
         }
         "browser_stop" => {
             let Id { id } = serde_json::from_value(input)?;

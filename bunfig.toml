@@ -20,6 +20,7 @@ ignorePatterns = [
     "bun.lock",
     "**/*.min.css",
     "**/*.min.js",
+    "packages/contracts/src/generated/httpValidators.js",
 ]
 printWidth = 90
 semi = true
@@ -53,6 +54,7 @@ ignorePatterns = [
     "**/node_modules/**",
     "**/*.log",
     "**/*.tsbuildinfo",
+    "packages/contracts/src/generated/httpValidators.js",
     ".git/**",
     ".vscode/**",
 ]
@@ -523,6 +525,7 @@ no-restricted-imports = [
             "!**/server/api/router",
             "**/http",
             "**/http.ts",
+            "!@homelab/contracts/generated/http",
             "**/system",
             "**/system.ts",
         ], message = "Browser code must not import server runtime or repository scripts." },
@@ -790,3 +793,20 @@ no-restricted-imports = [
 [[lint.overrides]]
 files = ["backend/windows/src/desktop/slot.js"]
 globals = { document = "readonly", innerWidth = "readonly", innerHeight = "readonly", getComputedStyle = "readonly" }
+
+[[lint.overrides]]
+files = [
+    "packages/contracts/src/generated/http.ts",
+    "packages/contracts/src/generated/tools.ts",
+]
+
+[lint.overrides.rules]
+"jsdoc-js/check-tag-names" = [
+    "error",
+    { typed = true, definedTags = [
+        "minItems",
+        "maxItems",
+    ] },
+]
+"typescript/consistent-type-imports" = "off"
+"unicorn/numeric-separators-style" = "off"

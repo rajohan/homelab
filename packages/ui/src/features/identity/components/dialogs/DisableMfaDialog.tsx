@@ -1,4 +1,5 @@
 import { passwordPolicy } from "@homelab/contracts";
+import { authDisableMfa } from "@homelab/contracts/generated/httpValidators";
 import { useState } from "react";
 
 import { FieldsForm, Modal } from "../../../../index";
@@ -34,7 +35,9 @@ export function DisableMfaDialog({ client, onClose, onComplete }: AccountDialogP
                 onSubmit={async (values) => {
                     setPending(true);
                     try {
-                        await client.action("mfa/disable", { password: values.password });
+                        await client.action(authDisableMfa, {
+                            password: values.password ?? "",
+                        });
                         await onComplete(
                             "Two-step login was disabled. All sessions were signed out."
                         );

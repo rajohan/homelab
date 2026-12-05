@@ -1,36 +1,16 @@
+mod model;
 mod read;
 mod schema;
 mod write;
 
 use crate::Error;
-use serde::Deserialize;
-use serde_json::Value;
+use model::{Create, Update};
+use serde_json::{Value, json};
 use sqlx::PgPool;
-use uuid::Uuid;
 
+pub(crate) use schema::output_schema;
 pub use schema::schema;
 pub(crate) use write::prepare_source;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Revision {
-    id: Uuid,
-    version: i32,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProgressPage {
-    id: Uuid,
-    before: Option<Uuid>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct NewProgress {
-    task_id: Uuid,
-    text: String,
-}
 
 /// Run a task operation for an authenticated owner. External callers have narrower write access.
 pub async fn call(
@@ -39,26 +19,31 @@ pub async fn call(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    match op {
-        "tasks.list" => read::list(pool, owner, serde_json::from_value(input)?).await,
-        "tasks.read" => read::read(pool, owner, serde_json::from_value(input)?).await,
+    Ok(match op {
+        "tasks.list" => {
+            json!(read::list(pool, owner, serde_json::from_value(input)?).await?)
+        }
+        "tasks.read" => {
+            json!(read::read(pool, owner, serde_json::from_value(input)?).await?)
+        }
         "tasks.references" => {
-            read::references(pool, owner, serde_json::from_value(input)?).await
+            json!(read::references(pool, owner, serde_json::from_value(input)?).await?)
         }
         "tasks.create" | "tasks.update" | "tasks.addProgress" => {
             let mut tx = pool.begin().await?;
             let result = write_in(&mut tx, owner, op, input).await?;
             tx.commit().await?;
-            Ok(result)
+            result
         }
         "tasks.delete" => {
-            write::delete(pool, owner, serde_json::from_value(input)?).await
+            write::delete(pool, owner, serde_json::from_value(input)?).await?;
+            Value::Null
         }
         "tasks.progress" => {
-            read::progress(pool, owner, serde_json::from_value(input)?).await
+            json!(read::progress(pool, owner, serde_json::from_value(input)?).await?)
         }
-        _ => Err(Error::missing("Unknown task operation.")),
-    }
+        _ => return Err(Error::missing("Unknown task operation.")),
+    })
 }
 
 pub(crate) async fn write_in(
@@ -67,22 +52,23 @@ pub(crate) async fn write_in(
     op: &str,
     input: Value,
 ) -> Result<Value, Error> {
-    match op {
-        "tasks.create" | "tasks.update" => {
-            write::save_in(
-                tx,
-                owner,
-                serde_json::from_value(input)?,
-                op == "tasks.update",
-                None,
+    Ok(match op {
+        "tasks.create" => {
+            let request: Create = serde_json::from_value(input)?;
+            json!(write::save_in(tx, owner, request.edit, None, None).await?)
+        }
+        "tasks.update" => {
+            let request: Update = serde_json::from_value(input)?;
+            json!(
+                write::save_in(tx, owner, request.edit, Some(request.revision), None)
+                    .await?
             )
-            .await
         }
         "tasks.addProgress" => {
-            write::add_progress(tx, owner, serde_json::from_value(input)?).await
+            json!(write::add_progress(tx, owner, serde_json::from_value(input)?).await?)
         }
-        _ => Err(Error::missing("Unknown task change.")),
-    }
+        _ => return Err(Error::missing("Unknown task change.")),
+    })
 }
 
 fn bounded_text(value: &str, min: usize, max: usize) -> Result<&str, Error> {
@@ -92,8 +78,3 @@ fn bounded_text(value: &str, min: usize, max: usize) -> Result<&str, Error> {
     }
     Ok(trimmed)
 }
-
-const STATUSES: [&str; 4] = ["todo", "in_progress", "blocked", "done"];
-const PRIORITIES: [&str; 4] = ["low", "normal", "high", "urgent"];
-const ASSIGNEES: [&str; 2] = ["operator", "mira"];
-const MAX_REFERENCE: i64 = 9_999_999_999;

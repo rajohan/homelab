@@ -19,6 +19,7 @@ psl.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["json"] }
 rsa.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde-saphyr = { workspace = true, default-features = true }
 serde_cbor_2.workspace = true

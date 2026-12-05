@@ -1,5 +1,6 @@
 use super::page::Result;
 use crate::view::{Surface, packaged, string, wide};
+use homelab_browser::wire::packaged::{ChromeMessage, ChromeState};
 use serde_json::Value;
 use std::{cell::Cell, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHandler};
@@ -54,17 +55,14 @@ impl Chrome {
                     if s.len() > 16500 {
                         return Ok(());
                     }
-                    if let Ok(data) = serde_json::from_str::<Value>(&s) {
-                        if data.get("ready").is_some() {
-                            r.set(true);
-                        } else if let Some(n) =
-                            data["height"].as_i64().filter(|n| (1..=240).contains(n))
-                        {
-                            h.set(n as i32);
-                        } else if let Some(command) =
-                            data.get("command").filter(|v| v.is_object())
-                        {
-                            let _ = tx.send(command.clone());
+                    if let Ok(data) = serde_json::from_str::<ChromeMessage>(&s) {
+                        match data {
+                            ChromeMessage::Ready { .. } => r.set(true),
+                            ChromeMessage::Height { height } => h.set(height.0 as i32),
+                            ChromeMessage::Command { command } if command.valid() => {
+                                let _ = tx.send(serde_json::json!(command));
+                            }
+                            _ => {}
                         }
                     }
                     Ok(())
@@ -88,11 +86,11 @@ impl Chrome {
             last: String::new(),
         })
     }
-    pub fn render(&mut self, data: &Value) -> Result<()> {
+    pub fn render(&mut self, data: &ChromeState) -> Result<()> {
         if !self.ready.get() {
             return Ok(());
         }
-        let json = data.to_string();
+        let json = serde_json::to_string(data)?;
         if self.last != json {
             unsafe { self.view.core.PostWebMessageAsJson(&wide(&json)) }?;
             self.last = json;

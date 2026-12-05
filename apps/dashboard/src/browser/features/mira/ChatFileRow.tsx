@@ -2,6 +2,7 @@ import type { MiraChatFileEntry } from "@homelab/contracts/miraChatChanges";
 import { CompactFilePath } from "@homelab/ui";
 import { Download, FileWarning, type LucideIcon } from "lucide-react";
 
+import { attachmentUrl } from "./attachmentUrl";
 import { chatActivityAction, chatActivityRowHover } from "./chatActivityStyles";
 
 const changeLabels = { added: "Added", modified: "Modified", deleted: "Deleted" };
@@ -63,7 +64,7 @@ export function ChatFileRow({
             )}
             {file && (
                 <a
-                    href={`/api/mira/files/${file.id}`}
+                    href={attachmentUrl(file.id)}
                     download={file.name}
                     aria-label={`Download ${file.name}`}
                     className={`${chatActivityRowHover} inline-flex size-6 shrink-0 items-center justify-center text-primary-300 hover:text-primary-100 pointer-coarse:size-9`}

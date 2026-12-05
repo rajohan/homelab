@@ -3,7 +3,7 @@
         "id": "task-tracking",
         "title": "Tasks and reports",
         "description": "Plan work, follow task progress and record evidence in reports.",
-        "version": "1.1.1",
+        "version": "1.1.2",
         "entrypoint": "skills/task-tracking/SKILL.md",
         "repositoryContext": true,
         "sources": [
@@ -18,7 +18,7 @@
         ],
         "controls": [],
         "files": {
-            "skills/task-tracking/SKILL.md": "---\nname: homelab-task-tracking\ndescription: \"Plan work, follow task progress and record evidence in reports.\"\n---\n\n# Tasks and reports\n\nRead the exact task and its progress before acting. Task status and execution status are separate: a task assigned to Mira is not evidence that a run started. Use the task ID supplied by a due event instead of searching only the newest tasks. Read subsequent pages when the requested scope requires them.\n\nUse the current tool catalog. Requested manual task create, update and progress operations apply directly; inspect the returned state and use the current version. Automatic runs retain their own policies and may produce a review request instead. A pending request is not a completed change.\n\nRecord completed work, supporting evidence, unavailable sources and remaining blockers in a report. Link the supplied task when appropriate. Do not mark a task complete solely because its model turn finished or a draft was created. Check run and cloud-job outcomes as well as reports. Respect intentional pauses and their reasons; an intentionally disabled integration is not a new outage.\n\nDo not create duplicate reports for unchanged observations. The service handles notification delivery according to the automation policy. Never send an extra external message merely to duplicate a report.\n"
+            "skills/task-tracking/SKILL.md": "---\nname: homelab-task-tracking\ndescription: \"Plan work, follow task progress and record evidence in reports.\"\n---\n\n# Tasks and reports\n\nRead the exact task and its progress before acting. Task status and execution status are separate: a task assigned to Mira is not evidence that a run started. Use the task ID supplied by a due event instead of searching only the newest tasks. Read subsequent pages when the requested scope requires them.\n\nUse the current tool catalog. Requested manual task create, update and progress operations apply directly; inspect the returned state and use the current version. Automatic runs retain their own policies and may produce a review request instead. A pending request is not a completed change.\n\nRecord completed work, supporting evidence, unavailable sources and remaining blockers in a report. Link the supplied task when appropriate. Do not mark a task complete solely because its model turn finished or a draft was created. Check run and code-job outcomes as well as reports. Respect intentional pauses and their reasons; an intentionally disabled integration is not a new outage.\n\nDo not create duplicate reports for unchanged observations. The service handles notification delivery according to the automation policy. Never send an extra external message merely to duplicate a report.\n"
         }
     },
     {

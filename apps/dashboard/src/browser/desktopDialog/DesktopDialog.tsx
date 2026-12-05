@@ -1,14 +1,11 @@
+import type { HttpContracts } from "@homelab/contracts/generated/http";
 import { ActionGroup, Button, Modal } from "@homelab/ui";
 import { Check, Download, Info, RefreshCw, WifiOff, X } from "lucide-react";
 
-export interface DesktopDialogState {
-    readonly session: number;
-    readonly revision: number;
-    readonly kind: "offer" | "progress" | "notice" | "recovery";
-    readonly offline?: boolean;
-    readonly title: string;
-    readonly detail: string;
-}
+type DesktopDialogState = Exclude<
+    NonNullable<HttpContracts["desktopDialog"]["output"]>,
+    { kind: "consent" }
+>;
 
 const actions = {
     offer: { icon: X, label: "Later", headingIcon: Download },

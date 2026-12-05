@@ -127,7 +127,7 @@ It preserves original paths and bytes, including CRLF/BOM when present. Temporar
 Git source directories are cleaned on success or failure. Review the original
 content changes and separate integration notes together.
 
-Run normal formatting, lint, types, both migration metadata checks and builds.
+Run `bun run check`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `bun run build`.
 The existing check validates bundle bounds and content/pin consistency offline;
 it does not depend on GitHub availability. Qualification should also compare the
 generated files with the pinned upstream objects and reassemble paged reads. Native qualification uses a credential-free temporary

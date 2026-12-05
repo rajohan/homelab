@@ -20,7 +20,7 @@ struct Pin {
     ))]
     available: String,
 }
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, JsonSchema, Clone)]
 struct Selected {
     #[serde(flatten)]
     pin: Pin,
@@ -55,6 +55,13 @@ struct Package {
         pattern = r"^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:\.[0-9]{1,9}|-canary\.[0-9]{8}\.[0-9]{1,9})?$"
     ))]
     version: String,
+}
+pub(super) fn output_schema(name: &str) -> Option<Value> {
+    Some(match name {
+        "mira_dependency_package" => dependencies::package_schema(),
+        "mira_skill_update_plan" => skill_plan::output_schema(),
+        _ => return None,
+    })
 }
 pub(super) async fn package(input: Value) -> Result<Value, Error> {
     let p: Package = serde_json::from_value(input)?;
@@ -193,8 +200,9 @@ async fn prepare(
     }
     crate::tasks::prepare_source(tx,owner,key,json!(offered),json!({"title":title(&offered),"description":description,"completionCriteria":"Record the open pull request URL, changed pins and verification results.","assignee":"mira","priority":"normal","status":"todo","autoStart":true,"labels":["dependencies"],"conversationId":null,"dueAt":null})).await
 }
-#[derive(Serialize)]
-struct Offer {
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Offer {
     version: i32,
     number: i32,
     key: Uuid,

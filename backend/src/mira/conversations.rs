@@ -1,5 +1,8 @@
+pub(super) mod output;
 use super::*;
 use chrono::{DateTime, Utc};
+pub(super) use output::output_schema;
+use sqlx::types::Json;
 
 const READ: &str = "mira:conversations:read";
 const WRITE: &str = "mira:conversations:write";
@@ -34,7 +37,7 @@ pub(super) const OPS: &[Operation] = &[
         WRITE,
     ),
 ];
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Pane {
     Browser,
@@ -77,7 +80,7 @@ pub(super) async fn show(
         &run.chat().to_string(),
     )
     .await?;
-    Ok(json!({"requested":tab}))
+    Ok(json!(output::Shown { requested: q.tab }))
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -124,7 +127,7 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let conversation = sqlx::query_scalar::<_, Value>(
+    let conversation = sqlx::query_scalar::<_, Json<output::Details>>(
         r#"
         SELECT to_jsonb(c) FROM (
             SELECT id,title,version,settings,archived_at::text AS "archivedAt",
@@ -137,15 +140,16 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| Error::missing("Conversation not found."))?;
-    let mut messages = sqlx::query_scalar::<_, Value>(include_str!("transcript.sql"))
-        .bind(owner)
-        .bind(q.id)
-        .bind(q.before)
-        .fetch_all(&mut *tx)
-        .await?;
+    let mut messages =
+        sqlx::query_scalar::<_, Json<output::Message>>(include_str!("transcript.sql"))
+            .bind(owner)
+            .bind(q.id)
+            .bind(q.before)
+            .fetch_all(&mut *tx)
+            .await?;
     messages.reverse();
-    let next_cursor = (messages.len() == 50).then(|| &messages[0]["id"]);
-    let run=sqlx::query_scalar::<_,Value>(r#"
+    let next_cursor = (messages.len() == 50).then(|| messages[0].id);
+    let run=sqlx::query_scalar::<_,Json<output::Run>>(r#"
         SELECT to_jsonb(r) FROM (
             SELECT id,manual,workspace_request AS "workspaceRequest", coalesce(effective_settings->>'model',settings->>'model') AS model,
                 coalesce(effective_settings,settings)->>'effort' AS effort,coalesce(effective_settings,settings)->>'serviceTier' AS "serviceTier",
@@ -155,8 +159,8 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
             FROM mira_runs WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1
         ) r"#).bind(owner).bind(q.id).fetch_optional(&mut *tx).await?;
     let mut tools = if let Some(run) = run.as_ref() {
-        let id: Uuid = serde_json::from_value(run["id"].clone())?;
-        sqlx::query_scalar::<_,Value>(r#"SELECT to_jsonb(t) FROM (
+        let id = run.id;
+        sqlx::query_scalar::<_,Json<output::Receipt>>(r#"SELECT to_jsonb(t) FROM (
             SELECT id,tool,state,message,created_at::text AS "createdAt",finished_at::text AS "finishedAt"
             FROM mira_tool_receipts WHERE run_id=$1 ORDER BY created_at DESC,id DESC LIMIT 32) t"#)
             .bind(id).fetch_all(&mut *tx).await?
@@ -165,9 +169,13 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     };
     tools.reverse();
     tx.commit().await?;
-    Ok(
-        json!({"conversation":conversation,"tools":tools,"messages":messages,"run":run,"nextCursor":next_cursor}),
-    )
+    Ok(json!(output::Transcript {
+        conversation: conversation.0,
+        tools: tools.into_iter().map(|r| r.0).collect(),
+        messages: messages.into_iter().map(|r| r.0).collect(),
+        run: run.map(|r| r.0),
+        next_cursor
+    }))
 }
 
 pub(super) async fn call(
@@ -179,7 +187,7 @@ pub(super) async fn call(
     match op {
         "mira_conversations_list" => {
             let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,Value>(r#"SELECT to_jsonb(s) FROM (
+            let rows=sqlx::query_scalar::<_,Json<output::Summary>>(r#"SELECT to_jsonb(s) FROM (
                 SELECT c.id,c.title,c.version,c.archived_at::text AS "archivedAt",c.created_at::text AS "createdAt",
                     to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
                 FROM mira_conversations c WHERE c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2
@@ -190,9 +198,17 @@ pub(super) async fn call(
                 ORDER BY c.updated_at DESC,c.id DESC LIMIT 30) s"#)
                 .bind(owner).bind(q.archived).bind(q.before.as_ref().map(|c| c.id))
                 .bind(q.before.as_ref().map(|c| c.updated_at)).bind(bounded(&q.search,0,160)?).fetch_all(pool).await?;
-            let last = (rows.len() == 30)
-                .then(|| json!({"id":rows[29]["id"],"updatedAt":rows[29]["updatedAt"]}));
-            Ok(json!({"rows":rows,"nextCursor":last}))
+            let next_cursor =
+                rows.last()
+                    .filter(|_| rows.len() == 30)
+                    .map(|r| output::Next {
+                        id: r.id,
+                        updated_at: &r.updated_at,
+                    });
+            Ok(json!(super::output::Page {
+                rows: rows.iter().map(|r| &r.0).collect(),
+                next_cursor
+            }))
         }
         "mira_conversations_read" => {
             read(pool, owner, serde_json::from_value(input)?).await

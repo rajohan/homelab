@@ -198,7 +198,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     if let Some((run,existing))=sqlx::query_as::<_,(Uuid,String)>("SELECT run_id,request_hash FROM mira_chat_inputs WHERE request_key=$1 AND owner=$2
         UNION ALL SELECT id,request_hash FROM mira_runs WHERE request_key=$1 AND owner=$2").bind(&key).bind(owner).fetch_optional(&mut **tx).await?{
         if existing!=hash{return Err(Error::conflict("This request identifier already belongs to another message."));}
-        return Ok(json!({"id":run}));
+        return Ok(json!(Record {id:run}));
     }
     let actor = crate::actor(owner);
     let turn = Turn {
@@ -242,7 +242,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
             }
         }
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
-        return Ok(json!({"id":id}));
+        return Ok(json!(Record { id }));
     }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(q.conversation_id).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
@@ -267,7 +267,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     }
     let Some((run, can_steer)) = active else {
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
-        return Ok(json!({"id":id}));
+        return Ok(json!(Record { id }));
     };
     if !can_steer {
         return Err(Error::conflict(
@@ -289,7 +289,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(q.conversation_id).execute(&mut **tx).await?;
     crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
 
-    Ok(json!({"id":run}))
+    Ok(json!(Record { id: run }))
 }
 
 /// Resume the oldest eligible queued follow-up per chat without replaying ambiguous deliveries.

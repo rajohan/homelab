@@ -1,8 +1,10 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { AutomationAccount, Capability } from "@homelab/contracts/operations";
 import { FieldsForm, Modal } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
+import { nonEmpty } from "../../api/nonEmpty";
 import { useOperation } from "../operations/useOperation";
 import { CapabilityPicker } from "./CapabilityPicker";
 import { TokenLifetime } from "./TokenLifetime";
@@ -22,22 +24,16 @@ export function AutomationEditor({
     readonly onClose: () => void;
     readonly onToken: (token: string) => void;
 }) {
-    const [permissions, setPermissions] = useState<Capability[]>(
-        account?.capabilities ?? []
+    const [permissions, setPermissions] = useState<Capability[]>(() =>
+        available.filter((grant) => account?.capabilities.includes(grant))
     );
     const [lifetime, setLifetime] = useState<number | null>(90);
     const create = useOperation(
-        (
-            input: {
-                label: string;
-                capabilities: Capability[];
-                expiresAt: number | null;
-            },
-            signal
-        ) => api.automation.create.mutate(input, { signal })
+        (input: ToolContracts["automation_create"]["input"], signal) =>
+            api.automation.create.mutate(input, { signal })
     );
     const update = useOperation(
-        (input: { id: string; version: number; capabilities: Capability[] }, signal) =>
+        (input: ToolContracts["automation_permissions"]["input"], signal) =>
             api.automation.permissions.mutate(input, { signal })
     );
     return (
@@ -68,13 +64,13 @@ export function AutomationEditor({
                         await update.mutateAsync({
                             id: account.id,
                             version: account.version,
-                            capabilities: permissions,
+                            capabilities: nonEmpty(permissions),
                         });
                         onClose();
                     } else {
                         const result = await create.mutateAsync({
                             label: values.label ?? "",
-                            capabilities: permissions,
+                            capabilities: nonEmpty(permissions),
                             expiresAt:
                                 lifetime === null
                                     ? null

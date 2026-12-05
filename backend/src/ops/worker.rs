@@ -1,7 +1,7 @@
 use super::{audit, lock_queue};
 use crate::Error;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::PgPool;
 
 pub(super) async fn overview(pool: &PgPool) -> Result<Value, Error> {
@@ -64,5 +64,5 @@ pub(super) async fn set_paused(
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"ok":true}))
+    Ok(crate::ops::responses::ok())
 }

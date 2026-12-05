@@ -1,9 +1,7 @@
-import {
-    type ScheduleConfiguration,
-    scheduleConfigurationSchema,
-} from "@homelab/contracts/operations";
+import { checkScheduleConfiguration } from "@homelab/contracts/generated/httpValidators";
+import { cronExpressionMaxLength } from "@homelab/contracts/generated/tools";
+import type { ScheduleConfiguration } from "@homelab/contracts/operations";
 import type { FieldDefinition, FormValues } from "@homelab/ui";
-import * as v from "valibot";
 
 /**
  * Describe the single input relevant to the selected cadence.
@@ -31,7 +29,7 @@ export function scheduleFields(
                 label: "Cron expression",
                 placeholder: "0 4 * * *",
                 initial: current.kind === "cron" ? current.expression : "0 4 * * *",
-                maximum: 200,
+                maximum: cronExpressionMaxLength,
             },
         ];
     return [
@@ -57,7 +55,7 @@ export function scheduleFromValues(
     values: FormValues
 ): ScheduleConfiguration {
     if (kind === "daily") return { kind, time: values.time ?? "" };
-    if (kind === "cron") return { kind, expression: values.expression ?? "" };
+    if (kind === "cron") return { kind, expression: (values.expression ?? "").trim() };
     return { kind, intervalSeconds: Number(values.minutes) * 60 };
 }
 
@@ -71,10 +69,7 @@ export function validateScheduleValues(
     kind: ScheduleConfiguration["kind"],
     values: FormValues
 ): Record<string, string> {
-    if (
-        v.safeParse(scheduleConfigurationSchema, scheduleFromValues(kind, values)).success
-    )
-        return {};
+    if (checkScheduleConfiguration(scheduleFromValues(kind, values))) return {};
     if (kind === "daily") return { time: "Enter a time from 00:00 to 23:59." };
     if (kind === "cron")
         return { expression: "Enter a cron expression with five fields." };

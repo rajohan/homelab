@@ -1,7 +1,7 @@
 # Mira runtime qualification
 
-`apps/mira` contains the isolated Codex app-server adapter and qualification CLI used
-by the separate Mira executor. The product core adds authenticated dashboard APIs,
+`backend/src/mira` contains the Codex app-server adapter and the executor. The
+`homelab-backend` binary also provides the runtime qualification command. The product core adds authenticated dashboard APIs,
 durable state, scheduling and explicit product tools; see [Mira](mira.md). The runtime's stdio connection is private, and auth and dashboard builds remain
 independent. This document describes the runtime and its qualification procedure.
 
@@ -59,7 +59,7 @@ Example nonsecret external configuration (replace paths for the selected host):
 
 ```json
 {
-    "command": "/opt/homelab/apps/mira/dist/runtime/codex",
+    "command": "/app/mira/runtime/codex",
     "codexHome": "/var/lib/homelab-mira-pilot/codex",
     "workspace": "/var/lib/homelab-mira-pilot/workspace"
 }

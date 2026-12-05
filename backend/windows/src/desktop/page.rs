@@ -227,21 +227,22 @@ impl Dashboard {
                         if &current != path || &source != path {
                             return Ok(());
                         }
-                        if serde_json::from_str::<String>(&json).is_ok_and(|action| {
-                            action == format!("browser-verification-closed:{id}")
-                        }) {
-                            messages.push(Event::Verified(counter.get()));
-                        } else if let Ok([x, y, w, h]) =
-                            serde_json::from_str::<[i32; 4]>(&json)
-                            && x >= 0
-                            && y >= 0
-                            && (1..=32768).contains(&w)
-                            && (1..=32768).contains(&h)
-                        {
-                            messages.push(Event::Clip(counter.get(), [x, y, w, h]));
+                        use homelab_browser::wire::desktop::VerificationInput;
+                        match serde_json::from_str(&json) {
+                            Ok(VerificationInput::Closed(s))
+                                if s == format!("browser-verification-closed:{id}") =>
+                            {
+                                messages.push(Event::Verified(counter.get()))
+                            }
+                            Ok(VerificationInput::Bounds((x, y, w, h))) => {
+                                messages.push(Event::Clip(
+                                    counter.get(),
+                                    [x.0 as i32, y.0 as i32, w.0 as i32, h.0 as i32],
+                                ))
+                            }
+                            _ => {}
                         }
-                    } else if let Some(req) =
-                        protocol::Request::parse(&source, &current, &json)
+                    } else if let Some(req) = protocol::request(&source, &current, &json)
                     {
                         messages.push(Event::Request(counter.get(), req));
                     }
@@ -331,9 +332,9 @@ impl Dashboard {
     pub fn cancel(&self, id: Uuid) {
         if self.current(self.serial.get()) && self.verification.is_some() {
             let _ = unsafe {
-                self.view.core.PostWebMessageAsString(&wide(&format!(
-                    "cancel-browser-verification:{id}"
-                )))
+                self.view.core.PostWebMessageAsString(&wide(
+                    &homelab_browser::wire::desktop::CancelVerification::for_id(id).0,
+                ))
             };
         }
     }

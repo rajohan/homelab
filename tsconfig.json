@@ -24,6 +24,9 @@
         "paths": {
             "@homelab/markdown/*": ["./packages/markdown/src/*.ts"],
             "@homelab/contracts": ["./packages/contracts/src/index.ts"],
+            "@homelab/contracts/generated/httpValidators": [
+                "./packages/contracts/src/generated/httpValidators"
+            ],
             "@homelab/contracts/*": ["./packages/contracts/src/*.ts"],
             "@homelab/ui": ["./packages/ui/src/index.ts"],
             "@homelab/ui/classNames": ["./packages/ui/src/lib/classNames.ts"],

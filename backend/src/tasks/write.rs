@@ -1,59 +1,33 @@
 use super::{
-    ASSIGNEES, Error, NewProgress, PRIORITIES, Revision, STATUSES, bounded_text,
+    Error, bounded_text,
+    model::{
+        Added, Create, Edit, MAX_CRITERIA, MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS,
+        MAX_PROGRESS, MAX_TITLE, NewProgress, Revision, Saved,
+    },
 };
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 type Tx<'a> = Transaction<'a, Postgres>;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Edit {
-    id: Option<Uuid>,
-    version: Option<i32>,
-    title: String,
-    description: String,
-    status: String,
-    assignee: String,
-    priority: String,
-    labels: Vec<String>,
-    due_at: Option<DateTime<Utc>>,
-    completion_criteria: String,
-    conversation_id: Option<Uuid>,
-    auto_start: Option<bool>,
-}
-
 impl Edit {
-    fn validate(&mut self, update: bool) -> Result<(), Error> {
-        if self.id.is_some() != update
-            || self.version.is_some() != update
-            || self.version.is_some_and(|v| v < 1)
-        {
-            return Err(Error::bad(
-                "Provide an ID and current version only when updating a task.",
-            ));
-        }
-        if !STATUSES.contains(&self.status.as_str())
-            || !ASSIGNEES.contains(&self.assignee.as_str())
-            || !PRIORITIES.contains(&self.priority.as_str())
-            || self.labels.len() > 12
-        {
+    fn validate(&mut self) -> Result<(), Error> {
+        if self.labels.len() > MAX_LABELS {
             return Err(Error::bad(
                 "Invalid task status, assignment, priority or labels.",
             ));
         }
-        self.title = bounded_text(&self.title, 1, 160)?.to_owned();
-        self.description = bounded_text(&self.description, 0, 32_000)?.to_owned();
+        self.title = bounded_text(&self.title, 1, MAX_TITLE)?.to_owned();
+        self.description =
+            bounded_text(&self.description, 0, MAX_DESCRIPTION)?.to_owned();
         self.completion_criteria =
-            bounded_text(&self.completion_criteria, 0, 4000)?.to_owned();
+            bounded_text(&self.completion_criteria, 0, MAX_CRITERIA)?.to_owned();
         for label in &mut self.labels {
-            *label = bounded_text(label, 1, 40)?.to_owned();
+            label.0 = bounded_text(&label.0, 1, MAX_LABEL)?.to_owned();
         }
         if crate::is_machine()
-            && (self.assignee != "operator"
+            && (self.assignee.as_str() != "operator"
                 || self.auto_start == Some(true)
                 || self.conversation_id.is_some())
         {
@@ -148,14 +122,15 @@ async fn previous(
     owner: &str,
     id: Uuid,
     edit: &Edit,
+    version: i32,
 ) -> Result<Previous, Error> {
     let row = sqlx::query(
         "SELECT status, assignee, auto_start, NOT (title=$4 AND description=$5 AND status=$6
          AND assignee=$7 AND priority=$8 AND labels=$9 AND due_at IS NOT DISTINCT FROM $10::timestamptz
          AND completion_criteria=$11 AND conversation_id IS NOT DISTINCT FROM $12::uuid) AS changed
          FROM mira_tasks WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE"
-    ).bind(id).bind(owner).bind(edit.version).bind(&edit.title).bind(&edit.description).bind(&edit.status)
-     .bind(&edit.assignee).bind(&edit.priority).bind(json!(edit.labels)).bind(edit.due_at)
+    ).bind(id).bind(owner).bind(version).bind(&edit.title).bind(&edit.description).bind(edit.status.as_str())
+     .bind(edit.assignee.as_str()).bind(edit.priority.as_str()).bind(json!(edit.labels)).bind(edit.due_at)
      .bind(&edit.completion_criteria).bind(edit.conversation_id)
      .fetch_optional(&mut **tx).await?.ok_or_else(|| Error::conflict("The task changed. Refresh before saving."))?;
     Ok(Previous {
@@ -205,24 +180,29 @@ pub(crate) async fn prepare_source(
     let result = save_in(
         &mut tx,
         owner,
-        serde_json::from_value(input)?,
-        false,
+        serde_json::from_value::<Create>(input)?.edit,
+        None,
         Some((key, updates)),
     )
     .await?;
     tx.commit().await?;
-    Ok(result)
+    Ok(json!(result))
 }
 
 pub(super) async fn save_in(
     tx: &mut Tx<'_>,
     owner: &str,
     mut edit: Edit,
-    update: bool,
+    revision: Option<Revision>,
     selection: Option<(Uuid, Value)>,
-) -> Result<Value, Error> {
-    edit.validate(update)?;
-    let mut id = edit.id.unwrap_or_else(Uuid::now_v7);
+) -> Result<Saved, Error> {
+    if revision.is_some_and(|r| r.version < 1) {
+        return Err(Error::bad(
+            "Provide an ID and current version only when updating a task.",
+        ));
+    }
+    edit.validate()?;
+    let mut id = revision.map(|r| r.id).unwrap_or_else(Uuid::now_v7);
     if let Some((key, _)) = &selection {
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
             .bind(format!("mira:task:{owner}:{key}"))
@@ -232,7 +212,11 @@ pub(super) async fn save_in(
             .bind(owner).bind(key).fetch_optional(&mut **tx).await?;
         match previous {
             Some((id, number, true)) => {
-                return Ok(json!({"id":id,"number":number,"created":false}));
+                return Ok(Saved {
+                    id,
+                    number,
+                    created: false,
+                });
             }
             None => id = *key,
             _ => {}
@@ -242,8 +226,8 @@ pub(super) async fn save_in(
     if let Some(conversation) = edit.conversation_id {
         link_conversation(tx, owner, id, conversation).await?;
     }
-    let old = if update {
-        let old = previous(tx, owner, id, &edit).await?;
+    let old = if let Some(r) = revision {
+        let old = previous(tx, owner, id, &edit, r.version).await?;
         require_external_editable(tx, owner, id).await?;
         Some(old)
     } else {
@@ -266,7 +250,7 @@ pub(super) async fn save_in(
     }
 
     let was_ready = old.as_ref().is_some_and(|p| ready(&p.assignee, &p.status));
-    let now_ready = ready(&edit.assignee, &edit.status);
+    let now_ready = ready(edit.assignee.as_str(), edit.status.as_str());
     let mut request_start =
         !crate::is_external() && auto_start && now_ready && (!old_auto || !was_ready);
     if request_start && was_ready {
@@ -276,15 +260,15 @@ pub(super) async fn save_in(
         ).bind(owner).bind(id).bind(old_auto).fetch_one(&mut **tx).await?;
         request_start = !active;
     }
-    let number: i32 = if update {
+    let number: i32 = if let Some(r) = revision {
         sqlx::query_scalar(
             "UPDATE mira_tasks SET title=$4, description=$5, status=$6, assignee=$7, priority=$8,
              labels=$9, due_at=$10, completion_criteria=$11, conversation_id=$12, auto_start=$13,
              auto_start_revoked_at=CASE WHEN $14 THEN clock_timestamp() ELSE auto_start_revoked_at END,
              work_stopped_at=CASE WHEN $15 THEN clock_timestamp() ELSE work_stopped_at END,
              version=version+1, updated_at=now() WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL RETURNING task_number"
-        ).bind(id).bind(owner).bind(edit.version).bind(&edit.title).bind(&edit.description)
-        .bind(&edit.status).bind(&edit.assignee).bind(&edit.priority).bind(json!(edit.labels))
+        ).bind(id).bind(owner).bind(r.version).bind(&edit.title).bind(&edit.description)
+        .bind(edit.status.as_str()).bind(edit.assignee.as_str()).bind(edit.priority.as_str()).bind(json!(edit.labels))
         .bind(edit.due_at).bind(&edit.completion_criteria).bind(edit.conversation_id)
         .bind(auto_start).bind(revoke).bind(!crate::is_external() && !now_ready).fetch_one(&mut **tx).await?
     } else {
@@ -292,8 +276,8 @@ pub(super) async fn save_in(
             "INSERT INTO mira_tasks (id,owner,title,description,status,assignee,priority,labels,
              due_at,completion_criteria,conversation_id,auto_start,preparation_key,preparation_updates) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
              RETURNING task_number"
-        ).bind(id).bind(owner).bind(&edit.title).bind(&edit.description).bind(&edit.status)
-        .bind(&edit.assignee).bind(&edit.priority).bind(json!(edit.labels)).bind(edit.due_at)
+        ).bind(id).bind(owner).bind(&edit.title).bind(&edit.description).bind(edit.status.as_str())
+        .bind(edit.assignee.as_str()).bind(edit.priority.as_str()).bind(json!(edit.labels)).bind(edit.due_at)
         .bind(&edit.completion_criteria).bind(edit.conversation_id).bind(auto_start)
         .bind(selection.as_ref().map(|(key,_)|key)).bind(selection.as_ref().map(|(_,rows)|rows)).fetch_one(&mut **tx).await?
     };
@@ -316,20 +300,24 @@ pub(super) async fn save_in(
         crate::event(tx, owner, "task.auto_start_requested", &target).await?;
     } else if !crate::is_external()
         && old.as_ref().is_some_and(|p| p.status == "blocked")
-        && edit.status == "in_progress"
-        && edit.assignee == "mira"
+        && edit.status.as_str() == "in_progress"
+        && edit.assignee.as_str() == "mira"
     {
         crate::event(tx, owner, "task.resume_requested", &target).await?;
     }
-    Ok(json!({"id":id,"number":number,"created":!update}))
+    Ok(Saved {
+        id,
+        number,
+        created: revision.is_none(),
+    })
 }
 
 pub(super) async fn add_progress(
     tx: &mut Tx<'_>,
     owner: &str,
     input: NewProgress,
-) -> Result<Value, Error> {
-    let text = bounded_text(&input.text, 1, 4000)?;
+) -> Result<Added, Error> {
+    let text = bounded_text(&input.text, 1, MAX_PROGRESS)?;
     let task = sqlx::query("SELECT id FROM mira_tasks WHERE id=$1 AND owner=$2 AND deleted_at IS NULL FOR UPDATE")
         .bind(input.task_id).bind(owner).fetch_optional(&mut **tx).await?;
     if task.is_none() {
@@ -347,14 +335,14 @@ pub(super) async fn add_progress(
     .execute(&mut **tx)
     .await?;
     crate::event(tx, owner, "task.progress_added", &input.task_id.to_string()).await?;
-    Ok(json!({"id":id}))
+    Ok(Added { id })
 }
 
 pub(super) async fn delete(
     pool: &PgPool,
     owner: &str,
     input: Revision,
-) -> Result<Value, Error> {
+) -> Result<(), Error> {
     if input.version < 1 {
         return Err(Error::bad("Invalid task revision."));
     }
@@ -432,5 +420,5 @@ pub(super) async fn delete(
     .await?;
     crate::event(&mut tx, owner, "task.deleted", &id.to_string()).await?;
     tx.commit().await?;
-    Ok(Value::Null)
+    Ok(())
 }

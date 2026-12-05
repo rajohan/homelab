@@ -1,7 +1,7 @@
+use crate::http::contracts::{AccountInfo, Session};
 use crate::{config::SessionPolicy, crypto, http::Failure};
 use axum::http::HeaderMap;
 use chrono::{DateTime, Duration, Utc};
-use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
@@ -48,8 +48,16 @@ impl Principal {
             ))
         }
     }
-    pub fn summary(&self) -> Value {
-        json!({"authenticated":self.authenticated(),"mfaRequired":!self.authenticated(),"username":self.username,"userId":self.user,"sessionId":self.session,"recoveryAvailable":!self.methods.is_empty() && self.recovery,"methods":self.methods})
+    pub fn summary(self) -> Session {
+        Session {
+            authenticated: self.authenticated(),
+            mfa_required: !self.authenticated(),
+            recovery_available: Some(!self.methods.is_empty() && self.recovery),
+            username: Some(self.username),
+            user_id: Some(self.user),
+            session_id: Some(self.session),
+            methods: self.methods,
+        }
     }
 }
 
@@ -253,17 +261,16 @@ pub async fn snapshot(
     db: &mut PgConnection,
     p: &Principal,
     policy: &SessionPolicy,
-) -> Result<Value, Failure> {
+) -> Result<AccountInfo, Failure> {
     p.require_authenticated()?;
-    let data:Value=sqlx::query_scalar("SELECT jsonb_build_object(
+    let data:sqlx::types::Json<AccountInfo>=sqlx::query_scalar("SELECT jsonb_build_object(
+       'user',jsonb_build_object('id',$1::uuid,'username',$7::text,'email',$8::text,'emailVerified',$9::bool),
        'applications', coalesce((SELECT jsonb_agg(jsonb_build_object('id',client_id,'name',client_name,'scopes',scopes,'approvedAt',approved_at) ORDER BY client_name) FROM auth_oidc_approvals WHERE user_id=$1),'[]'),
        'factors',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'kind',kind,'label',label,'createdAt',created_at,'lastUsedAt',last_used_at) ORDER BY created_at) FROM auth_factors WHERE user_id=$1),'[]'),
        'recoveryCodesRemaining',(SELECT count(*) FROM auth_recovery_codes WHERE user_id=$1),
        'sessions',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'userAgent',user_agent,'createdAt',created_at,'lastSeenAt', last_seen_at,'expiresAt',expires_at,'current',id=$2) ORDER BY last_seen_at DESC)
        FROM auth_sessions WHERE user_id=$1 AND expires_at>now() AND created_at>now()-make_interval(secs=>CASE WHEN remember THEN $3::int ELSE $4::int END)
        AND last_seen_at>now()-make_interval(secs=>CASE WHEN remember THEN $5::int ELSE $6::int END)),'[]'))")
-        .bind(p.user).bind(p.session).bind(policy.remembered_maximum).bind(policy.maximum).bind(policy.remembered_idle).bind(policy.idle).fetch_one(db).await?;
-    let mut data = data;
-    data["user"] = json!({"id":p.user,"username":p.username,"email":p.email,"emailVerified":p.email_verified});
-    Ok(data)
+        .bind(p.user).bind(p.session).bind(policy.remembered_maximum).bind(policy.maximum).bind(policy.remembered_idle).bind(policy.idle).bind(&p.username).bind(&p.email).bind(p.email_verified).fetch_one(db).await?;
+    Ok(data.0)
 }

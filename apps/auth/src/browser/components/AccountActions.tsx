@@ -1,3 +1,4 @@
+import { authLogout } from "@homelab/contracts/generated/httpValidators";
 import { Button, ErrorNotice } from "@homelab/ui";
 import type { IdentityClient } from "@homelab/ui/identity/client";
 import { useState } from "react";
@@ -27,7 +28,7 @@ export function AccountActions({
                     setBusy(true);
                     setFailure(undefined);
                     void client
-                        .request("/api/logout", {})
+                        .request(authLogout, {})
                         .then(onSignedOut)
                         .catch(setFailure)
                         .finally(() => setBusy(false));

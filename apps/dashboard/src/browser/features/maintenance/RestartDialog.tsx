@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import { ConfirmDialog } from "@homelab/ui";
 import { useState } from "react";
 
@@ -25,7 +26,7 @@ export function RestartDialog({
 }) {
     const [requestId] = useState(() => crypto.randomUUID());
     const operation = useJobOperation(
-        (input: { target: string; revision: string; requestId: string }, signal) =>
+        (input: ToolContracts["ops_maintenance_request"]["input"], signal) =>
             api.maintenance.request.mutate(input, { signal })
     );
     return (

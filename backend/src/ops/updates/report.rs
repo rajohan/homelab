@@ -335,7 +335,9 @@ pub(super) async fn publish(
             .await?;
     }
     tx.commit().await?;
-    Ok(json!({"accepted":accepted}))
+    Ok(json!(crate::ops::responses::PublicationReceipt {
+        accepted
+    }))
 }
 pub(super) fn schema() -> Value {
     let text = |max| json!({"type":"string","minLength":1,"maxLength":max});

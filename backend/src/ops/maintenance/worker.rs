@@ -32,7 +32,7 @@ fn inspection(
         capability: "updates:refresh".into(),
         resource_keys,
         timeout_ms: 45_000,
-        attempt_limit: 1,
+        attempt_limit: 2,
         retry_safe: true,
         interval_seconds: Some(60),
         admission: None,

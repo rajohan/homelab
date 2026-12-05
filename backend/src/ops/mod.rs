@@ -27,6 +27,8 @@ mod metrics;
 pub(crate) mod page;
 pub(crate) mod projection;
 mod registry;
+mod responses;
+pub(crate) use responses::{backup_row_schema, host_row_schema, output_schema};
 pub(crate) mod releases;
 pub(crate) mod runtime;
 pub(crate) mod schedules;

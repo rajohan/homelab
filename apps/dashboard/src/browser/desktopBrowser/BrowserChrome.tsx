@@ -1,26 +1,16 @@
-import type {
-    MiraBrowserTabs,
-    miraBrowserWorkspaceCommandSchema,
-} from "@homelab/contracts/miraBrowser";
+import type { HttpContracts } from "@homelab/contracts/generated/http";
 import type { BrowserViewport } from "@homelab/contracts/miraBrowserViewport";
 import { IconButton } from "@homelab/ui";
 import { CodeXml, Download, MessageSquarePlus, MonitorSmartphone } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import type * as v from "valibot";
 
 import { BrowserNavigation } from "../features/mira/BrowserNavigation";
 import { BrowserViewportToolbar } from "../features/mira/BrowserViewportToolbar";
 
-export type BrowserChromeCommand =
-    | v.InferOutput<typeof miraBrowserWorkspaceCommandSchema>
-    | { action: "downloads" | "saveToChat" | "deviceToolbar"; tabId: string }
-    | { action: "matchViewport"; tabId: string; documentId: string }
-    | {
-          action: "setViewport";
-          tabId: string;
-          documentId: string;
-          viewport: BrowserViewport;
-      };
+export type BrowserChromeCommand = Extract<
+    HttpContracts["desktopChrome"]["input"],
+    { command: unknown }
+>["command"];
 
 /** Display the paired PC's actual tabs using the same controls as the chat browser.
  * @returns The trusted navigation surface above the independent website WebView.
@@ -35,15 +25,8 @@ export function BrowserChrome({
     documentId,
     deviceToolbar,
 }: {
-    readonly tabs: MiraBrowserTabs;
     readonly send: (command: BrowserChromeCommand) => void;
-    readonly busy: boolean;
-    readonly downloads: boolean;
-    readonly warning?: string;
-    readonly focusAddress: number;
-    readonly documentId: string;
-    readonly deviceToolbar: boolean;
-}) {
+} & HttpContracts["desktopChrome"]["output"]) {
     const field = useRef<HTMLInputElement>(null);
     const toggleDeviceToolbar = () =>
         send({ action: "deviceToolbar", tabId: tabs.selectedId });

@@ -1,4 +1,6 @@
+mod output;
 use super::*;
+pub(super) use output::output_schema;
 use serde::Serialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -21,6 +23,7 @@ struct Empty {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Read {
+    #[schemars(schema_with = "output::skill_id")]
     id: String,
     #[schemars(regex(pattern = r"^[a-f0-9]{64}$"))]
     package_hash: String,
@@ -30,17 +33,20 @@ struct Read {
     offset: usize,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Metadata {
+    #[schemars(schema_with = "output::skill_id")]
     id: String,
     title: String,
     description: String,
     version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
     revision: Option<String>,
     entrypoint: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
     integration: Option<String>,
     repository_context: bool,
     sources: Vec<String>,
@@ -54,7 +60,8 @@ struct Source {
     files: BTreeMap<String, String>,
 }
 struct Package {
-    summary: Value,
+    hash: String,
+    files: Vec<output::File>,
     source: Source,
 }
 struct Bundle {
@@ -199,16 +206,20 @@ fn load_bundle(manifest: &str, source: &str) -> Result<Bundle, String> {
         let files = sorted(&source.files);
         let package_hash =
             hash(serde_json::to_vec(&(&source.meta, &files)).map_err(|e| e.to_string())?);
-        let mut summary = json!(&source.meta);
-        summary["packageHash"] = json!(&package_hash);
-        summary["files"] = Value::Array(
-            files
-                .into_iter()
-                .map(|(p, s)| json!({"path":p,"sha256":hash(s),"bytes":s.len()}))
-                .collect(),
-        );
-        hashes.push((source.meta.id.clone(), package_hash));
-        packages.push(Package { summary, source });
+        let files = files
+            .into_iter()
+            .map(|(path, source)| output::File {
+                path: path.clone(),
+                sha256: hash(source),
+                bytes: source.len(),
+            })
+            .collect();
+        hashes.push((source.meta.id.clone(), package_hash.clone()));
+        packages.push(Package {
+            hash: package_hash,
+            files,
+            source,
+        });
     }
     Ok(Bundle {
         hash: hash(serde_json::to_vec(&hashes).map_err(|e| e.to_string())?),
@@ -232,25 +243,56 @@ pub(super) async fn call(
             let _: Empty = serde_json::from_value(input)?;
             if let Some(repo_only) = repository_only {
                 let permitted = permitted_packages(pool, owner, true).await?;
-                let items:Vec<_> = bundle.packages.iter()
-                    .filter(|p| (!repo_only || p.source.meta.repository_context) && permitted.iter().any(|allowed| allowed.id==p.source.meta.id))
-                    .map(|p| json!({"id":p.source.meta.id,"description":p.source.meta.description,"entrypoint":p.source.meta.entrypoint,"packageHash":p.summary["packageHash"]})).collect();
+                let items: Vec<_> = bundle
+                    .packages
+                    .iter()
+                    .filter(|p| {
+                        (!repo_only || p.source.meta.repository_context)
+                            && permitted
+                                .iter()
+                                .any(|allowed| allowed.id == p.source.meta.id)
+                    })
+                    .map(|p| output::RunSkill {
+                        id: &p.source.meta.id,
+                        description: &p.source.meta.description,
+                        entrypoint: &p.source.meta.entrypoint,
+                        package_hash: &p.hash,
+                    })
+                    .collect();
                 return Ok(json!(items));
             }
             let status=sqlx::query_scalar::<_,String>("SELECT CASE WHEN NOT ready OR heartbeat_at<=clock_timestamp()-interval '45 seconds' THEN 'offline'
                 WHEN skill_catalog_worker_id=worker_id AND skill_catalog_hash=$1 THEN 'available' ELSE 'update_required' END FROM mira_runtime_status WHERE id=1")
                 .bind(&bundle.hash).fetch_optional(pool).await?.unwrap_or_else(||"offline".into());
-            let controls=sqlx::query_as::<_,(String,Value)>(r#"SELECT key,to_jsonb(s) FROM (SELECT key,enabled,reason,coalesce(skill_resume_at,until)::text AS until,version FROM mira_switches WHERE owner=$1 AND key LIKE 'skill:%') s"#)
+            let status = serde_json::from_value::<output::Compatibility>(json!(status))?;
+            let controls=sqlx::query_as::<_,(String,sqlx::types::Json<output::Control>)>(r#"SELECT key,to_jsonb(s) FROM (SELECT key,enabled,reason,coalesce(skill_resume_at,until)::text AS until,version FROM mira_switches WHERE owner=$1 AND key LIKE 'skill:%') s"#)
                 .bind(owner).fetch_all(pool).await?;
             let controls: BTreeMap<_, _> = controls.into_iter().collect();
-            let items=bundle.packages.iter().map(|p|{
-                let mut entry=p.summary.clone();
-                let key=format!("skill:{}",p.source.meta.id);
-                entry["compatibility"]=json!(status);
-                entry["control"]=controls.get(&key).cloned().unwrap_or_else(||json!({"key":key,"enabled":false,"reason":"Not enabled yet.","until":null,"version":1}));
-                entry
-            }).collect();
-            Ok(Value::Array(items))
+            let items = bundle
+                .packages
+                .iter()
+                .map(|p| {
+                    let key = format!("skill:{}", p.source.meta.id);
+                    let control =
+                        controls.get(&key).map(|v| v.0.clone()).unwrap_or_else(|| {
+                            output::Control {
+                                key,
+                                enabled: false,
+                                reason: Some("Not enabled yet.".into()),
+                                until: None,
+                                version: 1,
+                            }
+                        });
+                    output::OperatorSkill {
+                        metadata: &p.source.meta,
+                        package_hash: &p.hash,
+                        files: &p.files,
+                        compatibility: status,
+                        control,
+                    }
+                })
+                .collect::<Vec<_>>();
+            Ok(json!(items))
         }
         "mira_skills_read" => {
             let q: Read = serde_json::from_value(input)?;
@@ -277,7 +319,7 @@ pub(super) async fn call(
                     return Err(Error::forbidden("This skill is paused or not enabled."));
                 }
             }
-            if p.summary["packageHash"] != q.package_hash {
+            if p.hash != q.package_hash {
                 return Err(Error::conflict(
                     "This skill changed. Refresh the catalog before loading it.",
                 ));
@@ -290,12 +332,18 @@ pub(super) async fn call(
                 .ok_or_else(|| Error::missing("Skill file not found."))?;
             let page = super::text_page::Page::read(source, q.offset, 24_000)
                 .ok_or_else(|| Error::bad("Invalid skill file offset."))?;
-            let mut doc = json!({"id":q.id,"version":p.source.meta.version,"packageHash":q.package_hash,"path":path,
-                "sha256":hash(source),"content":page.text,"offset":q.offset,"nextOffset":page.next,"totalCharacters":source.encode_utf16().count()});
-            if let Some(integration) = &p.source.meta.integration {
-                doc["integration"] = json!(integration);
-            }
-            Ok(doc)
+            Ok(json!(output::Document {
+                id: &q.id,
+                version: &p.source.meta.version,
+                package_hash: &q.package_hash,
+                path,
+                sha256: hash(source),
+                content: page.text,
+                offset: q.offset,
+                next_offset: page.next,
+                total_characters: source.encode_utf16().count(),
+                integration: p.source.meta.integration.as_deref()
+            }))
         }
         _ => Err(Error::missing("Unknown skill operation.")),
     }

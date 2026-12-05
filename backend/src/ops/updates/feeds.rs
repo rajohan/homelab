@@ -5,44 +5,75 @@ use crate::{
 use semver::Version;
 use serde_json::Value;
 
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(in crate::ops) enum Upstream {
+    AdguardHome,
+    AdguardhomeSync,
+    Alertmanager,
+    Alloy,
+    BlackboxExporter,
+    Bun,
+    CodeServer,
+    Codex,
+    GithubCli,
+    Loki,
+    Nextcloud,
+    Node,
+    NodeExporter,
+    Openclaw,
+    Pgadmin,
+    PveExporter,
+    SmartctlExporter,
+    Traefik,
+    Victoriametrics,
+}
+
 pub(super) fn source(provider: &str) -> Option<&'static str> {
+    let provider = <Upstream as serde::Deserialize>::deserialize(
+        serde::de::value::StrDeserializer::<serde::de::value::Error>::new(provider),
+    )
+    .ok()?;
     Some(match provider {
-        "bun" => "https://api.github.com/repos/oven-sh/bun/releases/latest",
-        "node" => "https://nodejs.org/dist/index.json",
-        "openclaw" => "https://registry.npmjs.org/openclaw/latest",
-        "github-cli" => "https://api.github.com/repos/cli/cli/releases/latest",
-        "adguard-home" => {
+        Upstream::Bun => "https://api.github.com/repos/oven-sh/bun/releases/latest",
+        Upstream::Node => "https://nodejs.org/dist/index.json",
+        Upstream::Openclaw => "https://registry.npmjs.org/openclaw/latest",
+        Upstream::GithubCli => "https://api.github.com/repos/cli/cli/releases/latest",
+        Upstream::AdguardHome => {
             "https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest"
         }
-        "adguardhome-sync" => {
+        Upstream::AdguardhomeSync => {
             "https://api.github.com/repos/bakito/adguardhome-sync/releases/latest"
         }
-        "node-exporter" => {
+        Upstream::NodeExporter => {
             "https://api.github.com/repos/prometheus/node_exporter/releases/latest"
         }
-        "smartctl-exporter" => {
+        Upstream::SmartctlExporter => {
             "https://api.github.com/repos/prometheus-community/smartctl_exporter/releases/latest"
         }
-        "blackbox-exporter" => {
+        Upstream::BlackboxExporter => {
             "https://api.github.com/repos/prometheus/blackbox_exporter/releases/latest"
         }
-        "alertmanager" => {
+        Upstream::Alertmanager => {
             "https://api.github.com/repos/prometheus/alertmanager/releases/latest"
         }
-        "victoriametrics" => {
+        Upstream::Victoriametrics => {
             "https://api.github.com/repos/VictoriaMetrics/VictoriaMetrics/releases/latest"
         }
-        "alloy" => "https://api.github.com/repos/grafana/alloy/releases/latest",
-        "loki" => "https://api.github.com/repos/grafana/loki/releases/latest",
-        "traefik" => "https://api.github.com/repos/traefik/traefik/releases/latest",
-        "pve-exporter" => "https://pypi.org/pypi/prometheus-pve-exporter/json",
-        "pgadmin" => "https://pypi.org/pypi/pgadmin4/json",
-        "nextcloud" => {
+        Upstream::Alloy => "https://api.github.com/repos/grafana/alloy/releases/latest",
+        Upstream::Loki => "https://api.github.com/repos/grafana/loki/releases/latest",
+        Upstream::Traefik => {
+            "https://api.github.com/repos/traefik/traefik/releases/latest"
+        }
+        Upstream::PveExporter => "https://pypi.org/pypi/prometheus-pve-exporter/json",
+        Upstream::Pgadmin => "https://pypi.org/pypi/pgadmin4/json",
+        Upstream::Nextcloud => {
             "https://api.github.com/repos/nextcloud/server/releases?per_page=100"
         }
-        "code-server" => "https://api.github.com/repos/coder/code-server/releases/latest",
-        "codex" => "https://api.github.com/repos/openai/codex/releases/latest",
-        _ => return None,
+        Upstream::CodeServer => {
+            "https://api.github.com/repos/coder/code-server/releases/latest"
+        }
+        Upstream::Codex => "https://api.github.com/repos/openai/codex/releases/latest",
     })
 }
 fn version(raw: &str, short: bool) -> Result<Version, Error> {

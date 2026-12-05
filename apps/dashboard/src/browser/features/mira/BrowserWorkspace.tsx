@@ -1,7 +1,7 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type {
     MiraBrowserAccessSummary,
     MiraBrowserFileRequest,
-    miraBrowserHumanCommandSchema,
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
@@ -15,7 +15,6 @@ import {
     Server,
 } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
-import type * as v from "valibot";
 
 import { api, dashboardErrorStatus } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -193,9 +192,7 @@ export function BrowserWorkspace({
         !transfer.isPending &&
         !stop.isPending;
     const preview = fresh ? state?.preview : null;
-    const send = (
-        operation: v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"]
-    ) => {
+    const send = (operation: ToolContracts["browser_command"]["input"]["operation"]) => {
         if (!state || !human || busy) return;
         const commandId = crypto.randomUUID();
         const accepted = command.mutate({
@@ -297,7 +294,7 @@ export function BrowserWorkspace({
         const tabId = tabs.selectedId;
         const tabAction = (
             input: Extract<
-                v.InferOutput<typeof miraBrowserHumanCommandSchema>["operation"],
+                ToolContracts["browser_command"]["input"]["operation"],
                 { method: "tabs" }
             >["input"]
         ) => {

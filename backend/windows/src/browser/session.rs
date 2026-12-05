@@ -361,6 +361,10 @@ impl Session {
         Ok(())
     }
     fn workspace(&self) -> Result<Value> {
+        Ok(json!(self.workspace_tabs()?))
+    }
+    fn workspace_tabs(&self) -> Result<homelab_browser::wire::tabs::Tabs> {
+        use homelab_browser::wire::tabs::{Tab, Tabs};
         let page = self.selected()?;
         let (mut back, mut forward) = (Default::default(), Default::default());
         unsafe {
@@ -382,12 +386,22 @@ impl Session {
                 } else {
                     String::new()
                 };
-                Ok(json!({"id":p.id,"url":allowed.then_some(url),"title":title}))
+                Ok(Tab {
+                    id: p.id,
+                    url: allowed.then_some(url),
+                    title,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(
-            json!({"detached":self.foreground.is_some(),"selectedId":page.id,"viewport":self.viewport.value(),"canGoBack":back.as_bool(),"canGoForward":forward.as_bool(),"items":items}),
-        )
+        Ok(Tabs {
+            detached: Some(self.foreground.is_some()),
+            selected_id: page.id,
+            viewport: Some(serde_json::from_value(self.viewport.value())?),
+            can_go_back: Some(back.as_bool()),
+            can_go_forward: Some(forward.as_bool()),
+            items,
+            warning: None,
+        })
     }
     fn checked_command(&self, cmd: &Value) -> Result<Value> {
         let action = cmd["action"].as_str().ok_or(UNAVAILABLE)?;
@@ -1559,7 +1573,17 @@ impl Session {
         }
         if self.foreground.is_some() {
             self.window.set_title(&self.selected()?.source()?)?;
-            let state = json!({"tabs":self.workspace()?,"documentId":self.selected()?.document.get(),"deviceToolbar":self.toolbar,"busy":self.navigation.is_some() || self.verification.is_some() || self.files.busy(),"downloads":self.downloads,"warning":self.warning,"focusAddress":self.focus});
+            let state = homelab_browser::wire::packaged::ChromeState {
+                tabs: self.workspace_tabs()?,
+                document_id: self.selected()?.document.get(),
+                device_toolbar: self.toolbar,
+                busy: self.navigation.is_some()
+                    || self.verification.is_some()
+                    || self.files.busy(),
+                downloads: self.downloads,
+                warning: self.warning.clone(),
+                focus_address: self.focus.into(),
+            };
             if let Some(chrome) = &mut self.chrome {
                 chrome.render(&state)?;
             }

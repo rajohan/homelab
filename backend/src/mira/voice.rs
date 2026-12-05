@@ -93,6 +93,18 @@ struct Catalog {
 struct Model {
     id: String,
 }
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct VoiceModels {
+    configured: bool,
+    models: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SessionAnswer {
+    sdp: String,
+}
 
 async fn models(key: &str) -> Result<Vec<String>, Error> {
     let response = send(http::client()?.get(format!("{API}/models")), key).await?;
@@ -124,8 +136,14 @@ pub(super) async fn call(
     if op == "mira_voice_models" {
         let _: Empty = serde_json::from_value(input)?;
         return match key {
-            Some(key) => Ok(json!({"configured":true,"models":models(&key).await?})),
-            None => Ok(json!({"configured":false,"models":[]})),
+            Some(key) => Ok(json!(VoiceModels {
+                configured: true,
+                models: models(&key).await?
+            })),
+            None => Ok(json!(VoiceModels {
+                configured: false,
+                models: Vec::new()
+            })),
         };
     }
     let preview = op == "mira_voice_preview";
@@ -181,5 +199,5 @@ pub(super) async fn call(
     .await?;
     let sdp = String::from_utf8(http::body(response, 256 * 1024).await?)
         .map_err(|_| http::failed())?;
-    Ok(json!({"sdp":sdp}))
+    Ok(json!(SessionAnswer { sdp }))
 }

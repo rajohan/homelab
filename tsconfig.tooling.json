@@ -10,7 +10,8 @@
         "apps/**/*.tsx",
         "packages/**/*.ts",
         "packages/**/*.tsx",
-        "*.config.ts"
+        "*.config.ts",
+        "xtask/assets/compileHttpValidators.ts"
     ],
     "exclude": [
         "**/node_modules",

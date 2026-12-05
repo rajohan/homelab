@@ -1,4 +1,4 @@
-import type { updateBatchRequestSchema } from "@homelab/contracts/updates";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Badge,
     Checkbox,
@@ -13,9 +13,9 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ListChecks, PackageCheck } from "lucide-react";
 import { useState } from "react";
-import type { InferOutput } from "valibot";
 
 import { api } from "../../api/client";
+import { nonEmpty } from "../../api/nonEmpty";
 import { useJobOperation } from "../jobs/useJobOperation";
 import { prepareUpdate } from "./prepareUpdate";
 import { updateVersion } from "./updateVersion";
@@ -46,7 +46,7 @@ export function UpdateBatchDialog({
         retry: false,
     });
     const operation = useJobOperation(
-        (input: InferOutput<typeof updateBatchRequestSchema>, signal) =>
+        (input: ToolContracts["ops_updates_batchRequest"]["input"], signal) =>
             api.updates.batchRequest.mutate(input, { signal })
     );
     const plan = query.data;
@@ -72,10 +72,12 @@ export function UpdateBatchDialog({
                     ...(source ? { source } : {}),
                     revision: plan.revision,
                     requestId,
-                    items: included.map((entry) => ({
-                        source: entry.source,
-                        item: entry.item.id,
-                    })),
+                    items: nonEmpty(
+                        included.map((entry) => ({
+                            source: entry.source,
+                            item: entry.item.id,
+                        }))
+                    ),
                 });
                 onClose();
             }}

@@ -1,4 +1,9 @@
 import { passwordPolicy } from "@homelab/contracts";
+import {
+    authProvePassword,
+    authProveRecovery,
+    authProveTotp,
+} from "@homelab/contracts/generated/httpValidators";
 import { useQuery } from "@tanstack/react-query";
 import { KeyRound, RotateCw, Smartphone } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -72,8 +77,8 @@ export function VerificationMethods({
                 ]}
                 submitLabel="Verify password"
                 onSubmit={async (value) => {
-                    await client.request("/api/account/proof/password", {
-                        password: value.password,
+                    await client.request(authProvePassword, {
+                        password: value.password ?? "",
                     });
                     onVerified();
                 }}
@@ -108,9 +113,12 @@ export function VerificationMethods({
                 ]}
                 submitLabel="Verify"
                 onSubmit={async (value) => {
-                    await client.request(`/api/account/proof/${codeMethod}`, {
-                        code: value.code?.trim(),
-                    });
+                    await client.request(
+                        codeMethod === "totp" ? authProveTotp : authProveRecovery,
+                        {
+                            code: value.code?.trim() ?? "",
+                        }
+                    );
                     onVerified();
                 }}
             />,

@@ -114,11 +114,11 @@ impl Period {
         }
     }
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Cursor {
-    since: String,
-    before: String,
+pub(in crate::ops) struct Cursor {
+    pub(in crate::ops) since: String,
+    pub(in crate::ops) before: String,
 }
 pub(in crate::ops) fn schema() -> Value {
     json!(schema_for!(Input))
@@ -144,8 +144,8 @@ struct Stream {
     stream: BTreeMap<String, String>,
     values: Vec<(String, String)>,
 }
-#[derive(Serialize)]
-struct Entry {
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub(in crate::ops) struct Entry {
     id: String,
     timestamp: String,
     message: String,
@@ -317,7 +317,10 @@ pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, E
     }
     let mut rows = q.combined(start, end, 201).await?;
     if rows.len() < 201 {
-        return Ok(json!({"entries":rows,"nextCursor":null}));
+        return Ok(json!(crate::ops::responses::applications::LogPage {
+            entries: rows,
+            next_cursor: None
+        }));
     }
     let boundary =
         ns(&rows.last().expect("201 entries").timestamp).ok_or_else(http::failed)?;
@@ -333,7 +336,12 @@ pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, E
     } else {
         boundary + 1
     };
-    let cursor = (next > start)
-        .then(|| json!({"since":start.to_string(),"before":next.to_string()}));
-    Ok(json!({"entries":rows,"nextCursor":cursor}))
+    let cursor = (next > start).then(|| Cursor {
+        since: start.to_string(),
+        before: next.to_string(),
+    });
+    Ok(json!(crate::ops::responses::applications::LogPage {
+        entries: rows,
+        next_cursor: cursor
+    }))
 }

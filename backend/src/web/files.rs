@@ -15,6 +15,34 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 type Web = (Arc<App>, Arc<Identity>);
+const COLLECTION: &str = "/api/mira/files";
+const ITEM: &str = "/api/mira/files/{id}";
+const FILE_ID: &str = "x-file-id";
+const FILE_NAME: &str = "x-file-name";
+const TEXT_PREVIEW: &str = "text";
+const INLINE_PREVIEW: &str = "1";
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct FileId {
+    id: Uuid,
+}
+
+pub(crate) fn transports() -> Vec<serde_json::Value> {
+    use crate::mcp::serialized_schema;
+    use serde_json::json;
+    let item = schemars::schema_for!(FileId);
+    vec![
+        json!({"name":"attachmentUpload", "transport":"http", "method":Method::POST.as_str(), "path":COLLECTION,
+            "requestMediaType":"application/octet-stream", "maxBytes":attachments::LIMIT, "idHeader":FILE_ID, "nameHeader":FILE_NAME,
+            "responseStatus":StatusCode::CREATED.as_u16(), "outputSchema":serialized_schema::<attachments::Metadata>()}),
+        json!({"name":"attachmentDownload", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
+            "paramsSchema":item, "inlinePreview":INLINE_PREVIEW, "responseBody":"bytes"}),
+        json!({"name":"attachmentText", "transport":"http", "method":Method::GET.as_str(), "path":ITEM, "paramsSchema":item,
+            "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Text>()}),
+        json!({"name":"attachmentDelete", "transport":"http", "method":Method::DELETE.as_str(), "path":ITEM,
+            "paramsSchema":item,"responseStatus":StatusCode::NO_CONTENT.as_u16()}),
+    ]
+}
 impl IntoResponse for crate::Error {
     fn into_response(self) -> Response {
         let code = match self.0 {
@@ -86,13 +114,13 @@ async fn upload(
 ) -> Result<Response, crate::Error> {
     let id = req
         .headers()
-        .get("x-file-id")
+        .get(FILE_ID)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| Uuid::parse_str(v).ok())
         .ok_or_else(|| crate::Error::bad("Invalid attachment ID."))?;
     let encoded = req
         .headers()
-        .get("x-file-name")
+        .get(FILE_NAME)
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| crate::Error::bad("Invalid filename."))?;
     let mut escaped = encoded.as_bytes().iter();
@@ -134,14 +162,14 @@ struct Options {
 async fn read(
     State((app, _)): State<Web>,
     axum::Extension(Owner(owner)): axum::Extension<Owner>,
-    Path(id): Path<Uuid>,
+    Path(FileId { id }): Path<FileId>,
     Query(opts): Query<Options>,
 ) -> Result<Response, crate::Error> {
     let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
-    if opts.preview.as_deref() == Some("text") {
+    if opts.preview.as_deref() == Some(TEXT_PREVIEW) {
         return Ok(Json(attachments::preview::text(&file, &bytes).await?).into_response());
     }
-    let inline = opts.preview.as_deref() == Some("1")
+    let inline = opts.preview.as_deref() == Some(INLINE_PREVIEW)
         && (matches!(
             file.media_type.as_str(),
             "image/png" | "image/jpeg" | "image/webp"
@@ -163,7 +191,7 @@ async fn read(
 async fn delete(
     State((app, _)): State<Web>,
     axum::Extension(Owner(owner)): axum::Extension<Owner>,
-    Path(id): Path<Uuid>,
+    Path(FileId { id }): Path<FileId>,
 ) -> Result<StatusCode, crate::Error> {
     attachments::delete(&app.pool, &owner, &format!("human:{owner}"), id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -171,8 +199,8 @@ async fn delete(
 pub(super) fn router(app: Arc<App>, identity: Arc<Identity>) -> Router {
     let state = (app, identity);
     Router::new()
-        .route("/api/mira/files", post(upload))
-        .route("/api/mira/files/{id}", get(read).delete(delete))
+        .route(COLLECTION, post(upload))
+        .route(ITEM, get(read).delete(delete))
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
         .with_state(state)
 }

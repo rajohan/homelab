@@ -35,7 +35,8 @@ pub(super) struct Tree {
     pub truncated: bool,
     pub tree: Vec<Entry>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub(super) struct Entry {
     pub path: String,
     pub sha: String,
@@ -43,6 +44,7 @@ pub(super) struct Entry {
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "usize")]
     pub size: Option<usize>,
 }
 impl Entry {

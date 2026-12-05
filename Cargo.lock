@@ -1595,6 +1595,7 @@ dependencies = [
  "regex",
  "reqwest 0.12.28",
  "rsa 0.10.0",
+ "schemars 1.2.3",
  "serde",
  "serde-saphyr",
  "serde_cbor_2",
@@ -1666,7 +1667,11 @@ dependencies = [
 name = "homelab-browser"
 version = "1.0.1"
 dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -1780,7 +1785,6 @@ dependencies = [
  "uuid",
  "webview2-com",
  "windows",
- "windows-core",
  "windows-sys 0.101.0",
 ]
 
@@ -1795,6 +1799,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "sha2 0.11.3",

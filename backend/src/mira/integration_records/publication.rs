@@ -18,7 +18,7 @@ struct Selection {
 }
 #[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct File {
+pub(super) struct File {
     #[serde(flatten)]
     selection: Selection,
     name: String,
@@ -33,7 +33,7 @@ enum Visibility {
 }
 #[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Site<F> {
+pub(super) struct Site<F> {
     title: String,
     #[serde(deserialize_with = "Option::deserialize")]
     target: Option<Target>,

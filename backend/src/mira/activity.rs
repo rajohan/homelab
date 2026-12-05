@@ -1,3 +1,6 @@
+mod output;
+pub(super) use output::output_schema;
+use sqlx::types::Json;
 pub(in crate::mira) mod evidence;
 pub(in crate::mira) mod record;
 use super::*;
@@ -87,7 +90,7 @@ pub(super) async fn call(
                 Kind::Notes => "notes",
                 Kind::Timeline => "timeline",
             };
-            sqlx::query_scalar(include_str!("activity.sql"))
+            sqlx::query_scalar::<_, Json<output::Timeline>>(include_str!("activity.sql"))
                 .bind(owner)
                 .bind(q.id)
                 .bind(kind)
@@ -95,18 +98,19 @@ pub(super) async fn call(
                 .bind(q.before)
                 .fetch_optional(pool)
                 .await?
+                .map(|r| json!(r.0))
                 .ok_or_else(|| Error::missing("Run not found."))
         }
         "mira_activity_output" => {
             let q: Command = serde_json::from_value(input)?;
-            sqlx::query_scalar("SELECT jsonb_build_object('stdout',t.command_record->>'stdout','stderr',t.command_record->>'stderr','log',t.command_record->>'log')
+            sqlx::query_scalar::<_,Json<output::Streams>>("SELECT jsonb_build_object('stdout',t.command_record->>'stdout','stderr',t.command_record->>'stderr','log',t.command_record->>'log')
                 FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
                 WHERE r.owner=$1 AND r.id=$2 AND t.id=$3 AND r.manual AND r.automation_id IS NULL AND c.deleted_at IS NULL AND t.command_record IS NOT NULL")
-                .bind(owner).bind(q.id).bind(q.receipt_id).fetch_optional(pool).await?.ok_or_else(||Error::missing("Command output is unavailable."))
+                .bind(owner).bind(q.id).bind(q.receipt_id).fetch_optional(pool).await?.map(|r|json!(r.0)).ok_or_else(||Error::missing("Command output is unavailable."))
         }
         "mira_activity_subagents" => {
             let q: Agents = serde_json::from_value(input)?;
-            let mut rows = sqlx::query_scalar::<_, Value>(agents_query!(
+            let mut rows = sqlx::query_scalar::<_, Json<output::Agent>>(agents_query!(
                 "",
                 "AND ($3::uuid IS NULL OR a.id<$3) ORDER BY a.id DESC LIMIT 25"
             ))
@@ -117,19 +121,22 @@ pub(super) async fn call(
             .await?;
             let more = rows.len() > 24;
             rows.truncate(24);
-            let next = rows.last().filter(|_| more).map(|r| &r["id"]);
-            Ok(json!({"rows":rows,"nextCursor":next}))
+            let next_cursor = rows.last().filter(|_| more).map(|r| r.id);
+            Ok(json!(super::output::Page {
+                rows: rows.into_iter().map(|r| r.0).collect(),
+                next_cursor
+            }))
         }
         "mira_activity_subagent" => {
             let q: Agent = serde_json::from_value(input)?;
             if q.after.as_ref().is_some_and(|c| c.position < 0) {
                 return Err(Error::bad("Invalid message position."));
             }
-            let mut row=sqlx::query_scalar::<_,Value>(agents_query!(r#",a.run_id AS "runId",a.thread_id AS "threadId",a.model,a.effort,
+            let row=sqlx::query_scalar::<_,Json<output::Details>>(agents_query!(r#",a.run_id AS "runId",a.thread_id AS "threadId",a.model,a.effort,
                 CASE WHEN NOT EXISTS(SELECT 1 FROM mira_subagent_messages m WHERE m.agent_id=a.id AND m.role='user') THEN a.assignment END AS assignment,
                 CASE WHEN NOT EXISTS(SELECT 1 FROM mira_subagent_messages m WHERE m.agent_id=a.id AND m.role='assistant') THEN a.reply END AS reply"#,"AND a.id=$3"))
                 .bind(owner).bind(q.id).bind(q.agent).fetch_optional(pool).await?.ok_or_else(||Error::missing("Subagent not found."))?;
-            let mut messages=sqlx::query_scalar::<_,Value>("SELECT to_jsonb(s) FROM (
+            let mut messages=sqlx::query_scalar::<_,Json<output::Message>>("SELECT to_jsonb(s) FROM (
                 SELECT m.id,m.provider_turn AS turn,m.position,m.role,m.content FROM mira_subagent_messages m JOIN mira_subagents a ON a.id=m.agent_id
                 JOIN mira_runs r ON r.id=a.run_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
                 WHERE c.owner=$1 AND c.id=$2 AND a.id=$3 AND c.deleted_at IS NULL AND ($4::uuid IS NULL OR (m.provider_turn,m.position,m.id)>($5,$6,$4))
@@ -138,13 +145,16 @@ pub(super) async fn call(
                 .fetch_all(pool).await?;
             let more = messages.len() > 24;
             messages.truncate(24);
-            row["nextCursor"] = messages
-                .last()
-                .filter(|_| more)
-                .map(|r| json!({"turn":r["turn"],"position":r["position"],"id":r["id"]}))
-                .unwrap_or(Value::Null);
-            row["messages"] = Value::Array(messages);
-            Ok(row)
+            let next_cursor = messages.last().filter(|_| more).map(|m| output::Next {
+                id: m.id,
+                turn: &m.turn,
+                position: m.position,
+            });
+            Ok(json!(output::Transcript {
+                agent: row.0,
+                messages: messages.iter().map(|r| &r.0).collect(),
+                next_cursor
+            }))
         }
         _ => Err(Error::missing("Unknown activity operation.")),
     }

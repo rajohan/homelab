@@ -229,7 +229,9 @@ impl Provider {
         pool: &PgPool,
     ) -> Result<Option<(Attempt, code::Proposal, Plan)>, Error> {
         let mut tx = pool.begin().await?;
-        automations::controls(&mut tx, &self.owner).await?;
+        if !automations::try_controls(&mut tx, &self.owner).await? {
+            return Ok(None);
+        }
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('mira:code:dispatch',0))",
         )

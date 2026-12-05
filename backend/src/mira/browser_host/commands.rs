@@ -2,7 +2,10 @@
 use super::files::{self, Transfers};
 use super::{channel::Channel, lease::Lease, lost, observation, tabs::Tabs, unavailable};
 use crate::attachments::{FileIdentity, PendingFile, Reservations};
-use crate::{Error, browser::console};
+use crate::{
+    Error,
+    browser::{console, output},
+};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool, Row};
 use tokio::time::{Duration, Instant, timeout_at};
@@ -128,7 +131,14 @@ impl Command {
                 &meta.id.to_string(),
             )
             .await?;
-            result = json!({"attachment":{"id":meta.id,"name":meta.name,"mediaType":meta.media_type,"bytes":meta.bytes}});
+            result = json!(output::Download {
+                attachment: output::SharedAttachment {
+                    id: meta.id,
+                    name: meta.name,
+                    media_type: meta.media_type,
+                    bytes: meta.bytes
+                }
+            });
         }
         if self.human && self.payload["destination"] == "device" {
             crate::event_as(
@@ -301,7 +311,7 @@ pub(super) async fn step(
                     .as_str()
                     .and_then(|u| homelab_browser::website(u, &l.scope))
                     .ok_or_else(lost)?;
-                json!({"url":url.as_str()})
+                json!(output::Location { url: url.as_str() })
             }
             "act" if !c.human => {
                 // Spend the observation before dispatch, including when the host loses its reply.
@@ -331,7 +341,7 @@ pub(super) async fn step(
                     .request("act", input.clone())
                     .await
                     .map_err(unavailable)?;
-                if result != json!({"effect":"unverified"}) {
+                if result != json!(output::InputOutcome::Unverified) {
                     return Err(lost());
                 }
                 result

@@ -1,8 +1,5 @@
-use super::{ASSIGNEES, Error, MAX_REFERENCE, ProgressPage, STATUSES, bounded_text};
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
-use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use super::{Error, bounded_text, model::*};
+use sqlx::{PgPool, Row, types::Json};
 use uuid::Uuid;
 
 macro_rules! task_fields {
@@ -15,23 +12,12 @@ macro_rules! task_fields {
     };
 }
 
-#[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub(super) enum Lookup {
-    Id { id: Uuid },
-    Number { number: i64 },
-}
-
-pub(super) async fn read(
-    pool: &PgPool,
-    owner: &str,
-    key: Lookup,
-) -> Result<Value, Error> {
+pub(super) async fn read(pool: &PgPool, owner: &str, key: Lookup) -> Result<Task, Error> {
     let (lookup_id, lookup_number) = match key {
         Lookup::Id { id } => (Some(id), None),
-        Lookup::Number { number } if (1..=MAX_REFERENCE).contains(&number) => {
-            (None, Some(number))
-        }
+        Lookup::Number {
+            number: Number(number),
+        } if (1..=MAX_REFERENCE).contains(&number) => (None, Some(number)),
         _ => return Err(Error::bad("Invalid task number.")),
     };
     let query = concat!(
@@ -40,31 +26,29 @@ pub(super) async fn read(
         " FROM mira_tasks WHERE owner=$1
          AND deleted_at IS NULL AND (id=$2 OR task_number=$3::bigint)) t"
     );
-    sqlx::query_scalar(query)
+    sqlx::query_scalar::<_, Json<Task>>(query)
         .bind(owner)
         .bind(lookup_id)
         .bind(lookup_number)
         .fetch_optional(pool)
         .await?
+        .map(|Json(task)| task)
         .ok_or_else(|| Error::missing("Task not found."))
-}
-
-#[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub(super) enum References {
-    Raw(Vec<i64>),
-    Object { numbers: Vec<i64> },
 }
 
 pub(super) async fn references(
     pool: &PgPool,
     owner: &str,
-    input: References,
-) -> Result<Value, Error> {
+    input: ReferenceInput,
+) -> Result<Vec<Number>, Error> {
     let numbers = match input {
-        References::Raw(numbers) | References::Object { numbers } => numbers,
-    };
-    if !(1..=100).contains(&numbers.len())
+        ReferenceInput::Numbers(numbers)
+        | ReferenceInput::Object(References { numbers }) => numbers,
+    }
+    .into_iter()
+    .map(|n| n.0)
+    .collect::<Vec<_>>();
+    if !(1..=MAX_REFERENCES).contains(&numbers.len())
         || numbers.iter().any(|n| !(1..=MAX_REFERENCE).contains(n))
     {
         return Err(Error::bad("Provide one to 100 valid task numbers."));
@@ -78,45 +62,17 @@ pub(super) async fn references(
     .bind(&numbers)
     .fetch_all(pool)
     .await?;
-    Ok(json!(found))
+    Ok(found.into_iter().map(|n| Number(i64::from(n))).collect())
 }
 
-#[derive(Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-enum Cursor {
-    Id(Uuid),
-    Board {
-        id: Uuid,
-        rank: i32,
-        at: DateTime<Utc>,
-    },
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Filters {
-    #[serde(default)]
-    search: String,
-    status: Option<String>,
-    assignee: Option<String>,
-    before: Option<Cursor>,
-    #[serde(default)]
-    due: bool,
-    // The shared Mira page contract accepts this field. Deleted tasks are always excluded.
-    #[serde(rename = "archived", default)]
-    _archived: bool,
-}
-
-pub(super) async fn list(pool: &PgPool, owner: &str, f: Filters) -> Result<Value, Error> {
-    let search = bounded_text(&f.search, 0, 160)?;
-    let status = f.status.as_deref();
-    let assignee = f.assignee.as_deref();
-    if status.is_some_and(|s| !STATUSES.contains(&s))
-        || assignee.is_some_and(|s| !ASSIGNEES.contains(&s))
-    {
-        return Err(Error::bad("Invalid task filter."));
-    }
-
+pub(super) async fn list(
+    pool: &PgPool,
+    owner: &str,
+    f: Filters,
+) -> Result<Page<Task, Cursor>, Error> {
+    let search = bounded_text(&f.search, 0, MAX_SEARCH)?;
+    let status = f.status.map(Status::as_str);
+    let assignee = f.assignee.map(Assignee::as_str);
     let by_column = status.is_some() && !matches!(&f.before, Some(Cursor::Id(_)));
     let (id, rank, at) = match f.before {
         None => (None, None, None),
@@ -166,42 +122,44 @@ pub(super) async fn list(pool: &PgPool, owner: &str, f: Filters) -> Result<Value
     }
     let records = q.fetch_all(pool).await?;
     let mut rows = Vec::with_capacity(records.len().min(30));
-    let mut next_cursor = Value::Null;
+    let mut next_cursor = None;
     for (index, record) in records.iter().take(30).enumerate() {
-        let row: Value = record.try_get("body")?;
+        let Json(row): Json<Task> = record.try_get("body")?;
         if index == 29 && records.len() > 30 {
-            next_cursor = if by_column {
-                json!({"id": row["id"], "rank": record.try_get::<i32, _>("sort_rank")?,
-                    "at": record.try_get::<DateTime<Utc>, _>("sort_at")?})
+            next_cursor = Some(if by_column {
+                Cursor::Board {
+                    id: row.id,
+                    rank: record.try_get("sort_rank")?,
+                    at: record.try_get("sort_at")?,
+                }
             } else {
-                row["id"].clone()
-            };
+                Cursor::Id(row.id)
+            });
         }
         rows.push(row);
     }
-    Ok(json!({"rows":rows, "nextCursor":next_cursor}))
+    Ok(Page { rows, next_cursor })
 }
 
 pub(super) async fn progress(
     pool: &PgPool,
     owner: &str,
     input: ProgressPage,
-) -> Result<Value, Error> {
+) -> Result<Page<Progress, Uuid>, Error> {
     // This single snapshot verifies ownership and paginates progress for the same live task.
-    let page: Option<Value> = sqlx::query_scalar(r#"
+    let page: Option<Json<Vec<Progress>>> = sqlx::query_scalar(r#"
         SELECT coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id DESC) FROM
             (SELECT id, actor, content, created_at AS "createdAt" FROM mira_progress
             WHERE task_id=t.id AND ($3::uuid IS NULL OR id<$3) ORDER BY id DESC LIMIT 31) p),
             '[]'::jsonb)
         FROM mira_tasks t WHERE t.id=$1 AND t.owner=$2 AND t.deleted_at IS NULL"#)
         .bind(input.id).bind(owner).bind(input.before).fetch_optional(pool).await?;
-    let mut page = page.ok_or_else(|| Error::missing("Task not found."))?;
-    let rows = page.as_array_mut().expect("jsonb_agg result is an array");
-    let next = if rows.len() > 30 {
+    let Json(mut rows) = page.ok_or_else(|| Error::missing("Task not found."))?;
+    let next_cursor = if rows.len() > 30 {
         rows.truncate(30);
-        rows[29]["id"].clone()
+        Some(rows[29].id)
     } else {
-        Value::Null
+        None
     };
-    Ok(json!({"rows": rows, "nextCursor": next}))
+    Ok(Page { rows, next_cursor })
 }

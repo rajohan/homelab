@@ -94,7 +94,7 @@ pub(super) async fn request(
             ));
         }
         tx.commit().await?;
-        return Ok(json!({"id":id}));
+        return Ok(crate::ops::responses::id(id));
     }
     let (def, raw) = registry::definition(&mut tx, &action).await?;
     if raw != definition(&cfg, target)?.1 {
@@ -114,7 +114,7 @@ pub(super) async fn request(
     )
     .await?;
     tx.commit().await?;
-    Ok(json!({"id":id}))
+    Ok(crate::ops::responses::id(id))
 }
 pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     #[derive(Deserialize)]

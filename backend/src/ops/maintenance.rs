@@ -117,6 +117,7 @@ pub(super) fn active_step<'a>(
     messages: &'a HashMap<Uuid, String>,
 ) -> Option<(String, &'a str)> {
     let message = match step["state"].as_str()? {
+        "waiting" if step["reason"] == plans::BACKUP_WAIT => plans::BACKUP_WAIT,
         "waiting" if step["waitingSince"].as_i64().is_some_and(|t| t != 0) => {
             "Waiting for a fresh restart check."
         }
@@ -296,4 +297,8 @@ pub(crate) fn ha_authorities(connection: &str) -> Result<Value, Error> {
     Ok(
         json!({"guest":{"vmid":vmid,"guest":guest},"tlsServerName":tls_server_name,"targets":recipes}),
     )
+}
+
+pub(super) fn plans_schema() -> Value {
+    crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }

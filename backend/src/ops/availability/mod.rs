@@ -28,7 +28,44 @@ const DAY: i64 = 1440;
 const TOTAL: i64 = 365 * DAY;
 const MONTH: usize = 30;
 const OLDER: usize = 67;
-#[derive(Clone, Copy, Default, Serialize)]
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Period {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+#[derive(Serialize, schemars::JsonSchema)]
+struct PeriodSummary {
+    period: Period,
+    available: i64,
+    observed: i64,
+    expected: i64,
+}
+#[derive(Serialize, schemars::JsonSchema)]
+struct LongHistory<'a> {
+    month: &'a [Counts],
+    year: Vec<Counts>,
+}
+#[derive(Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct Output<'a> {
+    measure: &'a str,
+    captured_at: String,
+    first_sample_at: Option<String>,
+    monitor_unavailable: bool,
+    step_seconds: u32,
+    recent_minutes: &'a str,
+    long_history: LongHistory<'a>,
+    periods: Vec<PeriodSummary>,
+}
+
+pub(super) fn output_schema() -> Value {
+    crate::mcp::serialized_schema::<Output>()
+}
+
+#[derive(Clone, Copy, Default, Serialize, schemars::JsonSchema)]
 struct Counts {
     available: i64,
     observed: i64,
@@ -94,15 +131,20 @@ impl History {
             .collect();
         let mut periods = Vec::new();
         for (label, days, totals) in [
-            ("day", 1, sum(&month[29..])),
-            ("week", 7, sum(&month[23..])),
-            ("month", 30, sum(month)),
-            ("year", 365, sum(&year)),
+            (Period::Day, 1, sum(&month[29..])),
+            (Period::Week, 7, sum(&month[23..])),
+            (Period::Month, 30, sum(month)),
+            (Period::Year, 365, sum(&year)),
         ] {
             let expected = self.first.map_or(0, |first| {
                 (self.end - (first / 60.0).ceil() as i64 + 1).clamp(0, days * DAY)
             });
-            periods.push(json!({"period":label,"available":totals.available,"observed":totals.observed,"expected":expected}));
+            periods.push(PeriodSummary {
+                period: label,
+                available: totals.available,
+                observed: totals.observed,
+                expected,
+            });
         }
         let iso = |seconds: f64| {
             DateTime::from_timestamp_millis((seconds * 1000.0) as i64)
@@ -110,9 +152,16 @@ impl History {
         };
         let recent = std::str::from_utf8(self.slice(self.end - 7 * DAY + 1, self.end))
             .map_err(|_| failed())?;
-        Ok(
-            json!({"measure":measure,"capturedAt":iso((self.end*60) as f64),"firstSampleAt":self.first.and_then(iso),"stepSeconds":60,"recentMinutes":recent,"monitorUnavailable":unavailable,"longHistory":{"month":month,"year":year},"periods":periods}),
-        )
+        Ok(json!(Output {
+            measure,
+            captured_at: iso((self.end * 60) as f64).ok_or_else(failed)?,
+            first_sample_at: self.first.and_then(iso),
+            step_seconds: 60,
+            recent_minutes: recent,
+            monitor_unavailable: unavailable,
+            long_history: LongHistory { month, year },
+            periods
+        }))
     }
 }
 async fn archived(

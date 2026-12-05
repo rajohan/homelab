@@ -1,5 +1,8 @@
 mod agentmail;
 mod files;
+pub(crate) use files::transports as attachment_transports;
+#[path = "../../auth/src/http/shared.rs"]
+mod auth_response;
 mod identity;
 
 use axum::{
@@ -66,7 +69,10 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (
             self.status,
-            Json(json!({"code":self.code,"message":self.message})),
+            Json(auth_response::ErrorBody {
+                code: self.code,
+                message: self.message,
+            }),
         )
             .into_response()
     }
@@ -226,7 +232,7 @@ async fn upstream(
 }
 
 fn signed_out() -> Response {
-    Json(json!({"authenticated":false,"mfaRequired":false,"methods":[]})).into_response()
+    Json(auth_response::Session::default()).into_response()
 }
 fn same_origin(headers: &HeaderMap, identity: &Identity) -> bool {
     headers.get(header::ORIGIN).and_then(|h| h.to_str().ok())

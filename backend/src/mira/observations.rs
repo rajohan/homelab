@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{SecondsFormat, Utc};
+use serde::Serialize;
 use sqlx::Row;
 
 #[derive(Deserialize, JsonSchema)]
@@ -10,6 +11,133 @@ pub(super) const OPS: &[Operation] = &[Operation::new::<Empty>(
     "Read recorded incidents, recent jobs, per-host restarts, installed Homelab container versions and the last successful backup per task. The results include timestamps and stale flags.",
     "mira:observations:read",
 )];
+const HOST_FIELDS: &[&str] = &["name", "kind", "node", "state"];
+const BACKUP_FIELDS: &[&str] = &[
+    "host",
+    "task",
+    "state",
+    "lastSuccessAt",
+    "lastFailureAt",
+    "maximumAgeSeconds",
+];
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Inventory {
+    captured_at: String,
+    stale: bool,
+    total: i64,
+    items: Vec<Value>,
+}
+
+// The observation is a projection of a stored row. Older captures can lack a field.
+fn inventory_schema(row: Value, fields: &[&str]) -> schemars::Schema {
+    let mut inventory = crate::mcp::serialized_schema::<Inventory>();
+    let properties: serde_json::Map<_, _> = fields
+        .iter()
+        .map(|key| {
+            let field = row["properties"]
+                .get(*key)
+                .expect("field on the inventory row");
+            ((*key).to_owned(), field.clone())
+        })
+        .collect();
+    inventory["properties"]["items"]["items"] =
+        json!({"type":"object","properties":properties,"additionalProperties":false});
+    schemars::json_schema!({"anyOf":[inventory,{"type":"null"}]})
+}
+fn hosts_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    inventory_schema(crate::ops::host_row_schema(), HOST_FIELDS)
+}
+fn backups_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    inventory_schema(crate::ops::backup_row_schema(), BACKUP_FIELDS)
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Limited<T> {
+    items: Vec<T>,
+    truncated: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Service {
+    unit: Option<String>,
+    #[schemars(extend("const" = true))]
+    required: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RestartCheck {
+    target: String,
+    captured_at: String,
+    stale: bool,
+    service_evidence: Option<String>,
+    reboot_required: Option<bool>,
+    services: Option<Vec<Service>>,
+    services_truncated: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InstalledContainer {
+    source: String,
+    captured_at: Option<String>,
+    stale: bool,
+    container: Option<String>,
+    image: String,
+    version: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Incident {
+    name: String,
+    host: Option<String>,
+    service: Option<String>,
+    severity: String,
+    state: String,
+    observed_at: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Job {
+    id: Uuid,
+    label: String,
+    state: String,
+    created_at: String,
+    finished_at: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    key: String,
+    captured_at: String,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DashboardState {
+    observed_at: String,
+    incidents: Vec<Incident>,
+    jobs: Vec<Job>,
+    snapshots: Vec<Snapshot>,
+    #[schemars(schema_with = "hosts_schema")]
+    hosts: Option<Inventory>,
+    #[schemars(schema_with = "backups_schema")]
+    backups: Option<Inventory>,
+    host_restart_checks: Limited<RestartCheck>,
+    installed_homelab_containers: Limited<InstalledContainer>,
+}
+
+pub(super) fn output_schema() -> Value {
+    crate::mcp::serialized_schema::<DashboardState>()
+}
+
 fn project(row: &Value, fields: &[&str]) -> Value {
     Value::Object(
         fields
@@ -23,16 +151,20 @@ async fn inventory(
     key: &str,
     field: &str,
     columns: &[&str],
-) -> Result<Value, Error> {
+) -> Result<Option<Inventory>, Error> {
     let row=sqlx::query("SELECT captured_at::text, captured_at<now()-interval '3 minutes' AS stale, jsonb_array_length(value->$2::text)::bigint AS total, ARRAY(SELECT v FROM jsonb_array_elements(value->$2::text) v LIMIT 100) AS rows FROM operation_snapshots WHERE key=$1 AND jsonb_typeof(value->$2::text)='array'").bind(key).bind(field).fetch_optional(pool).await?;
-    Ok(match row {
-        None => Value::Null,
-        Some(row) => {
-            json!({"capturedAt":row.get::<String,_>("captured_at"),"stale":row.get::<bool,_>("stale"), "total":row.get::<i64,_>("total"),"items":row.get::<Vec<Value>,_>("rows").iter().map(|v|project(v,columns)).collect::<Vec<_>>()})
-        }
-    })
+    Ok(row.map(|row| Inventory {
+        captured_at: row.get("captured_at"),
+        stale: row.get("stale"),
+        total: row.get("total"),
+        items: row
+            .get::<Vec<Value>, _>("rows")
+            .iter()
+            .map(|v| project(v, columns))
+            .collect(),
+    }))
 }
-async fn restart_checks(pool: &PgPool) -> Result<Value, Error> {
+async fn restart_checks(pool: &PgPool) -> Result<Limited<RestartCheck>, Error> {
     let rows=sqlx::query("SELECT substring(key FROM length('maintenance:')+1) AS target, captured_at::text, captured_at<=now()-interval '2 minutes' AS stale, value#>'{observation,rebootRequired}' AS reboot,value#>'{observation,fleet}' AS fleet FROM operation_snapshots WHERE starts_with(key,'maintenance:') AND (value->'observation' ? 'fleet' OR value ? 'lastMeasured') ORDER BY key LIMIT 101").fetch_all(pool).await?;
     let truncated = rows.len() > 100;
     let mut items = vec![];
@@ -51,37 +183,40 @@ async fn restart_checks(pool: &PgPool) -> Result<Value, Error> {
         let mut pending: Vec<_> = services
             .iter()
             .filter(|s| s.get("required").is_none_or(|v| v == true))
-            .map(|s| json!({"unit":s["unit"],"required":true}))
+            .map(|s| Service {
+                unit: s["unit"].as_str().map(str::to_owned),
+                required: true,
+            })
             .take(33)
             .collect();
         let cut = measured && pending.len() > 32;
         pending.truncate(32);
-        items.push(json!({"target":r.get::<String,_>("target"),"capturedAt":r.get::<String,_>("captured_at"),"stale":stale,"serviceEvidence":if incomplete{json!("incomplete")}else{fleet["evidence"].clone()},"rebootRequired":if stale{None}else{r.get::<Option<Value>,_>("reboot")},"services":measured.then_some(pending),"servicesTruncated":cut}));
+        items.push(RestartCheck {
+            target: r.get("target"),
+            captured_at: r.get("captured_at"),
+            stale,
+            service_evidence: if incomplete {
+                Some("incomplete".into())
+            } else {
+                fleet["evidence"].as_str().map(str::to_owned)
+            },
+            reboot_required: if stale {
+                None
+            } else {
+                r.get::<Option<Value>, _>("reboot")
+                    .and_then(|v| v.as_bool())
+            },
+            services: measured.then_some(pending),
+            services_truncated: cut,
+        });
     }
-    Ok(json!({"items":items,"truncated":truncated}))
+    Ok(Limited { items, truncated })
 }
 pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     let _: Empty = serde_json::from_value(input)?;
     let (hosts, backups, restarts, mut containers, incidents, jobs, snapshots) = tokio::try_join!(
-        inventory(
-            pool,
-            "infrastructure.inventory",
-            "hosts",
-            &["name", "kind", "node", "state"]
-        ),
-        inventory(
-            pool,
-            "backups",
-            "backups",
-            &[
-                "host",
-                "task",
-                "state",
-                "lastSuccessAt",
-                "lastFailureAt",
-                "maximumAgeSeconds"
-            ]
-        ),
+        inventory(pool, "infrastructure.inventory", "hosts", HOST_FIELDS),
+        inventory(pool, "backups", "backups", BACKUP_FIELDS),
         restart_checks(pool),
         rows(pool, include_str!("observation_containers.sql")),
         rows(
@@ -99,10 +234,25 @@ pub(super) async fn read(pool: &PgPool, input: Value) -> Result<Value, Error> {
     )?;
     let cut = containers.len() > 100;
     containers.truncate(100);
-    Ok(
-        json!({"observedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"incidents":incidents,"jobs":jobs,"snapshots":snapshots,"hosts":hosts,"backups":backups,"hostRestartChecks":restarts,"installedHomelabContainers":{"items":containers,"truncated":cut}}),
-    )
+    Ok(json!(DashboardState {
+        observed_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        incidents,
+        jobs,
+        snapshots,
+        hosts,
+        backups,
+        host_restart_checks: restarts,
+        installed_homelab_containers: Limited {
+            items: containers,
+            truncated: cut
+        },
+    }))
 }
-async fn rows(pool: &PgPool, query: &'static str) -> Result<Vec<Value>, Error> {
-    Ok(sqlx::query_scalar(query).fetch_all(pool).await?)
+async fn rows<T: serde::de::DeserializeOwned + Unpin + Send + 'static>(
+    pool: &PgPool,
+    query: &'static str,
+) -> Result<Vec<T>, Error> {
+    let records: Vec<sqlx::types::Json<T>> =
+        sqlx::query_scalar(query).fetch_all(pool).await?;
+    Ok(records.into_iter().map(|row| row.0).collect())
 }

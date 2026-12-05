@@ -2,6 +2,33 @@ use super::*;
 use crate::mira::authority::RunPrincipal;
 use tokio::time::{Duration, Instant, sleep};
 
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(super) enum Status {
+    Unavailable,
+    Disabled,
+    Waiting,
+    Sleeping,
+    Stopped,
+    Human {
+        placement: output::Placement,
+    },
+    Ready {
+        placement: output::Placement,
+        mode: output::Mode,
+        download_origin: Option<String>,
+        origins: Vec<String>,
+        initial_url: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<output::SharedAttachment>,
+    },
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Wait {
@@ -23,16 +50,14 @@ pub(super) async fn wait(
     loop {
         let status = read(pool, run, receipt).await?;
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero()
-            || !matches!(status["state"].as_str(), Some("waiting" | "human"))
-        {
-            return Ok(status);
+        if left.is_zero() || !matches!(status, Status::Waiting | Status::Human { .. }) {
+            return Ok(json!(status));
         }
         sleep(left.min(Duration::from_millis(250))).await;
     }
 }
 
-async fn read(pool: &PgPool, run: &RunPrincipal, receipt: Uuid) -> Result<Value, Error> {
+async fn read(pool: &PgPool, run: &RunPrincipal, receipt: Uuid) -> Result<Status, Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -49,9 +74,9 @@ async fn read(pool: &PgPool, run: &RunPrincipal, receipt: Uuid) -> Result<Value,
             AND r.lease_expires_at>clock_timestamp() AND (r.budget_seconds=0 OR r.started_at+r.budget_seconds*interval '1 second'>clock_timestamp())")
         .bind(run.id()).bind(run.owner()).bind(run.lease()).bind(run.chat()).bind(receipt).fetch_optional(&mut *tx).await?;
     let status = match current {
-        None => json!({"state":"unavailable"}),
-        Some((false, _)) => json!({"state":"disabled"}),
-        Some((true, None)) => json!({"state":"waiting"}),
+        None => Status::Unavailable,
+        Some((false, _)) => Status::Disabled,
+        Some((true, None)) => Status::Waiting,
         Some((true, Some(id))) => {
             let access = grants::get(&mut tx, run.owner(), id)
                 .await?
@@ -67,30 +92,35 @@ async fn status(
     db: &mut PgConnection,
     run: &RunPrincipal,
     access: PgRow,
-) -> Result<Value, Error> {
+) -> Result<Status, Error> {
     if access.try_get::<bool, _>("slept")? {
-        return Ok(json!({"state":"sleeping"}));
+        return Ok(Status::Sleeping);
     }
     if !access.try_get::<bool, _>("available")? {
-        return Ok(json!({"state":"stopped"}));
+        return Ok(Status::Stopped);
     }
-    let host: Option<String> = access.try_get("placement")?;
-    if host.is_none() || access.try_get::<String, _>("state")? != "active" {
-        return Ok(json!({"state":"waiting"}));
+    let Some(host) = access.try_get::<Option<&str>, _>("placement")? else {
+        return Ok(Status::Waiting);
+    };
+    if access.try_get::<String, _>("state")? != "active" {
+        return Ok(Status::Waiting);
     }
+    let placement = serde_json::from_value(json!(host))?;
     if access.try_get::<String, _>("controller")? == "human" {
-        return Ok(json!({"state":"human","placement":host}));
+        return Ok(Status::Human { placement });
     }
     let policy: Value = access.try_get("policy")?;
-    let mut ready = json!({"state":"ready","placement":host,"mode":access.try_get::<String,_>("mode")?,
-        "downloadOrigin":access.try_get::<Option<String>,_>("download_origin")?,"origins":policy["origins"],"initialUrl":policy["initialUrl"]});
-    let files:Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'mediaType',f.media_type,'bytes',f.bytes)
+    let files: Vec<sqlx::types::Json<output::SharedAttachment>> = sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'mediaType',f.media_type,'bytes',f.bytes)
         FROM mira_runs r JOIN mira_messages m ON m.id=r.assistant_message_id AND m.conversation_id=r.conversation_id
         JOIN mira_attachments f ON f.owner=r.owner AND m.attachment_ids @> jsonb_build_array(f.id::text)
         WHERE r.id=$1 AND r.owner=$2 AND f.ready_at IS NOT NULL AND f.deleted_at IS NULL ORDER BY f.created_at,f.id LIMIT 100")
         .bind(run.id()).bind(run.owner()).fetch_all(db).await?;
-    if !files.is_empty() {
-        ready["attachments"] = json!(files);
-    }
-    Ok(ready)
+    Ok(Status::Ready {
+        placement,
+        mode: serde_json::from_value(json!(access.try_get::<&str, _>("mode")?))?,
+        download_origin: access.try_get("download_origin")?,
+        origins: serde_json::from_value(policy["origins"].clone())?,
+        initial_url: serde_json::from_value(policy["initialUrl"].clone())?,
+        attachments: files.into_iter().map(|f| f.0).collect(),
+    })
 }

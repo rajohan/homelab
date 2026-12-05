@@ -107,7 +107,7 @@ impl Provider {
         }
         if let Some(plan) = plan {
             reader
-                .prepare(commit, plan, improvements::limit("maximumFileBytes"))
+                .prepare(commit, plan, improvements::POLICY.maximum_file_bytes)
                 .await?;
         }
         reader.require_main(commit).await?;

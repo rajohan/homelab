@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import type { UpdatePolicy } from "@homelab/contracts/updates";
 import { ConfirmDialog, Switch } from "@homelab/ui";
 import { useState } from "react";
@@ -5,7 +6,8 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 
-type PolicyIntent = { enabled: boolean; version: number; allowDigest?: boolean };
+type PolicyInput = ToolContracts["ops_updates_policy"]["input"];
+type PolicyIntent = Omit<PolicyInput, "target">;
 
 function confirmation(label: string, intent: PolicyIntent) {
     if (intent.allowDigest === true)
@@ -42,16 +44,8 @@ export function UpdatePolicyControl({
     readonly disabled: boolean;
 }) {
     const [intent, setIntent] = useState<PolicyIntent>();
-    const operation = useOperation(
-        (
-            input: {
-                target: string;
-                enabled: boolean;
-                version: number;
-                allowDigest?: boolean;
-            },
-            signal
-        ) => api.updates.policy.mutate(input, { signal })
+    const operation = useOperation((input: PolicyInput, signal) =>
+        api.updates.policy.mutate(input, { signal })
     );
     return (
         <div className="p-4">

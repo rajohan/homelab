@@ -1,6 +1,24 @@
 pre-commit:
-    parallel: true
+    # Cargo cannot replace the running xtask executable on Windows.
+    parallel: false
     commands:
+        contracts:
+            glob:
+                - "backend/**/*.{rs,json,sql,toml}"
+                - "packages/contracts/src/*.json"
+                - "packages/contracts/src/generated/**"
+                - "xtask/**/*.{rs,ts,toml}"
+                - ".cargo/config.toml"
+                - ".bun-version"
+                - ".bun-revision"
+                - "apps/mira/src/server/skills/packages.json"
+                - bunfig.toml
+                - Cargo.toml
+                - Cargo.lock
+                - rust-toolchain.toml
+                - package.json
+                - bun.lock
+            run: cargo xtask-build contracts --staged
         format:
             glob: "*.{ts,tsx,js,jsx,json,jsonc,css,html,md,yml,yaml,toml}"
             run: bun run format:check {staged_files}

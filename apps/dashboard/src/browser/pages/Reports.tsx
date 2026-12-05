@@ -1,4 +1,4 @@
-import type { MiraReport } from "@homelab/contracts/mira";
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import { reportPreviews } from "@homelab/markdown/preview";
 import {
     Badge,
@@ -23,15 +23,19 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { miraStatusTone } from "../features/mira/statusTone";
 
+type ReportFilter = ToolContracts["mira_reports_list"]["input"];
+
 /**
  * Browse immutable report snapshots with source, outcome, type and date filters.
  * @returns Searchable report history with stable detail links and bounded pagination.
  */
 export function Reports() {
     const [search, setSearch] = useState("");
-    const [kind, setKind] = useState<MiraReport["kind"] | "all">("all");
-    const [source, setSource] = useState<MiraReport["source"] | "all">("all");
-    const [outcome, setOutcome] = useState<NonNullable<MiraReport["outcome"]> | "all">(
+    const [kind, setKind] = useState<NonNullable<ReportFilter["kind"]> | "all">("all");
+    const [source, setSource] = useState<NonNullable<ReportFilter["source"]> | "all">(
+        "all"
+    );
+    const [outcome, setOutcome] = useState<NonNullable<ReportFilter["outcome"]> | "all">(
         "all"
     );
     const [archived, setArchived] = useState(false);

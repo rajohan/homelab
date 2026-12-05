@@ -35,6 +35,14 @@ jobs:
             - run: cargo clippy --workspace --all-targets --locked -- -D warnings
             - if: github.event_name != 'release'
               run: cargo build --workspace --locked
+            - if: github.event_name != 'release'
+              uses: ./.github/actions/setup-bun
+            - name: Verify generated API contracts
+              if: github.event_name != 'release'
+              env:
+                  HOMELAB_CONTRACT_BINARY: target/debug/homelab-backend
+                  HOMELAB_AUTH_CONTRACT_BINARY: target/debug/homelab-auth
+              run: cargo xtask-build contracts --check
             - if: github.event_name == 'release'
               run: cargo build --package homelab-db --locked
             - name: Verify native database baselines

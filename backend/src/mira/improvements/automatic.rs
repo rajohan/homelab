@@ -2,6 +2,59 @@ use super::*;
 use crate::mira::authority::RunPrincipal;
 use homelab_workspace::Plan;
 
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum AttemptState {
+    Queued,
+    Checking,
+    Publishing,
+    Published,
+    Failed,
+    Cancelled,
+    NeedsAttention,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Attempt {
+    id: Uuid,
+    state: AttemptState,
+    message: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Status<'a> {
+    grant: Permission,
+    policy: &'a Policy,
+    attempt: Option<Attempt>,
+}
+
+const QUEUED: &str = "Queued for source verification and a fixed Main check. No check or publication has completed yet.";
+#[derive(Serialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+enum Submitted {
+    New {
+        id: Uuid,
+        #[schemars(extend("const"="queued"))]
+        state: &'static str,
+        #[schemars(extend("const"=QUEUED))]
+        message: &'static str,
+    },
+    Existing {
+        id: Uuid,
+        state: AttemptState,
+    },
+}
+pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
+    use crate::mcp::serialized_schema;
+    Some(match name {
+        "mira_improvement_status" => serialized_schema::<Status>(),
+        "mira_improvement_submit" => serialized_schema::<Submitted>(),
+        _ => return None,
+    })
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Empty {}
@@ -41,13 +94,13 @@ impl Submission {
     pub(super) fn checked(&self, id: Uuid) -> Result<(Vec<u8>, Plan), Error> {
         self.proposal(id).validate()?;
         let bytes = serde_json::to_vec(&self.plan)?;
-        if bytes.len() > limit("maximumPlanBytes")
-            || self.plan.files.len() > limit("maximumFiles")
+        if bytes.len() > POLICY.maximum_plan_bytes
+            || self.plan.files.len() > POLICY.maximum_files
             || self.plan.files.iter().any(|f| {
                 f.before_sha256.is_none() && f.content.is_none()
                     || f.content
                         .as_ref()
-                        .is_some_and(|s| s.len() > limit("maximumFileBytes"))
+                        .is_some_and(|s| s.len() > POLICY.maximum_file_bytes)
             })
         {
             return Err(Error::bad(
@@ -91,9 +144,13 @@ pub(in crate::mira) async fn status(
     let mut db = pool.acquire().await?;
     let a = automation(&mut db, run).await?;
     let grant = read(&mut db, run.owner(), a, &Binding::load(run.owner())?).await?;
-    let attempt:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'state',state,'message',message) FROM mira_improvements WHERE owner=$1 AND run_id=$2")
+    let attempt:Option<sqlx::types::Json<Attempt>>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'state',state,'message',message) FROM mira_improvements WHERE owner=$1 AND run_id=$2")
         .bind(run.owner()).bind(run.id()).fetch_optional(&mut *db).await?;
-    Ok(json!({"grant":grant,"policy":&*POLICY,"attempt":attempt}))
+    Ok(json!(Status {
+        grant,
+        policy: &POLICY,
+        attempt: attempt.map(|row| row.0)
+    }))
 }
 
 pub(in crate::mira) async fn submit(
@@ -113,8 +170,8 @@ pub(in crate::mira) async fn submit(
     )
     .execute(&mut **tx)
     .await?;
-    if let Some((old, state, same)) = sqlx::query_as::<_, (Uuid, String, bool)>(
-        "SELECT id,state,content=$3 FROM mira_improvements WHERE owner=$1 AND run_id=$2",
+    if let Some((old, state, same)) = sqlx::query_as::<_, (Uuid, sqlx::types::Json<AttemptState>, bool)>(
+        "SELECT id,to_jsonb(state),content=$3 FROM mira_improvements WHERE owner=$1 AND run_id=$2",
     )
     .bind(owner)
     .bind(run.id())
@@ -127,7 +184,7 @@ pub(in crate::mira) async fn submit(
                 "This run already submitted a different improvement.",
             ));
         }
-        return Ok(json!({"id":old,"state":state}));
+        return Ok(json!(Submitted::Existing {id:old,state:state.0}));
     }
     let binding = Binding::load(owner)?;
     let grant = read(tx, owner, a, &binding).await?;
@@ -147,7 +204,7 @@ pub(in crate::mira) async fn submit(
         .ok_or_else(||Error::forbidden("The coding grant must predate this run and its controls must be enabled."))?;
     let (busy,used)=sqlx::query_as::<_,(bool,i64)>("SELECT EXISTS(SELECT FROM mira_improvements WHERE state IN ('queued','checking','publishing','needs_attention')),
         (SELECT count(*) FROM mira_improvements WHERE created_at>clock_timestamp()-interval '24 hours')").fetch_one(&mut **tx).await?;
-    if busy || used >= limit("attemptsPerDay") as i64 {
+    if busy || used >= POLICY.attempts_per_day as i64 {
         return Err(Error::precondition(
             "Review existing improvements; one active workflow and two attempts per rolling day are allowed.",
         ));
@@ -155,10 +212,12 @@ pub(in crate::mira) async fn submit(
     sqlx::query("INSERT INTO mira_improvements(id,owner,run_id,conversation_id,automation_id,grant_version,binding_hash,automation_control,autonomy_control,policy_version,code_control,github_control,content,content_hash)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
         .bind(id).bind(owner).bind(run.id()).bind(run.chat()).bind(a).bind(grant.version).bind(&binding.hash)
-        .bind(stamps.0).bind(stamps.1).bind(POLICY["version"].as_i64().expect("policy version") as i32).bind(stamps.2).bind(stamps.3)
+        .bind(stamps.0).bind(stamps.1).bind(POLICY.version).bind(stamps.2).bind(stamps.3)
         .bind(content).bind(hash).execute(&mut **tx).await?;
     crate::event(tx, owner, "improvement.submitted", &id.to_string()).await?;
-    Ok(
-        json!({"id":id,"state":"queued","message":"Queued for source verification and a fixed Main check. No check or publication has completed yet."}),
-    )
+    Ok(json!(Submitted::New {
+        id,
+        state: "queued",
+        message: QUEUED
+    }))
 }

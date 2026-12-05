@@ -1,13 +1,24 @@
 use super::{turns::Tx, *};
 pub(super) mod automatic;
 pub(super) mod coordinator;
-use indexmap::IndexMap;
+
 use serde::Serialize;
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
-// Field order is part of the fingerprint of existing operator grants.
-static POLICY: LazyLock<IndexMap<String, Value>> = LazyLock::new(|| {
+// Serialization order is part of the fingerprint of existing operator grants.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::mira) struct Policy {
+    version: i32,
+    scope: String,
+    maximum_files: usize,
+    pub(in crate::mira) maximum_file_bytes: usize,
+    maximum_plan_bytes: usize,
+    attempts_per_day: usize,
+    minutes_per_check: usize,
+}
+pub(in crate::mira) static POLICY: LazyLock<Policy> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../packages/contracts/src/miraImprovementPolicy.json"
     ))
@@ -31,7 +42,7 @@ async fn permission(
     require_check: bool,
     publishing: bool,
 ) -> Result<bool, Error> {
-    let version = POLICY["version"].as_i64().expect("bundled policy version");
+    let version = i64::from(POLICY.version);
     Ok(sqlx::query_scalar("SELECT ($5 AND NOT EXISTS(SELECT FROM mira_improvements WHERE id=$1)) OR EXISTS(
       SELECT FROM mira_improvements i
       JOIN mira_improvement_grants g ON g.automation_id=i.automation_id AND g.owner=i.owner
@@ -50,9 +61,7 @@ async fn permission(
       AND EXISTS(SELECT FROM mira_switches h WHERE h.owner=i.owner AND h.key='integration:github' AND h.enabled AND h.version=i.github_control))")
        .bind(id).bind(owner).bind(version).bind(publishing).bind(require_check).fetch_one(db).await?)
 }
-pub(in crate::mira) fn limit(name: &str) -> usize {
-    POLICY[name].as_u64().expect("bundled improvement limit") as usize
-}
+
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<automatic::Empty>(
         "mira_improvement_status",
@@ -94,7 +103,7 @@ struct Resolve {
     reason: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Block {
     id: Uuid,
@@ -102,9 +111,9 @@ struct Block {
     reason: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct Permission {
+pub(super) struct Permission {
     automation_id: Uuid,
     version: i32,
     enabled: bool,
@@ -181,10 +190,7 @@ async fn read(
 }
 
 async fn save(tx: &mut Tx<'_>, owner: &str, q: Grant) -> Result<Value, Error> {
-    if q.automation_version < 1
-        || q.version < 0
-        || POLICY["version"].as_i64() != Some(i64::from(q.policy_version))
-    {
+    if q.automation_version < 1 || q.version < 0 || POLICY.version != q.policy_version {
         return Err(Error::bad("Review the current improvement policy."));
     }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_automations WHERE owner=$1 AND id=$2 AND version=$3 AND kind='improvement' AND deleted_at IS NULL FOR UPDATE")

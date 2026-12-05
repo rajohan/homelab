@@ -1,0 +1,391 @@
+//! Bounded viewer messages. Permissions and binding to the live document are checked by each host.
+use super::{Flag, Integer, Text, defined, string_choices};
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Deserializer, Serialize, de::Error};
+use std::borrow::Cow;
+use uuid::Uuid;
+
+type Coord = Integer<0, 8191>;
+type Delta = Integer<-2400, 2400>;
+pub type ClipboardText = Text<0, 8192, false>;
+string_choices!(Button {
+    Left: "left",
+    Middle: "middle",
+    Right: "right"
+});
+string_choices!(Modifier {
+    Ctrl: "ctrl",
+    Alt: "alt",
+    Shift: "shift",
+    Super: "super"
+});
+string_choices!(SizeMode {
+    Mobile: "mobile",
+    Desktop: "desktop",
+    Panel: "panel"
+});
+string_choices!(Presentation {
+    Native: "native",
+    Stream: "stream"
+});
+string_choices!(SurfaceMode {
+    Available: "available",
+    Embedded: "embedded",
+    Detached: "detached"
+});
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Clipboard {
+    Copy {},
+    Read {},
+    Paste {
+        #[schemars(with = "ClipboardText")]
+        text: String,
+    },
+}
+impl Clipboard {
+    pub fn valid(&self) -> bool {
+        !matches!(self, Self::Paste{text} if text.encode_utf16().count()>8192)
+    }
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ClipboardReply {
+    Text { ok: Flag<true>, text: ClipboardText },
+    Unavailable { ok: Flag<false> },
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Viewport {
+    Auto {
+        mode: Auto,
+    },
+    #[schemars(extend("x-maxPixelArea" = MAX_PIXELS))]
+    Sized {
+        mode: SizeMode,
+        width: Integer<240, 2560>,
+        height: Integer<200, 2160>,
+    },
+}
+string_choices!(Auto { Auto: "auto" });
+pub const MAX_PIXELS: i64 = 4_194_304;
+impl Viewport {
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::Auto { .. } => true,
+            Self::Sized { width, height, .. } => width.0 * height.0 <= MAX_PIXELS,
+        }
+    }
+}
+
+const NAMED_KEYS: &[&str] = &[
+    "BackSpace",
+    "Tab",
+    "Return",
+    "Escape",
+    "space",
+    "Delete",
+    "Home",
+    "End",
+    "Left",
+    "Right",
+    "Up",
+    "Down",
+    "Page_Up",
+    "Page_Down",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
+];
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct Key(String);
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        if (s.len() == 1
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+            || NAMED_KEYS.contains(&s.as_str())
+        {
+            Ok(Self(s))
+        } else {
+            Err(D::Error::custom("Invalid key"))
+        }
+    }
+}
+impl JsonSchema for Key {
+    fn schema_name() -> Cow<'static, str> {
+        "Key".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        let keys = (b'a'..=b'z')
+            .chain(b'0'..=b'9')
+            .map(|b| char::from(b).to_string())
+            .chain(NAMED_KEYS.iter().map(|s| s.to_string()))
+            .collect::<Vec<_>>();
+        schemars::json_schema!({"type":"string","enum":keys})
+    }
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(
+    tag = "action",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Input {
+    ClickAt {
+        x: Coord,
+        y: Coord,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Button")]
+        button: Option<Button>,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Integer<1,2>")]
+        count: Option<Integer<1, 2>>,
+    },
+    Move {
+        x: Coord,
+        y: Coord,
+    },
+    Drag {
+        x: Coord,
+        y: Coord,
+        to_x: Coord,
+        to_y: Coord,
+    },
+    Scroll {
+        x: Coord,
+        y: Coord,
+        delta_x: Delta,
+        delta_y: Delta,
+    },
+    Key {
+        key: Key,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Vec<Modifier>", length(max = 4))]
+        modifiers: Option<Vec<Modifier>>,
+    },
+    TypeText {
+        text: Text<1, 4000, true>,
+    },
+    PointerDown {
+        #[serde(flatten)]
+        point: Pointer,
+        button: Button,
+        click_count: Integer<1, 3>,
+    },
+    PointerUp {
+        #[serde(flatten)]
+        point: Pointer,
+        button: Button,
+        click_count: Integer<1, 3>,
+    },
+    PointerMove(Pointer),
+    PointerCancel(Pointer),
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Pointer {
+    gesture_id: Uuid,
+    x: Coord,
+    y: Coord,
+    #[serde(
+        default,
+        deserialize_with = "defined",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Vec<Modifier>", length(max = 4))]
+    modifiers: Option<Vec<Modifier>>,
+}
+impl Input {
+    pub fn valid(&self) -> bool {
+        let m = match self {
+            Self::Key { modifiers, .. } => modifiers,
+            Self::PointerDown { point, .. }
+            | Self::PointerUp { point, .. }
+            | Self::PointerMove(point)
+            | Self::PointerCancel(point) => &point.modifiers,
+            _ => return true,
+        };
+        m.as_ref().is_none_or(|m| m.len() <= 4)
+    }
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RequestedPreview {
+    #[serde(deserialize_with = "Option::<Uuid>::deserialize")]
+    #[schemars(schema_with = "Option::<Uuid>::json_schema")]
+    previous_frame: Option<Uuid>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Request {
+    Preview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous_frame: Option<Uuid>,
+    },
+    Viewport {
+        tab_id: Uuid,
+        document_id: Uuid,
+        viewport: Viewport,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Presentation")]
+        presentation: Option<Presentation>,
+    },
+    Foreground {
+        tab_id: Uuid,
+        document_id: Uuid,
+    },
+    Devtools {
+        tab_id: Uuid,
+        document_id: Uuid,
+    },
+    Embed {
+        tab_id: Uuid,
+        document_id: Uuid,
+        computer_id: Uuid,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Uuid")]
+        ticket: Option<Uuid>,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Flag<true>")]
+        takeover: Option<Flag<true>>,
+    },
+    Context {
+        tab_id: Uuid,
+        document_id: Uuid,
+        x: Coord,
+        y: Coord,
+    },
+    Input {
+        tab_id: Uuid,
+        document_id: Uuid,
+        input: Input,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Uuid")]
+        recipient: Option<Uuid>,
+        #[serde(
+            default,
+            deserialize_with = "defined",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "RequestedPreview")]
+        preview: Option<RequestedPreview>,
+    },
+    Clipboard {
+        tab_id: Uuid,
+        document_id: Uuid,
+        command: Clipboard,
+    },
+}
+impl Request {
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::Viewport { viewport, .. } => viewport.valid(),
+            Self::Input { input, .. } => input.valid(),
+            Self::Clipboard { command, .. } => command.valid(),
+            _ => true,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Surface {
+    pub presentation: SurfaceMode,
+    pub ticket: Uuid,
+    pub tab_id: Uuid,
+    pub document_id: Uuid,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub ok: Flag<true>,
+    #[serde(
+        default,
+        deserialize_with = "defined",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub focused: Option<bool>,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Size {
+    pub ok: Flag<true>,
+    pub viewport: Viewport,
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Context {
+    #[serde(deserialize_with = "Option::<String>::deserialize")]
+    #[schemars(schema_with = "nullable_link")]
+    pub link: Option<String>,
+}
+fn nullable_link(_: &mut SchemaGenerator) -> Schema {
+    schemars::json_schema!({"anyOf":[{"type":"string","format":"http-url-no-credentials","maxLength":2048},{"type":"null"}]})
+}
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Moved {
+    pub effect: Unverified,
+}
+string_choices!(Unverified {
+    Unverified: "unverified"
+});
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Verification {
+    pub status: Verify,
+    pub challenge_id: Uuid,
+}
+string_choices!(Verify { Verify: "verify" });

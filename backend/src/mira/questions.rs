@@ -4,23 +4,97 @@ use serde::Serialize;
 use sqlx::Row;
 use std::collections::{BTreeMap, HashSet};
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Pending {
+    id: Uuid,
+    tool: String,
+    input_hash: String,
+    input: serde_json::Map<String, Value>,
+    created_at: String,
+    message: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(super) enum Asked {
+    AwaitingAnswer {
+        request_id: Uuid,
+        message: &'static str,
+    },
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
+pub(super) enum Answered {
+    Answered,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Question {
     #[schemars(regex(pattern = "^[a-z][a-z0-9_]{0,63}$"))]
     id: String,
-    #[schemars(length(min = 1, max = 1000))]
+    #[schemars(schema_with = "title_schema")]
     title: String,
     #[serde(default)]
-    #[schemars(length(max = 6))]
+    #[schemars(schema_with = "options_schema")]
     options: Vec<String>,
 }
+const TITLE_LIMIT: usize = 1000;
+const OPTION_LIMIT: usize = 240;
+const OPTION_COUNT: usize = 6;
+
+fn normalized_text(limit: usize) -> schemars::Schema {
+    schemars::json_schema!({
+        "type":"string", "minLength":1, "x-maxUtf16Length":limit,
+        "allOf":[{"pattern":r"\S"},{"pattern":r"^[^\u0000\p{Cs}]*$"}]
+    })
+}
+
+fn title_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    if generator.contract().is_serialize() {
+        normalized_text(TITLE_LIMIT)
+    } else {
+        schemars::json_schema!({"type":"string","minLength":1,"maxLength":TITLE_LIMIT})
+    }
+}
+
+fn options_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let item = if generator.contract().is_serialize() {
+        normalized_text(OPTION_LIMIT)
+    } else {
+        schemars::json_schema!({"type":"string"})
+    };
+    schemars::json_schema!({"type":"array","maxItems":OPTION_COUNT,"items":item})
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Request {
     #[schemars(length(min = 1, max = 3))]
     questions: Vec<Question>,
 }
+// The MCP proposal list stores every tool's input as an object. For questions
+// that object is the request normalized by ask(). Historical rows can omit options.
+pub(crate) fn proposal_questions_transport() -> Value {
+    let mut output = crate::mcp::serialized_schema::<Request>();
+    let array = &mut output["properties"]["questions"];
+    array["x-uniqueBy"] = "id".into();
+    let mut input = output.clone();
+    input["properties"]["questions"]["items"]["required"]
+        .as_array_mut()
+        .expect("required question fields")
+        .retain(|field| field != "options");
+    json!({"name":"proposalQuestions","transport":"mcp-field","tool":"mira_request_user_input",
+        "container":"mira_proposals_list","field":"input","inputSchema":input,"outputSchema":output})
+}
+
 impl Request {
     fn normalize(input: Value) -> Result<Self, Error> {
         let mut q: Self = serde_json::from_value(input)?;
@@ -39,12 +113,12 @@ impl Request {
             {
                 return Err(Error::bad("Use a unique identifier for each question."));
             }
-            item.title = bounded(&item.title, 1, 1000)?.to_owned();
-            if item.options.len() > 6 {
+            item.title = bounded(&item.title, 1, TITLE_LIMIT)?.to_owned();
+            if item.options.len() > OPTION_COUNT {
                 return Err(Error::bad("Supply at most six choices per question."));
             }
             for option in &mut item.options {
-                *option = bounded(option, 1, 240)?.to_owned();
+                *option = bounded(option, 1, OPTION_LIMIT)?.to_owned();
             }
         }
         Ok(q)
@@ -112,9 +186,10 @@ pub(super) async fn ask(pool: &PgPool, input: Value) -> Result<Value, Error> {
     )
     .await?;
     tx.commit().await?;
-    Ok(
-        json!({"requestId":rid,"state":"awaiting_answer","message":"The questions are visible above the chat composer. The operator's answer resumes this conversation."}),
-    )
+    Ok(json!(Asked::AwaitingAnswer {
+        request_id: rid,
+        message: "The questions are visible above the chat composer. The operator's answer resumes this conversation."
+    }))
 }
 
 pub(super) async fn list(
@@ -123,7 +198,7 @@ pub(super) async fn list(
     input: Value,
 ) -> Result<Value, Error> {
     let q: Record = serde_json::from_value(input)?;
-    let rows:Vec<Value>=sqlx::query_scalar("SELECT to_jsonb(p) FROM (
+    let rows:Vec<sqlx::types::Json<Pending>>=sqlx::query_scalar("SELECT to_jsonb(p) FROM (
        SELECT t.id,t.tool,t.input_hash AS \"inputHash\",t.proposal AS input,t.created_at::text AS \"createdAt\",t.message
        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
        WHERE r.owner=$1 AND c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL
@@ -132,7 +207,7 @@ pub(super) async fn list(
          AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))))
        AND t.state='awaiting_approval' AND t.proposal IS NOT NULL AND t.created_at>now()-interval '24 hours' ORDER BY t.id LIMIT 20) p")
        .bind(owner).bind(q.id).fetch_all(pool).await?;
-    Ok(Value::Array(rows))
+    Ok(json!(rows))
 }
 
 pub(super) async fn answer(
@@ -165,7 +240,7 @@ pub(super) async fn answer(
         ));
     }
     let state: String = row.try_get("state")?;
-    let response = json!({"state":"answered"});
+    let response = json!(Answered::Answered);
     if state == "succeeded" {
         let previous: Option<String> = row.try_get("message")?;
         if previous

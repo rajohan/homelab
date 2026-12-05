@@ -9,20 +9,20 @@ fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 ) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(d).map(Some)
 }
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Active {
     Active,
     Inactive,
 }
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Evidence {
     NotInstalled,
     CheckFailed,
     Measured,
 }
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum ServiceEvidence {
     Stopped,
@@ -135,6 +135,12 @@ pub(super) struct Unit {
         skip_serializing_if = "Option::is_none"
     )]
     pub bus_recovery: Option<Bus>,
+    #[serde(
+        default,
+        deserialize_with = "super::optional_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub backup_active: Option<bool>,
 }
 impl Unit {
     pub fn matches(&self, name: &str) -> bool {

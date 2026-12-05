@@ -118,8 +118,18 @@ impl State {
     pub fn reopen_connected(&self) -> bool {
         self.reconnect
     }
-    pub fn snapshot(&self) -> Value {
-        json!({"message":self.current_message(),"computerId":self.computer,"busy":self.busy(),"canStart":self.can_start(),"canStop":self.can_stop(),"canUpdate":self.can_open_update()})
+    pub fn snapshot(&self) -> homelab_browser::wire::desktop::State {
+        homelab_browser::wire::desktop::State {
+            message: self.current_message().to_owned(),
+            computer_id: self.computer,
+            busy: self.busy(),
+            can_start: self.can_start(),
+            can_stop: self.can_stop(),
+            can_update: self.can_open_update(),
+            start_on_login: None,
+            native_browser: None,
+            browser_attached: None,
+        }
     }
     fn spawn(&mut self, op: Operation, ticket: Option<String>) -> Running {
         self.seq += 1;

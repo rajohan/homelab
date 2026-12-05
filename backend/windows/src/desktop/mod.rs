@@ -1,4 +1,5 @@
 //! The per-user Windows app renders the live dashboard and owns local OS integration.
+use homelab_browser::wire::desktop as wire;
 mod installation;
 mod page;
 mod process;
@@ -262,7 +263,7 @@ impl App {
                     unsafe {
                         let _=p.view.controller.MoveFocus(webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                     }
-                    browser_event(p, "presentationChanged");
+                    browser_event(p, wire::NativeEvent::PresentationChanged);
                 }
             }
         }
@@ -326,7 +327,7 @@ impl App {
         document: u64,
         id: Uuid,
         error: Option<&str>,
-        extra: &[(&str, Value)],
+        extra: impl FnOnce(&mut wire::State),
     ) {
         let Some(p) = &self.page else {
             return;
@@ -335,18 +336,19 @@ impl App {
             return;
         }
         let mut state = self.state.snapshot();
-        for (k, v) in extra {
-            state[k] = v.clone();
-        }
-        p.post(json!({"type":"mira-desktop","protocol":1,"id":id,"error":error,"state":state}));
+        extra(&mut state);
+        p.post(json!(wire::Reply {
+            kind: wire::DesktopType::Desktop,
+            protocol: Default::default(),
+            id,
+            error,
+            state
+        }));
     }
     fn browser_reply(&self, doc: u64, id: Uuid) {
-        self.reply(
-            doc,
-            id,
-            None,
-            &[("browserAttached", self.slot.attached().into())],
-        );
+        self.reply(doc, id, None, |s| {
+            s.browser_attached = Some(self.slot.attached())
+        });
     }
     fn request(&mut self, doc: u64, request: Request) {
         let Some(page) = &self.page else {
@@ -360,80 +362,88 @@ impl App {
         if self.state.dialog.model.is_some()
             && !matches!(
                 action,
-                Action::State
-                    | Action::Startup
-                    | Action::Hide(_)
-                    | Action::Stop
-                    | Action::Update
+                Action::State {}
+                    | Action::Startup {}
+                    | Action::HideBrowser { .. }
+                    | Action::Stop {}
+                    | Action::Update {}
             )
         {
             self.reply(
                 doc,
                 id,
                 Some("Close the local dialog before starting another operation."),
-                &[],
+                |_| {},
             );
             return;
         }
         let err = match action {
-            Action::State => {
-                self.reply(doc, id, None, &[("nativeBrowser", true.into())]);
-                self.reply(doc, id, None, &[]); // Older dashboards reject unknown capabilities.
+            Action::State {} => {
+                self.reply(doc, id, None, |s| s.native_browser = Some(true));
+                self.reply(doc, id, None, |_| {}); // Older dashboards reject unknown capabilities.
                 return;
             }
-            Action::Embed(t, g) => {
+            Action::EmbedBrowser {
+                ticket: t,
+                geometry: g,
+            } => {
                 if self.slot.measure(page, doc, id, t, true, g).is_err() {
                     self.browser_reply(doc, id);
                 }
                 return;
             }
-            Action::Position(t, g) => {
+            Action::PositionBrowser {
+                ticket: t,
+                geometry: g,
+            } => {
                 if self.slot.measure(page, doc, id, t, false, g).is_err() {
                     self.browser_reply(doc, id);
                 }
                 return;
             }
-            Action::Hide(t) => {
+            Action::HideBrowser { ticket: t } => {
                 if self.slot.ticket() == Some(t) {
                     self.slot.close();
                 }
                 self.browser_reply(doc, id);
                 return;
             }
-            Action::Foreground(t) => {
+            Action::AllowBrowserForeground { ticket: t } => {
                 self.slot.allow_foreground(t);
                 self.browser_reply(doc, id);
                 return;
             }
-            Action::Startup | Action::SetStartup(_) => {
-                let change = if let Action::SetStartup(v) = action {
+            Action::Startup {} | Action::SetStartup { .. } => {
+                let change = if let Action::SetStartup { enabled: v } = action {
                     Some(v)
                 } else {
                     None
                 };
                 match installation::start_on_login(change){
-                    Ok(v)=>self.reply(doc,id,None,&[("startOnLogin",v.into())]),
-                    Err(_) if change.is_none()=>self.reply(doc,id,None,&[]),
-                    Err(_)=>self.reply(doc,id,Some("Could not change the Windows startup shortcut. Check this account’s Startup folder."),&[]),
+                    Ok(v)=>self.reply(doc,id,None,|s|s.start_on_login=Some(v)),
+                    Err(_) if change.is_none()=>self.reply(doc,id,None,|_|{}),
+                    Err(_)=>self.reply(doc,id,Some("Could not change the Windows startup shortcut. Check this account’s Startup folder."),|_|{}),
                 }
                 return;
             }
-            Action::Connect => self.state.connect(Operation::Run, None).err(),
-            Action::Pair(t) => self.state.connect(Operation::Pair, Some(t)).err(),
-            Action::Forget => self.state.connect(Operation::Forget, None).err(),
-            Action::Stop => {
+            Action::Connect {} => self.state.connect(Operation::Run, None).err(),
+            Action::Pair { ticket } => {
+                self.state.connect(Operation::Pair, Some(ticket.0)).err()
+            }
+            Action::Forget {} => self.state.connect(Operation::Forget, None).err(),
+            Action::Stop {} => {
                 self.state.stop();
                 None
             }
-            Action::Update if self.state.can_open_update() => {
+            Action::Update {} if self.state.can_open_update() => {
                 self.state.update();
                 None
             }
-            Action::Update => {
+            Action::Update {} => {
                 Some("Finish or stop the current computer operation first.")
             }
         };
-        self.reply(doc, id, err, &[]);
+        self.reply(doc, id, err, |_| {});
     }
     fn handle(&mut self, e: Event) {
         match e {
@@ -507,7 +517,7 @@ impl App {
                     self.browser_reply(doc, id);
                 }
                 if lost && let Some(p) = &self.page {
-                    browser_event(p, "presentationChanged");
+                    browser_event(p, wire::NativeEvent::PresentationChanged);
                 }
                 return;
             }
@@ -518,7 +528,7 @@ impl App {
                     unsafe {
                         let _=p.view.controller.MoveFocus(webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                     }
-                    browser_event(p, "focusAddress");
+                    browser_event(p, wire::NativeEvent::FocusAddress);
                 }
                 return;
             }
@@ -568,8 +578,12 @@ impl App {
         self.render();
     }
 }
-fn browser_event(p: &Dashboard, name: &str) {
-    p.post(json!({"type":"mira-native-browser","protocol":1,"action":name}));
+fn browser_event(p: &Dashboard, action: wire::NativeEvent) {
+    p.post(json!(wire::Event {
+        kind: wire::EventType::Browser,
+        protocol: Default::default(),
+        action
+    }));
 }
 
 fn events(win: &mut window::Window) -> (Events, mpsc::Receiver<Event>) {

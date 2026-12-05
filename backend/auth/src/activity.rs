@@ -1,14 +1,19 @@
+use crate::http::contracts::{ActivityEvent, ActivityPage};
 use crate::{http::Failure, sessions::Principal};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 pub struct Query {
+    #[serde(default)]
+    #[schemars(with = "String", length(min = 1, max = 2048))]
     cursor: Option<String>,
+    #[serde(default)]
+    #[schemars(with = "String", length(max = 256))]
     sort: Option<String>,
 }
 
@@ -65,7 +70,7 @@ pub async fn page(
     db: &mut PgConnection,
     p: &Principal,
     params: Query,
-) -> Result<Value, Failure> {
+) -> Result<ActivityPage, Failure> {
     p.require_authenticated()?;
     let sort: Option<Sort> = params
         .sort
@@ -154,13 +159,17 @@ pub async fn page(
         };
         URL_SAFE_NO_PAD.encode(cursor.to_string())
     });
-    let events: Vec<Value> = rows
+    let events = rows
         .into_iter()
-        .map(|e| {
-            json!({
-                "id":e.id,"event":e.event,"account":p.username,"createdAt":e.created_at
-            })
+        .map(|e| ActivityEvent {
+            id: e.id,
+            event: e.event,
+            account: p.username.clone(),
+            created_at: e.created_at,
         })
         .collect();
-    Ok(json!({"events":events,"nextCursor":next}))
+    Ok(ActivityPage {
+        events,
+        next_cursor: next,
+    })
 }

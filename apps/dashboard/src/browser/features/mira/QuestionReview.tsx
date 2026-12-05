@@ -1,8 +1,8 @@
-import { type MiraProposal, miraQuestionRequestSchema } from "@homelab/contracts/mira";
+import { checkProposalQuestionsInput } from "@homelab/contracts/generated/httpValidators";
+import type { MiraProposal } from "@homelab/contracts/mira";
 import { Button, ErrorNotice, Textarea } from "@homelab/ui";
 import { ChevronLeft, ChevronRight, Send } from "lucide-react";
 import { useRef, useState } from "react";
-import * as v from "valibot";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -22,8 +22,8 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
             answers: values,
         })
     );
-    const request = v.safeParse(miraQuestionRequestSchema, proposal.input);
-    if (!request.success)
+    const request = proposal.input;
+    if (!checkProposalQuestionsInput(request))
         return (
             <ErrorNotice
                 error={
@@ -33,8 +33,9 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
                 }
             />
         );
-    const questions = request.output.questions;
+    const questions = request.questions;
     const question = questions[index]!;
+    const options = (question.options ?? []).map((option) => option.trim());
     const hasNext = questions.some(
         (entry) => entry.id !== question.id && !answers[entry.id]?.trim()
     );
@@ -66,11 +67,11 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
             )}
             <fieldset disabled={answer.isPending} className="space-y-2">
                 <legend className="mb-2 text-sm font-medium wrap-anywhere text-primary-100">
-                    {question.title}
+                    {question.title.trim()}
                 </legend>
-                {question.options.length > 0 && (
+                {options.length > 0 && (
                     <div className="flex flex-col gap-1">
-                        {question.options.map((option, optionIndex) => (
+                        {options.map((option, optionIndex) => (
                             <Button
                                 key={optionIndex}
                                 size="sm"

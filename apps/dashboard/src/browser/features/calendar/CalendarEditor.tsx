@@ -1,3 +1,4 @@
+import { calendarFields } from "@homelab/contracts/generated/tools";
 import {
     calendarEndTimestamp,
     type CalendarEvent,
@@ -194,7 +195,7 @@ export function CalendarEditor({
                         <FormField label="Event title">
                             <Input
                                 required
-                                maxLength={160}
+                                maxLength={calendarFields.title.maxLength}
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                             />
@@ -256,14 +257,14 @@ export function CalendarEditor({
                     </Fieldset>
                     <FormField label="Location">
                         <Input
-                            maxLength={240}
+                            maxLength={calendarFields.location.maxLength}
                             value={location}
                             onChange={(e) => setLocation(e.target.value)}
                         />
                     </FormField>
                     <FormField label="Notes">
                         <Textarea
-                            maxLength={8000}
+                            maxLength={calendarFields.notes.maxLength}
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
                         />

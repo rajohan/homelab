@@ -11,11 +11,19 @@ static VERSION: LazyLock<Regex> = LazyLock::new(|| {
 
 pub(super) async fn download(db: &mut PgConnection) -> Result<Value, Error> {
     let Some(sample) = inventory::current(db).await? else {
-        return Ok(json!({"download":null,"expiresAt":null}));
+        return Ok(json!(super::output::Download {
+            download: None,
+            expires_at: None
+        }));
     };
-    Ok(
-        json!({"download":if sample.value["verified"]==true {&sample.value["computer"]}else{&Value::Null},"expiresAt":sample.expires}),
-    )
+    Ok(json!(super::output::Download {
+        download: if sample.value["verified"] == true {
+            serde_json::from_value(sample.value["computer"].clone())?
+        } else {
+            None
+        },
+        expires_at: Some(sample.expires)
+    }))
 }
 
 fn hash(v: &Value, n: usize) -> bool {

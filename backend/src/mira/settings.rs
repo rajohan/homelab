@@ -36,16 +36,29 @@ fn required_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D:
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Settings {
     #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
     pub model: Option<String>,
     #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
     pub effort: Option<String>,
     #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
     pub service_tier: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "preference_schema")]
     use_memory: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "preference_schema")]
     use_history: Option<bool>,
 }
+fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    if generator.contract().is_serialize() {
+        bool::json_schema(generator)
+    } else {
+        Option::<bool>::json_schema(generator)
+    }
+}
+
 impl Settings {
     pub(super) fn value(&self) -> Result<Value, Error> {
         for key in [&self.model, &self.effort, &self.service_tier]
@@ -66,19 +79,19 @@ fn identifier(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Effort {
     reasoning_effort: String,
     description: String,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 struct Tier {
     id: String,
     name: String,
     description: String,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Modality {
     Text,
@@ -87,7 +100,7 @@ enum Modality {
 fn modalities() -> Vec<Modality> {
     vec![Modality::Text, Modality::Image]
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Model {
     model: String,
@@ -140,7 +153,7 @@ pub(super) fn provider_model(mut raw: Value) -> Result<Value, Error> {
     }
     Ok(serde_json::to_value(model)?)
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct QuotaWindow {
     label: String,
@@ -148,16 +161,27 @@ struct QuotaWindow {
     #[serde(deserialize_with = "required_option")]
     resets_at: Option<String>,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Quota {
+    #[schemars(extend("const" = "chatgpt"))]
     provider: String,
     observed_at: String,
     windows: Vec<QuotaWindow>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RuntimeStatus {
+    online: bool,
+    ready: bool,
+    model: Option<String>,
+    version: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct Catalog {
+pub(super) struct Catalog {
     models: Vec<Model>,
     quotas: Vec<Quota>,
     default_model: Option<String>,
@@ -260,12 +284,16 @@ pub(super) async fn call(
             let _: Empty = serde_json::from_value(input)?;
             let row=sqlx::query_as::<_,(bool,Option<String>,String,Option<String>,bool)>("SELECT ready,model,version,message,heartbeat_at>now()-interval '30 seconds' FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
             if let Some((ready, model, version, message, true)) = row {
-                return Ok(
-                    json!({"online":true,"ready":ready,"model":model,"version":version,"message":message}),
-                );
+                return Ok(json!(RuntimeStatus {
+                    online: true,
+                    ready,
+                    model,
+                    version: Some(version),
+                    message
+                }));
             }
             Ok(
-                json!({"online":false,"ready":false,"model":row.as_ref().and_then(|r|r.1.as_ref()),"version":row.map(|r|r.2),"message":"Mira is not connected. Messages remain queued until the executor is ready."}),
+                json!(RuntimeStatus { online:false, ready:false, model:row.as_ref().and_then(|r|r.1.clone()), version:row.map(|r|r.2), message:Some("Mira is not connected. Messages remain queued until the executor is ready.".into()) }),
             )
         }
         "mira_runtime_settings" => {

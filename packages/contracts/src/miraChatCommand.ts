@@ -1,26 +1,5 @@
 import display from "./miraActivityDisplay.json";
 
-export { default as activityFields } from "./miraActivityDisplay.json";
-
-/** Owner-visible evidence from an observed command in a manual chat. */
-export interface MiraChatCommand {
-    /** Absent on historical shell receipts. */
-    kind?: "search" | "tool";
-    text: string;
-    target: string;
-    exitCode: number | null;
-    hasOutput: boolean;
-    truncated: boolean;
-    withheld: boolean;
-}
-
-/** Retained, bounded streams and any combined or harness log. */
-export interface MiraChatCommandOutput {
-    stdout: string;
-    stderr: string;
-    log: string;
-}
-
 const toolNames: Readonly<Record<string, string>> = display.labels;
 
 /**

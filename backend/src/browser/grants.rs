@@ -37,7 +37,10 @@ pub(crate) async fn get(
         .into_iter()
         .next())
 }
-pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
+pub(super) fn summary<V>(
+    row: &PgRow,
+    verification: V,
+) -> Result<output::Grant<V>, Error> {
     let state: String = row.try_get("state")?;
     let state = match state.as_str() {
         "pending" | "active" if !row.try_get::<bool, _>("available")? => "unavailable",
@@ -47,11 +50,18 @@ pub(super) fn summary(row: &PgRow) -> Result<Value, Error> {
     let policy = row
         .try_get::<Option<Value>, _>("policy")?
         .unwrap_or(Value::Null);
-    Ok(
-        json!({"id":row.try_get::<Uuid,_>("id")?,"runId":row.try_get::<Option<Uuid>,_>("run_id")?,"state":state,
-        "mode":row.try_get::<String,_>("mode")?,"expiresAt":row.try_get::<Option<DateTime<Utc>>,_>("expires_at")?,
-        "origins":policy.get("origins").cloned().unwrap_or(json!([])), "initialUrl":policy["initialUrl"],"verification":null}),
-    )
+    Ok(output::Grant {
+        id: row.try_get("id")?,
+        run_id: row.try_get("run_id")?,
+        state: serde_json::from_value(json!(state))?,
+        mode: serde_json::from_value(json!(row.try_get::<&str, _>("mode")?))?,
+        expires_at: row.try_get("expires_at")?,
+        origins: serde_json::from_value(
+            policy.get("origins").cloned().unwrap_or(json!([])),
+        )?,
+        initial_url: serde_json::from_value(policy["initialUrl"].clone())?,
+        verification,
+    })
 }
 pub(super) async fn stop(
     db: &mut PgConnection,
@@ -146,10 +156,11 @@ pub(crate) async fn choices(
     owner: &str,
     conversation: Uuid,
 ) -> Result<Vec<Value>, Error> {
-    Ok(sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'size',f.bytes,'sha256',f.sha256)
+    let files: Vec<sqlx::types::Json<commands::File>> = sqlx::query_scalar("SELECT jsonb_build_object('id',f.id,'name',f.name,'size',f.bytes,'sha256',f.sha256)
          FROM mira_attachments f WHERE f.owner=$1 AND f.ready_at IS NOT NULL AND f.deleted_at IS NULL AND f.bytes BETWEEN 1 AND 26214400
          AND octet_length(f.name) BETWEEN 1 AND 200 AND btrim(f.name)<>'' AND f.name NOT IN ('.','..')
          AND f.name !~ '[[:cntrl:]/]' AND strpos(f.name,chr(92))=0 AND f.sha256 ~ '^[a-f0-9]{64}$'
          AND EXISTS (SELECT 1 FROM mira_messages m WHERE m.conversation_id=$2 AND m.attachment_ids @> jsonb_build_array(f.id::text))
-         ORDER BY f.created_at DESC,f.id DESC LIMIT 100").bind(owner).bind(conversation).fetch_all(db).await?)
+         ORDER BY f.created_at DESC,f.id DESC LIMIT 100").bind(owner).bind(conversation).fetch_all(db).await?;
+    Ok(files.into_iter().map(|f| json!(f.0)).collect())
 }

@@ -3,6 +3,7 @@ import { queryRefresh } from "@homelab/ui";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { incidentPage } from "../../api/sortedListQuery";
 /** Share incident paging, polling and sorting between the summary and incident history.
  * @param state - Current problems or resolved history.
  * @param sort - Optional server-side ordering.
@@ -14,7 +15,7 @@ export function incidentOptions(state: "current" | "resolved", sort?: TableSort 
         initialPageParam: {},
         queryFn: ({ pageParam, signal }) =>
             api.alerts.list.query(
-                { state, ...pageParam, ...(sort ? { sort } : {}) },
+                { state, ...incidentPage(pageParam, sort) },
                 { signal }
             ),
         getNextPageParam: (page) => {

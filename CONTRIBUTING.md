@@ -20,6 +20,8 @@ own file. Use the shared Rust MCP operations for dashboard data and actions.
 
 After a frozen install, run `bun run setup` in your development checkout to install Lefthook. Before commit it checks staged frontend files with Bun. Changes to Rust sources or their configuration trigger the same rustfmt and Clippy commands as CI.
 
+Change shared API types in the Rust operation or transport that owns them. Run `cargo xtask-build contracts` to regenerate the TypeScript declarations and browser validators in `packages/contracts/src/generated`. The commit hook regenerates them from the staged changes. CI checks that they match the Rust sources with `cargo xtask-build contracts --check`.
+
 ```sh
 bun run check
 cargo fmt --all -- --check

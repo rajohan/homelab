@@ -1,3 +1,4 @@
+import { taskFields } from "@homelab/contracts/generated/tools";
 import type { MiraTask, MiraTaskInput } from "@homelab/contracts/mira";
 import {
     ActionGroup,
@@ -101,7 +102,7 @@ export function TaskEditor({
                 <FormField label="Title">
                     <Input
                         required
-                        maxLength={160}
+                        maxLength={taskFields.title.maxLength}
                         value={value.title}
                         onChange={(event) =>
                             setValue({ ...value, title: event.target.value })
@@ -111,7 +112,7 @@ export function TaskEditor({
                 <MarkdownField
                     label="Description"
                     value={value.description}
-                    maxLength={32_000}
+                    maxLength={taskFields.description.maxLength}
                     onChange={(description) => setValue({ ...value, description })}
                 />
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -176,7 +177,7 @@ export function TaskEditor({
                 <MarkdownField
                     label="Completion criteria"
                     value={value.completionCriteria}
-                    maxLength={4000}
+                    maxLength={taskFields.completionCriteria.maxLength}
                     onChange={(completionCriteria) =>
                         setValue({ ...value, completionCriteria })
                     }

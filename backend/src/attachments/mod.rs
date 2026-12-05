@@ -72,8 +72,8 @@ pub(crate) fn media(bytes: &[u8]) -> Result<&'static str, Error> {
         "Use a PNG, JPEG, WebP, PDF or UTF-8 text file, up to 25 MiB.",
     ))
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(serde::Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Metadata {
     pub id: Uuid,
     pub name: String,

@@ -1,3 +1,4 @@
+import type { ToolContracts } from "@homelab/contracts/generated/tools";
 import {
     Badge,
     Button,
@@ -43,8 +44,9 @@ export function DeploymentPanel({ dashboardVersion }: { dashboardVersion: string
         ...queryRefresh("fast"),
         retry: false,
     });
-    const cancel = useOperation((input: { id: string }, signal) =>
-        api.releases.deployment.cancel.mutate(input, { signal })
+    const cancel = useOperation(
+        (input: ToolContracts["ops_releases_deployment_cancel"]["input"], signal) =>
+            api.releases.deployment.cancel.mutate(input, { signal })
     );
     const [selected, setSelected] = useState<{
         id: string;

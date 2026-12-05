@@ -101,7 +101,7 @@ pub(super) async fn control(
         }
         audit(&mut tx, actor, "releases.cancelled", &req.id.to_string()).await?;
         tx.commit().await?;
-        return Ok(json!({"id":req.id}));
+        return Ok(crate::ops::responses::id(req.id));
     }
     if !crate::has_grant("updates:configure") {
         return Err(Error::forbidden(

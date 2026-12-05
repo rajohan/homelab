@@ -91,7 +91,7 @@ impl LocalDialog {
                         }
                     } else if observing.ready.get()
                         && observing.visible.get()
-                        && action.len() <= 24
+                        && homelab_browser::wire::packaged::Decision::accepts(&action)
                     {
                         on_decision(action);
                     }
@@ -105,6 +105,12 @@ impl LocalDialog {
     }
 
     pub fn present(&self, state: &Value) -> ComResult<()> {
+        serde_json::from_value::<Option<homelab_browser::wire::packaged::Dialog>>(
+            state.clone(),
+        )
+        .map_err(|_| {
+            windows::core::Error::from_hresult(windows::Win32::Foundation::E_INVALIDARG)
+        })?;
         let message = state.to_string();
         self.state.message.replace(message.clone());
         if self.is_ready() {

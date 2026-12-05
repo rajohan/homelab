@@ -5,6 +5,16 @@ use serde::Serialize;
 use std::{collections::HashSet, sync::LazyLock};
 
 pub(super) use super::super::AttachmentSnapshot as Attachment;
+fn optional<T: JsonSchema>(
+    generator: &mut schemars::SchemaGenerator,
+) -> schemars::Schema {
+    if generator.settings().contract.is_serialize() {
+        generator.subschema_for::<T>()
+    } else {
+        generator.subschema_for::<Option<T>>()
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Reply {
@@ -12,6 +22,7 @@ pub(super) struct Reply {
     pub(super) thread_id: String,
     pub(super) from: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(default, schema_with = "optional::<Vec<String>>")]
     pub(super) reply_to: Option<Vec<String>>,
     pub(super) subject: String,
 }
@@ -56,13 +67,14 @@ pub(super) struct Draft {
     #[serde(default)]
     pub attachment_ids: Vec<Uuid>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Content {
+pub(in crate::mira::integration_records) struct Content {
     #[serde(flatten)]
-    pub fields: Fields,
+    pub(super) fields: Fields,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reply: Option<Reply>,
+    #[schemars(default, schema_with = "optional::<Reply>")]
+    pub(super) reply: Option<Reply>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
 }

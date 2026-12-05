@@ -1,3 +1,4 @@
+use super::interaction::{Choice, Completion, Consent, Reply};
 use super::{client, error, found, permitted, records};
 use crate::{
     config::Client,
@@ -86,16 +87,7 @@ pub(super) struct Grant {
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, Value>,
 }
-struct Decision {
-    interaction_id: String,
-    account_id: Uuid,
-    decision: Choice,
-}
-#[derive(PartialEq)]
-enum Choice {
-    Approve,
-    Deny,
-}
+
 #[derive(Deserialize)]
 pub struct Resume {
     id: String,
@@ -365,28 +357,12 @@ pub async fn complete(
     {
         return Err(denied());
     }
-    let fields = input.as_object().ok_or_else(Failure::invalid)?;
-    let decision = match fields.len() {
-        0 => None,
-        3 => {
-            let field = |name: &str| {
-                fields
-                    .get(name)
-                    .and_then(Value::as_str)
-                    .ok_or_else(Failure::invalid)
-            };
-            Some(Decision {
-                interaction_id: field("interactionId")?.to_owned(),
-                account_id: Uuid::parse_str(field("accountId")?)
-                    .map_err(|_| Failure::invalid())?,
-                decision: match field("decision")? {
-                    "approve" => Choice::Approve,
-                    "deny" => Choice::Deny,
-                    _ => return Err(Failure::invalid()),
-                },
-            })
-        }
-        _ => return Err(Failure::invalid()),
+    if !input.is_object() {
+        return Err(Failure::invalid());
+    }
+    let decision = match serde_json::from_value(input).map_err(|_| Failure::invalid())? {
+        Completion::Inspect(_) => None,
+        Completion::Decide(decision) => Some(decision),
     };
     let binding =
         super::cookie(&headers, a.config.cookie_name(true)).ok_or_else(expired)?;
@@ -447,9 +423,16 @@ pub async fn complete(
             tx.commit().await?;
             let redirect =
                 Url::parse(&i.request.redirect_uri).map_err(|_| Failure::invalid())?;
-            return Ok(Json(json!({"consent":{"interactionId":i.id,"accountId":p.user,"clientId":c.client_id,
-                "clientName":c.client_name,"username":p.username,"redirectOrigin":redirect.origin().ascii_serialization(),
-                "scopes":i.request.scope.split(' ').collect::<Vec<_>>()}})).into_response());
+            let consent = Consent {
+                interaction_id: &i.id,
+                account_id: p.user,
+                client_id: &c.client_id,
+                client_name: &c.client_name,
+                username: &p.username,
+                redirect_origin: redirect.origin().ascii_serialization(),
+                scopes: i.request.scope.split(' ').collect(),
+            };
+            return Ok(Json(Reply::Consent { consent }).into_response());
         }
         let approved = decision
             .as_ref()
@@ -467,9 +450,9 @@ pub async fn complete(
         records::replace(&mut tx, &a.config.encryption_key, MODEL, binding, &i).await?;
     }
     tx.commit().await?;
-    Ok(Json(
-        json!({"redirect":format!("{}/authorize/resume?id={}",a.config.issuer,i.id)}),
-    )
+    Ok(Json(Reply::Redirect {
+        redirect: format!("{}/authorize/resume?id={}", a.config.issuer, i.id),
+    })
     .into_response())
 }
 pub async fn resume(
