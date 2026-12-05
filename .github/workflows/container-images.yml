@@ -74,6 +74,8 @@ jobs:
                   load: true
                   pull: true
                   provenance: false
+            - name: Verify Auth startup and sign-in as the image user
+              uses: ./.github/actions/check-auth-image
             - name: Publish immutable image references
               env:
                   BUILD_METADATA: ${{ steps.bake.outputs.metadata }}
