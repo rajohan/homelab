@@ -9,11 +9,14 @@
  * @id homelab/windows-target-sources
  */
 
-import rust
-import codeql.rust.Diagnostics
+import codeql.files.FileSystem
 
+// The tables are read directly: the location classes build every location in the database first.
 private predicate removed(File file) {
-  exists(Diagnostic d | d.getTag() = "semantics" and d.getLocation().getFile() = file)
+  exists(@location_default location |
+    diagnostics(_, _, "semantics", _, _, location) and
+    locations_default(location, file, _, _, _, _)
+  )
 }
 
 from File file, string state
