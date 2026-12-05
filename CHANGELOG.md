@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.5](https://github.com/rajohan/homelab/compare/v1.0.4...v1.0.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **operations:** restore Mira browser control, upgrades and host telemetry ([#366](https://github.com/rajohan/homelab/issues/366)) ([3fe367d](https://github.com/rajohan/homelab/commit/3fe367d62b5f3bd0ee993522debbf2850f0f8130))
+
 ## [1.0.4](https://github.com/rajohan/homelab/compare/v1.0.3...v1.0.4) (2026-12-05)
 
 
