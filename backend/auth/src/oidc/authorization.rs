@@ -1,14 +1,16 @@
-use super::interaction::{Choice, Completion, Consent, Reply};
+use super::interaction::{
+    Choice, Completion, CompletionBody, Consent, INTERACTION_ID_LIMIT, Reply,
+};
 use super::{client, error, found, permitted, records};
 use crate::{
     config::Client,
     crypto,
-    http::{Auth, Failure},
+    http::{Auth, Failure, length},
     sessions,
 };
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Query, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -347,22 +349,27 @@ async fn authorize(
     callback(r, "code", &code)
 }
 
-pub async fn complete(
+pub(super) async fn complete(
     State(a): State<Arc<Auth>>,
     headers: HeaderMap,
-    Json(input): Json<Value>,
+    input: Result<Json<CompletionBody>, JsonRejection>,
 ) -> Result<Response, Failure> {
     if headers.get("origin").and_then(|h| h.to_str().ok()) != Some(&a.config.issuer)
         || headers.contains_key(header::AUTHORIZATION)
     {
         return Err(denied());
     }
-    if !input.is_object() {
-        return Err(Failure::invalid());
-    }
-    let decision = match serde_json::from_value(input).map_err(|_| Failure::invalid())? {
+    let body = match input {
+        Ok(Json(body)) => body,
+        Err(JsonRejection::JsonDataError(_)) => return Err(Failure::invalid()),
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    let decision = match body.action {
         Completion::Inspect(_) => None,
-        Completion::Decide(decision) => Some(decision),
+        Completion::Decide(decision) => {
+            length(&decision.interaction_id, 1, INTERACTION_ID_LIMIT)?;
+            Some(decision)
+        }
     };
     let binding =
         super::cookie(&headers, a.config.cookie_name(true)).ok_or_else(expired)?;

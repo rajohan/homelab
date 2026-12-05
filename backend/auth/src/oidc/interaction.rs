@@ -5,6 +5,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub(crate) const PATH: &str = "/sign-in/complete";
+pub(super) const INTERACTION_ID_LIMIT: usize = 512;
 
 fn text<const MAX: usize>(_: &mut SchemaGenerator) -> Schema {
     json_schema!({"type":"string","minLength":1,"maxLength":MAX,"x-maxUtf16Length":MAX})
@@ -27,6 +28,14 @@ pub(super) enum Completion {
     Decide(Decision),
 }
 
+// A flattened field requires a JSON object at the HTTP boundary. Serde also accepts
+// positional arrays for ordinary structs when they are deserialized directly.
+#[derive(Deserialize)]
+pub(super) struct CompletionBody {
+    #[serde(flatten)]
+    pub action: Completion,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Inspect {}
@@ -34,7 +43,7 @@ pub(super) struct Inspect {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Decision {
-    #[schemars(schema_with = "text::<512>")]
+    #[schemars(schema_with = "text::<INTERACTION_ID_LIMIT>")]
     pub interaction_id: String,
     pub account_id: Uuid,
     pub decision: Choice,
@@ -62,7 +71,7 @@ pub(super) enum Reply<'a> {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Consent<'a> {
-    #[schemars(schema_with = "text::<512>")]
+    #[schemars(schema_with = "text::<INTERACTION_ID_LIMIT>")]
     pub interaction_id: &'a str,
     pub account_id: Uuid,
     #[schemars(schema_with = "text::<512>")]

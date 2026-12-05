@@ -375,7 +375,7 @@ fn body<T: serde::de::DeserializeOwned>(bytes: &Bytes) -> Result<T, Failure> {
         .map(|Json(input)| input)
         .map_err(|_| Failure::invalid())
 }
-fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
+pub(crate) fn length(s: &str, min: usize, max: usize) -> Result<(), Failure> {
     if (min..=max).contains(&s.encode_utf16().count()) {
         Ok(())
     } else {
