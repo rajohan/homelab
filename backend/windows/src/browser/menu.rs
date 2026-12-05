@@ -14,13 +14,13 @@ use webview2_com::{
     ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler,
     Microsoft::Web::WebView2::Win32::*,
 };
-use windows::{
-    Win32::{
-        Foundation::{E_POINTER, HWND},
-        System::Com::IStream,
-        UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow},
-    },
+use webview2_windows::{
+    Win32::{Foundation::E_POINTER, System::Com::IStream},
     core::Interface,
+};
+use windows::Win32::{
+    Foundation::HWND,
+    UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow},
 };
 #[derive(Clone, Copy, PartialEq)]
 pub struct Grant {

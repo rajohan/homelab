@@ -11,7 +11,7 @@ use std::{
 };
 use uuid::Uuid;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows::{
+use webview2_windows::{
     Win32::{Foundation::E_POINTER, System::Com::IStream},
     core::{Interface, Result as ComResult},
 };

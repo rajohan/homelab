@@ -9,10 +9,11 @@ use webview2_com::{
     ProcessFailedEventHandler, SourceChangedEventHandler, WebMessageReceivedEventHandler,
     WebResourceRequestedEventHandler,
 };
-use windows::{
-    Win32::Foundation::{E_POINTER, HWND, RECT},
+use webview2_windows::{
+    Win32::Foundation::E_POINTER,
     core::{BOOL, Interface, w},
 };
+use windows::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::EnableWindow,
     WindowsAndMessaging::{
@@ -305,7 +306,7 @@ impl Dashboard {
             {
                 return Err(io::Error::last_os_error().into());
             }
-            self.view.controller.SetBounds(RECT {
+            self.view.set_bounds(RECT {
                 left: 0,
                 top: 0,
                 right: width,

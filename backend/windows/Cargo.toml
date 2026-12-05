@@ -16,6 +16,18 @@ sha2.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webview2-com.workspace = true
+webview2-windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 windows = { workspace = true, features = [
     "Foundation",
     "Graphics_Capture",
@@ -44,6 +56,7 @@ windows = { workspace = true, features = [
     "Win32_System_Pipes",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
+    "Win32_System_Variant",
     "Win32_System_WinRT",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",

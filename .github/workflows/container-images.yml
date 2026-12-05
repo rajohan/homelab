@@ -72,6 +72,7 @@ jobs:
                   username: ${{ github.actor }}
                   password: ${{ secrets.GITHUB_TOKEN }}
             - name: Build release images together
+              id: bake
               uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
               env:
                   BINARIES: .cache/release-bin
@@ -85,6 +86,7 @@ jobs:
                   provenance: false
             - name: Publish immutable image references
               env:
+                  BUILD_METADATA: ${{ steps.bake.outputs.metadata }}
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   GH_REPO: ${{ github.repository }}
                   RELEASE_TAG: ${{ github.event.release.tag_name }}

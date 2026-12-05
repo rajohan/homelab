@@ -40,10 +40,15 @@ struct Built {
     spec: &'static Image,
     labels: Value,
     tag: String,
-    config: String,
+    manifest: String,
 }
 
-async fn verify(r: &Release, repo: &str, spec: &'static Image) -> Result<Built> {
+async fn verify(
+    r: &Release,
+    repo: &str,
+    spec: &'static Image,
+    metadata: &Value,
+) -> Result<Built> {
     let native = read_json("docker", &["image", "inspect", spec.local]).await?;
     let config = &native[0]["Config"];
     let labels = &config["Labels"];
@@ -59,29 +64,29 @@ async fn verify(r: &Release, repo: &str, spec: &'static Image) -> Result<Built> 
     {
         return Err("Built image identity does not match the release.".into());
     }
-    // Docker addresses the local OCI configuration by its SHA-256. The registry
-    // must report this same digest before a reference is included in a release.
-    let digest = native[0]["Id"]
+    let digest = metadata["containerimage.digest"]
         .as_str()
         .filter(|id| id.strip_prefix("sha256:").is_some_and(|h| hex(h, 64)))
-        .ok_or("Invalid local image configuration digest.")?;
+        .ok_or("BuildKit did not report a release manifest digest.")?;
     Ok(Built {
         spec,
         labels: labels.clone(),
         tag: format!("ghcr.io/{repo}/{}:{}", spec.package, r.version),
-        config: digest.to_owned(),
+        manifest: digest.to_owned(),
     })
 }
-async fn manifest(tag: &str, attempts: u32) -> Result<Option<Value>> {
+async fn manifest(tag: &str, attempts: u32) -> Result<Option<String>> {
     for attempt in 0..attempts {
-        let result = output("docker", &["manifest", "inspect", tag]).await?;
+        let result =
+            output("docker", &["buildx", "imagetools", "inspect", "--raw", tag]).await?;
         if result.status.success() {
-            return Ok(Some(json(&result.stdout)?));
+            return Ok(Some(format!("sha256:{}", sum(result.stdout.as_slice())?)));
         }
         let reason = String::from_utf8_lossy(&result.stderr);
-        if !["manifest unknown", "no such manifest", "NAME_UNKNOWN"]
-            .iter()
-            .any(|s| reason.contains(s))
+        if reason.trim().strip_prefix("ERROR: ") != Some(&format!("{tag}: not found"))
+            && !["manifest unknown", "no such manifest", "NAME_UNKNOWN"]
+                .iter()
+                .any(|s| reason.contains(s))
         {
             return Err("Cannot confirm image registry state.".into());
         }
@@ -102,34 +107,48 @@ async fn push(image: &Built) -> Result<Vec<Value>> {
                 .ok_or("Pushed manifest is not yet visible.")?
         }
     };
-    if remote["config"]["digest"] != image.config {
-        return Err("Published release image config differs.".into());
+    if remote != image.manifest {
+        return Err(format!(
+            "Manifest mismatch for {}: BuildKit reported {}, registry returned {remote}.",
+            image.tag, image.manifest
+        )
+        .into());
     }
-    run("docker", &["pull", &image.tag]).await?;
-    let pulled = read_json("docker", &["image", "inspect", &image.tag]).await?;
     let repo = image.tag.rsplit_once(':').ok_or("Invalid registry tag.")?.0;
-    let refs = pulled[0]["RepoDigests"]
-        .as_array()
-        .ok_or("Missing image digests.")?;
-    for value in refs {
-        let Some((package, digest)) = value.as_str().and_then(|s| s.split_once('@'))
-        else {
-            continue;
-        };
-        if repo != package || !digest.strip_prefix("sha256:").is_some_and(|h| hex(h, 64))
-        {
-            continue;
-        }
-        // A mutable tag can move between inspect and pull. Bind the release only to
-        // a registry digest whose immutable manifest contains the verified config.
-        if manifest(value.as_str().unwrap(), 1)
-            .await?
-            .is_some_and(|r| r["config"]["digest"] == image.config)
-        {
-            return Ok(image.spec.roles.iter().map(|role|json!({"app":role,"tag":image.tag,"reference":format!("{}@{digest}",image.tag)})).collect());
-        }
+    let reference = format!("{repo}@{remote}");
+    if manifest(&reference, 6).await?.as_ref() != Some(&remote) {
+        return Err(format!(
+            "Cannot confirm the immutable release manifest for {}.",
+            image.tag
+        )
+        .into());
     }
-    Err("Pulled digest does not refer to the qualified release image.".into())
+    let published = read_json(
+        "docker",
+        &[
+            "buildx",
+            "imagetools",
+            "inspect",
+            "--format",
+            "{{json .Image}}",
+            &reference,
+        ],
+    )
+    .await?;
+    let config = &published["config"];
+    if published["os"] != "linux"
+        || published["architecture"] != "amd64"
+        || config["User"] != image.spec.user
+        || config["Entrypoint"] != json!([image.spec.entrypoint])
+        || config["Labels"] != image.labels
+    {
+        return Err(format!(
+            "Published configuration does not match the qualified {} image.",
+            image.spec.package
+        )
+        .into());
+    }
+    Ok(image.spec.roles.iter().map(|role|json!({"app":role,"tag":image.tag,"reference":format!("{}@{remote}",image.tag)})).collect())
 }
 fn fingerprint<'a>(labels: &'a Value, key: &str) -> Result<&'a str> {
     labels[key]
@@ -154,11 +173,12 @@ pub(super) async fn publish(r: &Release) -> Result<()> {
     if !digits(&attempt) {
         return Err("Invalid release attempt.".into());
     }
+    let builds: Value = serde_json::from_str(&env::var("BUILD_METADATA")?)?;
     let (auth, dashboard, check, proxy) = tokio::try_join!(
-        verify(r, &repo, &AUTH),
-        verify(r, &repo, &MAIN),
-        verify(r, &repo, &CHECK),
-        verify(r, &repo, &PROXY)
+        verify(r, &repo, &AUTH, &builds["auth"]),
+        verify(r, &repo, &MAIN, &builds["dashboard"]),
+        verify(r, &repo, &CHECK, &builds["code-check"]),
+        verify(r, &repo, &PROXY, &builds["proxy"])
     )?;
     let auth_schema = fingerprint(&auth.labels, "io.homelab.auth-schema")?;
     let dashboard_schema = fingerprint(&dashboard.labels, "io.homelab.dashboard-schema")?;

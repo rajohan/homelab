@@ -2,13 +2,11 @@
 use std::{error::Error, path::Path, result::Result, sync::mpsc};
 
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
-use windows::{
-    Win32::{
-        Foundation::{E_POINTER, HWND},
-        UI::Shell::SHCreateMemStream,
-    },
+use webview2_windows::{
+    Win32::{Foundation::E_POINTER, UI::Shell::SHCreateMemStream},
     core::{HSTRING, Interface, PCWSTR, PWSTR, Result as ComResult},
 };
+use windows::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::LibraryLoader::{
     FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource,
 };
@@ -31,6 +29,24 @@ pub struct Surface {
 }
 
 impl Surface {
+    pub fn set_bounds(&self, rect: RECT) -> ComResult<()> {
+        let RECT {
+            left,
+            top,
+            right,
+            bottom,
+        } = rect;
+        unsafe {
+            self.controller
+                .SetBounds(webview2_windows::Win32::Foundation::RECT {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                })
+        }
+    }
+
     pub fn environment(
         runtime: Option<&Path>,
         profile: &Path,
@@ -76,6 +92,7 @@ impl Surface {
     ) -> Result<Self, Box<dyn Error>> {
         let (tx, rx) = mpsc::channel();
         let env = environment.clone();
+        let parent = webview2_windows::Win32::Foundation::HWND(parent.0);
         let private_profile = private_profile.map(wide);
         CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
             Box::new(move |handler| unsafe {

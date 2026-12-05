@@ -14,16 +14,17 @@ use std::{
 };
 use uuid::Uuid;
 use webview2_com::{DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*};
-use windows::{
+use webview2_windows::{
     Win32::{
-        Foundation::{E_POINTER, HWND},
+        Foundation::E_POINTER,
         System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-        UI::{
-            Shell::*,
-            WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow},
-        },
+        UI::Shell::*,
     },
     core::Interface,
+};
+use windows::Win32::{
+    Foundation::HWND,
+    UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow},
 };
 
 pub struct Request {
@@ -176,7 +177,9 @@ impl Downloads {
             dialog.SetTitle(&wide(&format!("Save file from {origin}")))?;
             dialog.SetFileName(&wide(basename))?;
             self.choosing.set(true);
-            let chosen = dialog.Show(Some(request.parent));
+            let chosen = dialog.Show(Some(webview2_windows::Win32::Foundation::HWND(
+                request.parent.0,
+            )));
             self.choosing.set(false);
             if chosen.is_err() || !authorized() {
                 return Ok(());

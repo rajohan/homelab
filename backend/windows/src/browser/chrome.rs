@@ -4,10 +4,8 @@ use homelab_browser::wire::packaged::{ChromeMessage, ChromeState};
 use serde_json::Value;
 use std::{cell::Cell, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebMessageReceivedEventHandler};
-use windows::{
-    Win32::Foundation::{E_POINTER, HWND},
-    core::Interface,
-};
+use webview2_windows::{Win32::Foundation::E_POINTER, core::Interface};
+use windows::Win32::Foundation::HWND;
 const ORIGIN: &str = "https://homelab-browser-chrome.invalid";
 const PAGE: &str = "https://homelab-browser-chrome.invalid/index.html";
 pub struct Chrome {
@@ -33,9 +31,7 @@ impl Chrome {
                 .cast::<ICoreWebView2Controller4>()?
                 .SetAllowExternalDrop(false)?;
         }
-        unsafe {
-            view.controller.SetBounds(super::window::bounds(host)?)?;
-        }
+        view.set_bounds(super::window::bounds(host)?)?;
         packaged(&view, ORIGIN, "chrome.css")?;
         let (tx, commands) = mpsc::channel();
         let ready = Rc::new(Cell::new(false));

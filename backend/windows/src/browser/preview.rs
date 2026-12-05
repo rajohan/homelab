@@ -12,7 +12,7 @@ use webview2_com::{
     CapturePreviewCompletedHandler,
     Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
 };
-use windows::Win32::{
+use webview2_windows::Win32::{
     Foundation::HGLOBAL,
     Graphics::Imaging::*,
     System::Com::{StructuredStorage::CreateStreamOnHGlobal, *},
@@ -22,7 +22,7 @@ struct Capture {
     doc: Uuid,
     started: Instant,
     stream: IStream,
-    done: mpsc::Receiver<windows::core::Result<()>>,
+    done: mpsc::Receiver<webview2_windows::core::Result<()>>,
 }
 #[derive(Default)]
 pub struct Reader {
@@ -156,9 +156,9 @@ impl Picture {
         &self,
         w: u32,
         h: u32,
-        format: &windows::core::GUID,
+        format: &webview2_windows::core::GUID,
     ) -> Result<IWICFormatConverter> {
-        use windows::core::Interface;
+        use webview2_windows::core::Interface;
         unsafe {
             let src = if (w, h) == (self.width, self.height) {
                 self.frame.cast::<IWICBitmapSource>()?
@@ -197,7 +197,7 @@ impl Picture {
         quality: f32,
         limit: usize,
     ) -> Result<Option<Vec<u8>>> {
-        use windows::{
+        use webview2_windows::{
             Win32::System::{Com::StructuredStorage::PROPBAG2, Variant::VARIANT},
             core::{PWSTR, w},
         };

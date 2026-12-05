@@ -3,8 +3,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
     ICoreWebView2EnvironmentOptions,
 };
-use windows::Win32::Foundation::E_ACCESSDENIED;
-use windows::core::{Error, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, Result};
+use webview2_windows::Win32::Foundation::E_ACCESSDENIED;
+use webview2_windows::core::{Error, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, Result};
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
     LoadLibraryExW,
