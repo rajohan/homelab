@@ -31,7 +31,39 @@ function formFields(observation, operation, index, text, replace) {
         }
         return formContexts.get(form);
     }
-    function describe(el) {
+    if (operation === "pagePolicy") {
+        return {
+            safeDocument() {
+                if (sensitive(location.pathname, document.title)) return false;
+                const excluded = document.querySelectorAll(secretControl +
+                    ',input[type=file],iframe,object,embed,canvas,video,[contenteditable]:not([contenteditable=false i])');
+                const painted = el => {
+                    const box = el.getBoundingClientRect();
+                    return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 &&
+                        box.left < innerWidth && box.top < innerHeight &&
+                        el.checkVisibility({opacityProperty:true,visibilityProperty:true});
+                };
+                const dialogs=document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true i]');
+                if ([...dialogs].some(el => painted(el) && sensitive(el.id,el.getAttribute("aria-label"),el.innerText.slice(0,2048))))return false;
+                const fields = document.querySelectorAll('textarea,select,input:not([type=hidden])');
+                if (excluded.length > 256 || fields.length > 2048 || [...excluded].some(painted)) return false;
+                return ![...fields].some(el => painted(el) && (
+                    sensitive(el.name,el.id,el.getAttribute("aria-label"),el.getAttribute("placeholder"),
+                        el.getAttribute("autocomplete"),...[...(el.labels || [])].slice(0,4).map(label=>label.innerText.slice(0,256))) ||
+                    ((el instanceof HTMLTextAreaElement || ["text","email","tel","url","search"].includes(el.type)) &&
+                        (!describe(el,false) || el.readOnly))
+                ));
+
+            },
+            ordinaryForm(form) {
+                return !!form && ordinaryForm(form).safe && ![...form.elements].some(el =>
+                    el.matches('input[type=file]') || sensitive(el.name, el.id,
+                        el.getAttribute("placeholder"), el.getAttribute("autocomplete")));
+            },
+            sensitive
+        };
+    }
+    function describe(el, requireHit=true) {
         if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) ||
             !el.isConnected || el.ownerDocument !== document || !el.form || !el.form.isConnected ||
             el.readOnly || el.matches(":disabled") || el.isContentEditable ||
@@ -45,7 +77,7 @@ function formFields(observation, operation, index, text, replace) {
         const r = el.getBoundingClientRect();
         const left = Math.max(0,r.left), right = Math.min(innerWidth,r.right);
         const top = Math.max(0,r.top), bottom = Math.min(innerHeight,r.bottom);
-        if (left >= right || top >= bottom || document.elementFromPoint((left+right)/2,(top+bottom)/2) !== el) return null;
+        if (left >= right || top >= bottom || requireHit && document.elementFromPoint((left+right)/2,(top+bottom)/2) !== el) return null;
 
         const form = el.form, context = ordinaryForm(form);
         if (!context.safe) return null;
@@ -89,7 +121,7 @@ function formFields(observation, operation, index, text, replace) {
         globalThis.homelabFormFields = {observation,fields,url:location.href,until:performance.now()+10000};
         return fields.map(f => f.label);
     }
-    if (operation !== "type") return false;
+    if (operation !== "type" && operation !== "key") return false;
     const menu = globalThis.homelabFormFields;
     delete globalThis.homelabFormFields;
     if (!menu || menu.observation !== observation || location.href !== menu.url || performance.now() >= menu.until ||
@@ -97,6 +129,39 @@ function formFields(observation, operation, index, text, replace) {
     const entry = menu.fields[index];
     if (!entry || entry.form !== entry.el.form || describe(entry.el)?.signature !== entry.signature) return false;
     const el = entry.el, single = el instanceof HTMLInputElement;
+    if (operation === "key") {
+        const shifted=replace, key=text;
+        if (key==="Tab") {
+            const eligible=menu.fields.filter(f=>f.form===entry.form && describe(f.el)?.signature===f.signature);
+            const next=eligible[eligible.indexOf(entry)+(shifted?-1:1)];
+            if (!next) return false;
+            next.el.focus({preventScroll:true});
+            return document.activeElement===next.el;
+        }
+        if(single && !["text","search","tel"].includes(el.type))return false;
+        el.focus({preventScroll:true});
+        if(document.activeElement!==el || describe(el)?.signature!==entry.signature) return false;
+        const start=el.selectionStart, end=el.selectionEnd, backwards=el.selectionDirection==="backward";
+        if(start===null || end===null)return false;
+        const value=el.value;
+        const left=n=>Math.max(0,n-((value.charCodeAt(n-1)&0xfc00)===0xdc00 ? 2 : 1));
+        const right=n=>Math.min(value.length,n+((value.charCodeAt(n)&0xfc00)===0xd800 ? 2 : 1));
+        if(["Home","End","Left","Right"].includes(key)) {
+            const focus=backwards?start:end, anchor=backwards?end:start;
+            let pos=key==="Home"?0:key==="End"?value.length:key==="Left"?left(focus):right(focus);
+            if(!shifted && start!==end && ["Left","Right"].includes(key))pos=key==="Left"?start:end;
+            el.setSelectionRange(shifted?Math.min(anchor,pos):pos,shifted?Math.max(anchor,pos):pos,shifted && pos<anchor?"backward":"forward");return true;
+        }
+        if(shifted || !["BackSpace","Delete","Return"].includes(key) || key==="Return" && single)return false;
+        let a=start,b=end;
+        if(a===b && key==="BackSpace")a=left(a);
+        if(a===b && key==="Delete")b=right(b);
+        const insert=key==="Return"?"\n":"";
+        if(el.maxLength>=0 && value.length-b+a+insert.length>el.maxLength)return false;
+        el.setRangeText(insert,a,b,"end");
+        el.dispatchEvent(new InputEvent("input",{bubbles:true,composed:true,inputType:key==="Return"?"insertLineBreak":key==="Delete"?"deleteContentForward":"deleteContentBackward",data:insert || null}));
+        return true;
+    }
     if (single && /[\r\n]/.test(text)) return false;
     if (el.maxLength >= 0 && (replace ? text.length : el.textLength + text.length) > el.maxLength) return false;
     if (replace) {

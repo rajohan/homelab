@@ -42,6 +42,9 @@ struct Entry {
     created_at: String,
     file_path: Option<String>,
     command: Option<Command>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "super::super::proposals::MaintenanceReceipt")]
+    maintenance_receipt: Option<super::super::proposals::MaintenanceReceipt>,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

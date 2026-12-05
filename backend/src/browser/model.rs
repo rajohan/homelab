@@ -93,6 +93,8 @@ enum Action {
     },
     Scroll(Scroll),
     Key {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        r#ref: Option<String>,
         key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         modifiers: Option<Vec<String>>,
@@ -125,12 +127,36 @@ impl Input {
     fn check(v: &Value) -> Result<Uuid, Error> {
         let parsed: Self = serde_json::from_value(v.clone())?;
         let valid = match &parsed.operation {
-            Action::Click { r#ref } => download::valid_reference(r#ref),
+            Action::Click { r#ref } => {
+                download::valid_reference(r#ref)
+                    || download::numbered_reference(r#ref, 'e')
+            }
             Action::Type { r#ref, text, .. } => {
                 (download::valid_reference(r#ref)
                     || download::numbered_reference(r#ref, 'f'))
                     && text.encode_utf16().count() <= 4000
                     && !text.contains('\0')
+            }
+            Action::Key {
+                r#ref: Some(reference),
+                key,
+                modifiers,
+            } => {
+                download::numbered_reference(reference, 'f')
+                    && matches!(
+                        key.as_str(),
+                        "BackSpace"
+                            | "Delete"
+                            | "Left"
+                            | "Right"
+                            | "Home"
+                            | "End"
+                            | "Tab"
+                            | "Return"
+                    )
+                    && modifiers
+                        .as_ref()
+                        .is_none_or(|m| m.is_empty() || m.len() == 1 && m[0] == "shift")
             }
             Action::Scroll(Scroll::Page { .. }) => true,
             action => view_contract::input(&serde_json::to_value(action)?),
@@ -151,33 +177,65 @@ pub(crate) fn confirm_input(
     {
         return Err(expired());
     }
-    if input["action"] == "scroll"
-        && let Some(direction) = input.get("direction")
-    {
-        return if manual_chat
-            && frame["representation"] == "text"
-            && frame["pageScroll"]
-                .as_array()
-                .is_some_and(|directions| directions.contains(direction))
-        {
-            Ok(())
-        } else {
-            Err(expired())
-        };
-    }
-    if frame["representation"] == "text" {
-        let reference = &input["ref"];
-        if manual_chat
-            && input["action"] == "type"
-            && reference
-                .as_str()
-                .is_some_and(|s| download::numbered_reference(s, 'f'))
-            && frame["fillFields"].as_array().is_some_and(|fields| {
-                fields.iter().any(|field| field["ref"] == *reference)
-            })
+    let page = frame.get("pageOrigin").is_some();
+    if frame["representation"] == "text" || page {
+        if !manual_chat {
+            return Err(expired());
+        }
+        let matches_field = input["ref"].as_str().is_some_and(|reference| {
+            download::numbered_reference(reference, 'f')
+                && frame["fillFields"].as_array().is_some_and(|fields| {
+                    fields.iter().any(|field| field["ref"] == reference)
+                })
+        });
+        if input["action"] == "type" && matches_field
+            || input["action"] == "scroll"
+                && input.get("direction").is_some_and(|dir| {
+                    frame["pageScroll"]
+                        .as_array()
+                        .is_some_and(|allowed| allowed.contains(dir))
+                })
         {
             return Ok(());
         }
+        if !page {
+            return Err(expired());
+        }
+        let on_image = |x: &Value, y: &Value| {
+            x.as_u64()
+                .zip(frame["width"].as_u64())
+                .is_some_and(|(x, w)| x < w)
+                && y.as_u64()
+                    .zip(frame["height"].as_u64())
+                    .is_some_and(|(y, h)| y < h)
+        };
+        let observed = match input["action"].as_str() {
+            Some("click") => frame["refs"].as_array().is_some_and(|refs| {
+                refs.iter().any(|e| {
+                    e["ref"] == input["ref"]
+                        && e["actions"]
+                            .as_array()
+                            .is_some_and(|a| a.contains(&input["action"]))
+                })
+            }),
+            Some("key") => matches_field,
+            Some("click_at") => {
+                on_image(&input["x"], &input["y"])
+                    && input.get("button").is_none_or(|b| b == "left")
+                    && input.get("count").is_none_or(|n| n.as_u64() == Some(1))
+            }
+            Some("scroll") => on_image(&input["x"], &input["y"]),
+            Some("drag") => {
+                on_image(&input["x"], &input["y"])
+                    && on_image(&input["toX"], &input["toY"])
+            }
+            _ => false,
+        };
+        return if observed { Ok(()) } else { Err(expired()) };
+    }
+    if input.get("direction").is_some()
+        || input["action"] == "key" && input.get("ref").is_some()
+    {
         return Err(expired());
     }
     if frame.get("downloadGrant").is_some()

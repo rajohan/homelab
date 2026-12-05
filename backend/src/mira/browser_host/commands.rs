@@ -248,8 +248,13 @@ pub(super) async fn step(
                         json!({"operator":c.human})
                     };
                 let mut interactive = false;
+                let mut page_origin = None;
                 let site = if windows_model && method == "observe" && l.mode == "control"
                 {
+                    channel
+                        .request("synchronize", json!({}))
+                        .await
+                        .map_err(unavailable)?;
                     let mut tx = pool.begin().await?;
                     let access = l.authority(&mut tx).await?;
                     if access.try_get::<String, _>("controller")? != "mira"
@@ -265,6 +270,11 @@ pub(super) async fn step(
                         params["formFill"] = json!(true);
                         params["pageLinks"] = json!(true);
                         params["pageScroll"] = json!(true);
+                        page_origin = channel.page_origin(c.epoch).map(str::to_owned);
+                        if let Some(origin) = &page_origin {
+                            params["pageOrigin"] = json!(origin);
+                            params["pageInput"] = json!(true);
+                        }
                     }
                     grant
                 } else {
@@ -290,6 +300,7 @@ pub(super) async fn step(
                     windows_model,
                     site.as_ref(),
                     interactive,
+                    page_origin.as_deref(),
                 )?;
                 tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
                 if let Some(frame) = frame {
@@ -331,6 +342,14 @@ pub(super) async fn step(
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or_else(lost)?;
+                if windows_model
+                    && frame["representation"] != "text"
+                    && channel
+                        .page_origin(c.epoch)
+                        .is_none_or(|bound| frame["pageOrigin"] != bound)
+                {
+                    return Err(lost());
+                }
                 crate::browser::model::confirm_input(
                     &frame,
                     input,
@@ -338,7 +357,7 @@ pub(super) async fn step(
                 )?;
                 tx.commit().await?;
                 let result = channel
-                    .request("act", input.clone())
+                    .apply(input.clone(), c.epoch, frame["pageOrigin"].as_str())
                     .await
                     .map_err(unavailable)?;
                 if result != json!(output::InputOutcome::Unverified) {

@@ -13,6 +13,8 @@ pub(super) struct Pending {
     input: serde_json::Map<String, Value>,
     created_at: String,
     message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decision: Option<proposals::Review>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -202,11 +204,28 @@ pub(super) async fn list(
        SELECT t.id,t.tool,t.input_hash AS \"inputHash\",t.proposal AS input,t.created_at::text AS \"createdAt\",t.message
        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
        WHERE r.owner=$1 AND c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL
-       AND (t.tool NOT IN ('mira_homelab_command','mira_request_user_input') OR (r.state IN ('running','completed') AND NOT r.cancel_requested
+       AND (t.tool NOT IN ('mira_homelab_command','mira_service_restart_propose','mira_request_user_input') OR (r.manual AND r.automation_id IS NULL AND r.state IN ('running','completed') AND NOT r.cancel_requested
          AND (t.tool='mira_request_user_input' OR r.approval_revoked_at::text IS NOT DISTINCT FROM t.proposal->>'permissionEpoch')
          AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))))
        AND t.state='awaiting_approval' AND t.proposal IS NOT NULL AND t.created_at>now()-interval '24 hours' ORDER BY t.id LIMIT 20) p")
        .bind(owner).bind(q.id).fetch_all(pool).await?;
+    let entries = if rows.iter().any(|r| r.tool == "mira_homelab_command") {
+        operations::registered_catalog(pool, owner).await?
+    } else {
+        Vec::new()
+    };
+    let rows = rows
+        .into_iter()
+        .map(|row| {
+            let mut item = row.0;
+            let payload = Value::Object(item.input.clone());
+            let registered =
+                operations::reviewed_registration(&payload, &item.input_hash, &entries);
+            item.decision =
+                proposals::review(&item.tool, &payload, &item.input_hash, registered);
+            item
+        })
+        .collect::<Vec<_>>();
     Ok(json!(rows))
 }
 

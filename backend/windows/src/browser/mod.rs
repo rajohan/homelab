@@ -2,6 +2,7 @@ mod authenticator;
 mod chrome;
 mod clipboard;
 mod context;
+mod controls;
 mod desktop;
 mod download;
 mod embed;

@@ -72,7 +72,7 @@ pub(super) fn schema() -> Value {
     shape["oneOf"] = json!([
         {"required":["width","height","content"],
          "properties":{"width":{"type":"integer","minimum":1,"maximum":8192},"height":{"type":"integer","minimum":1,"maximum":8192},"content":{"type":"object"},
-                       "representation":false,"pageLinks":{"type":"null"},"pageScroll":{"type":"null"},"fillFields":{"type":"null"},"downloadLinks":{"type":"null"}}},
+                       "representation":false}},
         {"required":["representation","tabs"],
          "properties":{"representation":{"const":"text"},"tabs":{"type":"object"},"refs":{"maxItems":0},"complete":{"const":false},
                        "width":false,"height":false,"content":false}}
@@ -147,6 +147,7 @@ pub(crate) fn validate(
     allow_text: bool,
     download_grant: Option<&Value>,
     interactive: bool,
+    page_origin: Option<&str>,
 ) -> Result<(Value, Option<Value>), Error> {
     let frame = Frame::deserialize(&result)?;
     if frame.refs.len() > 300
@@ -159,11 +160,32 @@ pub(crate) fn validate(
     {
         return Err(invalid());
     }
+    let windows_image = allow_text && frame.representation.is_none();
+    let page = windows_image && page_origin.is_some();
+    if page
+        && (!interactive
+            || frame.tabs.is_none()
+            || frame
+                .url
+                .and_then(|u| url::Url::parse(u).ok())
+                .is_none_or(|u| {
+                    u.scheme() != "https"
+                        || Some(u.origin().ascii_serialization().as_str()) != page_origin
+                }))
+    {
+        return Err(invalid());
+    }
     let mut seen = HashSet::new();
     let mut document = None;
     for e in &frame.refs {
         let prefix = e.reference.split_once(':').map(|p| p.0);
-        if !valid_reference(e.reference)
+        let reference_valid = if page {
+            crate::browser::download::numbered_reference(e.reference, 'e')
+                && e.actions.as_slice() == ["click"]
+        } else {
+            valid_reference(e.reference)
+        };
+        if !reference_valid
             || !seen.insert(e.reference)
             || document.is_some() && prefix != document
             || e.label.encode_utf16().count() > 256
@@ -215,32 +237,61 @@ pub(crate) fn validate(
     }
     let title = if frame.url.is_some() { frame.title } else { "" };
     if let Some(links) = frame.page_links {
-        if !interactive || frame.representation != Some("text") {
+        if !interactive || !allow_text {
             return Err(invalid());
         }
         check_links(&links, frame.url.ok_or_else(invalid)?, scope)?;
     }
-    let mut preview = frame.representation.is_none().then(||json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]}));
+    if windows_image && !page {
+        // Older paired clients return images even for a tab listing. They cannot bind
+        // document input to the operator's handoff. Preserve their scoped tab strip only.
+        let mut strip = tabs.ok_or_else(invalid)?;
+        let origin_only = |value: &Value| {
+            value
+                .as_str()
+                .and_then(|s| url::Url::parse(s).ok())
+                .map(|u| u.origin().ascii_serialization())
+        };
+        for tab in strip["items"].as_array_mut().ok_or_else(invalid)? {
+            tab["url"] = json!(origin_only(&tab["url"]));
+            tab["title"] = json!("");
+        }
+        return Ok((
+            json!({
+                "observationId":frame.observation_id, "url":origin_only(&result["url"]), "title":"",
+                "outline":"", "complete":false, "refs":[], "representation":"text", "tabs":strip
+            }),
+            None,
+        ));
+    }
+    let mut saved = json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]});
+    let mut keep = frame.representation.is_none();
+    if page {
+        saved["pageOrigin"] = json!(page_origin);
+        saved["width"] = json!(frame.width);
+        saved["height"] = json!(frame.height);
+    } else if !keep {
+        saved["representation"] = json!("text");
+    }
     if frame.download_links.is_some()
         || frame.fill_fields.is_some()
         || frame.page_scroll.is_some()
     {
-        if frame.representation != Some("text") || frame.url.is_none() {
+        if !allow_text || frame.url.is_none() {
             return Err(invalid());
         }
-        let mut text_frame = json!({"representation":"text","observationId":frame.observation_id,"url":frame.url,"title":title,"refs":[]});
         if let Some(directions) = frame.page_scroll {
             if !interactive || !SCROLL_DIRECTIONS.contains(&directions.as_slice()) {
                 return Err(invalid());
             }
-            text_frame["pageScroll"] = json!(directions);
+            saved["pageScroll"] = json!(directions);
         }
         if let Some(fields) = frame.fill_fields {
             if !interactive {
                 return Err(invalid());
             }
             check_named_refs(&fields, 'f')?;
-            text_frame["fillFields"] = result["fillFields"].clone();
+            saved["fillFields"] = result["fillFields"].clone();
         }
         if let Some(links) = frame.download_links {
             let grant = download_grant.ok_or_else(invalid)?;
@@ -254,11 +305,12 @@ pub(crate) fn validate(
                 return Err(invalid());
             }
             check_named_refs(&links, 'p')?;
-            text_frame["downloadGrant"] = grant.clone();
-            text_frame["downloadLinks"] = result["downloadLinks"].clone();
+            saved["downloadGrant"] = grant.clone();
+            saved["downloadLinks"] = result["downloadLinks"].clone();
         }
-        preview = Some(text_frame);
+        keep = true;
     }
+    let preview = keep.then_some(saved);
     if frame.url.is_none() {
         result["title"] = json!("")
     }

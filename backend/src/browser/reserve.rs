@@ -14,24 +14,13 @@ pub(super) async fn open(
     run: Option<(Uuid, Uuid)>,
     request: Request,
 ) -> Result<Value, Error> {
-    let connected = grants::connected(owner);
-    let scope = if connected {
-        "connected-web"
-    } else {
-        "public-web"
-    };
-    let origins = json!([scope]);
-    let initial = match request.initial_url.as_deref() {
-        None | Some("about:blank") => "about:blank".into(),
-        Some(url) => checked_url(url, scope)?.to_string(),
-    };
+    let entitled = grants::connected(owner);
     let saved = request.profile != Some(Profile::Temporary);
-    let mut policy =
-        json!({"origins":origins,"initialUrl":initial,"mode":"control","delegated":true});
-    if connected {
-        policy["connected"] = Value::Bool(true);
-        policy["networkVersion"] = json!(2);
-    }
+    let initial = request.initial_url.as_deref().unwrap_or("about:blank");
+    let public_temporary = run.is_some()
+        && !saved
+        && (initial == "about:blank"
+            || homelab_browser::website(initial, "public-web").is_some());
     let mut tx = pool.begin().await?;
     grants::lock(&mut tx, owner).await?;
     let (conversation_id, resume) = match operator {
@@ -114,12 +103,23 @@ pub(super) async fn open(
                 "The browser is closing. Try again shortly.",
             ));
         }
-        if a.try_get::<Option<Value>, _>("policy")?
-            .is_some_and(|p| p["connected"] == true)
-            != connected
+        let policy = a
+            .try_get::<Option<Value>, _>("policy")?
+            .ok_or_else(|| Error::conflict("The browser is closing."))?;
+        let scope = policy["origins"][0]
+            .as_str()
+            .ok_or_else(|| Error::conflict("The browser network changed."))?;
+        if policy["connected"] == true && !entitled {
+            return Err(Error::conflict("The browser network changed."));
+        }
+        if initial != "about:blank" {
+            checked_url(initial, scope)?;
+        }
+        if request.profile.is_some()
+            && a.try_get::<Option<Uuid>, _>("profile_id")?.is_some() != saved
         {
             return Err(Error::conflict(
-                "Close the browser before opening a new network scope.",
+                "This chat already has a browser using another profile.",
             ));
         }
         if let Some((rid, lease)) = run {
@@ -128,9 +128,7 @@ pub(super) async fn open(
                 && a.try_get::<Option<Uuid>, _>("run_id")? == Some(rid)
                 && a.try_get::<Option<Uuid>, _>("run_lease")? == Some(lease);
             if !same {
-                if !retained
-                    || a.try_get::<Option<Uuid>, _>("profile_id")?.is_some() != saved
-                {
+                if !retained {
                     return Err(Error::conflict(
                         "This chat already has a browser using another profile or run.",
                     ));
@@ -156,6 +154,24 @@ pub(super) async fn open(
             return Err(Error::precondition(
                 "Finish the other browser session or wait for the browser request limit.",
             ));
+        }
+        // A new temporary public task uses the isolated server guest even for a Windows owner.
+        let connected = entitled && !public_temporary;
+        let scope = if connected {
+            "connected-web"
+        } else {
+            "public-web"
+        };
+        let origins = json!([scope]);
+        let initial = if initial == "about:blank" {
+            initial.to_owned()
+        } else {
+            checked_url(initial, scope)?.to_string()
+        };
+        let mut policy = json!({"origins":origins,"initialUrl":initial,"mode":"control","delegated":true});
+        if connected {
+            policy["connected"] = json!(true);
+            policy["networkVersion"] = json!(2);
         }
         let profile = if saved {
             Some(profiles::reserve(&mut tx, owner, &origins, connected).await?)

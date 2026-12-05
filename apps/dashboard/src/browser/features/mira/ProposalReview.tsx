@@ -38,7 +38,12 @@ const labels: Record<string, string> = {
     version: "Expected version",
     text: "Progress",
     content: "Memory",
-    target: "Host",
+    target: "Target",
+    host: "Host",
+    unit: "Service unit",
+    impact: "Impact",
+    revision: "Plan revision",
+    label: "Name",
     command: "Exact command",
     reason: "Purpose",
     timeoutSeconds: "Command timeout (seconds)",
@@ -66,29 +71,46 @@ export function ProposalReview({
     readonly proposal: MiraProposal;
     readonly onClose: () => void;
 }) {
+    const decision = proposal.decision;
+    const recipeRevision =
+        decision?.kind === "resume_inspection" ? decision.recipeRevision : undefined;
     const decide = useOperation((approve: boolean) =>
         api.mira.proposals.decide.mutate({
             id: proposal.id,
             inputHash: proposal.inputHash,
             approve,
+            ...(approve && recipeRevision ? { recipeRevision } : {}),
         })
     );
     const submit = async (approve: boolean) => {
         await decide.mutateAsync(approve);
         onClose();
     };
-    const legacyHostCommand = proposal.tool === "mira_homelab_command";
+    const action = actions[proposal.tool];
+    let approveLabel = "Approve change";
+    let description = action
+        ? `Mira proposes to ${action}. Approval covers the fields shown below.`
+        : "Ask Mira for a new proposal if this action is still needed.";
+    if (decision?.kind === "queue_restart") {
+        approveLabel = "Queue restart";
+        description =
+            "Queue this service restart and follow its result in Worker activity.";
+    } else if (decision?.kind === "resume_inspection") {
+        approveLabel = "Approve inspection";
+        description = decision.recipeName
+            ? `Mira will run ${decision.recipeName} and report the result in the conversation.`
+            : "Mira will resume this inspection and report the result in the conversation.";
+    } else if (decision?.kind === "unavailable") {
+        description = decision.reason;
+    }
+    const canApprove = decision ? decision.kind !== "unavailable" : Boolean(action);
     const fields = Object.entries(proposal.input).filter(
         ([key]) => key !== "permissionEpoch"
     );
     return (
         <section aria-label="Review proposed change">
             <div className="space-y-4">
-                <p className="text-sm text-primary-300">
-                    {legacyHostCommand
-                        ? "This saved shell command has no executor. Choose the corresponding operation in the dashboard."
-                        : `Mira proposes to ${actions[proposal.tool] ?? "apply a product change"}. Review all fields below. Approval covers only these exact fields.`}
-                </p>
+                <p className="text-sm text-primary-300">{description}</p>
                 {proposal.message && (
                     <p className="text-sm text-primary-400">{proposal.message}</p>
                 )}
@@ -115,14 +137,14 @@ export function ProposalReview({
                     >
                         Reject
                     </Button>
-                    {!legacyHostCommand && (
+                    {canApprove && (
                         <Button
                             icon={Check}
                             busy={decide.isPending && decide.variables === true}
                             disabled={decide.isPending}
                             onClick={() => void submit(true).catch(() => {})}
                         >
-                            Approve change
+                            {approveLabel}
                         </Button>
                     )}
                 </ActionGroup>

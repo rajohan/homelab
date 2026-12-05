@@ -8,7 +8,9 @@ Manual chat and manually started tasks can inspect provisioned hosts, publish fr
 
 The executor uses a dedicated identity and known-host file for each target. It checks the live run, receipt, owner, cancellation and current configuration before and during SSH. Output is untrusted and limited to 32,000 bytes per stream. A fresh inventory capture and a completed collector process are separate outcomes.
 
-A saved shell-command proposal from an earlier release can be rejected or expire. To act on it, use the corresponding dashboard operation, review its current target and confirm it there. An old approval records the operator's decision. The job history and host journal record actual execution. Current proposals for tasks, calendar events and memories apply the reviewed change in the same transaction that records the decision.
+For a service restart, Mira reads the current maintenance plan and proposes its target and revision in the chat. **Queue restart** uses the same admission checks and worker or external controller as Restarts. A changed plan requires a fresh review. Open the proposal in Activity and select **View restart** to see the same job or controller result as in Worker activity. Whole-host reboots use their existing dashboard confirmation.
+
+For a pending command saved by an earlier version, **Approve inspection** is available when the exact command matches a built-in inspection or a registered diagnostic for that host. Approval wakes the conversation. The resumed inspection checks the host binding and any approved diagnostic revision, consumes the approval once and returns its exit code and output. The review shows when an old command has no matching operation. Task, calendar and memory proposals apply the reviewed change in the decision transaction.
 
 ## Deployment
 
@@ -27,11 +29,20 @@ Use `deploy/compose.mira-operations.yaml` after a reviewed release. Provide a pr
             "identityFile": "/run/secrets/mira-operations/main",
             "knownHostsFile": "/run/secrets/mira-operations/known_hosts"
         }
+    ],
+    "inspections": [
+        {
+            "target": "main",
+            "name": "journal-disk",
+            "recipe": { "kind": "filesystem_usage", "path": "/var/log/journal" }
+        }
     ]
 }
 ```
 
 Replace the synthetic owner with the intended Homelab account. Configure each target with its dedicated identity, pinned host key and the permissions needed for its advertised inspections and inventory service. Mount the configuration read-only. To qualify the deployment, check the reported targets, a fixed inspection on each host, and the GitHub identity on Main.
+
+The optional `inspections` list also accepts `service_state` with a systemd `unit` and `package_version` with a Debian `package`. Mira discovers names in the target's `registeredInspections` and calls `mira_homelab_inspect` with `{"target":"main","inspect":"registered","name":"journal-disk"}`. The executor supplies the configured arguments.
 
 ## Dashboard operations in chat
 

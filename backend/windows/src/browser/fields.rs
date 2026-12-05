@@ -24,14 +24,28 @@ pub(super) struct Fields {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Edit {
-    observation_id: Uuid,
-    action: String,
-    #[serde(rename = "ref")]
-    reference: String,
-    text: String,
-    replace: bool,
+#[serde(
+    tag = "action",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Edit {
+    Type {
+        observation_id: Uuid,
+        #[serde(rename = "ref")]
+        reference: String,
+        text: String,
+        replace: bool,
+    },
+    Key {
+        observation_id: Uuid,
+        #[serde(rename = "ref")]
+        reference: String,
+        key: String,
+        #[serde(default)]
+        modifiers: Vec<String>,
+    },
 }
 
 impl Fields {
@@ -101,29 +115,59 @@ impl Fields {
         }))
     }
 
-    pub(super) fn fill(
+    pub(super) fn apply(
         self,
         page: &Page,
         args: &Value,
         version: u64,
+        allow_key: bool,
         current: impl Fn() -> bool,
     ) -> Result<Value> {
-        let input: Edit = serde_json::from_value(args.clone())?;
-        if input.action != "type"
-            || input.observation_id != self.observation
-            || input.text.encode_utf16().count() > 4000
-            || input.text.contains('\0')
-            || self.version != version
+        let (id, reference, mode, value, flag) =
+            match serde_json::from_value::<Edit>(args.clone())? {
+                Edit::Type {
+                    observation_id,
+                    reference,
+                    text,
+                    replace,
+                } if text.encode_utf16().count() <= 4000 && !text.contains('\0') => {
+                    (observation_id, reference, "type", text, replace)
+                }
+                Edit::Key {
+                    observation_id,
+                    reference,
+                    key,
+                    modifiers,
+                } if allow_key
+                    && (modifiers.is_empty() || modifiers == ["shift"])
+                    && matches!(
+                        key.as_str(),
+                        "BackSpace"
+                            | "Delete"
+                            | "Left"
+                            | "Right"
+                            | "Home"
+                            | "End"
+                            | "Tab"
+                            | "Return"
+                    ) =>
+                {
+                    (observation_id, reference, "key", key, !modifiers.is_empty())
+                }
+                _ => return Err(INVALID.into()),
+            };
+        if id != self.observation
+            || version != self.version
             || page.id != self.tab
             || page.source()? != self.source
         {
             return Err(INVALID.into());
         }
-        let (prefix, index) = input.reference.split_once(':').ok_or(INVALID)?;
+        let (prefix, index) = reference.split_once(':').ok_or(INVALID)?;
         let index: usize = index.parse()?;
         if prefix != format!("f{}", self.generation)
             || index >= self.count
-            || input.reference != format!("{prefix}:{index}")
+            || reference != format!("{prefix}:{index}")
         {
             return Err(INVALID.into());
         }
@@ -141,7 +185,7 @@ impl Fields {
             "Runtime.callFunctionOn",
             json!({
                 "executionContextId":self.context, "functionDeclaration":RENDERER,
-                "arguments":[{"value":self.observation},{"value":"type"},{"value":index},{"value":input.text},{"value":input.replace}],"returnByValue":true
+                "arguments":[{"value":self.observation},{"value":mode},{"value":index},{"value":value},{"value":flag}],"returnByValue":true
             }),
             self.until,
             &valid,

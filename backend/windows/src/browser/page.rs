@@ -54,8 +54,11 @@ impl LinkNavigation {
             && runtime::website(uri)
             && url::Url::parse(uri).is_ok_and(|next| {
                 next.origin() == self.target.origin()
-                    && next.query().is_none()
-                    && next.fragment().is_none()
+                    && ((next.query().is_none() && next.fragment().is_none())
+                        || (next.path() == self.target.path()
+                            && next.query() == self.target.query()
+                            && (next.fragment().is_none()
+                                || next.fragment() == self.target.fragment())))
             })
     }
     fn permits(&mut self, id: u64, uri: &str) -> bool {

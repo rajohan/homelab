@@ -151,6 +151,12 @@ On an isolated PostgreSQL 18 database, a browser signed in with a password and T
 
 Queue checks exercise each of the five scheduled automation kinds with its switch enabled and disabled. Follow the queue entry through claim, execution authority and report creation when changing those paths. A scheduler entry alone does not establish that a worker can run the job.
 
+A Windows browser check used the manual chat tools, a private PostgreSQL database and a real WebView2 page. The page counted one click. Reusing the observation and attempting more input after human takeover both failed. In a separate WebView2 fixture Mira opened a dialog, entered text, selected an option and submitted the form. The HTTP receiver verified both values. Dragging moved a card between columns, and scrolling one pane left its neighbour stationary.
+
+For a temporary public task, the server selected its isolated guest and dispatched navigation without operator input. A separate run of the released Linux guest rendered two synthetic pages and confirmed the result of a button click in Chromium.
+
+An operator signed into the dashboard and approved a saved host inspection in Chat. Approval queued the continuation. The same review rejected a stale service plan. A PostgreSQL queue check exercised concurrent approvals of a current plan and verified that both referred to one maintenance job. The Activity view opened the recorded worker and controller outcomes by their respective IDs.
+
 Task-change, due-date and inbound-mail deliveries were exercised against PostgreSQL, including a stopped task and a disabled mail integration. The improvement coordinator prepared a draft PR against a local GitHub fixture using a successful Main job receipt. The fixture also checked grant revocation, a changed base commit, failed checks and an uncertain publication result.
 
 Codex image-generation events were replayed through the native process protocol into real attachment storage. A dropped connection retained the upload for reconciliation. Concurrent acceptance and rejection preserved the accepted bytes. The expiry sweep kept attachments shared in chat.

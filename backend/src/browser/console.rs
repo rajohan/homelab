@@ -53,6 +53,19 @@ pub(crate) async fn try_input_fence(
     }
     Ok(tx)
 }
+// The browser host runs separately from the authenticated dashboard. Record the
+// two trusted origins where they are configured, when the operator hands control back.
+fn protected_origins() -> Option<[String; 2]> {
+    let origin = |name| {
+        let url = url::Url::parse(&std::env::var(name).ok()?).ok()?;
+        matches!(url.scheme(), "https" | "http")
+            .then(|| url.origin().ascii_serialization())
+    };
+    Some([
+        origin("HOMELAB_DASHBOARD_ORIGIN")?,
+        origin("HOMELAB_DASHBOARD_AUTH_ISSUER")?,
+    ])
+}
 pub(super) async fn transfer(
     pool: &PgPool,
     owner: &str,
@@ -93,7 +106,23 @@ pub(super) async fn transfer(
         "mira"
     };
     if a.try_get::<String, _>("controller")? != controller {
-        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL WHERE access_id=$3").bind(controller).bind(Uuid::now_v7()).bind(t.id).execute(&mut *tx).await?;
+        let epoch = Uuid::now_v7();
+        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL WHERE access_id=$3").bind(controller).bind(epoch).bind(t.id).execute(&mut *tx).await?;
+        // Only the signed-in operator's transfer records this grant. A resumed run gets a new epoch.
+        let grant = if t.controller == Controller::Mira
+            && a.try_get::<bool, _>("manual_chat")?
+            && a.try_get::<&str, _>("mode")? == "control"
+            && a.try_get::<Option<&str>, _>("placement")? == Some("windows")
+        {
+            protected_origins().map(|origins| json!({"epoch":epoch, "protected":origins}))
+        } else {
+            None
+        };
+        sqlx::query("UPDATE mira_browser_access SET policy = (policy - 'pageInput') ||
+            CASE WHEN $2::jsonb IS NOT NULL AND run_id IS NOT NULL AND run_lease IS NOT NULL
+              THEN jsonb_build_object('pageInput',$2 || jsonb_build_object('run',run_id,'lease',run_lease))
+              ELSE '{}'::jsonb END WHERE id=$1")
+            .bind(t.id).bind(grant).execute(&mut *tx).await?;
         let event = if t.controller == Controller::Human {
             "browser.taken_over"
         } else {

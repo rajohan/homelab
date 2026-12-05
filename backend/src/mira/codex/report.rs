@@ -582,7 +582,10 @@ async fn call_tool(
     let native_command =
         matches!(operation, "mira_computer_observe" | "mira_computer_input");
     let transactional = native_command
-        || operation == "mira_request_user_input"
+        || matches!(
+            operation,
+            "mira_request_user_input" | crate::mira::operations::PROPOSE
+        )
         || crate::mira::product::change(operation);
     let browser_mutation = crate::browser::model::handles(operation)
         && !(matches!(operation, "mira_browser_observe" | "mira_browser_wait")
@@ -591,7 +594,10 @@ async fn call_tool(
         crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
     let read_only = operation == "mira_computer_observe"
         || !dashboard_write
-            && operation != crate::mira::operations::PUBLISH
+            && !matches!(
+                operation,
+                crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
+            )
             && !browser_mutation
             && operation != "mira_computer_input"
             && !(operation == "mira_computer_wait" && input.get("requestMode").is_some())
@@ -635,7 +641,10 @@ async fn call_tool(
         if saved.rows_affected() != 1 {
             if (native_command
                 || dashboard_write
-                || operation == crate::mira::operations::PUBLISH)
+                || matches!(
+                    operation,
+                    crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
+                ))
                 && let Err(err) = result
             {
                 return Err(err);

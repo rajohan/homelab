@@ -79,6 +79,17 @@ impl RunPrincipal {
                 });
         }
         match operation {
+            super::operations::PROPOSE => {
+                self.manual
+                    && self.dashboard.as_ref().is_some_and(|m| {
+                        m.has_grant("updates:read")
+                            && m.has_grant("maintenance:restart")
+                            && m.has_grant("jobs:run")
+                    })
+            }
+            super::operations::RESUME => {
+                self.manual && super::operations::for_owner(&self.owner)
+            }
             super::operations::PUBLISH => {
                 self.manual
                     && super::operations::for_owner(&self.owner)
@@ -195,7 +206,10 @@ impl RunPrincipal {
     ) -> Result<Self, Error> {
         let mut now = Self::current(pool, self.id, self.lease, false).await?;
         if (super::dashboard::operation(operation)
-            || operation == super::operations::PUBLISH)
+            || matches!(
+                operation,
+                super::operations::PUBLISH | super::operations::PROPOSE
+            ))
             && (now.manual || now.report)
             && now.owner == self.owner
             && let Some(account) = &self.dashboard

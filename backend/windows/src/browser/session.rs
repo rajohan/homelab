@@ -62,6 +62,9 @@ pub struct Session {
     prompt: Option<Authenticator>,
     writable: bool,
     initial_url: Option<url::Url>,
+    page_input: bool,
+    granted_page: Option<(Uuid, String)>,
+    controls: Option<super::controls::Controls>,
     form_fields: Option<Fields>,
     page_links: Option<Links>,
     page_scroll: Option<super::scroll::Scroll>,
@@ -112,6 +115,9 @@ impl Session {
             prompt: None,
             writable: false,
             initial_url: None,
+            page_input: false,
+            granted_page: None,
+            controls: None,
             form_fields: None,
             page_links: None,
             page_scroll: None,
@@ -204,6 +210,7 @@ impl Session {
         self.select(self.pages.len() - 1)
     }
     fn fence(&mut self) {
+        self.controls = None;
         self.page_scroll = None;
         self.page_links = None;
         self.form_fields = None;
@@ -215,6 +222,7 @@ impl Session {
         self.layout = None;
     }
     fn select(&mut self, n: usize) -> Result<()> {
+        self.controls = None;
         self.page_scroll = None;
         self.page_links = None;
         if n >= self.pages.len() {
@@ -292,7 +300,13 @@ impl Session {
             self.add(url)?;
         }
         self.select(selected)?;
-        Ok(json!({"version":1,"driver":"chromium-live-3"}))
+        self.page_input =
+            self.writable && data.get("pageInput") == Some(&Value::Bool(true));
+        let mut ready = json!({"version":1,"driver":"chromium-live-3"});
+        if self.page_input {
+            ready["pageInput"] = true.into();
+        }
+        Ok(ready)
     }
     fn resize(&mut self) -> Result<()> {
         if self.pages.is_empty() {
@@ -547,6 +561,7 @@ impl Session {
         queued: Instant,
         version: u64,
     ) -> Result<Value> {
+        self.controls = None;
         self.form_fields = None;
         self.page_scroll = None;
         let params = data.as_object().ok_or(UNAVAILABLE)?;
@@ -561,6 +576,12 @@ impl Session {
             || !params.keys().all(|key| {
                 key == "operator"
                     || listing && key == "input"
+                    || !listing
+                        && !by_operator
+                        && self.page_input
+                        && data["pageInput"] == true
+                        && data["pageOrigin"].is_string()
+                        && matches!(key.as_str(), "pageInput" | "pageOrigin")
                     || !listing
                         && !by_operator
                         && self.writable
@@ -629,6 +650,7 @@ impl Session {
         }
         let mut next_fields = None;
         let mut page_links = None;
+        let mut controls = None;
         if by_operator {
             let (width, height, image) =
                 super::preview::Reader::observation(page, &current)?;
@@ -666,6 +688,32 @@ impl Session {
                 .unwrap_or(None);
             }
         }
+        if !listing
+            && !by_operator
+            && data["pageInput"] == true
+            && !self.files.picking()
+            && let Some((tab, origin)) = &self.granted_page
+            && *tab == page.id
+            && data["pageOrigin"].as_str() == Some(origin.as_str())
+        {
+            self.form_generation =
+                self.form_generation.checked_add(1).ok_or(UNAVAILABLE)?;
+            let prompt = std::cell::RefCell::new(self.prompt.as_mut());
+            controls = super::controls::Controls::observe(
+                page,
+                &mut result,
+                origin,
+                version,
+                self.form_generation,
+                deadline,
+                &|| {
+                    current()
+                        && ready_desktop().ok() == Some(self.desktop)
+                        && !prompt.borrow_mut().as_mut().is_some_and(|p| p.pending())
+                },
+            )
+            .ok();
+        }
         if page.source()? != source
             || !current()
             || ready_desktop()? != self.desktop
@@ -673,6 +721,7 @@ impl Session {
         {
             return Err(UNAVAILABLE.into());
         }
+        self.controls = controls;
         self.page_scroll = page_scroll;
         self.form_fields = next_fields;
         self.page_links = page_links;
@@ -684,6 +733,7 @@ impl Session {
         queued: Instant,
         version: u64,
     ) -> Result<Value> {
+        let control = self.controls.take();
         let fields = self.form_fields.take();
         let scroll = self.page_scroll.take();
         self.model_control(queued, version)?;
@@ -692,6 +742,12 @@ impl Session {
         }
         self.files.forget_document_links();
         let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
+        if control.is_some() {
+            self.files.disarm_input(page)?;
+            self.saves.present(page.id, None);
+            self.remote_files_blocked =
+                Some(Instant::now() + Duration::from_millis(1800));
+        }
         let prompt = std::cell::RefCell::new(self.prompt.as_mut());
         let current = || {
             !self.stopped.get()
@@ -700,6 +756,29 @@ impl Session {
                 && ready_desktop().ok() == Some(self.desktop)
                 && !prompt.borrow_mut().as_mut().is_some_and(|p| p.pending())
         };
+        let allow_key = control.is_some();
+        if let Some(control) = control {
+            if data["action"] != "type"
+                && data["action"] != "key"
+                && !(data["action"] == "scroll" && data.get("direction").is_some())
+            {
+                let effect = control.apply(page, data, version, &current)?;
+                if let super::controls::Applied::Follow { target, new_tab } = effect {
+                    self.model_control(queued, version)?;
+                    if new_tab {
+                        self.add("about:blank")?;
+                    }
+                    self.model_control(queued, version)?;
+                    self.selected()?.follow_link(
+                        &target,
+                        self.changes.clone(),
+                        version,
+                    )?;
+                }
+                return Ok(json!({"effect":"unverified"}));
+            }
+            control.check(page, data, version, &current)?;
+        }
         if data["action"] == "scroll" {
             scroll
                 .ok_or(UNAVAILABLE)?
@@ -707,7 +786,7 @@ impl Session {
         } else {
             fields
                 .ok_or(UNAVAILABLE)?
-                .fill(page, data, version, current)
+                .apply(page, data, version, allow_key, current)
         }
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
@@ -861,6 +940,7 @@ impl Session {
         if !matches!(method, "act" | "observe" | "preview" | "fileGesture")
             && !(method == "workspace" && data.get("input").is_none())
         {
+            self.controls = None;
             self.form_fields = None;
             self.page_scroll = None;
         }
@@ -891,6 +971,21 @@ impl Session {
                 if next && !self.writable {
                     return Err(UNAVAILABLE.into());
                 }
+                let mut reply = json!({"ok":true});
+                self.granted_page = None;
+                if self.page_input
+                    && self.human
+                    && !next
+                    && data["pageInput"] == true
+                    && self.verification.is_none()
+                    && !self.files.picking()
+                    && !self.auth_pending()
+                    && ready_desktop()? == self.desktop
+                    && let Some(origin) = super::controls::site(self.selected()?)
+                {
+                    reply["pageOrigin"] = json!(origin);
+                    self.granted_page = Some((self.selected()?.id, origin));
+                }
                 if self.human != next {
                     self.files.reset();
                     self.operator_files = next.then(Uuid::new_v4);
@@ -899,7 +994,7 @@ impl Session {
                 if !next {
                     self.reset_local()?;
                 }
-                Ok(json!({"ok":true}))
+                Ok(reply)
             }
             "fileGesture" => {
                 if self

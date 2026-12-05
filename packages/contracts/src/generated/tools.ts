@@ -163,6 +163,7 @@ export type Input = (
           action: "key";
           key: string;
           modifiers?: string[] | null;
+          ref?: string | null;
           [k: string]: unknown;
       }
     | {
@@ -182,11 +183,7 @@ export type Frame = (
           content: {
               [k: string]: unknown;
           };
-          downloadLinks?: null;
-          fillFields?: null;
           height: number;
-          pageLinks?: null;
-          pageScroll?: null;
           representation?: never;
           width: number;
           [k: string]: unknown;
@@ -451,6 +448,7 @@ export type ArrayOf_HostSummary = {
     host: string;
     id: string;
     label: string;
+    registeredInspections: string[];
     user: string;
 }[];
 export type Submitted =
@@ -701,9 +699,37 @@ export type DecisionResult =
       }
     | {
           state: "rejected";
+      }
+    | {
+          requestId: string;
+          state: "approved_inspection";
+      }
+    | {
+          channel: "job" | "controller";
+          jobId: string;
+          state: "queued";
       };
 export type ArrayOf_Pending = {
     createdAt: string;
+    decision?:
+        | (
+              | {
+                    kind: "apply";
+                }
+              | {
+                    kind: "queue_restart";
+                }
+              | {
+                    kind: "resume_inspection";
+                    recipeName?: string | null;
+                    recipeRevision?: string | null;
+                }
+              | {
+                    kind: "unavailable";
+                    reason: string;
+                }
+          )
+        | null;
     id: string;
     input: {
         [k: string]: unknown;
@@ -716,6 +742,10 @@ export type Asked = {
     message: string;
     requestId: string;
     state: "awaiting_answer";
+};
+export type Awaiting = {
+    requestId: string;
+    state: "awaiting_approval";
 };
 export type ArrayOf_OperatorSkill = {
     compatibility: "offline" | "available" | "update_required";
@@ -2032,6 +2062,10 @@ export interface ToolContracts {
         input: Inspect1;
         output: InspectionResult;
     };
+    mira_homelab_resume: {
+        input: Record1;
+        output: InspectionResult;
+    };
     mira_homelab_targets: {
         input: Empty;
         output: ArrayOf_HostSummary;
@@ -2232,8 +2266,12 @@ export interface ToolContracts {
         input: Empty;
         output: RuntimeStatus;
     };
-    mira_skill_update_plan: {
+    mira_service_restart_propose: {
         input: Request6;
+        output: Awaiting;
+    };
+    mira_skill_update_plan: {
+        input: Request7;
         output: Output;
     };
     mira_skills_list: {
@@ -3303,6 +3341,10 @@ export interface Timeline1 {
         filePath: string | null;
         id: string;
         kind: "note" | "tool";
+        maintenanceReceipt?: {
+            channel: "job" | "controller";
+            jobId: string;
+        };
         message: string | null;
         state: string;
         tool: string;
@@ -4845,7 +4887,9 @@ export interface Inspect1 {
         | "disk"
         | "containers"
         | "github_identity"
-        | "github_pr_status";
+        | "github_pr_status"
+        | "registered";
+    name?: string | null;
     number?: number | null;
     target: string;
 }
@@ -5472,6 +5516,7 @@ export interface Decision {
     approve: boolean;
     id: string;
     inputHash: string;
+    recipeRevision?: string | null;
 }
 export interface Approve3 {
     contentHash: string;
@@ -5817,6 +5862,10 @@ export interface RuntimeStatus {
     version: string | null;
 }
 export interface Request6 {
+    revision: string;
+    target: string;
+}
+export interface Request7 {
     commit: string;
     editsId?: string | null;
     /**

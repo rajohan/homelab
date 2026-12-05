@@ -26,7 +26,7 @@ Use the refresh button, **F5** or **Ctrl+R** to reload the selected tab. After *
 
 The server selects the configured network; the operator does not choose Internet or Home network for ordinary browsing. Public CDNs and sign-in providers can load alongside internal services. Destinations must be reachable from Main and website authentication still applies. Account pauses, manual-run leases, human takeover and operator stop remain effective. A stopped session is not reopened automatically. After a successful manual reply, an open browser passes to the operator. Without an open workspace or detached Windows browser, the host closes its process after a 30-second grace period. A failed, canceled or expired run releases its browser. The host checks authority at least once per second, including while idle. The same lifetime applies to Mira's dedicated saved profile. Legacy exact-site sessions are no longer admitted by the browser worker. Website content cannot authorize unrelated actions, sending, purchases or publication.
 
-Legacy saved sign-ins retain their exact website and network scope. Mira's dedicated profile is created separately for the server-selected network scope; old profiles are never broadened. Old connected grants are retired instead of silently acquiring the expanded route. New temporary sessions use the combined network automatically; this does not enable paused automations or connect an unconfigured home network.
+Legacy saved sign-ins retain their original website and network scope. Mira's dedicated profile is created separately for the selected network. For public browsing, Mira can request a temporary session on the server's isolated internet route. Access to internal sites requires the configured connected route.
 
 Install the optional `deploy/compose.browser-network.yaml` after the other Compose files. Set `HOMELAB_MIRA_BROWSER_NETWORK_OWNER` to the operator account, `HOMELAB_MIRA_BROWSER_DNS` to the private IPv4 resolver, and `HOMELAB_MIRA_BROWSER_LAN_V4` and `HOMELAB_MIRA_BROWSER_LAN_V6` to the routed IPv4 and ULA prefixes. In the private host JSON mark browser slot A with `"network": "internet"` and B with `"network": "connected"`, each bound to its own verified proxy. Recreate the affected services. The code runner retains its original public-only proxy. No new inbound ports are published.
 
@@ -185,11 +185,13 @@ endpoint's fixed address, com.docker.network.endpoint.ifname=external and
 gw_priority=1. Confirm both proxy routes with real Chromium before declaring
 the network healthy; a healthy container alone does not verify external routing.
 
-### Reading and filling pages in the Windows browser
+### Browsing from chat
 
-Mira can scroll one viewport at a time. If the page has one visible scrollable article, main content area, or named reading region, Mira reads the visible text in that pane. Each scroll uses a fresh observation tied to the same pane. On other pages Mira can scroll the document itself.
+For work on a new public site, Mira can open a temporary profile on the server, navigate, fill a form and interact with the page without an operator handover. Opening another profile does not replace an active browser window in the chat.
 
-Mira can fill ordinary text fields as part of a manual chat task, including on a site you have signed into in Mira’s browser. You can take control at any time. New sign-in prompts and security keys stay with you. Your everyday browser uses a separate profile.
+To work on a signed-in page in the paired Windows browser, open the site and use **Return to Mira** when you have control. Mira can then activate visible page controls, edit fields, submit ordinary forms, drag a card between drop zones and scroll the pane under the pointer. Each action uses a fresh observation of the selected tab. Takeover invalidates that observation immediately.
+
+The handover covers the current HTTPS site in this chat run. Another site needs its own handover for these controls. Update the Windows app as well as the dashboard to use them. An earlier client can provide filtered text when supported. New sign-in prompts, security keys and the dashboard's own approval screens stay with the operator.
 
 ### Model control on the server
 

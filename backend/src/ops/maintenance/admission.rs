@@ -88,7 +88,7 @@ pub(in crate::ops) async fn control(
     let mut tx = pool.begin().await?;
     lock_queue(&mut tx).await?;
     let id = if op == "ops_maintenance_request" {
-        request(&mut tx, actor, serde_json::from_value(input)?).await?
+        request(&mut tx, actor, serde_json::from_value(input)?, false).await?
     } else {
         batch(&mut tx, actor, serde_json::from_value(input)?).await?
     };
@@ -96,10 +96,54 @@ pub(in crate::ops) async fn control(
     Ok(crate::ops::responses::id(id))
 }
 
+/// Admit a service restart approved in Chat through the same revision and queue locks as Restarts.
+pub(crate) async fn reviewed_service(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: &str,
+    request_id: Uuid,
+    target: String,
+    revision: String,
+) -> Result<(Uuid, bool), Error> {
+    if crate::is_external()
+        || !crate::has_grant("maintenance:restart")
+        || !crate::has_grant("jobs:run")
+    {
+        return Err(Error::forbidden(
+            "A verified operator must confirm the service restart.",
+        ));
+    }
+    lock_queue(tx).await?;
+    let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs WHERE state IN ('queued','running') AND starts_with(action,'maintenance.')
+        AND payload->>'target'=$1 AND payload->>'revision'=$2 AND idempotency_key<>$3)
+        OR EXISTS(SELECT FROM operation_snapshots s JOIN operation_snapshots a ON a.key='maintenance.proxmox.active'
+        AND s.key='maintenance.proxmox.run:'||(a.value->>'id') WHERE s.value->>'target'=$1 AND s.value->>'revision'=$2 AND s.value->>'id'<>$4)")
+        .bind(&target).bind(&revision).bind(format!("{actor}:maintenance:{request_id}")).bind(request_id.to_string()).fetch_one(&mut **tx).await?;
+    if active {
+        return Err(Error::conflict(
+            "A restart for this service revision is already in progress.",
+        ));
+    }
+    let id = request(
+        tx,
+        actor,
+        Request {
+            target,
+            revision,
+            request_id,
+        },
+        true,
+    )
+    .await?;
+    let controller = sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM operation_snapshots WHERE key=$1 AND value->>'actor'=$2)")
+        .bind(format!("maintenance.proxmox.run:{id}")).bind(actor).fetch_one(&mut **tx).await?;
+    Ok((id, controller))
+}
+
 async fn request(
     tx: &mut Transaction<'_, Postgres>,
     actor: &str,
     input: Request,
+    service_only: bool,
 ) -> Result<Uuid, Error> {
     validate(&input.target, &input.revision)?;
     let key = format!("{actor}:maintenance:{}", input.request_id);
@@ -123,6 +167,7 @@ async fn request(
         .into_iter()
         .find(|r| {
             r.target.id == input.target
+                && (!service_only || r.target.kind == Kind::Service)
                 && r.plan.allowed
                 && r.plan.revision == input.revision
         })

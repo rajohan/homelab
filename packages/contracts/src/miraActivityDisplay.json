@@ -34,6 +34,7 @@
         "mira_homelab_inspect": "Inspect host",
         "mira_homelab_command": "Run host command",
         "mira_homelab_resume": "Resume host command",
+        "mira_service_restart_propose": "Propose service restart",
         "mira_request_user_input": "Ask a question",
         "mira_code_workspace_open": "Open workspace on Main",
         "mira_code_workspace_snapshot": "Capture workspace changes",

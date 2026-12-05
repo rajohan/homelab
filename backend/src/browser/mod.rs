@@ -109,7 +109,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<Request>(
             "browser_request",
-            "Start or resume the current manual chat run's browser.",
+            "Start or resume the current manual chat run's browser. For a new public web task, choose profile temporary with the public URL to work in an isolated server browser. Choose saved for the operator's dedicated profile. An active chat browser keeps its profile and host.",
         ),
         tool::<readiness::Wait>(
             "mira_browser_wait",
@@ -129,7 +129,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<model::Input>(
             "mira_browser_input",
-            "On Windows use scroll with a direction listed in pageScroll to move the document or its reading pane one viewport, or type with a fillFields reference. Interactive image views use their listed actions and coordinates. Observe again after input.",
+            "Act once on a fresh observation. Text views support the listed fillFields and pageScroll directions. In a Windows image handed back by the operator, activate listed ordinary controls, edit a listed field, or use page coordinates to click a visible control, drag between visible targets or scroll a reading pane. Observe again after input.",
         ),
         tool::<model::Download>(
             "mira_browser_download",
