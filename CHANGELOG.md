@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.6](https://github.com/rajohan/homelab/compare/v1.0.5...v1.0.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **mira:** restore task follow-up, source preparation and Windows controls ([#368](https://github.com/rajohan/homelab/issues/368)) ([1816665](https://github.com/rajohan/homelab/commit/1816665df67a30746659049415bc509ae771e2ff))
+
 ## [1.0.5](https://github.com/rajohan/homelab/compare/v1.0.4...v1.0.5) (2026-12-05)
 
 
