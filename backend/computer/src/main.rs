@@ -7,6 +7,7 @@ mod driver;
 mod installation;
 mod pairing;
 mod presence;
+mod presence_status;
 mod update;
 
 use std::io::{IsTerminal, Read};
@@ -102,7 +103,11 @@ async fn main() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
-            std::process::ExitCode::FAILURE
+            if message == presence::RESTART_SUPERVISED {
+                std::process::ExitCode::from(presence_status::TEMPORARY_FAILURE)
+            } else {
+                std::process::ExitCode::FAILURE
+            }
         }
     }
 }

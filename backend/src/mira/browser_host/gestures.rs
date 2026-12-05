@@ -4,11 +4,10 @@ use super::{
     lease::Lease,
     lost,
     operator::{Control, Viewer},
-    unavailable,
 };
 use crate::{Error, browser::console};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::{PgPool, Row};
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
@@ -38,11 +37,10 @@ impl Gestures {
         if let Some((previous, _)) = self.last
             && Some(previous) != current
         {
-            let result = io
-                .request("fileGesture", json!({"epoch":null}))
-                .await
-                .map_err(unavailable)?;
-            publish(pool, l, previous, result, files, false).await?;
+            match io.file_gesture(None).await? {
+                Some(result) => publish(pool, l, previous, result, files, false).await?,
+                None => forget(pool, l, previous, files).await?,
+            }
             self.last = None;
         }
         let Some(viewer) = current else {
@@ -63,17 +61,34 @@ impl Gestures {
             return Ok(());
         }
         let started = Instant::now();
-        let result = io
-            .request("fileGesture", json!({"epoch":viewer.epoch}))
-            .await
-            .map_err(unavailable)?;
+        let result = io.file_gesture(Some(viewer.epoch)).await?;
         self.last = Some((viewer, started));
+        let Some(result) = result else {
+            forget(pool, l, viewer, files).await?;
+            return Ok(());
+        };
         if view.operator() == Some(viewer) {
             publish(pool, l, viewer, result, files, true).await?;
             control.ack(viewer.id);
         }
         Ok(())
     }
+}
+async fn forget(
+    pool: &PgPool,
+    l: &Lease,
+    viewer: Viewer,
+    files: &mut Transfers,
+) -> Result<(), Error> {
+    if files.pending_gesture() {
+        let mut tx = pool.begin().await?;
+        l.authority(&mut tx).await?;
+        sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE access_id=$1 AND epoch=$2 AND controller='human' AND frame ? 'fileRequest'")
+            .bind(l.access).bind(viewer.epoch).execute(&mut *tx).await?;
+        tx.commit().await?;
+        files.clear();
+    }
+    Ok(())
 }
 async fn publish(
     pool: &PgPool,

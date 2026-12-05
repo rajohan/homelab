@@ -2,7 +2,7 @@
 use crate::{
     Result,
     client::{self, Failure},
-    pairing,
+    pairing, presence_status,
 };
 use reqwest_mcp::{Client, Url};
 use serde::Deserialize;
@@ -17,6 +17,9 @@ use tokio::{
     time::{Instant, sleep, timeout_at},
 };
 use uuid::Uuid;
+
+pub(crate) const RESTART_SUPERVISED: &str =
+    "The local device worker stopped. End its process tree before reconnecting.";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -186,7 +189,9 @@ impl DeviceWork {
 
     async fn unexpectedly_finished(&mut self) -> Failure {
         if let Some(child) = &mut self.child {
-            if child.wait().await.ok().and_then(|s| s.code()) == Some(75) {
+            if child.wait().await.ok().and_then(|s| s.code())
+                == Some(i32::from(presence_status::TEMPORARY_FAILURE))
+            {
                 Failure::Unavailable
             } else {
                 Failure::InvalidReceipt
@@ -201,12 +206,15 @@ impl DeviceWork {
         };
         drop(self.input.take());
         let result = tokio::time::timeout(Duration::from_secs(7), child.wait()).await;
-        if matches!(result,Ok(Ok(status)) if status.success() || status.code()==Some(75))
+        if matches!(result,Ok(Ok(status)) if status.success() || status.code()==Some(i32::from(presence_status::TEMPORARY_FAILURE)))
         {
             return Ok(());
         }
+        if matches!(result, Ok(Ok(status)) if status.code() == Some(1)) {
+            return Err("Local device work was rejected. Check the computer pairing.");
+        }
         let _ = child.kill().await;
-        Err("Local device cleanup was not confirmed. Reconnect the computer.")
+        Err(RESTART_SUPERVISED)
     }
 }
 async fn stopping(supervised: bool) {
@@ -240,7 +248,7 @@ pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
     }
     let (id, token) = match pairing::credential(origin).await {
         Err("Pair this computer in Settings.") => {
-            println!("Pairing required.");
+            println!("{}", presence_status::UNPAIRED);
             return Err("Pair this computer in Settings.");
         }
         result => result?,
@@ -257,7 +265,7 @@ pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
             Ok(generation) => {
                 let mut work =
                     DeviceWork::start(origin, generation, supervised, &token).await?;
-                println!("Connected. Press Ctrl+C to stop.");
+                println!("{}", presence_status::CONNECTED);
                 let result = tokio::select! {biased;
                     _=&mut stopped=>None,
                     error=work.unexpectedly_finished()=>Some(Err(error)),
@@ -279,7 +287,7 @@ pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
                 "The computer connection was rejected. Check the server and pairing in Settings.",
             );
         };
-        println!("Connection interrupted. Reconnecting.");
+        println!("{}", presence_status::RECONNECTING);
         tokio::select! {biased;_=&mut stopped=>break,_=sleep(retry)=>{}}
     }
     println!("Computer connection stopped.");

@@ -22,7 +22,7 @@ struct Inner {
     buttons: [Cell<HWND>; 3],
     action: Cell<HWND>,
     system: bool,
-    system_resize_border: bool,
+    native_top_grip: Option<Cell<i32>>,
     alive: Cell<bool>,
     hover: Cell<u32>,
     pressed: Cell<u32>,
@@ -81,7 +81,7 @@ impl Frame {
     pub fn attach(hwnd: HWND, minimize: bool, maximize: bool) -> io::Result<Self> {
         Self::create(hwnd, minimize, maximize, false)
     }
-    /// Let Windows draw and hit-test the outer resize frame around the browser content.
+    /// Keep the native resize borders on the sides and bottom of the browser.
     pub(crate) fn browser(hwnd: HWND) -> io::Result<Self> {
         Self::create(hwnd, true, true, true)
     }
@@ -134,7 +134,7 @@ impl Frame {
                 buttons: Default::default(),
                 action: Cell::new(null_mut()),
                 system,
-                system_resize_border,
+                native_top_grip: system_resize_border.then(Cell::default),
                 alive: Cell::new(true),
                 hover: Cell::new(0),
                 pressed: Cell::new(0),
@@ -220,7 +220,7 @@ impl Inner {
         r
     }
     fn edge(&self) -> i32 {
-        if self.system_resize_border || unsafe { IsZoomed(self.hwnd) } != 0 {
+        if self.native_top_grip.is_some() || unsafe { IsZoomed(self.hwnd) } != 0 {
             0
         } else {
             px(self.hwnd, 6)
@@ -308,6 +308,12 @@ impl Inner {
     }
     fn hit(&self, p: POINT) -> u32 {
         let cap = self.caption();
+        // The browser paints its caption over the native top resize area.
+        if let Some(grip) = self.native_top_grip.as_ref().map(Cell::get)
+            && (0..grip).contains(&p.y)
+        {
+            return top_resize(p.x, cap.right, grip);
+        }
         let mut right = cap.right;
         if p.y >= cap.top && p.y < cap.bottom && p.x >= cap.left && p.x < cap.right {
             for (i, b) in self.buttons.iter().enumerate() {
@@ -334,13 +340,7 @@ impl Inner {
         let right = p.x >= r.right - e;
         if e > 0 {
             if p.y < e {
-                return if left {
-                    HTTOPLEFT
-                } else if right {
-                    HTTOPRIGHT
-                } else {
-                    HTTOP
-                };
+                return top_resize(p.x, r.right, e);
             }
             if p.y >= r.bottom - e {
                 return if left {
@@ -530,6 +530,15 @@ fn monitor(hwnd: HWND) -> Option<MONITORINFO> {
             .then_some(info)
     }
 }
+fn top_resize(x: i32, width: i32, grip: i32) -> u32 {
+    if x < grip {
+        HTTOPLEFT
+    } else if x >= width - grip {
+        HTTOPRIGHT
+    } else {
+        HTTOP
+    }
+}
 unsafe extern "system" fn dispatch(
     hwnd: HWND,
     m: u32,
@@ -554,8 +563,16 @@ unsafe extern "system" fn dispatch(
                         r.right = r.right.min(mon.rcWork.right);
                         r.bottom = r.bottom.min(mon.rcWork.bottom);
                     }
-                } else if f.system_resize_border {
-                    return DefSubclassProc(hwnd, m, w, l);
+                    if let Some(grip) = &f.native_top_grip {
+                        grip.set(0);
+                    }
+                } else if let Some(grip) = &f.native_top_grip {
+                    // DWM clips the side and bottom resize borders, but leaves the top visible.
+                    let top = r.top + 1;
+                    DefSubclassProc(hwnd, m, w, l);
+                    let r = &mut *(l as *mut RECT);
+                    grip.set((r.top - top).max(0));
+                    r.top = top.min(r.bottom);
                 } else if f.system && r.right - r.left > 2 && r.bottom - r.top > 2 {
                     *r = inset(*r, 1);
                 }
@@ -581,7 +598,7 @@ unsafe extern "system" fn dispatch(
             WM_NCHITTEST => {
                 let mut p = point(l);
                 ScreenToClient(hwnd, &mut p);
-                if f.system_resize_border && PtInRect(&f.area(), p) == 0 {
+                if f.native_top_grip.is_some() && PtInRect(&f.area(), p) == 0 {
                     return DefSubclassProc(hwnd, m, w, l);
                 }
                 return f.hit(p) as isize;

@@ -134,15 +134,25 @@ async fn cancelled(stop: &mut watch::Receiver<bool>) {
 pub(super) async fn main(origin: &str) -> ExitCode {
     match run(origin).await {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("Local device work ended without confirmed cleanup.");
-            ExitCode::from(if error == Failure::Unavailable { 75 } else { 1 })
+        Err(WorkerFailure::Device(Failure::Unavailable)) => {
+            ExitCode::from(crate::presence_status::TEMPORARY_FAILURE)
         }
+        Err(WorkerFailure::RetireProcessTree) => ExitCode::from(76),
+        Err(WorkerFailure::Device(_)) => ExitCode::FAILURE,
     }
 }
-async fn run(origin: &str) -> Result<()> {
+enum WorkerFailure {
+    Device(Failure),
+    RetireProcessTree,
+}
+impl From<Failure> for WorkerFailure {
+    fn from(value: Failure) -> Self {
+        Self::Device(value)
+    }
+}
+async fn run(origin: &str) -> std::result::Result<(), WorkerFailure> {
     if std::io::stdin().is_terminal() {
-        return Err(Failure::Rejected);
+        return Err(Failure::Rejected.into());
     }
     let origin = client::origin(origin).map_err(|_| Failure::Rejected)?;
     let exe = std::env::current_exe().map_err(|_| Failure::Rejected)?;
@@ -151,7 +161,7 @@ async fn run(origin: &str) -> Result<()> {
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case("mira-device-work.exe"))
     {
-        return Err(Failure::Rejected);
+        return Err(Failure::Rejected.into());
     }
     let directory = exe.parent().ok_or(Failure::Rejected)?.to_owned();
     #[cfg(windows)]
@@ -217,9 +227,9 @@ async fn run(origin: &str) -> Result<()> {
             (consent.await, result)
         }
     };
-    if consent == Err(Failure::InvalidReceipt) || browser == Err(Failure::InvalidReceipt)
-    {
-        return Err(Failure::InvalidReceipt);
+    if browser.is_err() {
+        // The desktop must fence the whole Windows job before starting another generation.
+        return Err(WorkerFailure::RetireProcessTree);
     }
-    consent.and(browser)
+    consent.map_err(Into::into)
 }

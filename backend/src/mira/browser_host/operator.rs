@@ -1,5 +1,5 @@
 //! One input connection per browser. A handover waits for the previous RFB process to exit.
-use super::{channel::Channel, lease::Lease, lost, unavailable};
+use super::{channel::Channel, lease::Lease, lost};
 use crate::{Error, browser::Clipboard};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -181,10 +181,7 @@ impl ClipboardRequest {
         if !authorized().await? || self.reply.is_closed() {
             return Ok(());
         }
-        let value = channel
-            .request("clipboard", json!(self.command))
-            .await
-            .map_err(unavailable)?;
+        let value = channel.request("clipboard", json!(self.command)).await?;
         let result: ClipboardResult = serde_json::from_value(value)?;
         let output = match (result.ok, result.text) {
             (false, None) => json!({"ok":false}),

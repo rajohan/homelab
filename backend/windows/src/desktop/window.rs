@@ -53,6 +53,7 @@ const SEPARATOR_B: u16 = 201;
 const TIMER_CHECK: usize = 1;
 const TIMER_VERIFY: usize = 2;
 const TIMER_DIALOG: usize = 3;
+const TIMER_RESUME: usize = 4;
 thread_local! {
     static SENDER:RefCell<Option<Events>>=const{RefCell::new(None)};
     static MENU:RefCell<Vec<(u16,String)>>=const{RefCell::new(Vec::new())};
@@ -76,7 +77,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         WM_LBUTTONUP if recovery::dismiss(hwnd) => (),
         WM_CLOSE => emit(Event::Close),
         WM_ENDSESSION if w != 0 => emit(Event::Close),
-        WM_WTSSESSION_CHANGE => emit(Event::SessionChanged),
+        WM_WTSSESSION_CHANGE => match w as u32 {
+            WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT | WTS_SESSION_LOGON
+            | WTS_SESSION_UNLOCK => emit(Event::SessionChanged(true)),
+            WTS_CONSOLE_DISCONNECT
+            | WTS_REMOTE_DISCONNECT
+            | WTS_SESSION_LOGOFF
+            | WTS_SESSION_LOCK
+            | WTS_SESSION_TERMINATE => emit(Event::SessionChanged(false)),
+            WTS_SESSION_REMOTE_CONTROL => {
+                emit(Event::SessionChanged(false));
+                emit(Event::SessionChanged(true));
+            }
+            _ => (),
+        },
         WM_POWERBROADCAST
             if matches!(
                 w as u32,
@@ -86,7 +100,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
                     | PBT_APMRESUMEAUTOMATIC
             ) =>
         {
-            emit(Event::SessionChanged)
+            // Windows can report a critical resume without a preceding suspend.
+            if w as u32 == PBT_APMRESUMECRITICAL {
+                emit(Event::SessionChanged(false));
+            }
+            emit(Event::SessionChanged(w as u32 != PBT_APMSUSPEND))
         }
         WM_SIZE => {
             if w == SIZE_MINIMIZED as usize && !child {
@@ -125,6 +143,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
         WM_TIMER => match w {
             TIMER_CHECK => emit(Event::Check),
             TIMER_VERIFY => emit(Event::VerifySize),
+            TIMER_RESUME => emit(Event::SessionChanged(true)),
             TIMER_DIALOG => {
                 unsafe {
                     KillTimer(hwnd, TIMER_DIALOG);
@@ -702,6 +721,15 @@ impl Window {
     pub fn layout(&self) {
         if let Some(c) = &self.card {
             c.layout(self.content());
+        }
+    }
+    pub fn resume_timer(&self, waiting: bool) {
+        unsafe {
+            if waiting {
+                SetTimer(self.id.0, TIMER_RESUME, 1000, None);
+            } else {
+                KillTimer(self.id.0, TIMER_RESUME);
+            }
         }
     }
     pub fn timer(&self, verification: bool) {

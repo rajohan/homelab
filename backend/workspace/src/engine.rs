@@ -256,7 +256,7 @@ impl OwnedContainer<'_> {
         if self.inspect(Some(id)).await?.is_none() {
             return Ok(());
         }
-        let (status, _) = self
+        let (status, body) = self
             .engine
             .json(
                 Method::DELETE,
@@ -264,6 +264,21 @@ impl OwnedContainer<'_> {
                 None,
             )
             .await?;
+        if status == StatusCode::CONFLICT
+            && body["message"]
+                == format!("removal of container {id} is already in progress")
+        {
+            // An AutoRemove guest can exit while the host is closing its channel.
+            // Confirm removal of this exact container without issuing another DELETE.
+            return timeout(Duration::from_secs(2), async {
+                while self.inspect(Some(id)).await?.is_some() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|_| io::ErrorKind::TimedOut)?;
+        }
         if !matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_FOUND)
             || self.inspect(Some(id)).await?.is_some()
         {

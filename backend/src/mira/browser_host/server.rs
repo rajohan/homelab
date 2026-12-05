@@ -106,11 +106,7 @@ async fn session(
                 container = Some(id);
             }
             let io = channel.as_mut().ok_or_else(lost)?;
-            io.initialize(grant).await.map_err(|_| {
-                Error::precondition(
-                    "The browser guest could not initialize with this host.",
-                )
-            })?;
+            io.initialize(grant).await?;
             if pc.is_some() {
                 l.phase(&pool, "reserved", "created", None).await?;
             }
@@ -135,13 +131,8 @@ async fn session(
                     _=async { let _=retired.wait_for(|r|*r).await; }=>return Err(lost()),
                     _=checkpoint.tick()=>{
                         if let Some(s)=slot{engine.verify_slot(&s.egress(),container.as_deref(),s.mode()).await.map_err(unavailable)?;}
-                        let strip=io.request("workspace",json!({})).await.map_err(|e| {
-                            if pc.is_some() { Error::precondition("The Windows browser could not report its open tabs.") }
-                            else { unavailable(e) }
-                        })?;
-                        // Chromium can replace a target during enumeration. Its null
-                        // observation leaves the last saved tabs in place for this poll.
-                        let strip=if strip.is_null(){None}else{Some(crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)?)};
+                        let strip=io.workspace().await?
+                            .map(|strip|crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)).transpose()?;
                         if view.requested(){last_activity=Instant::now();}
                         if tabs.checkpoint(&pool,&l,strip.as_ref(),last_activity.elapsed()>=Duration::from_secs(30)).await?{return Ok(())}
                         if let Some(strip)=strip{view.publish(strip,tabs.epoch);}
@@ -155,7 +146,7 @@ async fn session(
                         last_activity=Instant::now();
                     }
                     _=poll.tick()=>{
-                        if pc.is_some(){io.request("synchronize",json!({})).await.map_err(|_| Error::precondition("The Windows browser control session changed or disconnected."))?;}
+                        if pc.is_some(){io.request("synchronize",json!({})).await?;}
                         gestures.sync(&pool,&l,io,&endpoint.control,&view,&mut files).await?;
                         if commands::step(&pool,&l,io,&mut tabs,&mut files,&downloads,&endpoint).await? {last_activity=Instant::now();}
                     }

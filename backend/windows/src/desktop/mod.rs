@@ -55,7 +55,7 @@ enum Event {
     DialogFailed,
     DialogDeadline,
     Close,
-    SessionChanged,
+    SessionChanged(bool),
     Resize,
     Activate,
     Command(u16),
@@ -547,7 +547,13 @@ impl App {
             }
             Event::Command(cmd) => self.command(cmd),
             Event::Close => self.state.close(),
-            Event::SessionChanged => self.state.stop(),
+            Event::SessionChanged(available) => {
+                if !available {
+                    self.state.session_unavailable();
+                }
+                self.win
+                    .resume_timer(available && self.state.resume_session());
+            }
             Event::Check => self.state.check(),
             Event::Menu => {
                 let cmd = self.win.show_menu(&self.state);
@@ -694,7 +700,7 @@ fn verification(id: Uuid, parent: HWND) -> Result {
     });
     pump(
         |event| match event {
-            Event::Close | Event::SessionChanged | Event::Unavailable(..) => false,
+            Event::Close | Event::SessionChanged(_) | Event::Unavailable(..) => false,
             Event::Verified(seq) if view.current(seq) => false,
             Event::VerifySize => fit().is_ok(),
             Event::CancelVerification => {
@@ -764,7 +770,7 @@ fn notice(title: &str, detail: &str) -> Result {
         |event| {
             match event {
                 Event::Close
-                | Event::SessionChanged
+                | Event::SessionChanged(_)
                 | Event::Command(window::DISMISS) => return false,
                 Event::Decision(s) if s == "dismiss:1" => return false,
                 Event::Resize => {

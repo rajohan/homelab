@@ -1,5 +1,5 @@
 //! The session actor serializes Windows UI operations with Mira commands, including multipart transfers.
-use super::{channel::Channel, lease::Lease, lost, unavailable};
+use super::{channel::Channel, lease::Lease, lost};
 use crate::{
     Error,
     browser::{live, view_contract},
@@ -176,7 +176,7 @@ impl Pending {
         {
             return Err(lost());
         }
-        let result = channel.request(method, params).await.map_err(unavailable)?;
+        let result = channel.request(method, params).await?;
         if let Some(tx) = fence {
             tx.commit().await?;
         }

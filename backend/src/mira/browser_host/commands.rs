@@ -1,6 +1,6 @@
 //! One browser input per durable claim. Lost replies or expired grants never replay input.
 use super::files::{self, Transfers};
-use super::{channel::Channel, lease::Lease, lost, observation, tabs::Tabs, unavailable};
+use super::{channel::Channel, lease::Lease, lost, observation, tabs::Tabs};
 use crate::attachments::{FileIdentity, PendingFile, Reservations};
 use crate::{
     Error,
@@ -224,10 +224,7 @@ pub(super) async fn step(
                 {
                     return Err(lost());
                 }
-                let strip = channel
-                    .request("workspace", json!({"input":input}))
-                    .await
-                    .map_err(unavailable)?;
+                let strip = channel.request("workspace", json!({"input":input})).await?;
                 let strip = console::scoped_tabs(strip, &l.scope).ok_or_else(lost)?;
                 tabs.checkpoint(pool, l, Some(&strip), false).await?;
                 strip
@@ -251,10 +248,7 @@ pub(super) async fn step(
                 let mut page_origin = None;
                 let site = if windows_model && method == "observe" && l.mode == "control"
                 {
-                    channel
-                        .request("synchronize", json!({}))
-                        .await
-                        .map_err(unavailable)?;
+                    channel.request("synchronize", json!({})).await?;
                     let mut tx = pool.begin().await?;
                     let access = l.authority(&mut tx).await?;
                     if access.try_get::<String, _>("controller")? != "mira"
@@ -283,8 +277,7 @@ pub(super) async fn step(
                 if let Some(site) = &site {
                     params["chatDownload"] = site.clone();
                 }
-                let mut result =
-                    channel.request(method, params).await.map_err(unavailable)?;
+                let mut result = channel.request(method, params).await?;
                 let pending = if human_preview {
                     result
                         .as_object_mut()
@@ -316,8 +309,7 @@ pub(super) async fn step(
                     .ok_or_else(lost)?;
                 let reply = channel
                     .request("navigate", json!({"url":url.as_str()}))
-                    .await
-                    .map_err(unavailable)?;
+                    .await?;
                 let url = reply["url"]
                     .as_str()
                     .and_then(|u| homelab_browser::website(u, &l.scope))
@@ -358,8 +350,7 @@ pub(super) async fn step(
                 tx.commit().await?;
                 let result = channel
                     .apply(input.clone(), c.epoch, frame["pageOrigin"].as_str())
-                    .await
-                    .map_err(unavailable)?;
+                    .await?;
                 if result != json!(output::InputOutcome::Unverified) {
                     return Err(lost());
                 }
