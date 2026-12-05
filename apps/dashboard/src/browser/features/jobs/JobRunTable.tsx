@@ -104,6 +104,7 @@ export function JobRunTable({
                                       (run.state === "queued" ||
                                           run.state === "running") && (
                                           <Button
+                                              className="me-2"
                                               size="sm"
                                               variant={
                                                   run.cancelRequested
