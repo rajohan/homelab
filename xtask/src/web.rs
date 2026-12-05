@@ -103,6 +103,14 @@ pub fn build_auth(out: &Path) -> Result {
         return Err("Could not render the React sign-out pages.".into());
     }
     documents.flush()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // The builder and the Auth service run as different users.
+        documents
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(0o644))?;
+    }
     documents.persist(out.join("logout.json"))?;
     Ok(())
 }

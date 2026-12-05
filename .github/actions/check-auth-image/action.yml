@@ -1,0 +1,47 @@
+name: Start the packaged Auth service
+description: Verify that the image's default user can serve the React UI and reach a disposable identity database.
+runs:
+    using: composite
+    steps:
+        - shell: bash
+          run: |
+              set -euo pipefail
+              image=homelab-release/auth:built
+              postgres=$(docker compose -f deploy/development/compose.yaml config --images)
+              db_url='postgres://postgres:ci-auth@127.0.0.1/homelab_auth_dev'
+              db=$(docker run -d --network none --tmpfs /var/lib/postgresql \
+                  -e POSTGRES_PASSWORD=ci-auth -e POSTGRES_DB=homelab_auth_dev "$postgres")
+              auth=
+              cleanup() {
+                  if [[ -n "$auth" ]]; then docker rm -f "$auth" >/dev/null; fi
+                  docker rm -fv "$db" >/dev/null
+              }
+              trap cleanup EXIT
+              for i in {1..30}; do
+                  if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d homelab_auth_dev >/dev/null; then break; fi
+                  sleep 1
+              done
+              docker run --rm --network "container:$db" --entrypoint homelab-db \
+                  -e DATABASE_URL="$db_url" "$image" identity init
+              auth=$(docker run -d --read-only --cap-drop ALL --network "container:$db" \
+                  -e NODE_ENV=development -e HOMELAB_AUTH_DEVELOPMENT=true \
+                  -e HOMELAB_AUTH_DATABASE_URL="$db_url" -e HOMELAB_AUTH_RP_ID=localhost \
+                  -e HOMELAB_AUTH_ISSUER=http://localhost:3101 \
+                  -e HOMELAB_AUTH_DASHBOARD_ORIGIN=http://localhost:3100 \
+                  -e HOMELAB_AUTH_DASHBOARD_CLIENT_ID=dashboard \
+                  -e HOMELAB_AUTH_CLIENTS='[{"client_id":"dashboard","client_name":"CI dashboard","client_secret":"throwaway-ci-client-secret-32-characters","redirect_uris":["http://localhost:3100/auth/callback"],"token_endpoint_auth_method":"client_secret_post"}]' \
+                  -e HOMELAB_AUTH_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+                  -e HOMELAB_AUTH_PROXY_KEY="$(openssl rand -hex 32)" "$image")
+              for i in {1..30}; do
+                  if [[ "$(docker inspect -f '{{.State.Running}}' "$auth")" != true ]]; then
+                      docker logs "$auth"
+                      exit 1
+                  fi
+                  if docker exec "$auth" curl -fsS http://127.0.0.1:3101/health/ready >/dev/null 2>&1; then
+                      docker exec "$auth" sh -ec 'test "$(id -u)" -ne 0 && curl -fsS http://127.0.0.1:3101/sign-in | grep -qi "<!doctype html"'
+                      exit 0
+                  fi
+                  sleep 1
+              done
+              docker logs "$auth"
+              exit 1
