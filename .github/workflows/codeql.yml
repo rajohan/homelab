@@ -75,11 +75,14 @@ jobs:
                               apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css) ;;
                               apps/auth/src/*.ts|apps/auth/src/*.tsx|apps/auth/src/*.css|packages/contracts/src/*.ts) ;;
                               packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/ui/src/*.css|packages/markdown/src/*.ts|packages/markdown/src/*.tsx|packages/markdown/src/*.css) ;;
-                              # Both files are included by another workspace crate.
-                              backend/windows/src/installation.rs|backend/src/ops/source_pin.rs) linux=true; windows=true ;;
+                              # These files are also compiled into a crate that ships on the other platform.
+                              backend/windows/src/installation.rs|backend/src/ops/source_pin.rs|backend/src/mira/skill_source.rs|backend/src/ops/dependencies/webview2/url.rs) linux=true; windows=true ;;
                               backend/windows/src/*.rs) windows=true ;;
-                              backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
-                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/events.rs|backend/src/events/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
+                              # No Windows product depends on these crates. A file with its own Windows branch still selects the Windows scan.
+                              backend/src/*.rs|backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/mcp-client/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs|backend/versions/src/*.rs|backend/workspace/src/*.rs)
+                                  linux=true
+                                  if [[ -f "$path" ]] && grep -qE 'cfg.*(windows|not\(unix\))' -- "$path"; then windows=true; fi ;;
+                              backend/sql/*.sql) linux=true ;;
                               *) linux=true; windows=true ;;
                           esac
                           if [[ "$linux" == true && "$windows" == true ]]; then break; fi
@@ -151,7 +154,8 @@ jobs:
         name: Scan Windows app and screen capture
         needs: scope
         if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.windows != 'false') }}
-        runs-on: windows-latest
+        # The extractor resolves Windows code from any host. Linux runners finish the same scan much sooner.
+        runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
             contents: read
@@ -161,9 +165,11 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            - name: Install the Windows standard library
+              run: rustup target add x86_64-pc-windows-msvc
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
               with:
-                  shared-key: codeql-rust
+                  shared-key: codeql-rust-windows
                   workspaces: . -> ../homelab-codeql-target
             - name: Initialize Windows Rust analysis
               uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -175,6 +181,7 @@ jobs:
             - name: Analyze and upload Windows results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               env:
+                  CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET: x86_64-pc-windows-msvc
                   CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR: ${{ github.workspace }}/../homelab-codeql-target
               with:
                   category: /language:rust-platform:windows
