@@ -78,7 +78,13 @@ jobs:
               with:
                   shared-key: frontend-xtask
             - name: Check formatting, lint and types
-              run: cargo xtask-build check
+              shell: bash
+              run: |
+                  if ! cargo xtask-build check 2>&1 | tee "$RUNNER_TEMP/frontend-check.log"; then
+                      grep -Fq 'worker timed out loading the design system from' "$RUNNER_TEMP/frontend-check.log" || exit 1
+                      echo "::warning::Tailwind's lint worker timed out during startup. Retrying the full check once."
+                      cargo xtask-build check
+                  fi
             - name: Build applications
               if: github.event_name != 'release' || inputs.build
               run: cargo xtask-build build

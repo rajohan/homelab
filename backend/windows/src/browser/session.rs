@@ -332,8 +332,7 @@ impl Session {
                 if detached {
                     chrome
                         .view
-                        .controller
-                        .SetBounds(window::bounds(self.window.controls)?)?;
+                        .set_bounds(window::bounds(self.window.controls)?)?;
                 }
             }
         }
@@ -516,7 +515,7 @@ impl Session {
         self.files.reset();
         self.inspector.close()?;
         for p in &self.pages {
-            use windows::core::Interface;
+            use webview2_windows::core::Interface;
             unsafe {
                 let core = p.view.core.cast::<ICoreWebView2_9>()?;
                 let mut open = Default::default();
@@ -1367,7 +1366,7 @@ impl Session {
                 return self.inspector.toggle(&self.pages[self.selected]);
             }
             Some("downloads") if self.downloads => {
-                use windows::core::Interface;
+                use webview2_windows::core::Interface;
                 if guid(&command["tabId"])? != self.selected()?.id {
                     return Err(UNAVAILABLE.into());
                 }

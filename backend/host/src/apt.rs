@@ -1,5 +1,6 @@
 pub(crate) mod install;
 pub(crate) mod plan;
+mod postgres;
 use crate::{Result, command};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
@@ -239,6 +240,23 @@ pub async fn observe() -> Result<Observation> {
                 held: *held,
                 security: status == "available" && policy.security,
             });
+        }
+    }
+    if packages.keys().any(|name| {
+        postgres::server_major(name.split(':').next().unwrap_or(name)).is_some()
+    }) {
+        match postgres::migrations(&packages, native).await {
+            Ok(migrations) => items.extend(migrations),
+            Err(_) => items.push(Package {
+                id: "postgresql:cluster-discovery".into(),
+                name: "PostgreSQL major version check".into(),
+                kind: "os",
+                installed: "Unknown".into(),
+                available: None,
+                status: "unknown",
+                held: false,
+                security: false,
+            }),
         }
     }
     Ok(Observation {

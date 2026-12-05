@@ -2058,6 +2058,10 @@ export interface ToolContracts {
         input: Search;
         output: SearchPage;
     };
+    mira_homelab_diagnose: {
+        input: Diagnose;
+        output: InspectionResult;
+    };
     mira_homelab_inspect: {
         input: Inspect1;
         output: InspectionResult;
@@ -4879,6 +4883,37 @@ export interface SearchPage {
         title: string;
     }[];
 }
+export interface Diagnose {
+    query:
+        | {
+              kind: "service_state";
+              unit: string;
+          }
+        | {
+              kind: "service_journal";
+              unit: string;
+          }
+        | {
+              kind: "filesystem_usage";
+              path: string;
+          }
+        | {
+              kind: "directory_usage";
+              path: string;
+          }
+        | {
+              kind: "package_version";
+              package: string;
+          };
+    target: string;
+}
+export interface InspectionResult {
+    exitCode: number;
+    stderr: string;
+    stdout: string;
+    truncated: boolean;
+    trust: "untrusted_host_output";
+}
 export interface Inspect1 {
     inspect:
         | "identity"
@@ -4892,13 +4927,6 @@ export interface Inspect1 {
     name?: string | null;
     number?: number | null;
     target: string;
-}
-export interface InspectionResult {
-    exitCode: number;
-    stderr: string;
-    stdout: string;
-    truncated: boolean;
-    trust: "untrusted_host_output";
 }
 export interface Status2 {
     attempt: {

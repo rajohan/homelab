@@ -87,7 +87,7 @@ impl RunPrincipal {
                             && m.has_grant("jobs:run")
                     })
             }
-            super::operations::RESUME => {
+            super::operations::RESUME | super::operations::DIAGNOSE => {
                 self.manual && super::operations::for_owner(&self.owner)
             }
             super::operations::PUBLISH => {

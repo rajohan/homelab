@@ -6,6 +6,8 @@ Manual chat and manually started tasks can inspect provisioned hosts, publish fr
 
 `mira_homelab_targets` lists the configured SSH targets for the account. `mira_homelab_inspect` supports identity, health, services, disk, containers and managed GitHub identity. On Main, `inspect: "github_pr_status"` and a positive PR number return the reviewed head, check runs and review decision.
 
+In manual chat, describe the problem, for example “What is using the space under /srv on Main?” Mira can select the host and run `mira_homelab_diagnose` for filesystem capacity, directory usage, service state, recent service logs or a package version. The query accepts the path, unit or package found during the investigation. Activity records the command, output and exit status.
+
 The executor uses a dedicated identity and known-host file for each target. It checks the live run, receipt, owner, cancellation and current configuration before and during SSH. Output is untrusted and limited to 32,000 bytes per stream. A fresh inventory capture and a completed collector process are separate outcomes.
 
 For a service restart, Mira reads the current maintenance plan and proposes its target and revision in the chat. **Queue restart** uses the same admission checks and worker or external controller as Restarts. A changed plan requires a fresh review. Open the proposal in Activity and select **View restart** to see the same job or controller result as in Worker activity. Whole-host reboots use their existing dashboard confirmation.

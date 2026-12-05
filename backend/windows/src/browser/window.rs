@@ -221,7 +221,7 @@ impl Window {
             "Homelab browser".to_string()
         };
         if *self.title.borrow() != title {
-            unsafe { SetWindowTextW(self.host, &crate::view::wide(&title)) }?;
+            unsafe { SetWindowTextW(self.host, &windows::core::HSTRING::from(&title)) }?;
             *self.title.borrow_mut() = title;
         }
         Ok(())

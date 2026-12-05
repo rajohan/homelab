@@ -103,7 +103,7 @@ impl Viewport {
             rect.right = rect.left + w;
             rect.bottom = rect.top + h;
         }
-        unsafe { page.view.controller.SetBounds(rect) }?;
+        page.view.set_bounds(rect)?;
         let core = &page.view.core;
         if effective.mode == Mode::Auto {
             devtools(core, "Emulation.clearDeviceMetricsOverride", json!({}))?;

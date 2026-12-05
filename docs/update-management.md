@@ -327,6 +327,11 @@ the existing Compose environment behavior is unchanged.
 
 ### APT
 
+For PostgreSQL, inventory also checks the versioned server packages in the host's
+configured APT repositories. A cluster with a newer stable major gets a separate
+manual migration entry. This entry has no install action. A stopped cluster
+retained with manual startup after a migration is excluded.
+
 Installed and repository candidate versions are checked again on the target. APT
 resolves dependencies; removals, downgrades and changes to held packages are refused.
 Automatic plans require review for new dependencies, unknown version changes and

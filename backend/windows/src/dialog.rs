@@ -11,10 +11,11 @@ use webview2_com::{
     Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler,
     WebMessageReceivedEventHandler,
 };
-use windows::{
-    Win32::Foundation::{E_POINTER, HWND, RECT},
+use webview2_windows::{
+    Win32::Foundation::E_POINTER,
     core::{Interface, Result as ComResult},
 };
+use windows::Win32::Foundation::{HWND, RECT};
 
 use crate::view::{self, Surface, string, wide};
 
@@ -109,7 +110,9 @@ impl LocalDialog {
             state.clone(),
         )
         .map_err(|_| {
-            windows::core::Error::from_hresult(windows::Win32::Foundation::E_INVALIDARG)
+            webview2_windows::core::Error::from_hresult(
+                webview2_windows::Win32::Foundation::E_INVALIDARG,
+            )
         })?;
         let message = state.to_string();
         self.state.message.replace(message.clone());
@@ -121,7 +124,7 @@ impl LocalDialog {
         Ok(())
     }
     pub fn resize(&self, bounds: RECT) -> ComResult<()> {
-        unsafe { self.surface.controller.SetBounds(bounds) }
+        self.surface.set_bounds(bounds)
     }
     pub fn show(&self, visible: bool) -> ComResult<()> {
         unsafe {

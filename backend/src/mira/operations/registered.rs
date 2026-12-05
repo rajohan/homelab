@@ -1,4 +1,4 @@
-//! Registered site diagnostics have fixed, read-only arguments.
+//! Manual and registered host diagnostics share the same read-only operations.
 use super::*;
 use crate::mira::turns;
 
@@ -10,31 +10,47 @@ pub(super) struct Registration {
     recipe: Recipe,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Recipe {
+pub(super) enum Recipe {
     ServiceState { unit: String },
+    ServiceJournal { unit: String },
     FilesystemUsage { path: String },
+    DirectoryUsage { path: String },
     PackageVersion { package: String },
 }
 
-impl Registration {
-    pub fn command(&self) -> Option<String> {
-        match &self.recipe {
-            Recipe::ServiceState { unit }
+impl Recipe {
+    pub(super) fn command(&self) -> Option<String> {
+        match self {
+            Recipe::ServiceState { unit } | Recipe::ServiceJournal { unit }
                 if unit.ends_with(".service") && token(unit, 255, b".@_-") =>
             {
-                Some(format!("systemctl is-active {unit}"))
+                if matches!(self, Self::ServiceJournal { .. }) {
+                    Some(format!("journalctl --no-pager -n 50 -u {unit}"))
+                } else {
+                    Some(format!("systemctl is-active {unit}"))
+                }
             }
-            Recipe::FilesystemUsage { path }
+            Recipe::FilesystemUsage { path } | Recipe::DirectoryUsage { path }
                 if path.starts_with('/')
-                    && path.len() <= 512
-                    && path
-                        .split('/')
-                        .skip(1)
-                        .all(|part| part.is_empty() || token(part, 255, b"._-")) =>
+                    && path.len() <= 4096
+                    && !path.chars().any(char::is_control) =>
             {
-                Some(format!("df -h {path}"))
+                // Preserve the command fingerprint for plain paths in older saved approvals.
+                let path = if path
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+                {
+                    path.to_owned()
+                } else {
+                    format!("'{}'", path.replace('\'', "'\\''"))
+                };
+                if matches!(self, Self::DirectoryUsage { .. }) {
+                    Some(format!("du -xh -d 1 -- {path}"))
+                } else {
+                    Some(format!("df -h {path}"))
+                }
             }
             Recipe::PackageVersion { package }
                 if token(package, 160, b".+-:")
@@ -44,6 +60,12 @@ impl Registration {
             }
             _ => None,
         }
+    }
+}
+
+impl Registration {
+    pub fn command(&self) -> Option<String> {
+        self.recipe.command()
     }
     fn entry(&self, c: &Config) -> Option<Entry> {
         let command = self.command()?;
