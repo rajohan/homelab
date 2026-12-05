@@ -41,6 +41,31 @@ fn external_work() -> Error {
     Error::forbidden("Use the dashboard to change a task connected to Mira work.")
 }
 
+// The task row is locked by the caller. Chat admission takes a share lock on the
+// same row, so feedback is either accepted before closure or rejected at send.
+async fn require_consumed_feedback(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    task: Uuid,
+) -> Result<(), Error> {
+    let pending = sqlx::query_scalar::<_, bool>("SELECT EXISTS (
+        SELECT FROM mira_runs r WHERE r.owner=$1 AND r.task_id=$2
+        AND r.manual AND r.automation_id IS NULL AND r.state IN ('queued','running')
+        AND EXISTS (SELECT FROM mira_audit a WHERE a.owner=r.owner AND a.target=r.task_id::text
+            AND a.actor='human:'||r.owner AND a.action IN ('task.updated','task.progress_added')
+            AND (r.task_change_id IS NULL OR a.id>r.task_change_id)))
+        OR EXISTS (SELECT FROM mira_chat_inputs i JOIN mira_runs r ON r.id=i.run_id
+            WHERE r.owner=$1 AND r.task_id=$2 AND i.owner=r.owner
+            AND i.conversation_id=r.conversation_id AND i.state IN ('pending','sending'))")
+        .bind(owner).bind(task).fetch_one(&mut **tx).await?;
+    if pending {
+        return Err(Error::conflict(
+            "Process the operator's pending task or chat feedback before closing the task.",
+        ));
+    }
+    Ok(())
+}
+
 async fn require_task_lock(tx: &mut Tx<'_>, owner: &str, id: Uuid) -> Result<(), Error> {
     let acquired: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
@@ -229,6 +254,12 @@ pub(super) async fn save_in(
     let old = if let Some(r) = revision {
         let old = previous(tx, owner, id, &edit, r.version).await?;
         require_external_editable(tx, owner, id).await?;
+        if old.status != edit.status.as_str()
+            && matches!(edit.status.as_str(), "blocked" | "done")
+            && crate::CALLER.with(|caller| matches!(caller, crate::Caller::MiraRun(_)))
+        {
+            require_consumed_feedback(tx, owner, id).await?;
+        }
         Some(old)
     } else {
         None
@@ -335,14 +366,14 @@ pub(super) async fn add_progress(
                     "Only the active Mira task run can record a work outcome.",
                 )
             })?;
+        if work.status.as_str() != "in_progress" {
+            require_consumed_feedback(tx, owner, input.task_id).await?;
+        }
         let updated = sqlx::query("UPDATE mira_tasks t SET status=$4,
             version=version+CASE WHEN status<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
             WHERE t.id=$1 AND t.owner=$2 AND t.version=$3 AND t.status='in_progress' AND t.assignee='mira'
             AND EXISTS (SELECT FROM mira_runs r WHERE r.id=$5 AND r.owner=t.owner AND r.task_id=t.id
-                AND r.conversation_id=t.conversation_id AND r.manual AND r.automation_id IS NULL AND r.state='running'
-                AND ($4='in_progress' OR NOT EXISTS (SELECT FROM mira_audit a WHERE a.owner=t.owner AND a.target=t.id::text
-                    AND a.actor='human:'||a.owner AND a.action IN ('task.updated','task.progress_added')
-                    AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))")
+                AND r.conversation_id=t.conversation_id AND r.manual AND r.automation_id IS NULL AND r.state='running')")
             .bind(input.task_id).bind(owner).bind(work.version).bind(work.status.as_str()).bind(run)
             .execute(&mut **tx).await?;
         if updated.rows_affected() != 1 {

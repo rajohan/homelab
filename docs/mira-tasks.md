@@ -125,6 +125,10 @@ An operator progress note on a started, in-progress task also continues its link
 conversation after a successful run has finished. Several pending notes can be
 read together. A stopped run or an unreviewed result still needs operator action.
 
+Before Mira moves a task to **Blocked** or **Done**, the worker checks for unread
+board edits and pending messages in the task's chat. If Mira closes the task first,
+the chat tells the operator to reopen it before sending another message.
+
 Moving an active task to **Blocked** or **Done**, or assigning it to the operator,
 prevents new tool calls immediately and requests interruption at the next lease check
 (within five seconds). A tool already in progress cannot be undone; uncertain results

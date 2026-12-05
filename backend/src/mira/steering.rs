@@ -274,6 +274,11 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
             "Wait for the stopped or automatic run to finish before sending.",
         ));
     }
+    if let LinkedTask::Obsolete(reason) =
+        turns::linked_task(tx, owner, q.conversation_id).await?
+    {
+        return Err(reason);
+    }
     let count=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM mira_chat_inputs WHERE conversation_id=$1 AND state IN ('pending','sending')").bind(q.conversation_id).fetch_one(&mut **tx).await?;
     if count >= 20 {
         return Err(Error::precondition(

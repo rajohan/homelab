@@ -94,7 +94,12 @@ pub(super) async fn linked_task(
     {
         return Err(Error::conflict("Task admission is busy. Retry shortly."));
     }
-    if assignee != "mira" || matches!(status.as_str(), "done" | "blocked") {
+    if matches!(status.as_str(), "done" | "blocked") {
+        return Ok(LinkedTask::Obsolete(Error::precondition(
+            "Reopen the linked task before continuing this conversation.",
+        )));
+    }
+    if assignee != "mira" {
         return Ok(LinkedTask::Obsolete(Error::precondition(
             "Assign the linked unfinished task to Mira before continuing.",
         )));
