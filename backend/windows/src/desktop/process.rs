@@ -13,6 +13,9 @@ use std::{
 };
 use uuid::Uuid;
 
+#[path = "../../../computer/src/presence_status.rs"]
+mod presence_status;
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Operation {
     Run,
@@ -34,6 +37,7 @@ impl Operation {
 }
 pub(super) enum Output {
     Presence,
+    RestartPresence,
     Release(OfferResult),
 }
 pub(super) enum Notice {
@@ -51,7 +55,22 @@ pub(super) fn start(
 ) -> Sender<()> {
     let (send, stop) = mpsc::channel();
     thread::spawn(move || {
-        let result = run(op, ticket, stop, notify.clone());
+        let mut ticket = ticket;
+        let mut delay = Duration::from_secs(1);
+        let result = loop {
+            if stop.try_recv() != Err(mpsc::TryRecvError::Empty) {
+                break Ok((true, None));
+            }
+            let attempt = run(op, ticket.take(), &stop, notify.clone());
+            if !matches!(attempt, Ok((true, Some(Output::RestartPresence)))) {
+                break attempt;
+            }
+            notify(Notice::Reconnecting);
+            if stop.recv_timeout(delay) != Err(mpsc::RecvTimeoutError::Timeout) {
+                break Ok((true, None));
+            }
+            delay = (delay * 2).min(Duration::from_secs(30));
+        };
         let (clean, result) = result.unwrap_or((false, None));
         notify(Notice::Finished { clean, result });
     });
@@ -60,7 +79,7 @@ pub(super) fn start(
 fn run(
     op: Operation,
     ticket: Option<String>,
-    stop: Receiver<()>,
+    stop: &Receiver<()>,
     notify: impl Fn(Notice) + Clone + Send + 'static,
 ) -> io::Result<(bool, Option<Output>)> {
     let exe =
@@ -137,11 +156,23 @@ fn run(
     while !job.exited()? && Instant::now() < grace {
         thread::sleep(Duration::from_millis(25));
     }
-    let success = job.exited()? && job.exit_code()? == 0 && !interrupted;
+    let exit_code = job.exited()?.then(|| job.exit_code()).transpose()?;
+    let success = exit_code == Some(0) && !interrupted;
     let clean = job.stop_and_confirm()?;
     let interval = Duration::from_millis(1500);
     let result = result.or_else(|| out_rx.recv_timeout(interval).ok());
     let err = err_rx.recv_timeout(interval);
+    // An explicit temporary exit or a Windows crash is recoverable only once
+    // *all* children have stopped. A new connection verifies pairing anew.
+    if clean
+        && !interrupted
+        && op == Operation::Run
+        && exit_code.is_some_and(|code| {
+            code == u32::from(presence_status::TEMPORARY_FAILURE) || code >= 0xc000_0000
+        })
+    {
+        return Ok((true, Some(Output::RestartPresence)));
+    }
     let ok = clean && success && err.is_ok_and(|read| read.is_ok());
     Ok((
         clean,
@@ -179,11 +210,9 @@ fn read_output(
             .map_err(io::Error::other)?
             .trim_end_matches(['\r', '\n']);
         match line {
-            "Connected. Press Ctrl+C to stop." => notify(Notice::Connected),
-            "Connection interrupted. Retrying in 30 seconds." => {
-                notify(Notice::Reconnecting)
-            }
-            "Pairing required." => notify(Notice::Unpaired),
+            presence_status::CONNECTED => notify(Notice::Connected),
+            presence_status::RECONNECTING => notify(Notice::Reconnecting),
+            presence_status::UNPAIRED => notify(Notice::Unpaired),
             _ => {
                 if let Some(uuid) = line.strip_prefix("Paired: ").and_then(|s| {
                     Uuid::parse_str(s).ok().filter(|id| id.to_string() == s)

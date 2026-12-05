@@ -47,6 +47,7 @@ pub(super) struct State {
     install_after_stop: bool,
     installing: bool,
     reconnect: bool,
+    resume_on_unlock: bool,
     stopping: bool,
     blocked: bool,
     closing: bool,
@@ -74,6 +75,7 @@ impl State {
             install_after_stop: false,
             installing: false,
             reconnect: false,
+            resume_on_unlock: false,
             stopping: false,
             blocked: false,
             closing: false,
@@ -84,6 +86,7 @@ impl State {
     }
     pub fn busy(&self) -> bool {
         self.connection.is_some()
+            || self.resume_on_unlock
             || self.update_message.is_some()
             || self.download.is_some()
             || self.installing
@@ -167,6 +170,12 @@ impl State {
         Ok(())
     }
     pub fn stop(&mut self) {
+        if self.resume_on_unlock {
+            self.resume_on_unlock = false;
+            if self.connection.is_none() {
+                self.message = "Disconnected".into();
+            }
+        }
         if !self.can_stop() {
             return;
         }
@@ -187,6 +196,31 @@ impl State {
             self.stopping = false;
             self.message = "Disconnected".into();
         }
+    }
+    pub fn session_unavailable(&mut self) {
+        let resume = self.resume_on_unlock
+            || (!self.stopping
+                && !self.install_after_stop
+                && !self.closing
+                && self
+                    .connection
+                    .as_ref()
+                    .is_some_and(|run| run.op == Operation::Run));
+        self.stop();
+        self.resume_on_unlock = resume;
+    }
+    pub fn resume_session(&mut self) -> bool {
+        if !self.resume_on_unlock || self.blocked || self.closing {
+            self.resume_on_unlock = false;
+            return false;
+        }
+        self.resume_on_unlock = false;
+        if self.can_start() && crate::browser::ready_desktop().is_ok() {
+            let _ = self.connect(Operation::Run, None);
+            return false;
+        }
+        self.resume_on_unlock = true;
+        true
     }
     pub fn close(&mut self) {
         if self.installing {

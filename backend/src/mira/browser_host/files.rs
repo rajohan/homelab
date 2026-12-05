@@ -1,5 +1,5 @@
 //! Transfer only the bytes selected in this conversation and this browser observation.
-use super::{channel::Channel, lease::Lease, lost, unavailable};
+use super::{channel::Channel, lease::Lease, lost};
 use crate::{
     Error, attachments,
     browser::{commands::confirm_element, grants},
@@ -137,11 +137,8 @@ impl Transfers {
         } else {
             json!({})
         };
-        let head: Header = serde_json::from_value(
-            io.request("downloadBegin", input)
-                .await
-                .map_err(unavailable)?,
-        )?;
+        let head: Header =
+            serde_json::from_value(io.request("downloadBegin", input).await?)?;
         if !(1..=attachments::LIMIT).contains(&head.size)
             || !homelab_workspace::valid_hash(&head.sha256)
             || self.bytes + head.size > 100 * 1024 * 1024
@@ -153,11 +150,8 @@ impl Transfers {
         while bytes.len() < head.size {
             let mut params = grant.clone();
             params["offset"] = json!(bytes.len());
-            let part: Part = serde_json::from_value(
-                io.request("downloadPart", params)
-                    .await
-                    .map_err(unavailable)?,
-            )?;
+            let part: Part =
+                serde_json::from_value(io.request("downloadPart", params).await?)?;
             if part.offset != bytes.len()
                 || part.data.len() > io.chunk_size().div_ceil(3) * 4
             {
@@ -180,7 +174,7 @@ impl Transfers {
     }
 }
 async fn accepted(io: &mut Channel, method: &str, value: Value) -> Result<(), Error> {
-    if io.request(method, value).await.map_err(unavailable)? != json!({"accepted":true}) {
+    if io.request(method, value).await? != json!({"accepted":true}) {
         return Err(lost());
     }
     Ok(())
@@ -239,10 +233,7 @@ pub(super) async fn upload(
     if Instant::now() >= expires {
         return Err(lost());
     }
-    let result = io
-        .request("uploadFinish", json!({}))
-        .await
-        .map_err(unavailable)?;
+    let result = io.request("uploadFinish", json!({})).await?;
     if result != json!({"effect":"unverified"}) {
         return Err(lost());
     }

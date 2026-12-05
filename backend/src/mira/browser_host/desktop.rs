@@ -217,12 +217,23 @@ impl Devices {
     }
     pub fn expire(&self) {
         self.0.lock().expect("desktop connections").retain(|_, d| {
-            let expired = d.state.lock().expect("device state").seen.elapsed()
-                >= Duration::from_secs(15);
-            if expired {
-                d.retire();
+            let mut state = d.state.lock().expect("device state");
+            // The PC cannot poll while handling a dispatch. Link::send owns its
+            // response deadline and retires the device if the reply never arrives.
+            let awaiting_reply = state
+                .session
+                .as_ref()
+                .and_then(|session| session.pending.as_ref())
+                .is_some_and(|work| {
+                    work.delivered_to.is_some() && !work.reply.is_closed()
+                });
+            if state.seen.elapsed() < Duration::from_secs(15) || awaiting_reply {
+                return true;
             }
-            !expired
+            state.ready = false;
+            state.session = None;
+            d.wake.notify_one();
+            false
         });
     }
 }

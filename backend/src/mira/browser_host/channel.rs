@@ -1,4 +1,5 @@
 //! Single-flight guest JSONL over Docker's multiplexed stdout. Dropping a pending call retires its channel.
+use crate::Error;
 use homelab_workspace::engine::Duplex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -218,7 +219,7 @@ impl Channel {
             page_origin: None,
         }
     }
-    pub async fn initialize(&mut self, mut grant: Value) -> io::Result<()> {
+    pub async fn initialize(&mut self, mut grant: Value) -> Result<(), Error> {
         let windows = matches!(self, Self::Windows { .. });
         if windows {
             grant["pageInput"] = json!(true);
@@ -233,7 +234,9 @@ impl Channel {
             *page_input = true;
             return Ok(());
         }
-        Err(invalid())
+        Err(Error::precondition(
+            "The browser guest reported an unsupported protocol.",
+        ))
     }
     pub fn page_origin(&self, epoch: uuid::Uuid) -> Option<&str> {
         match self {
@@ -250,25 +253,57 @@ impl Channel {
             Self::Windows { .. } => 192 * 1024,
         }
     }
-    pub async fn request(&mut self, method: &str, params: Value) -> io::Result<Value> {
-        self.send(method, params, None).await
+    fn failure(&self, method: &str, error: io::Error) -> Error {
+        // Include the trusted operation name and OS error kind, never page data or native error text.
+        let host = match self {
+            Self::Windows { .. } => "Windows",
+            Self::Local(_) => "server",
+        };
+        Error::precondition(&format!(
+            "The {host} browser could not complete {method} ({:?}).",
+            error.kind()
+        ))
+    }
+    pub async fn request(&mut self, method: &str, params: Value) -> Result<Value, Error> {
+        self.send(method, params, None)
+            .await
+            .map_err(|e| self.failure(method, e))?
+            .ok_or_else(|| Error::conflict("The Windows browser declined the operation."))
+    }
+    /// A matched negative reply is a missed observation. A lost transport or grant still fences the session.
+    pub async fn workspace(&mut self) -> Result<Option<Value>, Error> {
+        self.send("workspace", json!({}), None)
+            .await
+            .map(|v| v.filter(|strip| !strip.is_null()))
+            .map_err(|e| self.failure("workspace", e))
+    }
+    pub async fn file_gesture(
+        &mut self,
+        epoch: Option<uuid::Uuid>,
+    ) -> Result<Option<Value>, Error> {
+        self.send("fileGesture", json!({"epoch":epoch}), None)
+            .await
+            .map_err(|e| self.failure("fileGesture", e))
     }
     pub async fn apply(
         &mut self,
         params: Value,
         epoch: uuid::Uuid,
         origin: Option<&str>,
-    ) -> io::Result<Value> {
-        self.send("act", params, Some((epoch, origin))).await
+    ) -> Result<Value, Error> {
+        self.send("act", params, Some((epoch, origin)))
+            .await
+            .map_err(|e| self.failure("act", e))?
+            .ok_or_else(|| Error::conflict("The Windows browser declined the operation."))
     }
     async fn send(
         &mut self,
         method: &str,
         params: Value,
         action: Option<(uuid::Uuid, Option<&str>)>,
-    ) -> io::Result<Value> {
+    ) -> io::Result<Option<Value>> {
         match self {
-            Self::Local(local) => local.request(method, params).await,
+            Self::Local(local) => local.request(method, params).await.map(Some),
             Self::Windows {
                 link,
                 pool,
@@ -279,7 +314,7 @@ impl Channel {
             } => {
                 use sqlx::Row;
                 if !link.alive() {
-                    return Err(invalid());
+                    return Err(io::ErrorKind::NotConnected.into());
                 }
                 let mut tx = pool.begin().await.map_err(|_| invalid())?;
                 let row = lease.authority(&mut tx).await.map_err(|_| invalid())?;
@@ -370,16 +405,9 @@ impl Channel {
                     return Err(invalid());
                 }
                 if method == "synchronize" {
-                    return Ok(Value::Null);
+                    return Ok(Some(Value::Null));
                 }
-                let checkpoint = method == "workspace" && params == json!({});
-                match link.send(method, params, limit).await? {
-                    Some(result) => Ok(result),
-                    // A matched refusal settles this read. Preserve the last known tabs
-                    // while WebView2 changes documents or presentation.
-                    None if checkpoint => Ok(Value::Null),
-                    None => Err(invalid()),
-                }
+                link.send(method, params, limit).await
             }
         }
     }
