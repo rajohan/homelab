@@ -1579,7 +1579,7 @@ checksum = "1ad320b3b96fb2a455a0726d16efe0a5afdbd34b71dea5bc53b05ea057714d4e"
 
 [[package]]
 name = "homelab-auth"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1615,7 +1615,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-backend"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-browser"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-computer"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1697,7 +1697,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-db"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-host"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-mcp-client"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "reqwest 0.13.5",
  "rmcp",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-release"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "hex",
  "serde_json",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-versions"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "chrono",
  "regex",
@@ -1771,7 +1771,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-windows"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-workspace"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "homelab-xtask"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2716,7 +2716,7 @@ dependencies = [
 
 [[package]]
 name = "mira-egress"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "hickory-resolver",
  "ipnet",

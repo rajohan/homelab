@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.8](https://github.com/rajohan/homelab/compare/v1.0.7...v1.0.8) (2026-12-05)
+
+
+### Bug Fixes
+
+* **mira:** preserve completed replies, archive task chats and restore inline browsing ([#375](https://github.com/rajohan/homelab/issues/375)) ([02ed6bb](https://github.com/rajohan/homelab/commit/02ed6bb9d67796186fd65da5559256f6980f9af1))
+
+
+### Dependencies
+
+* **deps:** update Impeccable, Bun Canary and WebView2 Runtime ([#373](https://github.com/rajohan/homelab/issues/373)) ([3bea7f4](https://github.com/rajohan/homelab/commit/3bea7f476711ad80a89ffede8e191594d5a8a3c5))
+
 ## [1.0.7](https://github.com/rajohan/homelab/compare/v1.0.6...v1.0.7) (2026-12-05)
 
 
