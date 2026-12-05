@@ -4,7 +4,8 @@ use windows::{
         Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
         Graphics::Gdi::{
             DC_BRUSH, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH, HDC,
-            MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, SetDCBrushColor,
+            MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO,
+            MonitorFromRect, MonitorFromWindow, SetDCBrushColor,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -149,7 +150,7 @@ impl Window {
                 )
             };
             let assembled = (|| -> super::page::Result<Self> {
-                let frame = crate::frame::Frame::attach(host.0, true, true)?;
+                let frame = crate::frame::Frame::browser(host.0)?;
                 let pages = child(host)?;
                 let sites = child(pages)?;
                 let controls = child(host)?;
@@ -253,9 +254,9 @@ impl Window {
             }
         }
     }
-    pub fn foreground(&self) -> bool {
+    pub fn foreground(&self, opener: HWND) -> Result<bool> {
         unsafe {
-            if !self.visible.replace(true) {
+            if !self.visible.get() {
                 let prior = self.previous.get();
                 let mut r = prior.map(|p| p.0).unwrap_or(RECT {
                     left: 0,
@@ -267,39 +268,44 @@ impl Window {
                     cbSize: std::mem::size_of::<MONITORINFO>() as u32,
                     ..Default::default()
                 };
-                if GetMonitorInfoW(
-                    MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST),
-                    &mut mon,
-                )
-                .as_bool()
-                {
-                    let area = mon.rcWork;
-                    let width = (r.right - r.left)
-                        .max(1)
-                        .min((area.right - area.left).max(1));
-                    let height = (r.bottom - r.top)
-                        .max(1)
-                        .min((area.bottom - area.top).max(1));
-                    r.left = if prior.is_none() {
-                        (area.left + area.right - width) / 2
-                    } else {
-                        r.left.clamp(area.left, area.right - width)
-                    };
-                    r.top = if prior.is_none() {
-                        (area.top + area.bottom - height) / 2
-                    } else {
-                        r.top.clamp(area.top, area.bottom - height)
-                    };
-                    let _ = SetWindowPos(
-                        self.host,
-                        None,
-                        r.left,
-                        r.top,
-                        width,
-                        height,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
+                let monitor = if prior.is_some() || opener.0.is_null() {
+                    MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST)
+                } else {
+                    MonitorFromWindow(opener, MONITOR_DEFAULTTONEAREST)
+                };
+                if !GetMonitorInfoW(monitor, &mut mon).as_bool() {
+                    return Err(windows::core::Error::from_thread());
                 }
+                let area = mon.rcWork;
+                let width = (r.right - r.left)
+                    .max(1)
+                    .min((area.right - area.left).max(1));
+                let height = (r.bottom - r.top)
+                    .max(1)
+                    .min((area.bottom - area.top).max(1));
+                r.left = if prior.is_none() {
+                    (area.left + area.right - width) / 2
+                } else {
+                    r.left.clamp(area.left, area.right - width)
+                };
+                r.top = if prior.is_none() {
+                    (area.top + area.bottom - height) / 2
+                } else {
+                    r.top.clamp(area.top, area.bottom - height)
+                };
+                SetWindowPos(
+                    self.host,
+                    None,
+                    r.left,
+                    r.top,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )?;
+                if MonitorFromWindow(self.host, MONITOR_DEFAULTTONULL) != monitor {
+                    return Err(windows::Win32::Foundation::E_FAIL.into());
+                }
+                self.visible.set(true);
                 self.taskbar(true);
                 let _ = ShowWindow(
                     self.host,
@@ -312,9 +318,19 @@ impl Window {
             } else if IsIconic(self.host).as_bool() {
                 let _ = ShowWindow(self.host, SW_RESTORE);
             }
+            // An explicit Open on PC also raises an existing background window.
+            let _ = SetWindowPos(
+                self.host,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
             let _ = SetForegroundWindow(self.host);
             if GetForegroundWindow() == self.host {
-                return true;
+                return Ok(true);
             }
             let info = FLASHWINFO {
                 cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
@@ -324,7 +340,7 @@ impl Window {
                 dwTimeout: 0,
             };
             let _ = FlashWindowEx(&info);
-            false
+            Ok(false)
         }
     }
     pub fn hide(&self) {

@@ -184,7 +184,7 @@ async fn viewer(
     Json(request): Json<super::viewer::Request>,
 ) -> Response {
     match timeout(
-        Duration::from_secs(10),
+        crate::browser::viewer::RESPONSE_TIMEOUT,
         request.submit(&host.db, host.host, &host.displays),
     )
     .await
@@ -197,7 +197,8 @@ async fn viewer(
             bytes,
         )
             .into_response(),
-        _ => StatusCode::CONFLICT.into_response(),
+        Ok(Err(e)) => e.0.into_response(),
+        Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
     }
 }
 pub(super) async fn serve(

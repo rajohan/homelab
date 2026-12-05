@@ -54,16 +54,36 @@ impl Device {
             .origin
             .join(&format!("/api/mira/computers/{route}"))
             .map_err(|_| Failure::Rejected)?;
-        client::post_bounded(
-            &self.client,
-            url,
-            &self.credential,
-            body,
-            false,
-            request,
-            response,
-        )
+        let poll_id = (route == "browser/poll").then(Uuid::new_v4);
+        let send = || {
+            client::post_bounded(
+                &self.client,
+                url.clone(),
+                &self.credential,
+                body,
+                false,
+                (request, response),
+                poll_id,
+            )
+        };
+        if poll_id.is_none() {
+            return send().await;
+        }
+        // Retry this exchange within the host's 15-second delivery window.
+        // Its dispatch stays bound to this poll even if an acknowledgement was lost.
+        use tokio::time::{Duration, sleep, timeout};
+        timeout(Duration::from_secs(14), async {
+            let mut delay = Duration::from_millis(250);
+            loop {
+                match send().await {
+                    Err(Failure::Unavailable) => sleep(delay).await,
+                    result => return result,
+                }
+                delay = (delay * 2).min(Duration::from_secs(2));
+            }
+        })
         .await
+        .unwrap_or(Err(Failure::Unavailable))
     }
     fn child(&self, name: &str, visible: bool) -> Result<Command> {
         if !matches!(

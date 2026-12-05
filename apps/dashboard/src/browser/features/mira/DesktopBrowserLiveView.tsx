@@ -313,7 +313,7 @@ export function DesktopBrowserLiveView({
     return (
         <section
             aria-label="Windows browser"
-            className="relative flex min-h-44 flex-1 flex-col"
+            className="relative flex min-h-44 min-w-0 flex-1 flex-col"
         >
             {control && frame && windowError?.documentId === frame.documentId && (
                 <ErrorNotice error={windowError.error} />
@@ -345,7 +345,7 @@ export function DesktopBrowserLiveView({
             <div
                 data-mira-native-browser-surface=""
                 data-browser-viewport=""
-                className={`@container-size relative min-h-24 flex-1 overscroll-contain bg-primary-950 ${native ? "overflow-hidden" : "overflow-auto"}`}
+                className={`@container-size relative min-h-24 min-w-0 flex-1 overscroll-contain bg-primary-950 ${native || scale <= 1 ? "overflow-hidden" : "overflow-auto"}`}
                 ref={viewport}
                 onKeyDownCapture={(event) => {
                     if ((!event.ctrlKey && !event.metaKey) || event.altKey) return;

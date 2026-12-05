@@ -518,9 +518,7 @@ export function BrowserWorkspace({
                 />
             )}
             {actionError && <ErrorNotice error={actionError} />}
-            {state &&
-            displayAvailable &&
-            (windows || (state.placement === "server" && tabs)) ? (
+            {state && displayAvailable && (windows || state.placement === "server") ? (
                 windows ? (
                     <DesktopBrowserLiveView
                         key={access.id + state.epoch}

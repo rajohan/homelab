@@ -2,6 +2,7 @@ use crate::Result;
 use reqwest_mcp::{Client, Url, redirect::Policy};
 use serde::de::DeserializeOwned;
 use std::time::Duration;
+use uuid::Uuid;
 
 pub(crate) fn origin(input: &str) -> Result<Url> {
     let url = Url::parse(input).map_err(|_| "Invalid computer origin.")?;
@@ -49,7 +50,16 @@ pub(crate) async fn post<T: DeserializeOwned>(
     body: &serde_json::Value,
     release_status: bool,
 ) -> std::result::Result<T, Failure> {
-    post_bounded(http, url, credential, body, release_status, 4096, 4096).await
+    post_bounded(
+        http,
+        url,
+        credential,
+        body,
+        release_status,
+        (4096, 4096),
+        None,
+    )
+    .await
 }
 
 pub(crate) async fn post_bounded<T: DeserializeOwned>(
@@ -58,8 +68,8 @@ pub(crate) async fn post_bounded<T: DeserializeOwned>(
     credential: &str,
     body: &serde_json::Value,
     release_status: bool,
-    max_request: usize,
-    max_response: usize,
+    (max_request, max_response): (usize, usize),
+    poll_id: Option<Uuid>,
 ) -> std::result::Result<T, Failure> {
     let bytes = serde_json::to_vec(body).map_err(|_| Failure::InvalidReceipt)?;
     if bytes.len() > max_request {
@@ -74,6 +84,9 @@ pub(crate) async fn post_bounded<T: DeserializeOwned>(
         .timeout(Duration::from_secs(10));
     if release_status {
         request = request.header("prefer", "homelab-release-status");
+    }
+    if let Some(id) = poll_id {
+        request = request.header("idempotency-key", id.to_string());
     }
     let mut response = request.send().await.map_err(|_| Failure::Unavailable)?;
     let status = response.status();

@@ -13,7 +13,7 @@ use homelab_browser::wire::viewer as wire;
 use std::time::Duration;
 
 // A desktop RPC can spend 15 seconds reaching the PC and returning its receipt.
-pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(18);
+pub(crate) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(18);
 
 pub(super) async fn viewer(
     State(pool): State<PgPool>,
@@ -25,10 +25,10 @@ pub(super) async fn viewer(
         Ok(r) => r,
         Err(e) => {
             let status =
-                if e.0 == StatusCode::PRECONDITION_FAILED && e.1 == "STEP_UP_REQUIRED" {
-                    StatusCode::PRECONDITION_FAILED
-                } else {
+                if e.0 == StatusCode::PRECONDITION_FAILED && e.1 != "STEP_UP_REQUIRED" {
                     StatusCode::CONFLICT
+                } else {
+                    e.0
                 };
             (status, Json(json!({"ok":false}))).into_response()
         }

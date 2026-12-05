@@ -122,10 +122,10 @@ export function BrowserLiveView({
     return (
         <section
             aria-label="Live Chromium browser"
-            className="relative flex min-h-44 flex-1 flex-col"
+            className="relative flex min-h-44 min-w-0 flex-1 flex-col"
         >
             <section
-                className="@container-size flex min-h-24 flex-1 flex-col overflow-auto overscroll-contain bg-primary-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400"
+                className={`@container-size flex min-h-24 min-w-0 flex-1 flex-col overscroll-contain bg-primary-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400 ${scale <= 1 ? "overflow-hidden" : "overflow-auto"}`}
                 aria-label="Browser viewport"
                 data-browser-viewport=""
                 tabIndex={control ? -1 : 0}

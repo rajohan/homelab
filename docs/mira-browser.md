@@ -14,7 +14,7 @@ After taking control of a Windows session, choose **Open on PC** to work in a se
 
 The tab strip, address field and history controls operate the same tabs in both places. Use **Ctrl+L** for the address, **Ctrl+T/W** to open or close a tab, **Ctrl+Tab** to cycle tabs, and **Ctrl+plus/minus/0** to zoom or reset the page. The separate window shows the current origin in its title bar. Right-click the page for navigation, editing actions and developer tools. Right-click a link to open it in a new tab or copy its address.
 
-**Open on PC** pairs the detached browser window with the dashboard login that opened it. After the first verification in that login, either the opener or its detached window can confirm a pending tab action. The first response completes or cancels the action once for the pair. The request expires after two minutes.
+**Open on PC** presents the current operator's page on the paired PC using the dashboard login that opened it. Replacing another login's active window binding requires fresh verification. Opening the window does not grant a verification receipt. When a tab action needs verification, either the opener or its detached window can confirm it. The first response completes or cancels the action once for the pair. The request expires after two minutes.
 
 The detached window uses an in-private WebView2 profile for verification. A confirmation can authorize tab navigation in the pair for up to five minutes while central Auth still considers it recent. Downloads and other dashboard actions use the requesting login's own authorization. Another dashboard login establishes its own pair by choosing **Open on PC** and verifying. Returning control, stopping the browser or replacing the paired connection ends the previous authorization.
 

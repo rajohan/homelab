@@ -1,4 +1,7 @@
-import type { InfrastructureInventory } from "@homelab/contracts/infrastructure";
+import type {
+    InfrastructureHost,
+    InfrastructureInventory,
+} from "@homelab/contracts/infrastructure";
 import { PageSections } from "@homelab/ui";
 import { useState } from "react";
 
@@ -22,8 +25,7 @@ export function InfrastructureOverview({
     readonly inventory: InfrastructureInventory | null | undefined;
     readonly loading: boolean;
 }) {
-    const [selected, setSelected] = useState<string | null>(null);
-    const host = inventory?.hosts.find((item) => item.id === selected);
+    const [selected, setSelected] = useState<InfrastructureHost>();
     return (
         <div className="space-y-5">
             <PageSections
@@ -40,7 +42,7 @@ export function InfrastructureOverview({
                                           stale={stale}
                                           hosts={inventory.hosts}
                                           filesystems={inventory.filesystems}
-                                          onSelect={(item) => setSelected(item.id)}
+                                          onSelect={setSelected}
                                       />
                                   ),
                               },
@@ -90,13 +92,13 @@ export function InfrastructureOverview({
                         : []),
                 ]}
             />
-            {host && inventory && (
+            {selected && (
                 <HostDetails
-                    key={host.id}
-                    host={host}
+                    key={selected.id}
+                    selected={selected}
                     stale={stale}
                     inventory={inventory}
-                    onClose={() => setSelected(null)}
+                    onClose={() => setSelected(undefined)}
                 />
             )}
         </div>

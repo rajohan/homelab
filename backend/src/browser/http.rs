@@ -84,8 +84,13 @@ async fn display(
 
 async fn rfb(mut ws: WebSocket, mut stream: live::Stream) {
     let mut buffer = vec![0; 64 * 1024];
+    // A static framebuffer and an input-only channel may send no application data
+    // for minutes. Keep both WebSockets alive through idle reverse proxies.
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
+            _=heartbeat.tick()=>if ws.send(Message::Ping(Bytes::new())).await.is_err(){return},
             chunk=stream.read(&mut buffer)=>match chunk{
                 Ok(n) if n>0=>{if ws.send(Message::Binary(Bytes::copy_from_slice(&buffer[..n]))).await.is_err(){return;}},
                 _=>return

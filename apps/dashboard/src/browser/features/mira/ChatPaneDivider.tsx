@@ -145,11 +145,7 @@ export function ChatPaneDivider({
                     commit(actual);
             }}
         >
-            <span
-                aria-hidden="true"
-                data-browser-cutout=""
-                className="absolute -inset-x-1.5 inset-y-0"
-            />
+            <span aria-hidden="true" className="absolute inset-y-0 right-0 w-3" />
         </div>
     );
 }

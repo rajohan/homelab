@@ -24,9 +24,10 @@ export function BrowserInputLayer({
 }) {
     const target = useRef<HTMLDivElement>(null);
     const [attempt, setAttempt] = useState(0);
-    const [state, setState] = useState<"connecting" | "connected" | "disconnected">(
-        "connecting"
-    );
+    const claim = useRef(false);
+    const [state, setState] = useState<
+        "connecting" | "claiming" | "connected" | "disconnected"
+    >("connecting");
     useEffect(() => {
         const element = target.current;
         if (!element) return;
@@ -34,14 +35,28 @@ export function BrowserInputLayer({
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("id", accessId);
         url.searchParams.set("epoch", epoch);
-        url.searchParams.set("input", "1");
+        // Only the operator's click may displace another view. Automatic
+        // reconnects and background windows can only claim a free input stream.
+        url.searchParams.set("input", claim.current ? "claim" : "1");
+        claim.current = false;
         url.searchParams.set("recipient", browserDownloadRecipient());
         const input = new RFB(element, url.href);
         input.scaleViewport = true;
         const canvas = element.querySelector("canvas");
         if (canvas) canvas.tabIndex = 0;
-        const connected = () => setState("connected");
-        const disconnected = () => setState("disconnected");
+        let retry: ReturnType<typeof setTimeout> | undefined;
+        let online = false;
+        const connected = () => {
+            online = true;
+            setState("connected");
+        };
+        const disconnected = () => {
+            setState("disconnected");
+            if (online && !document.hidden) {
+                retry = setTimeout(() => setAttempt((value) => value + 1), 1000);
+            }
+            online = false;
+        };
         const credentials = () => input.disconnect();
         const preserveEscape = (event: KeyboardEvent) => {
             if (event.key === "Escape") event.stopPropagation();
@@ -51,6 +66,7 @@ export function BrowserInputLayer({
         input.addEventListener("disconnect", disconnected);
         input.addEventListener("credentialsrequired", credentials);
         return () => {
+            clearTimeout(retry);
             element.removeEventListener("keydown", preserveEscape);
             input.removeEventListener("connect", connected);
             input.removeEventListener("disconnect", disconnected);
@@ -71,22 +87,19 @@ export function BrowserInputLayer({
             {overlay &&
                 createPortal(
                     <>
-                        {state === "connecting" && (
-                            <output className="absolute inset-x-0 top-3 mx-auto w-fit rounded-md bg-surface-panel px-3 py-1 text-xs text-primary-200 shadow">
-                                Connecting controls…
-                            </output>
-                        )}
-                        {state === "disconnected" && (
+                        {(state === "disconnected" || state === "claiming") && (
                             <Button
                                 icon={Unplug}
                                 variant="secondary"
+                                busy={state === "claiming"}
                                 className="pointer-events-auto absolute inset-x-0 top-3 mx-auto w-fit shadow"
                                 onClick={() => {
-                                    setState("connecting");
+                                    claim.current = true;
+                                    setState("claiming");
                                     setAttempt((value) => value + 1);
                                 }}
                             >
-                                Reconnect controls
+                                Use controls here
                             </Button>
                         )}
                         {state === "connected" && (

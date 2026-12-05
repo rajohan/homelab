@@ -1,11 +1,19 @@
 import type {
+    ApplicationMetric,
     InfrastructureHost,
     InfrastructureInventory,
 } from "@homelab/contracts/infrastructure";
-import { DetailSection, formatDateTime, Modal, SectionJumpMenu } from "@homelab/ui";
+import {
+    DetailSection,
+    EmptyState,
+    formatDateTime,
+    Modal,
+    SectionJumpMenu,
+} from "@homelab/ui";
 import { Gauge, History, Server } from "lucide-react";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 
+import { ApplicationDetails } from "./ApplicationDetails";
 import { AvailabilityReadings } from "./AvailabilityReadings";
 import { hostInventorySections } from "./hostInventorySections";
 import { HostReadings } from "./HostReadings";
@@ -17,20 +25,25 @@ import { ResourceStatus } from "./ResourceStatus";
  * @returns A focus-managed resource dialog sharing the application's modal layout.
  */
 export function HostDetails({
-    host,
+    selected,
     inventory,
     onClose,
     stale = false,
 }: {
-    readonly host: InfrastructureHost;
-    readonly inventory: InfrastructureInventory;
+    readonly selected: InfrastructureHost;
+    readonly inventory: InfrastructureInventory | null | undefined;
     readonly stale?: boolean;
     readonly onClose: () => void;
 }) {
     const prefix = useId();
     const scrollRef = useRef<HTMLElement>(null);
-    const scoped = hostInventorySections(host, inventory, prefix);
-    const options = Object.values(scoped.sections).filter((section) => section.visible);
+    const [application, setApplication] = useState<ApplicationMetric>();
+    const latest = inventory?.hosts.find((item) => item.id === selected.id);
+    const host = latest ?? selected;
+    const scoped =
+        latest && inventory
+            ? hostInventorySections(latest, inventory, prefix)
+            : undefined;
     const kind = {
         node: "Proxmox node",
         host: "Physical host",
@@ -48,52 +61,76 @@ export function HostDetails({
         <Modal
             icon={Server}
             title={host.name}
-            titleAccessory={<ResourceStatus state={stale ? "unknown" : host.state} />}
+            titleAccessory={
+                <ResourceStatus state={stale || !latest ? "unknown" : host.state} />
+            }
             description={identity}
             contentRef={scrollRef}
             navigation={
-                <SectionJumpMenu
-                    label="Jump to host section"
-                    scrollRef={scrollRef}
-                    sections={options}
-                />
+                scoped && (
+                    <SectionJumpMenu
+                        label="Jump to host section"
+                        scrollRef={scrollRef}
+                        sections={Object.values(scoped.sections).filter(
+                            (section) => section.visible
+                        )}
+                    />
+                )
             }
             onClose={onClose}
-            size="detail"
+            size="inspector"
         >
-            <div className="space-y-5">
-                {stale && (
-                    <p className="text-sm text-amber-300">
-                        Last observation {formatDateTime(inventory.capturedAt)} · Current
-                        readings unavailable
-                    </p>
-                )}
-                <DetailSection
-                    icon={Gauge}
-                    title="Resource usage"
-                    anchor={scoped.sections.usage.value}
-                >
-                    <HostReadings
-                        detailed
+            {scoped && inventory ? (
+                <div className="space-y-5">
+                    {stale && (
+                        <p className="text-sm text-amber-300">
+                            Last observation {formatDateTime(inventory.capturedAt)} ·
+                            Current readings unavailable
+                        </p>
+                    )}
+                    <DetailSection
+                        icon={Gauge}
+                        title="Resource usage"
+                        anchor={scoped.sections.usage.value}
+                    >
+                        <HostReadings
+                            detailed
+                            host={host}
+                            filesystems={inventory.filesystems}
+                            stale={stale}
+                        />
+                    </DetailSection>
+                    <DetailSection
+                        icon={History}
+                        title="Availability"
+                        anchor={scoped.sections.availability.value}
+                    >
+                        <AvailabilityReadings kind="host" id={host.id} />
+                    </DetailSection>
+                    <HostResources
+                        scoped={scoped}
                         host={host}
-                        filesystems={inventory.filesystems}
+                        inventory={inventory}
                         stale={stale}
+                        onSelectApplication={setApplication}
                     />
-                </DetailSection>
-                <DetailSection
-                    icon={History}
-                    title="Availability"
-                    anchor={scoped.sections.availability.value}
-                >
-                    <AvailabilityReadings kind="host" id={host.id} />
-                </DetailSection>
-                <HostResources
-                    scoped={scoped}
-                    host={host}
-                    inventory={inventory}
-                    stale={stale}
+                </div>
+            ) : (
+                <EmptyState
+                    icon={Server}
+                    title="Host not present in the latest inventory"
                 />
-            </div>
+            )}
+            {application && (
+                <ApplicationDetails
+                    application={application}
+                    applications={inventory?.applications ?? []}
+                    capturedAt={inventory?.capturedAt}
+                    cores={latest?.cores ?? null}
+                    stale={stale}
+                    onClose={() => setApplication(undefined)}
+                />
+            )}
         </Modal>
     );
 }

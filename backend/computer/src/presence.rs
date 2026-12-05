@@ -12,7 +12,10 @@ use std::{
     io::{self, IsTerminal, Read},
     time::Duration,
 };
-use tokio::{process::Child, time::sleep};
+use tokio::{
+    process::Child,
+    time::{Instant, sleep, timeout_at},
+};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -63,19 +66,37 @@ async fn heartbeat(
     let url = origin
         .join("/api/mira/computers/heartbeat")
         .map_err(|_| Failure::InvalidReceipt)?;
+    let mut delay = Duration::from_secs(15);
+    let mut deadline = Instant::now() + Duration::from_secs(45);
     for sequence in 1..=i32::MAX {
-        sleep(Duration::from_secs(15)).await;
-        let receipt: Lease = client::post(
-            http,
-            url.clone(),
-            token,
-            &json!({"connectionId":id,"sequence":sequence}),
-            false,
+        sleep(delay).await;
+        let started = Instant::now();
+        let receipt = timeout_at(
+            deadline,
+            client::post::<Lease>(
+                http,
+                url.clone(),
+                token,
+                &json!({"connectionId":id,"sequence":sequence}),
+                false,
+            ),
         )
-        .await?;
+        .await
+        .map_err(|_| Failure::Unavailable)?;
+        let receipt = match receipt {
+            Ok(receipt) => receipt,
+            Err(Failure::Unavailable) => {
+                // Advance the sequence even if only the acknowledgement was lost.
+                delay = Duration::from_secs(1);
+                continue;
+            }
+            Err(failure) => return Err(failure),
+        };
         if receipt.control_allowed || receipt.lease_seconds != 45 {
             return Err(Failure::InvalidReceipt);
         }
+        deadline = started + Duration::from_secs(u64::from(receipt.lease_seconds));
+        delay = Duration::from_secs(15);
     }
     Err(Failure::Unavailable)
 }
@@ -244,17 +265,22 @@ pub(crate) async fn run(origin: &Url, supervised: bool) -> Result<()> {
                 };
                 work.retire().await?;
                 let Some(result) = result else { break };
-                result == Err(Failure::Unavailable)
+                // An expired generation can no longer run work. A fresh connect
+                // checks pairing again and rejects a revoked device.
+                matches!(result, Err(Failure::Unavailable | Failure::Rejected))
+                    .then_some(Duration::from_secs(1))
             }
-            Err(error) => error == Failure::Unavailable,
+            Err(error) => {
+                (error == Failure::Unavailable).then_some(Duration::from_secs(30))
+            }
         };
-        if !retry {
+        let Some(retry) = retry else {
             return Err(
                 "The computer connection was rejected. Check the server and pairing in Settings.",
             );
-        }
-        println!("Connection interrupted. Retrying in 30 seconds.");
-        tokio::select! {biased;_=&mut stopped=>break,_=sleep(Duration::from_secs(30))=>{}}
+        };
+        println!("Connection interrupted. Reconnecting.");
+        tokio::select! {biased;_=&mut stopped=>break,_=sleep(retry)=>{}}
     }
     println!("Computer connection stopped.");
     Ok(())

@@ -72,8 +72,8 @@ impl QueryParams {
         }
     }
     #[cfg(unix)]
-    pub(crate) fn set_input(&mut self, recipient: Option<Uuid>) {
-        self.input = Some("1".into());
+    pub(crate) fn set_input(&mut self, recipient: Option<Uuid>, claim: bool) {
+        self.input = Some(if claim { "claim" } else { "1" }.into());
         self.recipient = recipient;
     }
     #[cfg(unix)]
@@ -81,7 +81,10 @@ impl QueryParams {
         self.recipient
     }
     pub(crate) fn input(&self) -> bool {
-        self.input.as_deref() == Some("1")
+        matches!(self.input.as_deref(), Some("1" | "claim"))
+    }
+    pub(crate) fn claim_input(&self) -> bool {
+        self.input.as_deref() == Some("claim")
     }
 }
 #[derive(Serialize, Clone, PartialEq)]
@@ -92,6 +95,8 @@ pub(super) struct Identity {
     epoch: Option<Uuid>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     input_only: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    claim_input: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     recipient: Option<Uuid>,
 }
@@ -155,6 +160,7 @@ pub(crate) async fn route(
             access_id: q.id,
             epoch: q.epoch,
             input_only: q.input(),
+            claim_input: q.claim_input(),
             recipient: q.input().then_some(q.recipient).flatten(),
         },
     })

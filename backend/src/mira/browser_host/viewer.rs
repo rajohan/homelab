@@ -86,7 +86,7 @@ impl Request {
         }
         let mut q = live::QueryParams::new(self.access_id, self.epoch);
         if self.request["kind"] != "preview" {
-            q.set_input(None);
+            q.set_input(None, false);
         }
         let r = live::route(db, &self.owner.to_string(), &q).await?;
         if r.host != host || r.desktop.is_none() {

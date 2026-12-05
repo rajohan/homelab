@@ -22,6 +22,7 @@ struct Inner {
     buttons: [Cell<HWND>; 3],
     action: Cell<HWND>,
     system: bool,
+    system_resize_border: bool,
     alive: Cell<bool>,
     hover: Cell<u32>,
     pressed: Cell<u32>,
@@ -78,6 +79,18 @@ impl Frame {
     /// The owner must keep this object on the window's creating thread.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn attach(hwnd: HWND, minimize: bool, maximize: bool) -> io::Result<Self> {
+        Self::create(hwnd, minimize, maximize, false)
+    }
+    /// Let Windows draw and hit-test the outer resize frame around the browser content.
+    pub(crate) fn browser(hwnd: HWND) -> io::Result<Self> {
+        Self::create(hwnd, true, true, true)
+    }
+    fn create(
+        hwnd: HWND,
+        minimize: bool,
+        maximize: bool,
+        system_resize_border: bool,
+    ) -> io::Result<Self> {
         unsafe {
             if IsWindow(hwnd) == 0 {
                 return Err(io::Error::last_os_error());
@@ -121,6 +134,7 @@ impl Frame {
                 buttons: Default::default(),
                 action: Cell::new(null_mut()),
                 system,
+                system_resize_border,
                 alive: Cell::new(true),
                 hover: Cell::new(0),
                 pressed: Cell::new(0),
@@ -206,7 +220,7 @@ impl Inner {
         r
     }
     fn edge(&self) -> i32 {
-        if unsafe { IsZoomed(self.hwnd) } != 0 {
+        if self.system_resize_border || unsafe { IsZoomed(self.hwnd) } != 0 {
             0
         } else {
             px(self.hwnd, 6)
@@ -540,6 +554,8 @@ unsafe extern "system" fn dispatch(
                         r.right = r.right.min(mon.rcWork.right);
                         r.bottom = r.bottom.min(mon.rcWork.bottom);
                     }
+                } else if f.system_resize_border {
+                    return DefSubclassProc(hwnd, m, w, l);
                 } else if f.system && r.right - r.left > 2 && r.bottom - r.top > 2 {
                     *r = inset(*r, 1);
                 }
@@ -565,6 +581,9 @@ unsafe extern "system" fn dispatch(
             WM_NCHITTEST => {
                 let mut p = point(l);
                 ScreenToClient(hwnd, &mut p);
+                if f.system_resize_border && PtInRect(&f.area(), p) == 0 {
+                    return DefSubclassProc(hwnd, m, w, l);
+                }
                 return f.hit(p) as isize;
             }
             WM_NCMOUSEMOVE => {

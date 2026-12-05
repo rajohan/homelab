@@ -9,6 +9,8 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Poll {
     pub(crate) protocol: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) poll_id: Option<Uuid>,
     pub(crate) connection_id: Uuid,
     pub(crate) ready: bool,
     #[serde(deserialize_with = "session")]
@@ -41,8 +43,10 @@ pub(super) async fn poll(
     pool: &PgPool,
     token: &str,
     input: Value,
+    poll_id: Option<Uuid>,
 ) -> Result<Value, Error> {
-    let p: Poll = serde_json::from_value(input)?;
+    let mut p: Poll = serde_json::from_value(input)?;
+    p.poll_id = poll_id;
     if !p.valid() {
         return Err(Error::bad("Invalid desktop browser protocol."));
     }

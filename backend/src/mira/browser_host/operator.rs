@@ -39,15 +39,31 @@ impl Control {
             receiver,
         )
     }
-    pub fn connect(
+    pub async fn connect(
         &self,
         epoch: Uuid,
         recipient: Option<Uuid>,
+        claim: bool,
     ) -> Result<Registration<'_>, Error> {
-        let permit = self
-            .gate
-            .try_acquire()
-            .map_err(|_| Error::conflict("The browser input connection is busy."))?;
+        let busy = || Error::conflict("The browser input connection is busy.");
+        let permit = if claim {
+            // A deliberate gesture can move input between two views of the same
+            // human generation. The old process keeps its permit until it exits.
+            self.viewer.send_if_modified(|v| {
+                if v.is_some_and(|v| v.epoch == epoch) {
+                    *v = None;
+                    true
+                } else {
+                    false
+                }
+            });
+            timeout(Duration::from_secs(14), self.gate.acquire())
+                .await
+                .map_err(|_| busy())?
+                .map_err(|_| lost())?
+        } else {
+            self.gate.try_acquire().map_err(|_| busy())?
+        };
         let viewer = Viewer {
             id: Uuid::new_v4(),
             epoch,
@@ -100,16 +116,18 @@ impl Control {
     }
 }
 impl Registration<'_> {
+    pub async fn displaced(&self) {
+        let mut viewer = self.control.viewer.subscribe();
+        let _ = viewer.wait_for(|v| *v != Some(self.viewer)).await;
+    }
     pub async fn ready(&self) -> Result<(), Error> {
         let mut ready = self.control.armed.subscribe();
-        timeout(
-            Duration::from_secs(10),
-            ready.wait_for(|v| *v == Some(self.viewer.id)),
-        )
-        .await
-        .map_err(|_| lost())?
-        .map(|_| ())
-        .map_err(|_| lost())
+        tokio::select! {
+            biased;
+            _ = self.displaced() => Err(lost()),
+            result = timeout(Duration::from_secs(10), ready.wait_for(|v| *v == Some(self.viewer.id))) =>
+                result.map_err(|_| lost())?.map(|_| ()).map_err(|_| lost()),
+        }
     }
     pub fn disconnect(&self) {
         self.control.viewer.send_replace(None);

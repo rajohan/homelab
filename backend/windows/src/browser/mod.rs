@@ -10,7 +10,6 @@ mod fields;
 mod inspector;
 mod links;
 mod menu;
-mod mirror;
 mod operator;
 mod page;
 mod preview;
