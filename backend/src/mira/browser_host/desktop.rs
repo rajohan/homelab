@@ -13,7 +13,7 @@ use uuid::Uuid;
 struct Work {
     id: Uuid,
     body: Option<Value>,
-    reply: oneshot::Sender<Value>,
+    reply: oneshot::Sender<Option<Value>>,
 }
 struct Session {
     access: Uuid,
@@ -64,12 +64,10 @@ impl Device {
                 return Some(json!({"kind":"close"}));
             }
             let work = session.pending.take().expect("matched outstanding command");
-            if !reply.ok
-                || work
-                    .reply
-                    .send(reply.result.unwrap_or(Value::Null))
-                    .is_err()
-            {
+            // A matching negative reply settles this command. A stale viewer may refresh its
+            // frame while the same authorized session continues serving other requests.
+            let result = reply.ok.then(|| reply.result.unwrap_or(Value::Null));
+            if work.reply.send(result).is_err() {
                 state.session = None;
                 state.ready = false;
                 return Some(json!({"kind":"close"}));
@@ -247,7 +245,10 @@ impl Link {
         }
         self.device.wake.notify_one();
         match timeout(limit, rx).await {
-            Ok(Ok(result)) => Ok(result),
+            Ok(Ok(Some(result))) => Ok(result),
+            Ok(Ok(None)) => Err(Error::conflict(
+                "The Windows browser declined this request.",
+            )),
             _ => {
                 self.device.retire();
                 Err(lost())

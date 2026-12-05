@@ -135,7 +135,10 @@ async fn session(
                     _=async { let _=retired.wait_for(|r|*r).await; }=>return Err(lost()),
                     _=checkpoint.tick()=>{
                         if let Some(s)=slot{engine.verify_slot(&s.egress(),container.as_deref(),s.mode()).await.map_err(unavailable)?;}
-                        let strip=io.request("workspace",json!({})).await.map_err(unavailable)?;
+                        let strip=io.request("workspace",json!({})).await.map_err(|e| {
+                            if pc.is_some() { Error::precondition("The Windows browser could not report its open tabs.") }
+                            else { unavailable(e) }
+                        })?;
                         let strip=crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)?;
                         if view.requested(){last_activity=Instant::now();}
                         if tabs.checkpoint(&pool,&l,Some(&strip),last_activity.elapsed()>=Duration::from_secs(30)).await?{return Ok(())}
@@ -150,7 +153,7 @@ async fn session(
                         last_activity=Instant::now();
                     }
                     _=poll.tick()=>{
-                        if pc.is_some(){io.request("synchronize",json!({})).await.map_err(unavailable)?;}
+                        if pc.is_some(){io.request("synchronize",json!({})).await.map_err(|_| Error::precondition("The Windows browser control session changed or disconnected."))?;}
                         gestures.sync(&pool,&l,io,&endpoint.control,&view,&mut files).await?;
                         if commands::step(&pool,&l,io,&mut tabs,&mut files,&downloads,&endpoint).await? {last_activity=Instant::now();}
                     }
