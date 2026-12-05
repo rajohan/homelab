@@ -101,6 +101,6 @@ webauthn-rs = { version = "0.6", default-features = false, features = [
 ] }
 webauthn-rs-core = "0.6"
 webview2-com = "0.39.1"
-windows = "0.62"
+windows = "0.101"
 windows-sys = "0.101"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
