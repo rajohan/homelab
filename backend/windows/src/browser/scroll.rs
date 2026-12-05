@@ -7,23 +7,14 @@ use std::time::Instant;
 use uuid::Uuid;
 
 const UNAVAILABLE: &str = "The observed document can no longer scroll in that direction.";
-// This fixed operation moves only the top-level document scrollport. It does not deliver wheel or key events.
-const DOCUMENT: &str = r#"function(expected, direction) {
-    if (window !== top || location.href !== expected) return null;
-    const root = document.scrollingElement;
-    if (!root || [root, document.body].some(el =>
-        el && ["clip","hidden"].includes(getComputedStyle(el).overflowY))) return null;
-    const height = Math.min(innerHeight, root.clientHeight);
-    if (!(height > 0)) return null;
-    const directions = [];
-    if (root.scrollTop > 0.5) directions.push("up");
-    if (root.scrollTop + root.clientHeight < root.scrollHeight - 0.5) directions.push("down");
-    if (direction === null) return directions;
-    if (!directions.includes(direction)) return false;
-    const before = root.scrollTop;
-    root.scrollBy({top:direction === "up" ? -height : height, behavior:"instant"});
-    return direction === "up" ? root.scrollTop < before : root.scrollTop > before;
-}"#;
+const DOCUMENT: &str = include_str!("scrollPage.js.txt");
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observed {
+    directions: Vec<String>,
+    passages: Option<Vec<String>>,
+}
 
 pub(super) struct Scroll {
     observation: Uuid,
@@ -42,7 +33,7 @@ impl Scroll {
         version: u64,
         until: Instant,
         current: &impl Fn() -> bool,
-    ) -> Result<Option<Self>> {
+    ) -> Result<(Option<Self>, Option<readable::Passages>)> {
         let source = page.source()?;
         let document = page.document.get();
         let context =
@@ -59,18 +50,82 @@ impl Scroll {
         };
         let available = scroll.call(page, None, current)?;
         if available.is_null() {
-            return Ok(None);
+            return Ok((None, None));
         }
-        let directions: Vec<String> = serde_json::from_value(available)?;
-        if directions.is_empty() {
-            return Ok(None);
-        }
-        if directions.len() > 2 || !directions.iter().all(|d| d == "up" || d == "down") {
+        let Observed {
+            directions,
+            passages,
+        } = serde_json::from_value(available)?;
+        if !matches!(directions.as_slice(), [d] if d == "up" || d == "down")
+            && !matches!(directions.as_slice(), [u, d] if u == "up" && d == "down")
+            || passages.as_ref().is_some_and(|p| {
+                p.len() > 128
+                    || p.iter().map(|s| s.encode_utf16().count()).sum::<usize>() > 12_000
+            })
+        {
             return Err(UNAVAILABLE.into());
         }
+        let passages =
+            passages.and_then(|texts| scroll.bind_text(page, texts, current).ok());
         result["pageScroll"] = json!(directions);
         scroll.directions = directions;
-        Ok(Some(scroll))
+        Ok((Some(scroll), passages))
+    }
+    /// Match each on-screen slice to its actual StaticText node in the filtered accessibility tree.
+    fn bind_text(
+        &self,
+        page: &Page,
+        texts: Vec<String>,
+        current: &impl Fn() -> bool,
+    ) -> Result<readable::Passages> {
+        let mut passages = readable::Passages::new();
+        if texts.is_empty() {
+            return Ok(passages);
+        }
+        const GROUP: &str = "homelab-reading-nodes";
+        let until = self
+            .until
+            .min(Instant::now() + std::time::Duration::from_millis(1_500));
+        let call = |method, args| readable::call(page, method, args, until, current);
+        let release = || call("Runtime.releaseObjectGroup", json!({"objectGroup":GROUP}));
+        release()?;
+        let bind = (|| -> Result<()> {
+            let array = call(
+                "Runtime.callFunctionOn",
+                json!({"executionContextId":self.context,
+                "functionDeclaration":"function(id){const r=globalThis.homelabPageScroll; if(r?.observation!==id)return []; const nodes=r.nodes;delete r.nodes;return nodes;}",
+                "arguments":[{"value":self.observation}],"objectGroup":GROUP}),
+            )?;
+            let array = array["result"]["objectId"].as_str().ok_or(UNAVAILABLE)?;
+            let entries = call(
+                "Runtime.getProperties",
+                json!({"objectId":array,"ownProperties":true}),
+            )?;
+            for entry in entries["result"].as_array().ok_or(UNAVAILABLE)? {
+                let Some(index) =
+                    entry["name"].as_str().and_then(|n| n.parse::<usize>().ok())
+                else {
+                    continue;
+                };
+                let text = texts.get(index).ok_or(UNAVAILABLE)?;
+                let object = entry["value"]["objectId"].as_str().ok_or(UNAVAILABLE)?;
+                let ax = call(
+                    "Accessibility.getPartialAXTree",
+                    json!({"objectId":object,"fetchRelatives":false}),
+                )?;
+                if let Some(node) = ax["nodes"].as_array().and_then(|nodes| nodes.first())
+                    && node["role"]["value"] == "StaticText"
+                    && let Some(id) = node["backendDOMNodeId"].as_i64()
+                {
+                    passages.insert(id, text.clone());
+                }
+            }
+            Ok(())
+        })();
+        let released = release();
+        bind?;
+        released?;
+        Ok(passages)
     }
     pub(super) fn apply(
         self,
@@ -110,7 +165,7 @@ impl Scroll {
             page,
             "Runtime.callFunctionOn",
             json!({"executionContextId":self.context,"functionDeclaration":DOCUMENT,
-            "arguments":[{"value":self.source},{"value":direction}],"returnByValue":true}),
+            "arguments":[{"value":self.source},{"value":self.observation},{"value":direction}],"returnByValue":true}),
             self.until,
             &valid,
         )?;

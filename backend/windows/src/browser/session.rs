@@ -582,27 +582,42 @@ impl Session {
         if by_operator && (!page.loaded.get() || !website && source != "about:blank") {
             return Err(UNAVAILABLE.into());
         }
-        let outline = if listing || !website {
-            String::new()
+        let tabs = self.workspace()?;
+        let mut result = if by_operator {
+            super::readable::metadata(tabs, String::new())?
         } else {
+            super::readable::response(tabs, String::new())?
+        };
+        let (page_scroll, passages) =
+            if data["pageScroll"] == true && website && !self.files.picking() {
+                super::scroll::Scroll::observe(
+                    page,
+                    &mut result,
+                    version,
+                    deadline,
+                    &current,
+                )?
+            } else {
+                (None, None)
+            };
+        if !listing && website {
             if !page.loaded.get() {
                 return Err(UNAVAILABLE.into());
             }
-            super::readable::read(
+            result["outline"] = super::readable::read(
                 page,
                 &source,
+                passages.as_ref(),
                 deadline.min(Instant::now() + Duration::from_millis(1800)),
                 &current,
             )?
-        };
-        let tabs = self.workspace()?;
+            .into();
+        }
         let mut next_fields = None;
         let mut page_links = None;
-        let mut page_scroll = None;
-        let result = if by_operator {
+        if by_operator {
             let (width, height, image) =
                 super::preview::Reader::observation(page, &current)?;
-            let mut result = super::readable::metadata(tabs, outline)?;
             result["width"] = width.into();
             result["height"] = height.into();
             result["content"] = image;
@@ -616,23 +631,12 @@ impl Session {
                     self.downloads,
                 )?;
             }
-            result
         } else {
-            let mut result = super::readable::response(tabs, outline)?;
             self.files
                 .document_menu(page, &mut result, data.get("chatDownload"))?;
             if data["pageLinks"] == true && website && !self.files.picking() {
                 page_links =
                     Links::observe(page, &mut result, version, deadline, &current)?;
-            }
-            if data["pageScroll"] == true && website && !self.files.picking() {
-                page_scroll = super::scroll::Scroll::observe(
-                    page,
-                    &mut result,
-                    version,
-                    deadline,
-                    &current,
-                )?;
             }
             if data["formFill"] == true && !self.files.picking() && website {
                 self.form_generation =
@@ -647,8 +651,7 @@ impl Session {
                 )
                 .unwrap_or(None);
             }
-            result
-        };
+        }
         if page.source()? != source
             || !current()
             || ready_desktop()? != self.desktop

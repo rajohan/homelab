@@ -21,10 +21,10 @@ RP ID; arbitrary sibling origins are not accepted.
 - `backend/src/web/identity.rs` owns the confidential dashboard OIDC client and token-free browser boundary.
 - `packages/ui/src/components`: reusable presentation, forms, fields, dialogs and status primitives.
 - `packages/ui/src/features/identity`: account panels/dialogs, API schemas and verification coordination.
-- `packages/contracts`: browser-safe, environment-neutral shared contracts.
+- `packages/contracts` supplies TypeScript types and form schemas to the React apps. Rust and TypeScript both read the JSON catalogs for automation permissions, activity fields and improvement policy.
 
 Axum serves Auth and the dashboard. Their Rust services handle OIDC and API requests.
-Valibot validates browser contracts.
+Valibot validates browser forms. The Rust services validate incoming requests and publish MCP tool schemas. The TypeScript client types are maintained separately from those schemas.
 
 PostgreSQL owns all durable auth state, rate limits and one-use operations. There is no separate
 Valkey dependency to reconcile for identity. Account-level row locks serialize security changes;

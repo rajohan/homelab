@@ -15,23 +15,34 @@ const operations: Readonly<Record<string, string>> = {
     applications: "applications",
     backups: "backups",
     "backup-catalog": "backups",
+    snapshots: "backups",
     releases: "releases",
     deployment: "releases",
 };
 const miraViews: Readonly<Record<string, string>> = {
+    automations: "automation",
+    controls: "control",
+    runs: "run",
+    run: "run",
+    code: "code",
+    "improvement-grant": "improvement",
     code_jobs: "code_jobs",
     "code-checks": "code_jobs",
     tasks: "task",
     task: "task",
     "task-number": "task",
     "task-references": "task",
+    "task-suggestions": "task",
     calendar: "calendar",
     "calendar-day": "calendar",
     "calendar-event": "calendar",
     reports: "report",
+    report: "report",
     memory: "memory",
     files: "file",
     "chat-files": "file",
+    "message-files": "file",
+    "file-text": "file",
     conversation: "conversation",
     conversations: "conversation",
     computers: "computer",
@@ -65,6 +76,8 @@ export function DashboardEventRefresh() {
         const changed = new Set(
             Object.keys(data).filter((key) => data[key] !== before[key])
         );
+        // The automation list also displays each definition's current switch state.
+        if (changed.has("presets") || changed.has("control")) changed.add("automation");
         if (changed.size > 0)
             void client.invalidateQueries(
                 {

@@ -76,9 +76,37 @@ fn suppressed(node: &Value, role: &str) -> bool {
             })
         })
 }
+#[derive(Default)]
+struct Outline {
+    text: String,
+    units: usize,
+}
+impl Outline {
+    fn line(&mut self, role: &str, label: &str) -> bool {
+        let extra = role.len()
+            + 1
+            + label.encode_utf16().count()
+            + usize::from(!self.text.is_empty());
+        if extra > 12_000 - self.units {
+            self.units = 12_000;
+            return false;
+        }
+        if !self.text.is_empty() {
+            self.text.push('\n');
+        }
+        self.text.push_str(role);
+        self.text.push(' ');
+        self.text
+            .extend(label.chars().map(|c| if c.is_control() { ' ' } else { c }));
+        self.units += extra;
+        true
+    }
+}
+
+/// Visible slices indexed by the Chromium backend node identity of each text node.
+pub(super) type Passages = HashMap<i64, String>;
 /// Walk from the root so editable controls, foreign frames and their descendants can be excluded together.
-pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
-    const LIMIT: usize = 12_000;
+fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<String> {
     let rows = tree["nodes"]
         .as_array()
         .ok_or("Invalid accessibility tree")?;
@@ -92,11 +120,13 @@ pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
             field(n, "role") == "RootWebArea" && n["frameId"].as_str() == Some(frame)
         })
         .ok_or("Document changed")?;
-    let mut text = String::new();
-    let mut units = 0;
+    let mut full = Outline::default();
+    let mut reading = Outline::default();
+    let mut controls = Outline::default();
     let mut seen = HashSet::new();
-    let mut stack = vec![(root, "text")];
-    while let Some((node, parent_role)) = stack.pop() {
+    let mut stack = vec![(root, "text", None)];
+    let mut last_control = None;
+    while let Some((node, parent_role, parent_control)) = stack.pop() {
         let role = field(node, "role");
         let Some(id) = node["nodeId"].as_str() else {
             continue;
@@ -113,6 +143,10 @@ pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
             | "caption" | "blockquote" | "code" => role,
             _ => parent_role,
         };
+        let control = match role {
+            "link" | "button" | "tab" | "menuitem" | "treeitem" => Some(id),
+            _ => parent_control,
+        };
         let child_ids = node["childIds"].as_array();
         let named_control =
             matches!(role, "link" | "button" | "tab" | "menuitem" | "treeitem")
@@ -122,22 +156,35 @@ pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
                     })
                 });
         if node["ignored"] != true && (role == "StaticText" || named_control) {
-            let label = bounded(field(node, "name").trim(), 256);
+            let name = field(node, "name").trim();
+            let label = bounded(name, 256);
             if !label.is_empty() {
-                let extra = readable_role.len()
-                    + 1
-                    + label.encode_utf16().count()
-                    + usize::from(!text.is_empty());
-                if extra > LIMIT - units {
+                if !full.line(readable_role, label) && passages.is_none() {
                     break;
                 }
-                if !text.is_empty() {
-                    text.push('\n');
+                if let Some(passages) = passages {
+                    let excerpt = node["backendDOMNodeId"]
+                        .as_i64()
+                        .and_then(|id| passages.get(&id));
+                    if role == "StaticText"
+                        && let Some(excerpt) = excerpt
+                        && name
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .contains(excerpt)
+                    {
+                        reading.line(
+                            readable_role,
+                            bounded(excerpt, 12_000 - readable_role.len() - 1),
+                        );
+                    } else if let Some(id) = control
+                        && last_control != Some((id, label))
+                    {
+                        controls.line(readable_role, label);
+                        last_control = Some((id, label));
+                    }
                 }
-                text.push_str(readable_role);
-                text.push(' ');
-                text.extend(label.chars().map(|c| if c.is_control() { ' ' } else { c }));
-                units += extra;
             }
         }
         if let Some(children) = child_ids {
@@ -147,11 +194,27 @@ pub(super) fn outline(tree: &Value, frame: &str) -> Result<String> {
                 .filter_map(Value::as_str)
                 .filter_map(|id| nodes.get(id))
             {
-                stack.push((*child, readable_role))
+                stack.push((*child, readable_role, control))
             }
         }
     }
-    Ok(text)
+    if reading.text.is_empty() {
+        return Ok(full.text);
+    }
+    if !controls.text.is_empty() {
+        let budget = 12_000 - 1 - controls.units.min(3_000);
+        let len = bounded(&reading.text, budget).len();
+        reading.text.truncate(len);
+        reading.units = reading.text.encode_utf16().count();
+    }
+    for line in controls.text.lines() {
+        if let Some((role, label)) = line.split_once(' ')
+            && !reading.line(role, label)
+        {
+            break;
+        }
+    }
+    Ok(reading.text)
 }
 pub(super) fn call(
     page: &Page,
@@ -223,6 +286,7 @@ pub(super) fn world(
 pub fn read(
     page: &Page,
     source: &str,
+    passages: Option<&Passages>,
     deadline: Instant,
     current: &impl Fn() -> bool,
 ) -> Result<String> {
@@ -243,7 +307,7 @@ pub fn read(
         deadline,
         current,
     )?;
-    let text = outline(&tree, id)?;
+    let text = outline(&tree, id, passages)?;
     let end = call(page, "Page.getFrameTree", json!({}), deadline, current)?;
     let frame = &end["frameTree"]["frame"];
     if frame["id"] != id

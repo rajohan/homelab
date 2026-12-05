@@ -135,8 +135,8 @@ requires `jobs:read`. Runs use `POST /api/automation/jobs.run` with
 when retrying the same intended request. Each account is limited to 120 requests/minute.
 Never put bearer tokens in URLs or logs.
 
-Supported permissions are defined once in `packages/contracts/src/permissions.ts` and
-drive both validation and the grouped Settings picker. They are enforced independently:
+`packages/contracts/src/automationGrants.json` lists the permissions used by the Rust service
+and the grouped Settings picker. The service checks each requested operation.
 
 | Permission               | Authority                                                 |
 | ------------------------ | --------------------------------------------------------- |

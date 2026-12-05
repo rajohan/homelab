@@ -187,7 +187,7 @@ the network healthy; a healthy container alone does not verify external routing.
 
 ### Reading and filling pages in the Windows browser
 
-When a page is taller than the window, Mira can scroll the selected document up or down by one viewport. Each scroll uses a fresh observation. You can scroll inside nested panels while you have control.
+Mira can scroll one viewport at a time. If the page has one visible scrollable article, main content area, or named reading region, Mira reads the visible text in that pane. Each scroll uses a fresh observation tied to the same pane. On other pages Mira can scroll the document itself.
 
 Mira can fill ordinary text fields as part of a manual chat task, including on a site you have signed into in Mira’s browser. You can take control at any time. New sign-in prompts and security keys stay with you. Your everyday browser uses a separate profile.
 

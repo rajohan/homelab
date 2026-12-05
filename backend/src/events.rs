@@ -28,6 +28,30 @@ impl Scope {
 }
 const STREAMS: &[(&str, &str, Scope, &str)] = &[
     (
+        "automation",
+        "mira_automations_list",
+        Scope::Operator,
+        "Changes to your Mira automation definitions.",
+    ),
+    (
+        "presets",
+        "mira_automations_list",
+        Scope::Operator,
+        "Installation of your Mira automation presets.",
+    ),
+    (
+        "control",
+        "mira_controls_list",
+        Scope::Operator,
+        "Changes to your Mira feature switches and pauses.",
+    ),
+    (
+        "run",
+        "mira_runs_list",
+        Scope::Operator,
+        "State changes for your Mira runs.",
+    ),
+    (
         "improvement",
         "mira_improvements_grant",
         Scope::Operator,

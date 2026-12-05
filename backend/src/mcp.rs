@@ -162,7 +162,15 @@ impl ServerHandler for Homelab {
         request: rmcp::model::CustomRequest,
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::CustomResult, ErrorData> {
-        crate::events::request(&self.0.pool, &caller(&context)?, request).await
+        let mut result =
+            crate::events::request(&self.0.pool, &caller(&context)?, request).await?;
+        // rmcp versions its built-in results; extension result objects are returned verbatim.
+        if context.protocol_version().is_some_and(|version| {
+            version.as_str() >= rmcp::model::ProtocolVersion::V_2026_07_28.as_str()
+        }) {
+            result.0["resultType"] = "complete".into();
+        }
+        Ok(result)
     }
     async fn list_skills(
         &self,

@@ -124,7 +124,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<model::Input>(
             "mira_browser_input",
-            "On Windows use scroll with a direction listed in pageScroll to move the document one viewport, or type with a fillFields reference. Interactive image views use their listed actions and coordinates. Observe again after input.",
+            "On Windows use scroll with a direction listed in pageScroll to move the document or its reading pane one viewport, or type with a fillFields reference. Interactive image views use their listed actions and coordinates. Observe again after input.",
         ),
         tool::<model::Download>(
             "mira_browser_download",
