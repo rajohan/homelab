@@ -124,8 +124,9 @@ continue it once in the same chat. It reuses the original message, attachments
 and settings, and checks the current task, newer instructions and recorded actions.
 Mira inspects failed attempts, pending decisions and uncertain actions, continues
 the remaining authorized work, and moves a task to Blocked if it needs external
-input. Running code checks wake the continuation after they finish. A second
-loss of confirmation pauses a still-active task and records the reason.
+input. The task receives results from its code checks once, including checks that
+finish before the reply and drafts approved later. If confirmation is lost again,
+the scheduler blocks the active task, records why and revokes its outstanding work.
 
 Before Mira moves a task to **Blocked** or **Done**, the worker checks for unread
 board edits and pending messages in the task's chat. If Mira closes the task first,

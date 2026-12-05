@@ -7,11 +7,9 @@ use windows_sys::Win32::{
 };
 
 pub(super) fn attach(hwnd: HWND) {
-    let mut data = 0;
     unsafe {
-        if GetWindowSubclass(hwnd, Some(menu_proc), 1, &mut data) == 0
-            && SetWindowSubclass(hwnd, Some(menu_proc), 1, 0) != 0
-        {
+        // The callback and ID identify one subclass across repeated menu idle messages.
+        if SetWindowSubclass(hwnd, Some(menu_proc), 1, 0) != 0 {
             paint(hwnd, std::ptr::null_mut());
         }
     }

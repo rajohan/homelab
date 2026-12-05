@@ -45,14 +45,24 @@ FROM mira_runs r JOIN mira_audit e ON e.id=r.assistant_message_id AND e.owner=r.
 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
 JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=c.id AND m.role='user' AND m.state='completed'
 LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
-WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='completed')
+WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='completed'
+        -- Deliver all results from this turn once. A draft can be approved after the
+        -- turn ends, and a fast check can finish before the turn records its reply.
+        AND EXISTS (
+            SELECT 1 FROM mira_code_jobs j JOIN mira_tool_receipts receipt ON receipt.id=j.source_receipt_id AND receipt.run_id=r.id
+            WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id
+            HAVING bool_and(j.state IN ('completed','failed','cancelled','needs_attention'))
+                AND bool_or(j.state IN ('completed','failed','needs_attention'))
+                AND greatest(e.created_at,max(j.updated_at)) >= $1::timestamptz-interval '24 hours'
+        ))
         OR (e.action='run.recovery_requested' AND r.state='needs_attention')
         OR (e.action='run.recovery_exhausted' AND r.state='needs_attention' AND r.task_id IS NOT NULL
             AND NOT EXISTS (SELECT FROM mira_progress p WHERE p.id=e.id)
             AND NOT EXISTS (SELECT FROM edits a WHERE a.owner=r.owner AND a.target=t.id::text
                 AND a.created_at>=r.started_at AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))
     AND ($2::uuid IS NULL OR e.id=$2)
-    AND e.created_at BETWEEN $1::timestamptz-interval '24 hours' AND $1::timestamptz
+    AND e.created_at<=$1::timestamptz
+    AND (e.action='run.check_pending' OR e.created_at >= $1::timestamptz-interval '24 hours')
     AND r.manual AND r.automation_id IS NULL AND r.state IN ('completed','needs_attention') AND NOT r.cancel_requested AND r.approval_revoked_at IS NULL
     AND c.archived_at IS NULL AND c.deleted_at IS NULL
     AND (r.task_id IS NULL OR (t.status='in_progress' AND t.assignee='mira' AND t.conversation_id=c.id AND t.deleted_at IS NULL
@@ -72,8 +82,9 @@ WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='co
         (SELECT FROM mira_attachments a WHERE a.id=f.value::uuid AND a.owner=r.owner AND a.ready_at IS NOT NULL AND a.deleted_at IS NULL))
     -- A running check will supply a result. A draft, failed attempt or unresolved
     -- receipt is evidence for Mira to inspect as soon as the conversation resumes.
-    AND NOT EXISTS (SELECT FROM mira_code_jobs j WHERE j.owner=r.owner AND j.conversation_id=c.id
-        AND j.created_at>=r.created_at AND j.state IN ('queued','running'))
+    AND (e.action='run.check_pending' OR NOT EXISTS (
+        SELECT FROM mira_code_jobs j WHERE j.owner=r.owner AND j.conversation_id=c.id
+        AND j.created_at>=r.created_at AND j.state IN ('queued','running')))
     AND NOT EXISTS (SELECT FROM mira_runs used WHERE used.request_key=r.owner||':'||e.id::text)
 )
 SELECT * FROM candidates a ORDER BY CASE WHEN a.id>COALESCE(

@@ -20,8 +20,7 @@ pub(in crate::mira) async fn request_continuation(
         AND ((r.state='needs_attention' AND (previous.id IS NULL OR r.task_id IS NOT NULL))
              OR (r.state='completed' AND r.task_id IS NOT NULL AND EXISTS (
                 SELECT FROM mira_code_jobs j JOIN mira_tool_receipts t ON t.id=j.source_receipt_id AND t.run_id=r.id
-                WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id
-                AND j.state IN ('queued','running'))))
+                WHERE j.owner=r.owner AND j.conversation_id=r.conversation_id AND j.task_id=r.task_id)))
         ON CONFLICT (id) DO NOTHING")
         .bind(run).execute(&mut **tx).await?;
     Ok(())
@@ -94,7 +93,7 @@ pub(super) async fn dispatch(
         let action = current.get::<String, _>("action");
         if action == "run.recovery_exhausted" {
             let task = current.get::<Uuid, _>("task_id");
-            sqlx::query("UPDATE mira_tasks SET status='blocked',version=version+1,updated_at=clock_timestamp() WHERE id=$1")
+            sqlx::query("UPDATE mira_tasks SET status='blocked',work_stopped_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() WHERE id=$1")
                 .bind(task).execute(&mut **tx).await?;
             sqlx::query("INSERT INTO mira_progress(id,task_id,actor,content) VALUES($1,$2,'mira:scheduler','Mira lost contact again while confirming the result. The task is paused.')")
                 .bind(edit).bind(task).execute(&mut **tx).await?;

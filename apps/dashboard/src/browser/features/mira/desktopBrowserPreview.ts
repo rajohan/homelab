@@ -32,18 +32,20 @@ const operations = {
 export function viewerRequest(
     url: string,
     request: DesktopBrowserViewerRequest,
-    signal: AbortSignal
+    signal?: AbortSignal
 ) {
     const operation = operations[request.kind];
     if (!operation.checkInput(request))
         throw new Error("Invalid browser viewer request.");
+    // The host allows 18 seconds for the companion, including its connection handshake.
+    const timeout = AbortSignal.timeout(30_000);
     return fetch(url, {
         method: httpOperations[operation.name].method,
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json", "X-Homelab-Passive": "1" },
         body: JSON.stringify(request),
-        signal,
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
 }
 

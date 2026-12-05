@@ -341,10 +341,7 @@ impl Claim {
         .execute(&mut *tx)
         .await?;
         notifications::notify(&mut tx, self.id).await?;
-        if state == "completed" && self.task.is_some()
-            || state == "needs_attention"
-                && (uncertain || matches!(outcome, Outcome::Unknown))
-        {
+        if state == "completed" && self.task.is_some() || state == "needs_attention" {
             crate::mira::automations::request_continuation(&mut tx, self.id).await?;
         }
         crate::event_as(

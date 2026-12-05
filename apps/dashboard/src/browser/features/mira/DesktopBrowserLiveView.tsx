@@ -115,17 +115,13 @@ export function DesktopBrowserLiveView({
         () => async (tabId, viewport) => {
             if (!control || !frame || frame.tabId !== tabId)
                 throw new Error("The selected browser tab changed.");
-            const response = await viewerRequest(
-                url,
-                {
-                    kind: "viewport",
-                    tabId,
-                    documentId: frame.documentId,
-                    ...(native && { presentation: "native" as const }),
-                    viewport,
-                },
-                AbortSignal.timeout(10_000)
-            );
+            const response = await viewerRequest(url, {
+                kind: "viewport",
+                tabId,
+                documentId: frame.documentId,
+                ...(native && { presentation: "native" as const }),
+                viewport,
+            });
             if (!response.ok) throw new Error("The paired PC could not resize this tab.");
             if (!checkBrowserViewerViewportOutput(await response.json()))
                 throw new Error("Invalid browser viewport.");
@@ -265,18 +261,14 @@ export function DesktopBrowserLiveView({
         const send = desktopBrowserInputQueue(
             async (input) => {
                 const request = (preview?: { previousFrame: string | null }) =>
-                    viewerRequest(
-                        url,
-                        {
-                            kind: "input",
-                            recipient: browserDownloadRecipient(),
-                            documentId: frame.documentId,
-                            tabId: frame.tabId,
-                            input,
-                            ...(preview ? { preview } : {}),
-                        },
-                        AbortSignal.timeout(9000)
-                    );
+                    viewerRequest(url, {
+                        kind: "input",
+                        recipient: browserDownloadRecipient(),
+                        documentId: frame.documentId,
+                        tabId: frame.tabId,
+                        input,
+                        ...(preview ? { preview } : {}),
+                    });
                 if (
                     input.action === "pointer_cancel" ||
                     input.action === "move" ||
