@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.4](https://github.com/rajohan/homelab/compare/v1.0.3...v1.0.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **auth:** verify the packaged sign-in service before publishing ([#362](https://github.com/rajohan/homelab/issues/362)) ([d069694](https://github.com/rajohan/homelab/commit/d0696944040d412975afda68a7cd1d78330d1fcf))
+
 ## [1.0.3](https://github.com/rajohan/homelab/compare/v1.0.2...v1.0.3) (2026-12-05)
 
 
