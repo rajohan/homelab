@@ -39,11 +39,12 @@ coverage jobs or repeated full verification runs to a small change.
 Use a focused branch and a Conventional Commit PR title. Describe the behavior,
 validation and relevant rollout implications. Resolve CI and review findings;
 never bypass branch protection. The two required Actions checks are `Verify builds and PR title`
-(frontend, Rust, Windows package and PR title) and `Verify security scans`. GitHub also
-enforces its code-scanning findings policy. Every PR runs JavaScript/TypeScript CodeQL.
+(frontend, Rust, Windows package and PR title) and `Verify security scans`. The security
+check verifies that GitHub processed each selected CodeQL report for the PR merge commit
+and blocks open error, high and critical findings on the PR. Ordinary PRs run JavaScript/TypeScript CodeQL.
 PRs run native CodeQL for the affected products. Documentation and frontend-only
 changes can skip both native jobs. Shared code, build inputs and unclassified
-paths select both. A verified release-version bump skips the native scans and PR builds.
+paths select both. Only the release app's verified version bump skips all scans and PR builds.
 Code changes merged to `main`, weekly scans and manual runs analyze all platforms.
 PR builds run before merge. Release tags build and qualify the distributable packages.
 
@@ -52,4 +53,4 @@ publishable artifacts directly, without rerunning PR checks or transferring larg
 images through workflow artifacts. Publication is separate from deployment.
 See [releases](docs/releases.md) and [deployment](docs/release-deployment.md).
 
-Every pull request compiles the Windows installer on a Windows runner.
+PRs affecting Windows package inputs compile the installer on a Windows runner.
