@@ -183,11 +183,10 @@ pub(super) async fn collect(args: &[String]) -> Result<()> {
     let mut args = args.iter().map(String::as_str);
     let mut config = "/etc/homelab-native-resources.json";
     let mut stdout = false;
-    let mut unit_health = false;
+    let unit_health = std::env::var("HOMELAB_NATIVE_UNIT_HEALTH").as_deref() == Ok("1");
     while let Some(arg) = args.next() {
         match arg {
             "--stdout" => stdout = true,
-            "--unit-health" => unit_health = true,
             "--config" => config = args.next().ok_or("missing_resource_inventory")?,
             _ => return Err("invalid_metric_option".into()),
         }
