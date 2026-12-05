@@ -21,30 +21,47 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         runs-on: ubuntu-latest
         timeout-minutes: 3
+        permissions:
+            contents: read
+            pull-requests: read
         outputs:
             linux: ${{ steps.changes.outputs.linux }}
             windows: ${{ steps.changes.outputs.windows }}
-            release-only: ${{ steps.metadata.outputs.release-only }}
+            release-only: ${{ steps.changes.outputs.release-only }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 2
                   persist-credentials: false
             - id: metadata
-              if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release-please--branches--main--components--homelab')
+              if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'mira-release[bot]' && github.base_ref == github.event.repository.default_branch && github.head_ref == 'release-please--branches--main--components--homelab')
               uses: ./.github/actions/release-metadata
               with:
                   base: ${{ github.event.pull_request.base.sha || github.event.before }}
             - id: changes
-              name: Compare the PR merge result to its base
+              name: Select scans for the checked-out commit
               shell: bash
               env:
                   BASE: ${{ github.event.pull_request.base.sha }}
-                  RELEASE_ONLY: ${{ steps.metadata.outputs.release-only }}
+                  RELEASE_ONLY: ${{ steps.metadata.outputs.release-only || 'false' }}
+                  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+                  GH_TOKEN: ${{ github.token }}
               run: |
                   linux=true
                   windows=true
                   changes="$RUNNER_TEMP/codeql-changes"
+                  if [[ "$GITHUB_EVENT_NAME" == push && "$RELEASE_ONLY" == true ]]; then
+                      # A matching diff on main must also come from the merged release-app PR.
+                      if ! gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+                          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" --arg branch "$DEFAULT_BRANCH" '
+                              any(.[][]; .merged_at != null and .merge_commit_sha == $sha
+                                  and .user.login == "mira-release[bot]" and .base.ref == $branch
+                                  and .base.repo.full_name == $repo and .head.repo.full_name == $repo
+                                  and .head.ref == "release-please--branches--main--components--homelab")
+                          ' >/dev/null; then
+                          RELEASE_ONLY=false
+                      fi
+                  fi
                   if [[ "$RELEASE_ONLY" == true ]]; then
                       linux=false
                       windows=false
@@ -55,24 +72,26 @@ jobs:
                       while IFS= read -r -d '' path; do
                           case "$path" in
                               README.md|CONTRIBUTING.md|SECURITY.md|CHANGELOG.md|docs/*.md|.github/dependabot.yml) ;;
-                              apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css|packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/markdown/src/*.ts|packages/markdown/src/*.tsx) ;;
+                              apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css) ;;
+                              apps/auth/src/*.ts|apps/auth/src/*.tsx|apps/auth/src/*.css|packages/contracts/src/*.ts) ;;
+                              packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/ui/src/*.css|packages/markdown/src/*.ts|packages/markdown/src/*.tsx|packages/markdown/src/*.css) ;;
                               # Both files are included by another workspace crate.
                               backend/windows/src/installation.rs|backend/src/ops/source_pin.rs) linux=true; windows=true ;;
                               backend/windows/src/*.rs) windows=true ;;
-                              backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
-                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
+                              backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs) linux=true ;;
+                              backend/src/tasks.rs|backend/src/tasks/*.rs|backend/src/calendar.rs|backend/src/calendar/*.rs|backend/src/events.rs|backend/src/events/*.rs|backend/src/ops/*.rs|backend/sql/*.sql) linux=true ;;
                               *) linux=true; windows=true ;;
                           esac
                           if [[ "$linux" == true && "$windows" == true ]]; then break; fi
                       done < "$changes"
                   fi
-                  printf 'linux=%s\nwindows=%s\n' "$linux" "$windows" >> "$GITHUB_OUTPUT"
+                  printf 'linux=%s\nwindows=%s\nrelease-only=%s\n' "$linux" "$windows" "$RELEASE_ONLY" >> "$GITHUB_OUTPUT"
                   printf 'Native CodeQL selected: Linux=%s, Windows=%s\n' "$linux" "$windows"
 
     analyze:
         name: Scan JavaScript and TypeScript
         needs: scope
-        if: ${{ !cancelled() && (github.event_name != 'push' || needs.scope.outputs.release-only != 'true') }}
+        if: ${{ !cancelled() && needs.scope.outputs.release-only != 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 20
         permissions:
@@ -173,11 +192,14 @@ jobs:
         needs: [scope, analyze, analyze-rust, analyze-windows]
         runs-on: ubuntu-latest
         timeout-minutes: 2
-        permissions: {}
+        permissions:
+            security-events: read
+            pull-requests: read
         steps:
             - name: Require every selected analysis
               env:
                   SCOPE: ${{ needs.scope.result }}
+                  RELEASE_ONLY: ${{ needs.scope.outputs.release-only }}
                   JAVASCRIPT: ${{ needs.analyze.result }}
                   LINUX: ${{ needs.analyze-rust.result }}
                   WINDOWS: ${{ needs.analyze-windows.result }}
@@ -185,9 +207,57 @@ jobs:
                   RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
               shell: bash
               run: |
+                  [[ "$SCOPE" == success ]]
+                  if [[ "$RELEASE_ONLY" == true ]]; then
+                      [[ "$JAVASCRIPT" == skipped && "$LINUX" == skipped && "$WINDOWS" == skipped ]]
+                      [[ "$RUN_LINUX" == false && "$RUN_WINDOWS" == false ]]
+                      echo "Verified release metadata only." >> "$GITHUB_STEP_SUMMARY"
+                      exit 0
+                  fi
                   passed() {
-                      [[ "$1" == success || ( "$1" == skipped && "$SCOPE" == success && "$2" == false ) ]]
+                      [[ ( "$2" == true && "$1" == success ) || ( "$2" == false && "$1" == skipped ) ]]
                   }
                   [[ "$JAVASCRIPT" == success ]]
                   passed "$LINUX" "$RUN_LINUX"
                   passed "$WINDOWS" "$RUN_WINDOWS"
+            - name: Check uploaded reports
+              if: needs.scope.outputs.release-only != 'true'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RUN_LINUX: ${{ needs.scope.outputs.linux }}
+                  RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  api="repos/$GITHUB_REPOSITORY/code-scanning"
+                  reports=$(gh api --method GET "$api/analyses" -f ref="$GITHUB_REF" -f tool_name=CodeQL -F per_page=100 --paginate --slurp)
+                  require_report() {
+                      if ! jq -e --arg sha "$GITHUB_SHA" --arg category "$1" --arg job ".github/workflows/codeql.yml:$2" '
+                          type == "array" and all(.[]; type == "array") and
+                          any(.[][]; .commit_sha == $sha and .category == $category and .analysis_key == $job
+                              and .error == "" and (.rules_count | type == "number" and . > 0))
+                      ' <<< "$reports" >/dev/null; then
+                          echo "::error::Missing successful CodeQL report for $1 at $GITHUB_SHA."
+                          exit 1
+                      fi
+                  }
+                  require_report /language:javascript-typescript analyze
+                  if [[ "$RUN_LINUX" == true ]]; then require_report /language:rust analyze-rust; fi
+                  if [[ "$RUN_WINDOWS" == true ]]; then require_report /language:rust-platform:windows analyze-windows; fi
+
+            - name: Require zero open CodeQL alerts on the current PR
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  PR: ${{ github.event.pull_request.number }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if ! gh api --method GET "repos/$GITHUB_REPOSITORY/code-scanning/alerts" \
+                      -F pr="$PR" -f tool_name=CodeQL -f state=open -F per_page=1 |
+                      jq -es '. == [[]]' >/dev/null; then
+                      echo "::error::Could not confirm zero open CodeQL alerts. Check the PR's code scanning alerts and API response."
+                      exit 1
+                  fi
+                  current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+                  [[ "$current_head" == "$HEAD_SHA" ]]

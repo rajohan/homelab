@@ -11,8 +11,8 @@ GitHub App creates the release PR, changelog, tag and GitHub release.
    inspects fresh identity and dashboard databases in PostgreSQL.
 2. After review, squash merge with a Conventional Commit title.
 3. Release Please proposes the next version. CI compares the release PR with its base
-   and reproduces the expected version edits. A pure version bump runs the metadata,
-   title and JavaScript security checks. Any other change gets the usual PR checks.
+   and reproduces the expected version edits. A pure version bump from the release
+   app needs only the metadata, title and merge checks. Any other change gets the usual PR checks.
 4. **Publish release packages** builds and qualifies the tagged images, Windows installer
    and Linux archives. It checks both database baselines with the compiled release binary.
 5. For the first production switch to 1.0, follow the operator-approved write pause,
