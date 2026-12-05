@@ -27,19 +27,20 @@ impl Key {
 #[derive(Clone, Eq, PartialEq)]
 pub(super) struct Grant {
     pub conversation: Uuid,
+    pub preparation: Option<Uuid>,
     control: i32,
 }
 
 pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> {
     let mut connection = ctx.pool.acquire().await.map_err(|_| UNAVAILABLE)?;
-    let conversation:Uuid=sqlx::query_scalar("SELECT r.conversation_id FROM mira_runs r
+    let (conversation, task, preparation) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>)>("SELECT r.conversation_id,t.id,t.preparation_key FROM mira_runs r
         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
         WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.lease_expires_at>clock_timestamp()
         AND r.state='running' AND NOT r.cancel_requested AND r.manual AND r.automation_id IS NULL
         AND c.archived_at IS NULL AND c.deleted_at IS NULL
         AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
-        AND (r.task_id IS NULL OR EXISTS(SELECT FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner
-        AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
+        AND (r.task_id IS NULL OR (t.id IS NOT NULL AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
         AND (NOT r.task_auto_started OR (t.auto_start AND (t.auto_start_revoked_at IS NULL OR t.auto_start_revoked_at<r.created_at)))))")
         .bind(key.run).bind(key.token).bind(&ctx.target.owner).fetch_optional(&mut *connection).await.map_err(|_|UNAVAILABLE)?.ok_or(StatusCode::FORBIDDEN)?;
@@ -49,6 +50,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         .ok_or(StatusCode::FORBIDDEN)?;
     Ok(Grant {
         conversation,
+        preparation: preparation.or_else(|| task.filter(|id| id.get_version_num() == 8)),
         control,
     })
 }

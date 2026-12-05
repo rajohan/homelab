@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 mod bun_canary;
+mod webview2;
 
 pub(super) const DEFINITION: &str = concat!(
     r#"{"key":"homelab.dependencies","label":"Check Homelab source dependencies","#,
@@ -142,7 +143,7 @@ fn build_pins() -> Result<Pins, Error> {
 #[derive(Serialize, schemars::JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 enum Package {
-    Nuget {
+    Archive {
         dependency: String,
         version: String,
         url: String,
@@ -167,36 +168,56 @@ pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Er
         .iter()
         .find(|entry| entry.id == dependency)
         .map(|entry| &entry.source);
-    if matches!(source, Some(Source::BunCanary)) {
-        return bun_canary::packages(version).await;
-    }
-    let Some(Source::Nuget { package }) = source else {
-        return Err(Error::bad(
-            "Choose a registered NuGet package or the Bun Canary linter.",
-        ));
+    let (url, max, timeout) = match source {
+        Some(Source::BunCanary) => return bun_canary::packages(version).await,
+        Some(Source::Nuget { package }) => {
+            if numeric(version).is_none() {
+                return Err(Error::bad("Choose a numeric NuGet release version."));
+            }
+            (
+                format!(
+                    "https://api.nuget.org/v3-flatcontainer/{package}/{version}/{package}.{version}.nupkg"
+                ),
+                64 << 20,
+                30,
+            )
+        }
+        Some(Source::Webview2Runtime) => {
+            let url = webview2::catalog().await?.remove(version).ok_or_else(|| {
+                Error::precondition(
+                    "Microsoft does not list an x64 fixed runtime for this version.",
+                )
+            })?;
+            (url, 512 << 20, 210)
+        }
+        _ => {
+            return Err(Error::bad(
+                "Choose a registered NuGet package, WebView2 Runtime or the Bun Canary linter.",
+            ));
+        }
     };
-    if numeric(version).is_none() {
-        return Err(Error::bad("Choose a numeric release version."));
-    }
-    let url = format!(
-        "https://api.nuget.org/v3-flatcontainer/{package}/{version}/{package}.{version}.nupkg"
-    );
-    let unavailable =
-        || Error::precondition("The selected NuGet archive could not be retrieved.");
+    let unavailable = || {
+        Error::precondition(
+            "The selected dependency archive could not be retrieved in full.",
+        )
+    };
     let mut response = client()?
         .get(&url)
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(timeout))
         .send()
         .await
         .map_err(|_| unavailable())?;
-    if !response.status().is_success() {
-        return Err(unavailable());
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(Error::precondition(&format!(
+            "The dependency archive server returned HTTP {}.",
+            response.status().as_u16()
+        )));
     }
     let mut hash = Sha256::new();
     let mut bytes = 0_u64;
-    let max = 64 * 1024 * 1024;
-    let oversized = || Error::bad("The NuGet archive exceeds the download limit.");
-    if response.content_length().is_some_and(|s| s > max) {
+    let oversized = || Error::bad("The dependency archive exceeds the download limit.");
+    let expected = response.content_length();
+    if expected.is_some_and(|s| s > max) {
         return Err(oversized());
     }
     while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
@@ -206,10 +227,10 @@ pub(crate) async fn package(dependency: &str, version: &str) -> Result<Value, Er
         }
         hash.update(chunk);
     }
-    if bytes == 0 {
-        return Err(Error::precondition("The NuGet archive was empty."));
+    if bytes == 0 || expected.is_some_and(|length| length != bytes) {
+        return Err(unavailable());
     }
-    Ok(json!(Package::Nuget {
+    Ok(json!(Package::Archive {
         dependency: dependency.into(),
         version: version.into(),
         url,
@@ -478,31 +499,7 @@ async fn latest(source: &Source) -> Result<String, Error> {
             }
             catalog.versions
         }
-        Source::Webview2Runtime => {
-            #[derive(Deserialize)]
-            struct Build {
-                architecture: String,
-            }
-            #[derive(Deserialize)]
-            struct Runtime {
-                version: String,
-                builds: Vec<Build>,
-            }
-            let rows: Vec<Runtime> = serde_json::from_value(
-                upstream(
-                    "https://developer.microsoft.com/microsoft-edge/api/webview2",
-                    262_144,
-                )
-                .await?,
-            )?;
-            if rows.iter().any(|r| numeric(&r.version).is_none()) {
-                return Err(failed());
-            }
-            rows.into_iter()
-                .filter(|r| r.builds.iter().any(|b| b.architecture == "x64"))
-                .map(|r| r.version)
-                .collect()
-        }
+        Source::Webview2Runtime => webview2::catalog().await?.into_keys().collect(),
         Source::Bun => {
             let (a, b) = tokio::try_join!(
                 upstream(

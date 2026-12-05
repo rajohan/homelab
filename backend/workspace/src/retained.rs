@@ -156,6 +156,27 @@ impl Store {
         }))
     }
 
+    /// Called after bootstrapping main: resume only work that belongs on this base.
+    pub fn load_preparation(
+        &self,
+        chat_key: &str,
+        selection: uuid::Uuid,
+        base: &str,
+    ) -> io::Result<(String, Option<Checkpoint>)> {
+        if !is_key(chat_key) || !commit_id(base) {
+            return Err(invalid());
+        }
+        let scoped = key(chat_key, &format!("{selection}/{base}"));
+        let checkpoint = match self.load(&scoped)? {
+            Some(saved) if saved.revision == base => Some(saved),
+            Some(_) => return Err(invalid()),
+            // Previous releases saved source work under the chat key. Never overwrite
+            // that archive, even when importing it into a matching preparation.
+            None => self.load(chat_key)?.filter(|saved| saved.revision == base),
+        };
+        Ok((scoped, checkpoint))
+    }
+
     pub fn stage(&self, key: &str, revision: &str) -> io::Result<Staged<'_>> {
         if !is_key(key) || !commit_id(revision) {
             return Err(invalid());

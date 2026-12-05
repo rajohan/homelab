@@ -80,8 +80,13 @@ export function watchDesktopBrowserPreview(
     let generation = 0;
     let activeUntil = 0;
     let interactingUntil = 0;
+    let pendingCaptures = 0;
     let lastRequest = Number.NEGATIVE_INFINITY;
     const interval = (now: number) => {
+        // A 202 starts an asynchronous WebView capture. Collect it promptly even
+        // on an idle page, then back off if the next document is still loading.
+        if (pendingCaptures === 1) return 33;
+        if (pendingCaptures > 1) return 220;
         if (now < interactingUntil) return 33;
         if (now < activeUntil) return 80;
         return token ? 500 : 220;
@@ -89,6 +94,7 @@ export function watchDesktopBrowserPreview(
     const clear = (disconnected: boolean) => {
         token = null;
         frame = null;
+        pendingCaptures = 0;
         context.clearRect(0, 0, canvas.width, canvas.height);
         report(null, false, disconnected);
     };
@@ -99,9 +105,11 @@ export function watchDesktopBrowserPreview(
         const tabId = response.headers.get(frameHeaders.tab);
         const nextToken = response.headers.get(frameHeaders.frame);
         if (!documentId || !tabId) throw new Error("Missing browser frame identity.");
+        if (response.status !== 202) pendingCaptures = 0;
         if (response.status === 202) {
             if (frame && (frame.documentId !== documentId || frame.tabId !== tabId))
                 clear(false);
+            pendingCaptures++;
         } else if (response.status === 204) {
             if (
                 !token ||

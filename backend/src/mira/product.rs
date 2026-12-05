@@ -125,6 +125,18 @@ async fn write_reviewed(
             "This run no longer has permission to change the record.",
         ));
     };
+    if op == "tasks.addProgress"
+        && let Some(task) = task
+        && input["taskId"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            == Some(task)
+        && input["work"].is_null()
+    {
+        return Err(Error::bad(
+            "For your active task, include work with its current version and status: in_progress, blocked, or done.",
+        ));
+    }
     let result = if let Some(mail) = mail.as_ref() {
         mail.apply(&mut tx, run, imported).await?
     } else if let Some(pending) = pending {

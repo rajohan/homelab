@@ -324,6 +324,36 @@ pub(super) async fn add_progress(
         return Err(Error::missing("Task not found."));
     }
     require_external_editable(tx, owner, input.task_id).await?;
+    if let Some(work) = input.work {
+        let run = crate::CALLER
+            .with(|caller| match caller {
+                crate::Caller::MiraRun(run) => Some(run.id()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                Error::forbidden(
+                    "Only the active Mira task run can record a work outcome.",
+                )
+            })?;
+        let updated = sqlx::query("UPDATE mira_tasks t SET status=$4,
+            version=version+CASE WHEN status<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
+            WHERE t.id=$1 AND t.owner=$2 AND t.version=$3 AND t.status='in_progress' AND t.assignee='mira'
+            AND EXISTS (SELECT FROM mira_runs r WHERE r.id=$5 AND r.owner=t.owner AND r.task_id=t.id
+                AND r.conversation_id=t.conversation_id AND r.manual AND r.automation_id IS NULL AND r.state='running'
+                AND ($4='in_progress' OR NOT EXISTS (SELECT FROM mira_audit a WHERE a.owner=t.owner AND a.target=t.id::text
+                    AND a.actor='human:'||a.owner AND a.action IN ('task.updated','task.progress_added')
+                    AND (r.task_change_id IS NULL OR a.id>r.task_change_id))))")
+            .bind(input.task_id).bind(owner).bind(work.version).bind(work.status.as_str()).bind(run)
+            .execute(&mut **tx).await?;
+        if updated.rows_affected() != 1 {
+            return Err(Error::conflict(
+                "Task work changed. Read the current task before recording its outcome.",
+            ));
+        }
+        if work.status.as_str() != "in_progress" {
+            crate::event(tx, owner, "task.updated", &input.task_id.to_string()).await?;
+        }
+    }
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO mira_progress (id,task_id,actor,content) VALUES ($1,$2,$3,$4)",
@@ -334,7 +364,15 @@ pub(super) async fn add_progress(
     .bind(text)
     .execute(&mut **tx)
     .await?;
-    crate::event(tx, owner, "task.progress_added", &input.task_id.to_string()).await?;
+    crate::event_with_id(
+        tx,
+        owner,
+        &crate::actor(owner),
+        "task.progress_added",
+        &input.task_id.to_string(),
+        id,
+    )
+    .await?;
     Ok(Added { id })
 }
 

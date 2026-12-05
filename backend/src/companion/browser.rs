@@ -67,10 +67,11 @@ pub(super) async fn poll(
         device::require(&mut tx, token, Some(p.connection_id)).await?;
         tx.commit().await?;
         let mut work = json!({"kind":"work","sessionId":reply["sessionId"],"id":reply["id"],"body":{"method":reply["body"]["method"],"params":reply["body"]["params"]}});
-        if let Some(session) = p.session_id {
-            work["verification"] =
+        if let Some(session) = p.session_id
+            && let Some(prompt) =
                 crate::browser::windows::device_prompt(&owner, session, p.connection_id)
-                    .await;
+        {
+            work["verification"] = prompt;
         }
         return Ok(work);
     }
@@ -82,9 +83,11 @@ pub(super) async fn poll(
         let mut tx = pool.begin().await?;
         device::require(&mut tx, token, Some(p.connection_id)).await?;
         tx.commit().await?;
-        idle["verification"] =
+        if let Some(prompt) =
             crate::browser::windows::device_prompt(&owner, session, p.connection_id)
-                .await;
+        {
+            idle["verification"] = prompt;
+        }
     }
     if p.check_profiles == Some(true) && p.session_id.is_none() {
         let mut tx = pool.begin().await?;

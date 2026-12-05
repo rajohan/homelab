@@ -162,9 +162,20 @@ pub(crate) async fn event_as(
     kind: &str,
     id: &str,
 ) -> Result<(), Error> {
+    event_with_id(tx, owner, actor, kind, id, Uuid::now_v7()).await
+}
+
+async fn event_with_id(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &str,
+    actor: &str,
+    kind: &str,
+    target: &str,
+    event_id: Uuid,
+) -> Result<(), Error> {
     sqlx::query("INSERT INTO mira_audit (id,owner,actor,action,target,created_at) VALUES ($1,$2,$3,$4,$5,clock_timestamp())")
-        .bind(Uuid::now_v7()).bind(owner).bind(actor).bind(kind).bind(id).execute(&mut **tx).await?;
-    events::append(tx, owner, kind, id).await?;
+        .bind(event_id).bind(owner).bind(actor).bind(kind).bind(target).execute(&mut **tx).await?;
+    events::append(tx, owner, kind, target).await?;
     Ok(())
 }
 

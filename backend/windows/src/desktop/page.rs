@@ -17,8 +17,9 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::EnableWindow,
     WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, HWND_BOTTOM, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE,
-        SetWindowPos, ShowWindow, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+        CreateWindowExW, DestroyWindow, HWND_BOTTOM, SWP_HIDEWINDOW, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, WS_CHILD, WS_CLIPCHILDREN,
+        WS_CLIPSIBLINGS,
     },
 };
 
@@ -320,7 +321,22 @@ impl Dashboard {
         unsafe {
             EnableWindow(self.host.hwnd, i32::from(interactive));
             let _ = self.view.controller.SetIsVisible(visible);
-            ShowWindow(self.host.hwnd, if visible { SW_SHOWNA } else { SW_HIDE });
+            SetWindowPos(
+                self.host.hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOACTIVATE
+                    | if visible {
+                        SWP_SHOWWINDOW
+                    } else {
+                        SWP_HIDEWINDOW
+                    },
+            );
         }
     }
     pub fn current(&self, serial: u64) -> bool {

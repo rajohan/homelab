@@ -171,7 +171,6 @@ async fn start(
     if let Some(previous) = q.reviewed_run_id {
         text.push_str(&format!("\n\nI reviewed uncertain run {previous}. Reconcile its effects before continuing. Do not replay actions automatically."));
     }
-    text.push_str("\n\nRecord verified progress and blockers. Mark the task complete only with evidence for its completion criteria.");
     let actor = crate::actor(owner);
     let id = turns::enqueue(
         &mut tx,

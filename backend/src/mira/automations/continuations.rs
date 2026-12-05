@@ -87,11 +87,16 @@ pub(super) async fn dispatch(
             "task.resume_requested" => {
                 "The operator moved the task from Blocked to In progress."
             }
+            "task.progress_added" => "The operator added a progress note.",
             _ => "The operator edited the task while the previous run was finishing.",
         };
-        let text = format!(
+        let mut text = format!(
             "Continue task #{number}. {reason} Read the current task and progress. Reconcile existing results before continuing. Existing approvals still apply."
         );
+        if let Some(note) = current.get::<Option<String>, _>("note") {
+            text.push_str("\n\nLatest operator progress note:\n");
+            text.push_str(&note);
+        }
         let hash = turns::fingerprint(&(chat, edit, &text))?;
         let run = turns::enqueue(
             tx,

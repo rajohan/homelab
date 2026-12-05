@@ -20,9 +20,13 @@ impl Live {
         permission: Grant,
         permit: Arc<OwnedSemaphorePermit>,
     ) -> Result<Self, StatusCode> {
-        let storage_key =
+        let chat_key =
             retained::key(&ctx.target.owner, &permission.conversation.to_string());
-        let checkpoint = ctx.store.load(&storage_key).map_err(|_| UNAVAILABLE)?;
+        let checkpoint = if permission.preparation.is_some() {
+            None
+        } else {
+            ctx.store.load(&chat_key).map_err(|_| UNAVAILABLE)?
+        };
         let revision = checkpoint
             .as_ref()
             .map_or("refs/heads/main", |c| c.revision.as_str());
@@ -42,6 +46,13 @@ impl Live {
             .await
             .map_err(|_| UNAVAILABLE)?;
         let guest = Arc::new(guest);
+        let (storage_key, checkpoint) = match permission.preparation {
+            Some(selection) => ctx
+                .store
+                .load_preparation(&chat_key, selection, &base)
+                .map_err(|_| UNAVAILABLE)?,
+            None => (chat_key, checkpoint),
+        };
         if let Some(checkpoint) = checkpoint {
             let mut reader = tokio::fs::File::from_std(checkpoint.archive);
             guest.restore(&mut reader).await.map_err(|_| UNAVAILABLE)?;
