@@ -78,10 +78,11 @@ jobs:
                               # These files are also compiled into a crate that ships on the other platform.
                               backend/windows/src/installation.rs|backend/src/ops/source_pin.rs|backend/src/mira/skill_source.rs|backend/src/ops/dependencies/webview2/url.rs) linux=true; windows=true ;;
                               backend/windows/src/*.rs) windows=true ;;
-                              # No Windows product depends on these crates. A file with its own Windows branch still selects the Windows scan.
-                              backend/src/*.rs|backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/mcp-client/src/*.rs|backend/proxy/src/*.rs|backend/release/src/*.rs|backend/versions/src/*.rs|backend/workspace/src/*.rs)
+                              # No Windows build includes these crates. homelab-release is absent: the Windows package job runs it.
+                              backend/src/*.rs|backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/mcp-client/src/*.rs|backend/proxy/src/*.rs|backend/versions/src/*.rs|backend/workspace/src/*.rs)
                                   linux=true
-                                  if [[ -f "$path" ]] && grep -qE 'cfg.*(windows|not\(unix\))' -- "$path"; then windows=true; fi ;;
+                                  # A cfg that names Windows or negates a platform can hold code that only the Windows scan resolves.
+                                  if [[ -f "$path" ]] && grep -qzE 'cfg[^]]*(windows|msvc|not\()' -- "$path"; then windows=true; fi ;;
                               backend/sql/*.sql) linux=true ;;
                               *) linux=true; windows=true ;;
                           esac
