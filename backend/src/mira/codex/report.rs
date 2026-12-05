@@ -60,15 +60,21 @@ impl Runtime {
                 self.run_turn(&mut rpc, pool, claim, &principal, &skills, reply),
             )
             .await;
-        let closed = rpc.close().await;
-        let released = match workspace {
-            Some(w) => w.release().await,
-            None => Ok(()),
-        };
-        released?;
-        let outcome = outcome?;
-        closed?;
-        Ok(outcome)
+        if rpc.close().await.is_err() {
+            eprintln!(
+                "Codex did not shut down cleanly after Mira run {}.",
+                claim.id
+            );
+        }
+        if let Some(w) = workspace
+            && w.release().await.is_err()
+        {
+            eprintln!(
+                "Main did not confirm workspace cleanup for Mira run {}.",
+                claim.id
+            );
+        }
+        outcome
     }
 
     async fn run_turn(

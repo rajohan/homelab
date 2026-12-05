@@ -154,24 +154,37 @@ export function ChatPanel({
     const visible = useSyncExternalStore(onVisibilityChange, pageVisible, () => true);
     const browser = browserQuery.data?.[0];
     const archived = Boolean(latest?.conversation.archivedAt);
-    const restoreOpenPane = useEffectEvent(() => {
+    const onBrowserList = useEffectEvent((latestGrant: string | undefined) => {
         if (
-            !presented &&
-            selectedTab === "browser" &&
-            viewingBrowser &&
-            !document.hidden &&
-            !launch.isPending &&
-            !archived
+            selectedTab !== "browser" ||
+            !viewingBrowser ||
+            latestGrant === viewingBrowser ||
+            launch.isPending
         )
-            launch.mutate(viewingBrowser);
+            return;
+        setSelectedTab(undefined);
+        setViewingBrowser(undefined);
+        setPresented(false);
+        onBrowserClose();
     });
-    useEffect(() => onVisibilityChange(restoreOpenPane), []);
-    // The host may still be stopping when the operator returns. Its removal
-    // from the grant list is the signal that the saved tabs can be reopened.
-    const grantRemoved = browserQuery.isSuccess && !browser;
     useEffect(() => {
-        if (grantRemoved) restoreOpenPane();
-    }, [grantRemoved]);
+        // Close only on a successful server read. A hidden pane or failed poll
+        // says nothing about whether the host has actually released the grant.
+        const cache = client.getQueryCache();
+        const key = ["operations", "mira", "browser-access", id];
+        const query = cache.find({ queryKey: key, exact: true });
+        return cache.subscribe((event) => {
+            if (
+                event.type === "updated" &&
+                event.query === query &&
+                event.action.type === "success" &&
+                !event.action.manual
+            )
+                onBrowserList(
+                    client.getQueryData<typeof browserQuery.data>(key)?.[0]?.id
+                );
+        });
+    }, [client, id]);
     function selectTab(tab: MiraWorkspaceTab) {
         setPresented(false);
         setSelectedTab(tab);
@@ -293,6 +306,7 @@ export function ChatPanel({
     const paneOpen = Boolean(selectedTab && (selectedTab !== "browser" || !archived));
     const browserError =
         launch.error ??
+        browserQuery.error ??
         (viewingBrowser && browser?.state === "unavailable"
             ? new Error(
                   "The browser is unavailable. Check the browser integration and try again."
@@ -345,14 +359,7 @@ export function ChatPanel({
                 onClose={hideTabs}
             />
         );
-    } else if (
-        browserError ||
-        (launch.isSuccess && !viewingBrowser) ||
-        (presented &&
-            !browserQuery.isFetching &&
-            browserQuery.isSuccess &&
-            browser?.id !== viewingBrowser)
-    ) {
+    } else if (browserError || (launch.isSuccess && !viewingBrowser)) {
         browserPane = (
             <div className="grid gap-3 p-4">
                 <ErrorNotice

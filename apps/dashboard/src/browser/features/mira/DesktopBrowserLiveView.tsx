@@ -237,7 +237,7 @@ export function DesktopBrowserLiveView({
                         : page
                 );
                 setStreamFrame(painted);
-                setInputReady(!!painted);
+                setInputReady(!!page && !!painted && !disconnected);
                 setSecurityPrompt(prompt);
                 setDisconnected(disconnected);
             },
@@ -358,6 +358,10 @@ export function DesktopBrowserLiveView({
             >
                 <canvas
                     ref={canvas}
+                    onPointerMove={
+                        disconnected ? () => wakePreview.current?.() : undefined
+                    }
+                    onFocus={disconnected ? () => wakePreview.current?.() : undefined}
                     tabIndex={0}
                     aria-label={
                         control

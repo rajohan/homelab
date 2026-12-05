@@ -313,6 +313,11 @@ pub(super) async fn save_in(
         .bind(selection.as_ref().map(|(key,_)|key)).bind(selection.as_ref().map(|(_,rows)|rows)).fetch_one(&mut **tx).await?
     };
     if let Some(conversation) = edit.conversation_id {
+        if old.as_ref().is_some_and(|p| p.status == "done")
+            && edit.status.as_str() != "done"
+        {
+            crate::mira::reopen_task_chat(tx, owner, conversation, id).await?;
+        }
         sqlx::query("UPDATE mira_runs SET task_id=$1 WHERE owner=$2 AND conversation_id=$3 AND task_id IS NULL")
             .bind(id).bind(owner).bind(conversation).execute(&mut **tx).await?;
     }
