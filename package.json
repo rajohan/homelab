@@ -90,7 +90,7 @@
         "@types/react-dom": "19.3.0",
         "ajv": "8.20.0",
         "ajv-formats": "3.0.1",
-        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261204.1",
+        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261205.1",
         "eslint-plugin-jsdoc": "65.7.1",
         "eslint-plugin-react-you-might-not-need-an-effect": "1.4.0",
         "json-schema-to-typescript": "16.0.0",
@@ -105,8 +105,8 @@
     "config": {
         "skills": {
             "impeccable": {
-                "version": "4.13.0",
-                "revision": "ffa209d130a8f7dd46f63b461d26c7d3f0a32911",
+                "version": "4.13.2",
+                "revision": "179c3919db60d1b097268e241c96cd198698a929",
                 "update": {
                     "kind": "github",
                     "repository": "pbakaus/impeccable",
@@ -123,7 +123,7 @@
                     "README.md"
                 ],
                 "entrypoint": ".agents/skills/impeccable/SKILL.md",
-                "contentHash": "5b3fa95fa8274b1726289bf626eca0d522a4b4c124c436f9daa3e3eabb1aeb57"
+                "contentHash": "5acc9447cf3f92eed851bd1f24d5148ba317ac88ef1eda8d9a2f3e6af888460f"
             },
             "intent": {
                 "version": "1.7.5",
@@ -152,9 +152,9 @@
         },
         "windows": {
             "browserRuntime": {
-                "version": "158.0.4370.45",
-                "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/4fe269a2-de5a-488b-b6a0-9d9a42d641b8/Microsoft.WebView2.FixedVersionRuntime.158.0.4370.45.x64.cab",
-                "sha256": "a7d41bc8b51f5594130113c8e218742a2762fbc74c4ee4c2a4e59b9ec172aff5",
+                "version": "158.0.4370.61",
+                "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/fb04cb1e-4719-4b6d-adbd-c0733f160944/Microsoft.WebView2.FixedVersionRuntime.158.0.4370.61.x64.cab",
+                "sha256": "46f5d06fa2d0709513f0e92df5ece1d95acd22b2748bb17385bd35e8b0514567",
                 "update": {
                     "kind": "webview2-runtime"
                 }
