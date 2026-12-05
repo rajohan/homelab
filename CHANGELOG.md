@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.7](https://github.com/rajohan/homelab/compare/v1.0.6...v1.0.7) (2026-12-05)
+
+
+### Bug Fixes
+
+* **mira:** restore browser handoff, task recovery and dialog stability ([#370](https://github.com/rajohan/homelab/issues/370)) ([a1b19c4](https://github.com/rajohan/homelab/commit/a1b19c45d3fb12ad94934ce73d99dd9fefa9cf48))
+
 ## [1.0.6](https://github.com/rajohan/homelab/compare/v1.0.5...v1.0.6) (2026-12-05)
 
 
