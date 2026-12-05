@@ -24,7 +24,6 @@ export type MiraConversationCursor = NonNullable<
     ToolContracts["mira_conversations_list"]["output"]["nextCursor"]
 >;
 export type MiraRunSummary = ToolContracts["mira_runs_list"]["output"]["rows"][number];
-export type MiraRunResolution = ToolContracts["mira_runs_resolve"]["output"];
 export type MiraProposal = ToolContracts["mira_proposals_list"]["output"][number];
 export type MiraActionCursor = NonNullable<
     ToolContracts["mira_proposals_actions"]["output"]["nextCursor"]

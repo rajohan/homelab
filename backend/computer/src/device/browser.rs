@@ -380,6 +380,7 @@ pub(super) async fn run(
         reply: None,
         cleanup_failed: false,
     };
+    let mut retry = Duration::from_secs(1);
     loop {
         if state
             .session
@@ -393,7 +394,12 @@ pub(super) async fn run(
         let next = tokio::select! {biased;_=cancelled(&mut stop)=>break,result=state.step()=>result};
         if next.is_err() {
             state.close().await?;
-            tokio::select! {biased;_=cancelled(&mut stop)=>break,_=sleep(Duration::from_secs(15))=>{}}
+            state.ready = false;
+            state.probe = Some(Instant::now());
+            tokio::select! {biased;_=cancelled(&mut stop)=>break,_=sleep(retry)=>{}}
+            retry = (retry * 2).min(Duration::from_secs(15));
+        } else {
+            retry = Duration::from_secs(1);
         }
     }
     state.close().await

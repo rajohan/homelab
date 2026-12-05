@@ -22,6 +22,7 @@ pub(in crate::mira) struct Claim {
 }
 pub(in crate::mira) enum Outcome {
     Completed,
+    TimedOut,
     Stopped,
     Unknown,
     Failed,
@@ -32,17 +33,18 @@ async fn settle_receipts(
     id: Uuid,
 ) -> Result<bool, Error> {
     sqlx::query("UPDATE mira_tool_receipts SET state=CASE WHEN read_only THEN 'failed' ELSE 'unknown' END,
-      message=CASE WHEN read_only THEN 'The read did not complete.' ELSE 'The tool receipt was not completed. Review before continuing.' END,finished_at=clock_timestamp() WHERE run_id=$1 AND state='running'").bind(id).execute(&mut **tx).await?;
+      message=CASE WHEN read_only THEN 'The read did not complete.' ELSE 'Mira could not confirm the outcome of this action.' END,finished_at=clock_timestamp() WHERE run_id=$1 AND state='running'").bind(id).execute(&mut **tx).await?;
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts WHERE run_id=$1 AND state='unknown')").bind(id).fetch_one(&mut **tx).await?)
 }
 pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
     let mut tx = pool.begin().await?;
     let expired=sqlx::query("WITH expired AS (SELECT id FROM mira_runs WHERE state='running' AND lease_expires_at<=clock_timestamp() ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
-        UPDATE mira_runs r SET state='needs_attention',lease_expires_at=NULL,finished_at=clock_timestamp(),message='The executor disconnected. Review this run before continuing; actions were not replayed.' FROM expired WHERE r.id=expired.id RETURNING r.id,r.owner,r.assistant_message_id,r.conversation_id").fetch_all(&mut *tx).await?;
+        UPDATE mira_runs r SET state='needs_attention',lease_expires_at=NULL,finished_at=clock_timestamp(),message='Mira disconnected before the run finished.' FROM expired WHERE r.id=expired.id RETURNING r.id,r.owner,r.assistant_message_id,r.conversation_id").fetch_all(&mut *tx).await?;
     for r in expired {
         let id: Uuid = r.get("id");
         let owner: String = r.get("owner");
         settle_receipts(&mut tx, id).await?;
+        crate::mira::automations::request_continuation(&mut tx, id).await?;
         sqlx::query("UPDATE mira_messages SET state='failed' WHERE id=$1")
             .bind(r.get::<Uuid, _>("assistant_message_id"))
             .execute(&mut *tx)
@@ -281,7 +283,7 @@ impl Claim {
         let (state, message) = if uncertain {
             (
                 "needs_attention",
-                Some("An action outcome needs review before continuing."),
+                Some("One or more actions have an unknown outcome."),
             )
         } else if cancelled || !dispatch_allowed(&mut tx, self.id).await? {
             ("interrupted", None)
@@ -294,11 +296,12 @@ impl Claim {
                 Outcome::Failed => {
                     ("failed", Some("Mira could not complete the request."))
                 }
+                Outcome::TimedOut => {
+                    ("failed", Some("The run reached its configured time limit."))
+                }
                 Outcome::Stopped | Outcome::Unknown => (
                     "needs_attention",
-                    Some(
-                        "The reply could not be verified. Review this run before continuing; actions were not replayed.",
-                    ),
+                    Some("Mira could not confirm the final reply."),
                 ),
             }
         };
@@ -338,6 +341,9 @@ impl Claim {
         .execute(&mut *tx)
         .await?;
         notifications::notify(&mut tx, self.id).await?;
+        if state == "completed" && self.task.is_some() || state == "needs_attention" {
+            crate::mira::automations::request_continuation(&mut tx, self.id).await?;
+        }
         crate::event_as(
             &mut tx,
             &self.owner,

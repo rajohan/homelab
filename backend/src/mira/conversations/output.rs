@@ -70,12 +70,36 @@ pub(super) struct Message {
     activity: Option<MessageActivity>,
 }
 
+/// Older releases recorded operator instructions in otherwise immutable run history.
+pub(in crate::mira) fn outcome_message<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    let message = Option::<String>::deserialize(deserializer)?;
+    let updated = match message.as_deref() {
+        Some(
+            "The executor disconnected. Review this run before continuing; actions were not replayed.",
+        ) => "Mira disconnected before the run finished.",
+        Some("An action outcome needs review before continuing.") => {
+            "One or more actions have an unknown outcome."
+        }
+        Some(
+            "The reply could not be verified. Review this run before continuing; actions were not replayed.",
+        ) => "Mira could not confirm the final reply.",
+        Some("The tool receipt was not completed. Review before continuing.") => {
+            "Mira could not confirm the outcome of this action."
+        }
+        _ => return Ok(message),
+    };
+    Ok(Some(updated.to_owned()))
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::mira) struct Receipt {
     pub(in crate::mira) id: Uuid,
     tool: String,
     state: String,
+    #[serde(default, deserialize_with = "outcome_message")]
     message: Option<String>,
     created_at: String,
     finished_at: Option<String>,
@@ -149,6 +173,7 @@ pub(super) struct Run {
     activity: Option<RunActivity>,
     state: RunState,
     cancel_requested: bool,
+    #[serde(default, deserialize_with = "outcome_message")]
     message: Option<String>,
     created_at: String,
     started_at: Option<String>,

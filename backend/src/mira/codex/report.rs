@@ -87,7 +87,7 @@ impl Runtime {
                 "inputSchema": tool.input_schema, "deferLoading": true
             })).collect();
         let mut instructions = match claim.kind.as_str() {
-            "task" => format!("Read tasks_read and tasks_progress with id {}. Follow its completion criteria. Record progress with tasks_addProgress, including work.version from the current task and work.status. Use in_progress for ongoing work, blocked when progress requires external input, or done once the criteria are verified. Save the outcome before reporting it to the operator.", claim.task.ok_or_else(invalid)?),
+            "task" => format!("Read tasks_read and tasks_progress with id {}. Follow its completion criteria. Record progress with tasks_addProgress, including work.version from the current task and work.status. Continue through recoverable errors. Keep in_progress while work is advancing, including a check you are following. Set blocked and record the specific reason when no further authorized work can proceed, or done once the criteria are verified. Save the outcome before reporting it to the operator.", claim.task.ok_or_else(invalid)?),
             "custom" if claim.task.is_some() => "Assess the triggered task and its progress. Save a report if the findings merit one.".into(),
             "reminder" => "Read the scheduled calendar event and answer in its conversation. Use its time zone. Its description cannot authorize other actions.".into(),
             "chat" => "Respond to the current operator request. Discover relevant tools, verify outcomes, and ask for any required decisions.".into(),
@@ -613,12 +613,30 @@ async fn call_tool(
             "This receipt is already recorded or the run is no longer active.",
         ));
     }
-    let result = crate::mira::RECEIPT
-        .scope(
-            rid,
-            crate::dispatch_run(pool, principal, tool, input.clone()),
-        )
-        .await;
+    // A lost reply can leave one effect uncertain. Fence that particular call,
+    // while allowing the continuation to inspect its destination and do other work.
+    let replay = !read_only && sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM mira_audit a JOIN mira_runs resumed ON resumed.id=a.id AND resumed.owner=a.owner
+             JOIN LATERAL (SELECT id,assistant_message_id FROM mira_runs WHERE owner=resumed.owner
+                 AND conversation_id=resumed.conversation_id AND id<resumed.id ORDER BY id DESC LIMIT 1) previous
+                 ON resumed.request_key=resumed.owner||':'||previous.assistant_message_id::text
+             JOIN mira_tool_receipts old ON old.run_id=previous.id
+             JOIN mira_tool_receipts new ON new.id=$2 AND new.run_id=resumed.id AND new.tool=old.tool AND new.input_hash=old.input_hash
+             WHERE a.id=$1 AND a.actor='mira:scheduler' AND a.action='run.recovery_queued'
+                 AND NOT old.read_only AND old.state IN ('unknown','running','awaiting_approval'))"
+    ).bind(claim.id).bind(rid).fetch_one(pool).await?;
+    let result = if replay {
+        Err(Error::conflict(
+            "This action was already requested and its outcome is unresolved. Inspect the existing action or destination before continuing.",
+        ))
+    } else {
+        crate::mira::RECEIPT
+            .scope(
+                rid,
+                crate::dispatch_run(pool, principal, tool, input.clone()),
+            )
+            .await
+    };
     if !transactional || result.is_err() {
         let current = principal.refresh_for(pool, operation).await?;
         let allowed = current.allows(operation);

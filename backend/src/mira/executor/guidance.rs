@@ -34,7 +34,8 @@ impl Claim {
              WHERE i.id=o.id AND o.state='pending' AND m.id=i.id AND m.conversation_id=$2
                 AND m.role='user' AND m.state='queued' AND jsonb_array_length(m.attachment_ids)=0
                 AND prior.id=o.run_id AND prior.owner=i.owner AND prior.conversation_id=i.conversation_id
-                AND (prior.id=$3 OR (prior.state='completed' AND NOT prior.cancel_requested))
+                AND (prior.id=$3 OR (prior.state IN ('completed','failed','needs_attention')
+                    AND NOT prior.cancel_requested AND prior.approval_revoked_at IS NULL))
              RETURNING i.id,m.content"
         ).bind(&self.owner).bind(self.chat).bind(self.id).bind(self.token)
             .fetch_optional(&mut *tx).await?;

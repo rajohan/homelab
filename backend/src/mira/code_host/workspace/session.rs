@@ -11,14 +11,12 @@ pub(super) struct Live {
     peers: Arc<Semaphore>,
     stop: watch::Sender<bool>,
     monitor: JoinSet<()>,
-    _slot: Arc<OwnedSemaphorePermit>,
 }
 impl Live {
     pub async fn start(
         ctx: &Context,
         key: Key,
         permission: Grant,
-        permit: Arc<OwnedSemaphorePermit>,
     ) -> Result<Self, StatusCode> {
         let chat_key =
             retained::key(&ctx.target.owner, &permission.conversation.to_string());
@@ -77,7 +75,6 @@ impl Live {
             peers: Arc::new(Semaphore::new(6)),
             stop,
             monitor,
-            _slot: permit,
         })
     }
     pub fn cancelled(&self) -> watch::Receiver<bool> {

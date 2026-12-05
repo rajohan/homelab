@@ -55,7 +55,7 @@ export function SkillDetails({
             title={skill.title}
             titleAccessory={<Badge>{skill.version}</Badge>}
             description="Skills use the tools and permissions available to the current run."
-            size="wide"
+            size="detail"
             onClose={onClose}
         >
             <div className="space-y-5">

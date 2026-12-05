@@ -12,7 +12,7 @@ use std::{
     process::Stdio,
     time::Duration,
 };
-use tempfile::{NamedTempFile, tempdir};
+use tempfile::{Builder, tempdir};
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 
 async fn git(directory: &Path, args: &[&str], limit: usize) -> Result<Vec<u8>> {
@@ -221,7 +221,7 @@ pub(super) fn synchronize(
 }
 
 fn replace(file: &Path, bytes: &[u8]) -> Result<()> {
-    let mut temporary = NamedTempFile::new_in(
+    let mut temporary = Builder::new().suffix(".json").tempfile_in(
         file.parent()
             .filter(|s| !s.as_os_str().is_empty())
             .unwrap_or(Path::new(".")),
@@ -230,6 +230,10 @@ fn replace(file: &Path, bytes: &[u8]) -> Result<()> {
         .as_file()
         .set_permissions(fs::metadata(file)?.permissions())?;
     temporary.write_all(bytes)?;
+    let temporary = temporary.into_temp_path();
+    if file == Path::new(BUNDLE) {
+        crate::command(crate::bun().args(["fmt", "--no-script"]).arg(&temporary))?;
+    }
     temporary.persist(file)?;
     Ok(())
 }

@@ -14,9 +14,10 @@ not runtime dependencies. No third-party patches are part of this design.
 ## Chat permissions
 
 While Mira is working, Send stores a message immediately and steers the active
-manual turn. Late messages and attachments continue in a new turn after successful
-completion. Cancellation, failed work and unconfirmed delivery never trigger an
-automatic replay. Each provider reply has its own timestamped chat bubble.
+manual turn. If that turn ends first, an unsent message or attachment continues
+in the same chat, including after a failed run. An explicit stop cancels pending
+input. A message whose delivery was already attempted is never sent twice.
+Each provider reply has its own timestamped chat bubble.
 Desktop Enter sends and Shift+Enter inserts a line; touch devices keep Enter as a
 newline. Files can be dropped directly into the writing field or the attachment
 dialog, with shared upload status, preview and removal in web and Windows.
@@ -348,13 +349,9 @@ Mira's release-owned [agent instructions](../backend/src/mira/codex/AGENTS.md) a
 
 Saved memories and conversation history remain in the owner-scoped database with the existing recall controls. Old daily journals, private profiles and legacy VPS/OpenClaw paths are not imported. Changes to memory do not modify these reviewed instructions or grant additional permissions.
 
-## Closing historical follow-up
+## Interrupted runs
 
-Open **Run details** from Chat or Jobs and choose **Close follow-up** after inspecting the recorded outcomes. Select **Reviewed** or **No longer relevant** and provide a reason. The server records the operator, time and reason on that owned terminal run and writes an audit event. An identical retry returns the original decision; a different decision cannot silently overwrite it.
-
-Closing follow-up leaves the execution state, tool receipts and uncertain effects unchanged. It does not restart work, confirm that an action succeeded, approve a retry or release task-specific safety gates. Active jobs cannot be closed. Old reports remain historical snapshots.
-
-Mira's run-history tool excludes closed follow-up by default and includes recent closure decisions. `includeResolved` permits inspection of closed history. Briefs and summaries check current run status before treating historical failures as outstanding work; the recorded operator decision takes precedence over older reports or memories. This also changes the heartbeat observation fingerprint when the closed run is older than the recent history window.
+Run details retain each tool outcome. Mira receives the previous interrupted run's recorded actions when work continues in the chat. She checks current task, job or destination state before deciding what remains. New actions use their usual permissions.
 
 Conversation history, conversation lists, reports, automations, task columns/progress
 and the file and memory libraries load additional
@@ -386,8 +383,9 @@ their recorded path and any known counts. Terminal commands contribute files whe
 job returns them to the conversation.
 
 Mira keeps internal workspace patches and code-job outputs for seven days after the work
-finishes. Code checks can still return `changes.txt` with the normalized patch or a note
-that no patch was supplied. Pending jobs, reviews and publications keep their inputs
+finishes. Code checks return `changes.txt` with the normalized Git patch or a note
+that no patch was supplied. Large text diffs use Git's binary patch format when needed
+to keep a complete, applicable change within the attachment limit. Pending jobs, reviews and publications keep their inputs
 available. Files sent in either direction as chat attachments stay in **Files** until the
 operator deletes them, even after the chat is deleted. Existing files with uncertain
 sharing history also require manual deletion.

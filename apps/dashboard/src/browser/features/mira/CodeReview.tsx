@@ -67,7 +67,7 @@ export function CodeReview({
     return (
         <Modal
             title={draft.state === "draft" ? "Review code proposal" : "Code publication"}
-            size="wide"
+            size="detail"
             onClose={onClose}
             dismissible={!approve.isPending && !cancel.isPending}
         >

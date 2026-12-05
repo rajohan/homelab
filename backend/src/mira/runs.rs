@@ -6,11 +6,7 @@ use sqlx::{Postgres, QueryBuilder, Row};
 
 const READ: &str = "mira:runs:read";
 pub(super) const OPS: &[Operation] = &[
-    Operation::new::<List>(
-        "mira_runs_list",
-        "Sort run history or list unresolved runs.",
-        READ,
-    ),
+    Operation::new::<List>("mira_runs_list", "List and sort run history.", READ),
     Operation::new::<Read>(
         "mira_runs_read",
         "Read a run and a bounded page of its tool receipts.",
@@ -19,10 +15,6 @@ pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Record>(
         "mira_runs_cancel",
         "Stop an owned queued or active run.",
-    ),
-    Operation::operator::<Resolve>(
-        "mira_runs_resolve",
-        "Record the operator's review of a terminal run.",
     ),
 ];
 #[derive(Deserialize, JsonSchema)]
@@ -36,8 +28,10 @@ struct Read {
 struct List {
     sort: Option<Sort>,
     sort_cursor: Option<Cursor>,
-    #[serde(default)]
-    needs_review: bool,
+    // Older dashboard bundles send this field on every history request.
+    #[serde(default, rename = "needsReview")]
+    #[schemars(skip)]
+    _legacy_filter: bool,
     // Accepted by existing dashboard clients using the common page schema.
     #[serde(default, rename = "archived")]
     _archived: bool,
@@ -47,32 +41,19 @@ struct List {
     search: String,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Outcome {
-    Reviewed,
-    Dismissed,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Resolution {
-    outcome: Outcome,
-    reason: String,
-    closed_at: String,
-    closed_by: String,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(deny_unknown_fields)]
 pub(super) struct Summary {
     id: Uuid,
-    followup_resolution: Option<Resolution>,
     conversation_id: Uuid,
     automation_id: Option<Uuid>,
     task_id: Option<Uuid>,
     state: RunState,
     cancel_requested: bool,
+    #[serde(
+        default,
+        deserialize_with = "super::conversations::output::outcome_message"
+    )]
     message: Option<String>,
     created_at: String,
     started_at: Option<String>,
@@ -96,7 +77,6 @@ pub(super) struct Next<'a> {
 struct RunDetails {
     #[serde(flatten)]
     summary: Summary,
-    needs_followup: bool,
     activity: Option<RunActivity>,
 }
 
@@ -114,21 +94,11 @@ pub(super) struct Details {
 pub(super) struct TaskHistory {
     pub version: i32,
     pub conversation_id: Option<Uuid>,
-    pub review_run_id: Option<Uuid>,
     #[serde(flatten)]
     pub runs: output::Page<Summary>,
 }
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Resolve {
-    id: Uuid,
-    outcome: Outcome,
-    #[schemars(length(min = 4, max = 2000))]
-    reason: String,
-}
-
 macro_rules! project {
-    () => {r#"r.followup_resolution AS "followupResolution",r.id,r.conversation_id AS "conversationId",r.automation_id AS "automationId",
+    () => {r#"r.id,r.conversation_id AS "conversationId",r.automation_id AS "automationId",
         r.task_id AS "taskId",r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
         r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt",COALESCE(c.title,'Deleted conversation') AS title,
         a.title AS "automationName",c.id IS NOT NULL AS "conversationAvailable" "#};
@@ -136,10 +106,6 @@ macro_rules! project {
 macro_rules! joins {
     ()=>{" FROM mira_runs r LEFT JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
         LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL WHERE r.owner="};
-}
-macro_rules! review {
-    ()=>{"(r.state NOT IN ('queued','running') AND (r.state IN ('failed','needs_attention') OR (r.state='interrupted' AND NOT r.cancel_requested)
-        OR EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id AND t.state='unknown')))"};
 }
 async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value, Error> {
     let search = bounded(&req.search, 0, 160)?;
@@ -168,11 +134,6 @@ async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value, Error> {
         .push(",r.created_at AS sort_time")
         .push(joins!())
         .push_bind(owner);
-    if req.needs_review {
-        query
-            .push(" AND r.followup_resolution IS NULL AND ")
-            .push(review!());
-    }
     if let Some(before) = req.before {
         query.push(" AND r.id<").push_bind(before);
     }
@@ -230,9 +191,7 @@ pub(super) async fn call(
         "mira_runs_read" => {
             let q: Read = serde_json::from_value(input)?;
             let run = sqlx::query_scalar::<_, sqlx::types::Json<RunDetails>>(concat!(
-                "SELECT to_jsonb(s) FROM (SELECT ",
-                review!(),
-                r#" AS "needsFollowup",r.activity,"#,
+                "SELECT to_jsonb(s) FROM (SELECT r.activity,",
                 project!(),
                 joins!(),
                 "$1 AND r.id=$2) s"
@@ -259,6 +218,13 @@ pub(super) async fn call(
                 sqlx::query("UPDATE mira_runs SET cancel_requested=true,state=CASE WHEN state='queued' THEN 'interrupted' ELSE state END,
                     finished_at=CASE WHEN state='queued' THEN now() ELSE finished_at END WHERE id=$1 AND owner=$2")
                     .bind(q.id).bind(owner).execute(&mut *tx).await?;
+                // Some pending inputs can still point at an earlier turn in this chat.
+                sqlx::query("WITH stopped AS (
+                    UPDATE mira_chat_inputs i SET state='stopped',lease_token=NULL FROM mira_runs r
+                    WHERE r.id=$1 AND r.owner=$2 AND i.conversation_id=r.conversation_id AND i.owner=r.owner
+                    AND i.state IN ('pending','sending') RETURNING i.id
+                ) UPDATE mira_messages m SET state='interrupted' FROM stopped s WHERE m.id=s.id AND m.state='queued'")
+                    .bind(q.id).bind(owner).execute(&mut *tx).await?;
                 if state == "queued" {
                     sqlx::query(
                         "UPDATE mira_messages SET state='interrupted' WHERE id=$1",
@@ -272,50 +238,6 @@ pub(super) async fn call(
             }
             tx.commit().await?;
             Ok(Value::Null)
-        }
-        "mira_runs_resolve" => {
-            let q: Resolve = serde_json::from_value(input)?;
-            let reason = bounded(&q.reason, 4, 2000)?;
-            let outcome = match q.outcome {
-                Outcome::Reviewed => "reviewed",
-                Outcome::Dismissed => "dismissed",
-            };
-            let mut tx = pool.begin().await?;
-            let (old, eligible) = sqlx::query_as::<_, (Option<Value>, bool)>(concat!(
-                "SELECT r.followup_resolution,",
-                review!(),
-                " FROM mira_runs r WHERE r.id=$1 AND r.owner=$2 FOR UPDATE"
-            ))
-            .bind(q.id)
-            .bind(owner)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| Error::missing("Run not found."))?;
-            if let Some(resolution) = old {
-                if resolution["outcome"] != outcome || resolution["reason"] != reason {
-                    return Err(Error::conflict("Follow-up was already closed."));
-                }
-                tx.commit().await?;
-                return Ok(resolution);
-            }
-            if !eligible {
-                return Err(Error::precondition(
-                    "This run has no terminal follow-up to close.",
-                ));
-            }
-            let resolution = json!({"outcome":outcome,"reason":reason,"closedAt":chrono::Utc::now().to_rfc3339(),"closedBy":crate::actor(owner)});
-            sqlx::query(
-                "UPDATE mira_runs SET followup_resolution=$3 WHERE id=$1 AND owner=$2",
-            )
-            .bind(q.id)
-            .bind(owner)
-            .bind(&resolution)
-            .execute(&mut *tx)
-            .await?;
-            crate::event(&mut tx, owner, "run.followup_closed", &q.id.to_string())
-                .await?;
-            tx.commit().await?;
-            Ok(resolution)
         }
         _ => Err(Error::missing("Unknown run operation.")),
     }

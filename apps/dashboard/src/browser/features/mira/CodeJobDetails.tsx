@@ -69,7 +69,7 @@ export function CodeJobDetails({
                     : "Code execution details"
             }
             onClose={onClose}
-            size="wide"
+            size="detail"
             dismissible={!busy}
         >
             <div className="space-y-4">

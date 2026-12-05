@@ -12,6 +12,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use homelab_browser::wire::viewer as wire;
 use std::time::Duration;
 
+// A desktop RPC can spend 15 seconds reaching the PC and returning its receipt.
+pub(super) const RESPONSE_TIMEOUT: Duration = Duration::from_secs(18);
+
 pub(super) async fn viewer(
     State(pool): State<PgPool>,
     Extension(caller): Extension<Caller>,
@@ -94,7 +97,7 @@ async fn viewer_inner(
         } else {
             64 * 1024
         },
-        Duration::from_secs(9),
+        RESPONSE_TIMEOUT,
     )
     .await?;
     who.revalidate(false).await?;

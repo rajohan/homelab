@@ -52,7 +52,6 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_runtime_models" => serialized_schema::<settings::Catalog>(),
         "mira_runs_list" => serialized_schema::<Page<runs::Summary, runs::Next>>(),
         "mira_runs_read" => serialized_schema::<runs::Details>(),
-        "mira_runs_resolve" => serialized_schema::<runs::Resolution>(),
         "mira_task_work_history" => serialized_schema::<runs::TaskHistory>(),
         "mira_chatgpt_login" => serialized_schema::<connection::Requested>(),
         "mira_chatgpt_status" => serialized_schema::<connection::Subscription>(),

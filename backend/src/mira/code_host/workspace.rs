@@ -1,4 +1,4 @@
-//! Private Unix listener shared with the Mira controller. The host owns one container slot.
+//! Private Unix listener shared with the Mira controller. Bootstrap and checks share one network slot.
 mod access;
 mod relay;
 mod session;
@@ -98,14 +98,10 @@ impl HostState {
             {
                 return Err(BUSY);
             }
-            let slot = Arc::new(
-                self.ctx
-                    .slot
-                    .clone()
-                    .try_acquire_owned()
-                    .map_err(|_| BUSY)?,
-            );
-            let start = Live::start(&self.ctx, key, grant.clone(), slot.clone());
+            // open_workspace disconnects and verifies the guest is offline before returning.
+            // Keep the slot through bootstrap and any recovery, then let code checks use it.
+            let _bootstrap = self.ctx.slot.try_acquire().map_err(|_| BUSY)?;
+            let start = Live::start(&self.ctx, key, grant.clone());
             let result = tokio::select! {
                 biased;
                 _=stop.wait_for(|s|*s)=>Err(UNAVAILABLE),

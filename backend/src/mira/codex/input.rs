@@ -64,6 +64,37 @@ pub(super) async fn prepare(
     if !restored.is_empty() {
         items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. {}\n{}",if omitted{"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
     }
+    let mut followups = None;
+    if p.manual_activity() || p.allows("mira_conversation_history") {
+        // Recovery belongs to the same operator request even when chat history is off.
+        let prior = sqlx::query_scalar::<_, Value>(
+            "WITH recovery AS (SELECT EXISTS(SELECT FROM mira_audit WHERE id=$3 AND owner=$1
+                 AND actor='mira:scheduler' AND action='run.recovery_queued') AS active),
+             previous AS (
+                 SELECT id,state FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND id<$3
+                 AND ($4 OR (SELECT active FROM recovery)) ORDER BY id DESC LIMIT 1
+             ) SELECT jsonb_build_object('run',p.id,'state',p.state,'recovering',recovery.active,'actions',(
+                 SELECT coalesce(jsonb_agg(to_jsonb(a)),'[]'::jsonb) FROM (
+                     SELECT id,tool,state FROM mira_tool_receipts WHERE run_id=p.id AND NOT read_only
+                     ORDER BY (state='unknown') DESC,id DESC LIMIT 20
+                 ) a),'guidance',CASE WHEN recovery.active THEN (
+                     SELECT jsonb_agg(m.content ORDER BY i.id) FROM mira_chat_inputs i
+                     JOIN mira_messages m ON m.id=i.id AND m.conversation_id=i.conversation_id AND m.role='user' AND m.state='completed'
+                     WHERE i.owner=$1 AND i.conversation_id=$2 AND i.run_id=p.id AND i.state='delivered'
+                 ) END) FROM previous p CROSS JOIN recovery WHERE recovery.active OR state IN ('failed','needs_attention','interrupted')"
+        ).bind(&claim.owner).bind(claim.chat).bind(claim.id).bind(p.allows("mira_conversation_history")).fetch_optional(pool).await?;
+        if let Some(mut prior) = prior {
+            followups = prior.as_object_mut().and_then(|row| row.remove("guidance"));
+            let context = if prior["recovering"] == true {
+                "You are continuing the same operator request after a background check or interrupted turn. The original message and attachments follow. Read the current task and relevant job, approval or destination record. Use their outcomes to decide how to continue. A failed attempt can have another approach. Leave pending requests in place, continue other authorized work, and record a concrete blocker on the task only if you cannot make further progress."
+            } else {
+                "The previous run in this chat ended before its outcome could be confirmed."
+            };
+            items.push(text(format!(
+                "{context} Recorded action outcomes: {prior}. Check the current task, job or destination state. Do not replay completed actions or effects whose outcome is still unknown when recovering earlier work."
+            )));
+        }
+    }
     if p.allows("mira_memory_list") {
         let memory=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',id,'title',title,'excerpt',left(content,1000)) FROM mira_memory WHERE owner=$1 ORDER BY updated_at DESC,id DESC LIMIT 12").bind(&claim.owner).fetch_all(pool).await?;
         if !memory.is_empty() {
@@ -112,6 +143,12 @@ pub(super) async fn prepare(
         }
     }
     items.push(text(claim.prompt.clone()));
+    if let Some(Value::Array(guidance)) = followups {
+        items.push(text(
+            "Later operator messages delivered during this request, in order:",
+        ));
+        items.extend(guidance.iter().filter_map(Value::as_str).map(text));
+    }
     Ok(ClaimInput {
         items,
         _files: temp,

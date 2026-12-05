@@ -1,7 +1,7 @@
 import type { TableCursor, TableSort } from "@homelab/contracts/tableSort";
-import { Button, ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
+import { ErrorNotice, LoadingState, SectionPanel } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { History, ListChecks } from "lucide-react";
+import { History } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -16,16 +16,14 @@ import { MiraRunTable } from "./MiraRunTable";
 export function MiraRunHistory({
     title = "Mira runs",
 }: { readonly title?: string } = {}) {
-    const [needsReview, setNeedsReview] = useState(false);
     const [sort, setSort] = useState<TableSort | null>(null);
     const query = useInfiniteQuery({
-        ...sortedListQuery(["operations", "mira", "runs", needsReview], sort),
+        ...sortedListQuery(["operations", "mira", "runs"], sort),
         initialPageParam: undefined as TableCursor | undefined,
         queryFn: ({ pageParam }) =>
             api.mira.runs.list.query({
                 search: "",
                 archived: false,
-                needsReview,
                 ...(sort ? { sort } : {}),
                 ...(pageParam ? { sortCursor: pageParam } : {}),
             }),
@@ -39,17 +37,6 @@ export function MiraRunHistory({
             title={title}
             icon={History}
             description="Agent work and outcomes across chat and automations."
-            actions={
-                <Button
-                    icon={ListChecks}
-                    size="sm"
-                    variant={needsReview ? "primary" : "secondary"}
-                    aria-pressed={needsReview}
-                    onClick={() => setNeedsReview(!needsReview)}
-                >
-                    Needs review
-                </Button>
-            }
         >
             {query.isPending && <LoadingState label="Loading Mira runs…" />}
             {(query.error || stop.error) && (
@@ -76,9 +63,7 @@ export function MiraRunHistory({
                 />
             )}
             {!query.isPending && !query.isError && rows.length === 0 && (
-                <p className="py-1 text-sm text-primary-400">
-                    {needsReview ? "No runs need review." : "No Mira runs yet."}
-                </p>
+                <p className="py-1 text-sm text-primary-400">No Mira runs yet.</p>
             )}
         </SectionPanel>
     );

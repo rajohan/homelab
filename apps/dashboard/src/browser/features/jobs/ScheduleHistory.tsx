@@ -19,7 +19,7 @@ export function ScheduleHistory({
             title={schedule.label}
             description="Run history, execution status and recorded events."
             onClose={onClose}
-            size="wide"
+            size="detail"
         >
             <JobHistory action={schedule.action} view="all" embedded />
         </Modal>

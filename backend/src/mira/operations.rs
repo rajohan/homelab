@@ -41,6 +41,7 @@ struct Inspect {
     number: Option<i32>,
     name: Option<String>,
 }
+const COLLECTION_TIMEOUT: Duration = Duration::from_secs(900);
 pub(super) const PUBLISH: &str = "mira_dashboard_publish_inventory";
 pub(super) const RESUME: &str = "mira_homelab_resume";
 pub(super) const DIAGNOSE: &str = "mira_homelab_diagnose";
@@ -363,7 +364,8 @@ pub(super) async fn call(
             registration: None,
             approval: None,
         };
-        call.execute(&command, Duration::from_secs(900)).await?;
+        call.reserve_collection(&command, before).await?;
+        call.execute(&command, COLLECTION_TIMEOUT).await?;
         let (current, after) = super::dashboard::capture(pool, who, &source).await?;
         if publisher == current
             && let Some(at) = after
@@ -463,16 +465,24 @@ impl HostCall<'_> {
         }
         Ok(())
     }
-    async fn reserve_collection(&self, command: &str) -> Result<(), Error> {
+    async fn reserve_collection(
+        &self,
+        command: &str,
+        latest_capture: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(), Error> {
+        self.check().await?;
         let mut tx = self.pool.begin().await?;
         super::proposals::lock_owner(&mut tx, self.who.owner()).await?;
         let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
             WHERE r.owner=$1 AND t.tool=$2 AND t.command_record->>'target'=$3 AND
-            (t.state='running' OR (t.state='unknown' AND NOT (r.id<>$4 AND r.finished_at IS NOT NULL AND coalesce((r.followup_resolution->>'closedAt')::timestamptz < (SELECT created_at FROM mira_runs WHERE id=$4),false)))))")
-            .bind(self.who.owner()).bind(PUBLISH).bind(&self.target.id).bind(self.who.id()).fetch_one(&mut *tx).await?;
+            (t.state='running' OR (t.state='unknown' AND
+                (r.id=$4 OR (coalesce($5::timestamptz,'-infinity')<=t.created_at AND
+                    coalesce(t.finished_at,t.created_at) + $6::int * interval '1 second'>clock_timestamp())))))")
+            .bind(self.who.owner()).bind(PUBLISH).bind(&self.target.id).bind(self.who.id())
+            .bind(latest_capture).bind(COLLECTION_TIMEOUT.as_secs() as i32).fetch_one(&mut *tx).await?;
         if pending {
             return Err(Error::conflict(
-                "The previous collection for this source is still running or needs review.",
+                "A collection for this source is already in progress or awaiting a fresh capture.",
             ));
         }
         let saved = sqlx::query("UPDATE mira_tool_receipts t SET read_only=false,command_record=$6 FROM mira_runs r WHERE t.id=$1 AND t.tool=$2
@@ -491,10 +501,6 @@ impl HostCall<'_> {
         let failed =
             || Error::precondition("The configured SSH host did not confirm a result.");
         self.check().await?;
-        if self.op == PUBLISH {
-            self.reserve_collection(command).await?;
-            self.check().await?;
-        }
         let mut child = crate::ssh::client(
             &target.host,
             target.port,

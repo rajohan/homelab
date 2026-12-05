@@ -1,6 +1,5 @@
 import { toolLabel } from "@homelab/contracts/miraChatCommand";
 import {
-    ActionGroup,
     Badge,
     DetailFacts,
     DetailSection,
@@ -13,10 +12,8 @@ import {
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, Play, Wrench } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { api } from "../../api/client";
-import { MiraRunFollowup } from "./MiraRunFollowup";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -26,12 +23,8 @@ import { miraStatusTone } from "./statusTone";
 export function MiraRunDetails({
     id,
     onClose,
-    footer,
-    actions,
 }: {
     readonly id: string;
-    readonly footer?: ReactNode;
-    readonly actions?: ReactNode;
     readonly onClose: () => void;
 }) {
     const query = useInfiniteQuery({
@@ -48,7 +41,7 @@ export function MiraRunDetails({
         <Modal
             title={run?.title ?? "Run details"}
             icon={History}
-            size="wide"
+            size="detail"
             keepTitleAccessoryInline
             onClose={onClose}
             titleAccessory={
@@ -105,7 +98,7 @@ export function MiraRunDetails({
                                             badge: (
                                                 <Badge tone={tone}>
                                                     {tool.state === "unknown"
-                                                        ? "Needs review"
+                                                        ? "Outcome unknown"
                                                         : tool.state.replaceAll("_", " ")}
                                                 </Badge>
                                             ),
@@ -134,19 +127,6 @@ export function MiraRunDetails({
                         </DetailSection>
                     </>
                 )}
-                {run && (
-                    <MiraRunFollowup
-                        key={run.id}
-                        run={run}
-                        eligible={
-                            !query.isError && !query.hasNextPage && run.needsFollowup
-                        }
-                    />
-                )}
-                {run && !query.isError && !query.hasNextPage && footer}
-                <ActionGroup stretch={false}>
-                    {run && !query.isError && !query.hasNextPage && actions}
-                </ActionGroup>
             </div>
         </Modal>
     );

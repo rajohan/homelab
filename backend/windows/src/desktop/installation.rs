@@ -21,7 +21,7 @@ use windows::{
     core::HSTRING,
 };
 
-pub(super) fn user_instance() -> io::Result<OwnedHandle> {
+pub(super) fn user_instance() -> io::Result<Option<OwnedHandle>> {
     if unsafe { IsUserAnAdmin().as_bool() } {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -48,12 +48,9 @@ pub(super) fn user_instance() -> io::Result<OwnedHandle> {
         let handle = CreateMutexW(None, false, &name)?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = CloseHandle(handle);
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "Homelab is already running for this Windows account.",
-            ));
+            return Ok(None);
         }
-        Ok(OwnedHandle::from_raw_handle(handle.0))
+        Ok(Some(OwnedHandle::from_raw_handle(handle.0)))
     }
 }
 

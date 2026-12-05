@@ -75,7 +75,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Package>(
         "mira_dependency_package",
-        "Read the official URL, byte size and SHA-256 for a NuGet archive or the Microsoft WebView2 fixed x64 runtime CAB (dependency windows:browserRuntime). For Bun Canary, read the npm package records and SHA-512 integrities. Supply the exact selected version.",
+        "Read the official archive URL and SHA-256 for windows:webview2 (NuGet SDK) or windows:browserRuntime (fixed x64 CAB), or npm package records and SHA-512 integrities for tooling:bun-lint. Supply the selected upstream version. For skills use mira_skill_update_plan.",
     ),
     Operation::operator::<Prepare>(
         "mira_source_prepare",
@@ -121,7 +121,12 @@ fn title(rows: &[Selected]) -> String {
 }
 fn lines(rows: &[Selected]) -> String {
     rows.iter()
-        .map(|r| format!("- {}: {} to {}", r.name, r.pin.pinned, r.pin.available))
+        .map(|r| {
+            format!(
+                "- {} ({}): {} to {}",
+                r.name, r.pin.dependency, r.pin.pinned, r.pin.available
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

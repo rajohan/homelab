@@ -76,9 +76,6 @@ export function MiraRunTable({
                                             : run.state.replaceAll("_", " ")}
                                     </span>
                                 </Badge>
-                                {run.followupResolution && (
-                                    <Badge tone="info">Follow-up closed</Badge>
-                                )}
                             </div>
                         ),
                     },

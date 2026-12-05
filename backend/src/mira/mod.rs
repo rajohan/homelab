@@ -235,7 +235,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_runs_list"
             | "mira_runs_read"
             | "mira_runs_cancel"
-            | "mira_runs_resolve"
             | "mira_runtime_models"
             | "mira_runtime_status"
             | "mira_runtime_settings"
@@ -244,7 +243,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_source_offer"
             | "mira_skills_read"
             | "mira_task_work_history"
-            | "mira_task_work_review"
     )
 }
 pub async fn call(

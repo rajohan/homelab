@@ -1,7 +1,7 @@
 import { checkBrowserViewerEmbedOutput } from "@homelab/contracts/generated/httpValidators";
 import { type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
 
-import { type DesktopPageFrame, viewerRequest } from "./desktopBrowserPreview";
+import { type DesktopPage, viewerRequest } from "./desktopBrowserPreview";
 import { hasDesktopBridge, onNativeBrowserEvent, requestDesktop } from "./desktopClient";
 import { nativeBrowserBounds, observeNativeBrowserLayout } from "./nativeBrowserLayout";
 
@@ -11,12 +11,12 @@ import { nativeBrowserBounds, observeNativeBrowserLayout } from "./nativeBrowser
 export function useNativeBrowserSurface(
     slot: RefObject<HTMLDivElement | null>,
     enabled: boolean,
-    frame: DesktopPageFrame | null,
+    frame: DesktopPage | null,
     zoom: number,
     url: string,
     foregroundControl: RefObject<(() => Promise<void>) | null>
 ) {
-    const [surface, setSurface] = useState<DesktopPageFrame | null>(null);
+    const [surface, setSurface] = useState<DesktopPage | null>(null);
     const [detached, setDetached] = useState(false);
     const takeSurface = useRef<() => void>(null);
     const allowForeground = useRef<(() => Promise<void>) | null>(null);
@@ -47,7 +47,7 @@ export function useNativeBrowserSurface(
         let ticket: string | undefined;
         let computerId: string | null = null;
         let timer: ReturnType<typeof setTimeout>;
-        let current: DesktopPageFrame | null = null;
+        let current: DesktopPage | null = null;
         let lastBounds = "";
         let stopLayout: (() => void) | undefined;
         let acquiring = false;

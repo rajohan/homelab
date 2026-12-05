@@ -44,7 +44,7 @@ export function ReportDetail({
         <Modal
             title={report?.title ?? "Report"}
             onClose={onClose}
-            size="wide"
+            size="detail"
             keepTitleAccessoryInline
             titleAccessory={
                 report?.outcome && (

@@ -2254,10 +2254,6 @@ export interface ToolContracts {
         input: Read;
         output: Details;
     };
-    mira_runs_resolve: {
-        input: Resolve2;
-        output: Resolution;
-    };
     mira_runtime_models: {
         input: Empty;
         output: Catalog;
@@ -2322,10 +2318,6 @@ export interface ToolContracts {
     mira_task_work_history: {
         input: History;
         output: TaskHistory;
-    };
-    mira_task_work_review: {
-        input: Review;
-        output: null;
     };
     mira_task_work_start: {
         input: Start;
@@ -5717,7 +5709,6 @@ export interface Question {
 export interface List4 {
     archived?: boolean;
     before?: string | null;
-    needsReview?: boolean;
     search?: string;
     sort?: Sort | null;
     sortCursor?: Cursor3 | null;
@@ -5748,12 +5739,6 @@ export interface Page18 {
         conversationId: string;
         createdAt: string;
         finishedAt: string | null;
-        followupResolution: {
-            closedAt: string;
-            closedBy: string;
-            outcome: "reviewed" | "dismissed";
-            reason: string;
-        } | null;
         id: string;
         message: string | null;
         startedAt: string | null;
@@ -5801,15 +5786,8 @@ export interface Details {
         conversationId: string;
         createdAt: string;
         finishedAt: string | null;
-        followupResolution: {
-            closedAt: string;
-            closedBy: string;
-            outcome: "reviewed" | "dismissed";
-            reason: string;
-        } | null;
         id: string;
         message: string | null;
-        needsFollowup: boolean;
         startedAt: string | null;
         state:
             | "queued"
@@ -5821,17 +5799,6 @@ export interface Details {
         taskId: string | null;
         title: string;
     };
-}
-export interface Resolve2 {
-    id: string;
-    outcome: "reviewed" | "dismissed";
-    reason: string;
-}
-export interface Resolution {
-    closedAt: string;
-    closedBy: string;
-    outcome: "reviewed" | "dismissed";
-    reason: string;
 }
 export interface Catalog {
     defaultModel: string | null;
@@ -6095,7 +6062,6 @@ export interface History {
 export interface TaskHistory {
     conversationId: string | null;
     nextCursor: string | null;
-    reviewRunId: string | null;
     rows: {
         automationId: string | null;
         automationName: string | null;
@@ -6104,12 +6070,6 @@ export interface TaskHistory {
         conversationId: string;
         createdAt: string;
         finishedAt: string | null;
-        followupResolution: {
-            closedAt: string;
-            closedBy: string;
-            outcome: "reviewed" | "dismissed";
-            reason: string;
-        } | null;
         id: string;
         message: string | null;
         startedAt: string | null;
@@ -6125,16 +6085,10 @@ export interface TaskHistory {
     }[];
     version: number;
 }
-export interface Review {
-    id: string;
-    runId: string;
-    version: number;
-}
 export interface Start {
     id: string;
     instructions?: string;
     requestId: string;
-    reviewedRunId?: string | null;
     version: number;
 }
 export interface ConversationOffer {

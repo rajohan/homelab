@@ -19,7 +19,6 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, HWND_BOTTOM, SWP_HIDEWINDOW, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, WS_CHILD, WS_CLIPCHILDREN,
-        WS_CLIPSIBLINGS,
     },
 };
 
@@ -35,7 +34,9 @@ impl PageHost {
                 0,
                 w!("STATIC").as_ptr(),
                 std::ptr::null(),
-                WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                // The transparent dialog is a sibling. Its backdrop blends with
+                // these pixels even while input to this dashboard is disabled.
+                WS_CHILD | WS_CLIPCHILDREN,
                 0,
                 0,
                 0,

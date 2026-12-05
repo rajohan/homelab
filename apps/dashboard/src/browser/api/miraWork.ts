@@ -15,7 +15,6 @@ export const miraWork = {
         acceptSourceRefresh: mutation("mira_source_accept"),
         read: query("tasks_read"),
         execution: query("mira_task_work_history"),
-        reviewRun: mutation("mira_task_work_review"),
         run: mutation("mira_task_work_start"),
         list: query("tasks_list"),
         create: mutation("tasks_create"),

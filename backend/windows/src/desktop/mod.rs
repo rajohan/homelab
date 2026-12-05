@@ -1,5 +1,6 @@
 //! The per-user Windows app renders the live dashboard and owns local OS integration.
 use homelab_browser::wire::desktop as wire;
+mod activation;
 mod installation;
 mod page;
 mod process;
@@ -821,9 +822,9 @@ pub fn run() -> Result {
     {
         let detail = if err
             .downcast_ref::<io::Error>()
-            .is_some_and(|e| e.kind() == io::ErrorKind::AlreadyExists)
+            .is_some_and(|e| e.kind() == io::ErrorKind::TimedOut)
         {
-            "Homelab is already running for this Windows account."
+            "The running Homelab window did not respond in this Windows session."
         } else {
             "Homelab could not start. Wait for any installation to finish, then use the complete local package in your normal Windows session without administrator privileges."
         };
@@ -848,7 +849,12 @@ fn start(args: &[String]) -> Result {
     if !args.is_empty() && !startup && args != ["--updated-disconnected"] {
         return Err("Unknown Homelab desktop option".into());
     }
-    let instance = installation::user_instance()?;
+    let Some(instance) = installation::user_instance()? else {
+        if !startup {
+            activation::open_existing()?;
+        }
+        return Ok(());
+    };
     let lease = crate::installation::open()?;
     let mut win = window::Window::new(None)?;
     let (events, rx) = events(&mut win);
