@@ -231,11 +231,19 @@ async fn execute(
     mut stop: watch::Receiver<bool>,
     metrics: health::Job,
 ) -> Result<(), Error> {
+    // Only a lost lease interrupts the job. Four missed renewals still fit inside the 30 second lease.
     let renew = async {
+        let mut missed = 0;
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
-            if !claim.renew(&pool).await.unwrap_or(false) {
-                return;
+            match claim.renew(&pool).await {
+                Ok(true) => missed = 0,
+                Ok(false) => return,
+                Err(error) if missed < 4 => {
+                    missed += 1;
+                    eprintln!("Job {} lease renewal will retry: {}", claim.id, error.1);
+                }
+                Err(_) => return,
             }
         }
     };
@@ -259,7 +267,10 @@ async fn execute(
             _=stop.changed()=>Completion::Interrupted,
             _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>Completion::TimedOut,
             _=renew=>Completion::Interrupted,
-            result=run=>result.unwrap_or(Completion::Failed)
+            result=run=>result.unwrap_or_else(|error|{
+                eprintln!("Job {} ({}) failed: {}", claim.id, claim.action, error.1);
+                Completion::Failed
+            })
         }
     };
     metrics.complete(outcome.name());
@@ -306,6 +317,9 @@ async fn lanes(
     let mut next_dependency_check = Instant::now();
     let mut startup = true;
     let mut accepting = true;
+    // A one-shot worker reports every failure. A serving worker rides out a short database outage.
+    let mut tolerance =
+        crate::Tolerance::new(Duration::from_secs(if once { 0 } else { 120 }));
     let result: Result<(), Error> = async {
         loop {
             if *shutdown.borrow() || (!accepting && running.is_empty()) { return Ok(()); }
@@ -314,10 +328,15 @@ async fn lanes(
                 _ = shutdown.changed() => return Ok(()),
                 Some(done) = running.join_next(), if !running.is_empty() => {
                     let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
-                    outcome?;
+                    // A job that could not be settled is recovered when its lease expires.
+                    match outcome {
+                        Err(error) if !once => eprintln!("A job could not be settled: {}", error.1),
+                        outcome => outcome?,
+                    }
                     free[lane] = true;
                 }
                 _ = poll.tick() => {
+                    let pass: Result<(), Error> = async {
                     if Instant::now() >= next_control {
                         heartbeat(pool, id).await?;
                         if accepting {
@@ -331,7 +350,7 @@ async fn lanes(
                         health.refresh(pool,&keys).await?;
                         next_control = Instant::now() + Duration::from_secs(5);
                     }
-                    if !accepting { continue; }
+                    if !accepting { return Ok(()); }
                     for (lane, available) in free.iter_mut().enumerate() {
                         if !*available { continue; }
                         let reserved = capacity > 1 && lane == 0;
@@ -344,6 +363,9 @@ async fn lanes(
                         }
                     }
                     accepting = !once;
+                    Ok(())
+                    }.await;
+                    tolerance.check("Worker control pass", pass)?;
                 }
             }
         }

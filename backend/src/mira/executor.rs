@@ -224,24 +224,35 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
     };
     let persistence = async {
         let mut tick = timer(5);
+        // Readiness is not refreshed while the heartbeat fails, so health reports the outage.
+        let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
         loop {
             tick.tick().await;
-            session.ping().await?;
-            let observation = inspect_rx.borrow().clone();
-            let ready =
-                heartbeat(pool, worker, &runtime, &observation, &integrations).await?;
-            health_tx.send_replace(ready.then(std::time::Instant::now));
+            let beat = async {
+                session.ping().await?;
+                let observation = inspect_rx.borrow().clone();
+                let ready =
+                    heartbeat(pool, worker, &runtime, &observation, &integrations)
+                        .await?;
+                health_tx.send_replace(ready.then(std::time::Instant::now));
+                Ok(())
+            };
+            tolerance.check("Mira heartbeat", beat.await)?;
         }
         #[allow(unreachable_code)]
         Ok::<(), Error>(())
     };
     let logins = async {
         let mut tick = timer(1);
+        let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
         loop {
             tick.tick().await;
-            if runtime.login_next(pool, worker).await? {
-                wake.notify_one()
-            }
+            let next = runtime.login_next(pool, worker).await.map(|changed| {
+                if changed {
+                    wake.notify_one()
+                }
+            });
+            tolerance.check("Mira provider sign-in polling", next)?;
         }
         #[allow(unreachable_code)]
         Ok::<(), Error>(())
@@ -261,8 +272,8 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         let mut tick = timer(5);
         loop {
             tick.tick().await;
-            if integrations.cycle(pool).await.is_err() {
-                eprintln!("Mira integration dispatch could not complete.");
+            if let Err(error) = integrations.cycle(pool).await {
+                eprintln!("Mira integration dispatch could not complete: {}", error.1);
             }
         }
     };
@@ -273,7 +284,12 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
             tick.tick().await;
             match super::lifecycle::archive_completed(pool, after).await {
                 Ok(next) => after = next,
-                Err(_) => eprintln!("Mira will retry archiving completed task chats."),
+                Err(error) => {
+                    eprintln!(
+                        "Mira will retry archiving completed task chats: {}",
+                        error.1
+                    )
+                }
             }
         }
     };

@@ -20,7 +20,6 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
         let turn =
             crate::mira::github::with_cache(runtime.report(pool, &claim, &mut reply));
         tokio::pin!(turn);
-        let mut renew = timer(8);
         let deadline = async {
             if claim.budget == 0 {
                 std::future::pending::<()>().await
@@ -29,22 +28,85 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
             }
         };
         tokio::pin!(deadline);
-        loop {
-            tokio::select! {
-                result=&mut turn=>break result.unwrap_or(Outcome::Unknown),
-                _=&mut deadline=>break Outcome::TimedOut,
-                _=renew.tick()=>{
-                    if !claim.renew(pool).await?||RunPrincipal::check_lease(pool,claim.id,claim.token).await.is_err(){
-                        break Outcome::Stopped
+        // The lease is renewed beside the turn, so a renewal that waits on the turn's own
+        // transaction cannot stall it. Two missed renewals still fit inside the 30 second lease.
+        let lease = async {
+            let mut renew = timer(8);
+            let mut missed = 0;
+            loop {
+                renew.tick().await;
+                match claim.renew(pool).await {
+                    Ok(true) => missed = 0,
+                    Ok(false) => return,
+                    Err(error) if missed < 2 => {
+                        missed += 1;
+                        eprintln!(
+                            "Mira run {} lease renewal will retry: {}",
+                            claim.id, error.1
+                        );
+                        continue;
                     }
+                    Err(_) => return,
+                }
+                if RunPrincipal::check_lease(pool, claim.id, claim.token)
+                    .await
+                    .is_err()
+                {
+                    return;
                 }
             }
+        };
+        tokio::pin!(lease);
+        tokio::select! {
+            result=&mut turn=>result.unwrap_or_else(|error|{
+                eprintln!("Mira run {} ended without a known outcome: {}", claim.id, error.1);
+                Outcome::Unknown
+            }),
+            _=&mut deadline=>Outcome::TimedOut,
+            _=&mut lease=>Outcome::Stopped,
         }
     };
     let (text, parts) = reply.snapshot();
     claim
         .finish(pool, outcome, &text, &parts, &reply.published_text())
         .await
+}
+
+/// Reconcile leases, advance schedules and claim up to `capacity` runs. Claims made before a
+/// failure are returned with it so that they still run.
+async fn admit(
+    pool: &PgPool,
+    worker: Uuid,
+    capacity: usize,
+) -> (Vec<Claim>, Result<(), Error>) {
+    let mut claims = Vec::new();
+    let result = async {
+        leases::reconcile(pool).await?;
+        crate::mira::automations::tick(pool).await?;
+        for lane in ["foreground", "general"] {
+            while claims.len() < capacity {
+                let Some(claim) = leases::claim(pool, worker, lane).await? else {
+                    break;
+                };
+                claims.push(claim)
+            }
+        }
+        Ok(())
+    }
+    .await;
+    (claims, result)
+}
+
+/// A run that could not be settled is reconciled once its lease expires, so only a one-shot
+/// executor treats that as fatal.
+fn settled(result: Result<(), Error>, once: bool) -> Result<(), Error> {
+    match result {
+        Err(error) if !once => {
+            eprintln!("Mira run could not be settled: {}", error.1);
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 pub(super) async fn run(
@@ -55,23 +117,37 @@ pub(super) async fn run(
 ) -> Result<(), Error> {
     let mut pending = FuturesUnordered::new();
     let mut poll = timer(1);
+    let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
     loop {
         tokio::select! {
-            _=poll.tick()=>{
-                leases::reconcile(pool).await?;
-                crate::mira::automations::tick(pool).await?;
-                for lane in ["foreground","general"]{
-                    while pending.len()<8{
-                        let Some(claim)=leases::claim(pool,worker,lane).await? else{break};
-                        pending.push(execute(pool,runtime,claim))
-                    }
-                }
-                if once{
-                    while let Some(result)=pending.next().await{result?}
-                    return Ok(())
+            _=poll.tick()=>{},
+            Some(result)=pending.next(),if !pending.is_empty()=>{
+                settled(result,once)?;
+                continue
+            }
+        }
+        // Runs stay polled during admission: a finishing run holds its owner's controls lock, which
+        // the scheduler waits for, and it can release that lock only while it is being driven.
+        let (claims, admitted) = {
+            let admission = admit(pool, worker, 8usize.saturating_sub(pending.len()));
+            tokio::pin!(admission);
+            loop {
+                tokio::select! {
+                    admitted=&mut admission=>break admitted,
+                    Some(result)=pending.next(),if !pending.is_empty()=>settled(result,once)?,
                 }
             }
-            Some(result)=pending.next(),if !pending.is_empty()=>result?,
+        };
+        for claim in claims {
+            pending.push(execute(pool, runtime, claim))
         }
+        if once {
+            admitted?;
+            while let Some(result) = pending.next().await {
+                result?
+            }
+            return Ok(());
+        }
+        tolerance.check("Mira run admission", admitted)?;
     }
 }

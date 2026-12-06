@@ -47,6 +47,39 @@ impl Error {
     pub fn forbidden(message: &str) -> Self {
         Self(StatusCode::FORBIDDEN, message.into())
     }
+    /// Whether the failure came from infrastructure rather than from a decision about the request.
+    pub(crate) fn transient(&self) -> bool {
+        self.0 == StatusCode::INTERNAL_SERVER_ERROR
+    }
+}
+
+/// Lets a long-lived loop ride out a bounded stretch of infrastructure failures. A failure that
+/// lasts longer, or one that is a decision, still ends the loop so the process restarts.
+pub(crate) struct Tolerance {
+    limit: std::time::Duration,
+    since: Option<std::time::Instant>,
+}
+
+impl Tolerance {
+    pub(crate) fn new(limit: std::time::Duration) -> Self {
+        Self { limit, since: None }
+    }
+    pub(crate) fn check(
+        &mut self,
+        what: &str,
+        result: Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Err(error) = result else {
+            self.since = None;
+            return Ok(());
+        };
+        let since = *self.since.get_or_insert_with(std::time::Instant::now);
+        if !error.transient() || since.elapsed() >= self.limit {
+            return Err(error);
+        }
+        eprintln!("{what} failed and will be retried: {}", error.1);
+        Ok(())
+    }
 }
 
 impl From<serde_json::Error> for Error {
@@ -354,11 +387,12 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         .max_connections(if args.first().is_some_and(|s| s == "browser-host") {
             8
         } else {
-            4
+            10
         })
         .acquire_timeout(std::time::Duration::from_secs(10))
         .idle_timeout(std::time::Duration::from_secs(20))
-        .connect_with(options)
+        // A lock that is never released becomes an error the caller can retry, not a stuck process.
+        .connect_with(options.options([("lock_timeout", "60s")]))
         .await?;
     {
         let revisions: serde_json::Value =
