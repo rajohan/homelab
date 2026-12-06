@@ -202,7 +202,12 @@ and does not use production credentials.
 ## Product data and behavior
 
 - Conversations retain streaming messages, attachments, search, archive/delete and
-  links to tasks. Text and voice share context. Memory is separately inspectable,
+  links to tasks. Deleting a conversation, archived or not, is always a manual
+  choice. It removes the text of its messages, the activity and work notes of its
+  runs, its subagent history and its unapproved mail, social and website drafts,
+  and takes it out of history search. Reports, tasks, saved memories and files
+  stay, as do records of external actions that were approved. Internal work files
+  follow the seven-day rule below. Text and voice share context. Memory is separately inspectable,
   editable and removable. Resource pages can pass explicit context to Mira.
 - Tasks restore todo, in-progress, blocked and done; Mira/Raymond assignment;
   priorities, labels, descriptions, search, filters and attributed progress. Add

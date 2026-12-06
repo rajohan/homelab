@@ -141,6 +141,16 @@ async fn scrub(
             message=NULL,state=CASE WHEN state='draft' THEN 'cancelled' ELSE state END,version=version+1 WHERE owner=$1 AND conversation_id=$2"#,
         "UPDATE mira_tool_receipts SET proposal=NULL,file_change=NULL,command_record=NULL,state=CASE WHEN state='awaiting_approval' THEN 'rejected' ELSE state END
             WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND (proposal IS NOT NULL OR file_change IS NOT NULL OR command_record IS NOT NULL)",
+        // The activity shown under a reply: what each tool call reported and the
+        // last live progress. The rows stay because other records refer to them.
+        "UPDATE mira_tool_receipts SET message=NULL
+            WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND message IS NOT NULL",
+        "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
+        // Drafts nobody approved belong to the conversation alone. Approved ones
+        // record an external action and stay.
+        "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')",
+        "DELETE FROM mira_social_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')",
+        "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "DELETE FROM mira_subagents WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
