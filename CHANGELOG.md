@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/rajohan/homelab/compare/v1.1.1...v1.1.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **browser:** recover Windows rendering and resize Direct and Stream live ([#383](https://github.com/rajohan/homelab/issues/383)) ([a83036e](https://github.com/rajohan/homelab/commit/a83036ebeaa6b2e6e377a198dc5634af8b07683e))
+
 ## [1.1.1](https://github.com/rajohan/homelab/compare/v1.1.0...v1.1.1) (2026-12-06)
 
 
