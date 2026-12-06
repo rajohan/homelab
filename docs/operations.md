@@ -44,11 +44,142 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-Dashboard revision 2 retires Daytona. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
+Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and needs no preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
 
-Neither process applies migrations automatically. Worker startup and web readiness fail
+The dashboard and the worker never change the schema themselves. The release's migration
+command does, with `homelab-db dashboard adopt`. Worker startup and web readiness fail
 closed on a schema mismatch. No production service is enabled by checking out this code.
 The dashboard image contains `homelab-backend` and `homelab-db`. Start its worker with the `worker` command.
+
+## Schema migrations
+
+Each database has one baseline file in `backend/sql/baseline/` and numbered migrations in
+`backend/sql/migrations/<component>/`. `homelab-db <component> init` creates a new database
+from the baseline and then applies every later migration. `homelab-db <component> adopt`,
+which a release runs during its write pause, applies the migrations an existing database
+lacks. Both run in one transaction, check the schema fingerprint after each step and roll
+back if a step fails or gives an unexpected schema. A new installation and an upgraded one
+end at the same revision. `inspect` changes nothing and reports whether a newer revision is
+available.
+
+To change a schema:
+
+1. Add the next file, for example `backend/sql/migrations/dashboard/0004-add-index.sql`.
+   Write plain SQL for a database at the previous revision. It runs inside the upgrade
+   transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
+2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
+3. Raise that component's `revision` in `backend/sql/baseline/signatures.json`. Leave
+   `baseline` alone. It names the revision the baseline file creates.
+4. Run `homelab-db <component> init` on an empty database. It fails and prints the new
+   fingerprint and step. Add the fingerprint under `migrated` and the step under `steps`,
+   both keyed by the revision, and run `init` again.
+
+The step is a digest of the schema objects the migration adds, removes or changes. Every
+database must change by exactly that step, whether it was created from the baseline or
+converted from the pre-1.0 schema.
+
+CI runs `init` and `inspect` for both databases, so a migration after the baseline that
+fails, or one whose fingerprint or step is missing or wrong, fails the build. CI does not
+run a migration at or below the baseline revision, such as `0002-retire-daytona.sql`,
+because a new database starts at the baseline. Do not edit those files. Services read
+`revision` from the same file and refuse to start on an older database, so deploy a schema
+change through the release flow. A release image's schema identity covers the baseline and
+every migration file, so automatic deployment never installs a release that migrates a
+database.
+
+A database converted from the pre-1.0 schema differs from a created one in details that no
+migration changes. Its fingerprint is checked against the committed one before the first
+later migration, and each later migration against its committed step. After that, the
+fingerprint stored in `homelab_meta.schema_revision` when the migration ran is the
+reference. A manual schema change makes the next `inspect` or `adopt` fail.
+
+## Index measurements
+
+Dashboard revision 3 adds two indexes for the hourly retention pass:
+`operation_audit_created` on `operation_audit (created_at)` and `job_runs_finished` on
+`job_runs (finished_at)` for finished states. The other candidates were measured and left
+out.
+
+Production, PostgreSQL 19, release 1.1.2, 30 days of retention, measured read-only on
+2026-12-06 without the indexes:
+
+| Query                                 | Time     | Buffers | Plan                                            | Table                                              |
+| ------------------------------------- | -------- | ------- | ----------------------------------------------- | -------------------------------------------------- |
+| `operation_audit` retention           | 638 ms   | 285,421 | Parallel sequential scan                        | 13.4 million rows, 2,230 MB heap, 2,377 MB indexes |
+| `job_runs` retention                  | 632 ms   | 235,432 | Sequential scan                                 | 3.3 million rows, 1,839 MB heap, 2,712 MB indexes  |
+| `mira_audit` rows for one event       | 0.88 ms  | 178     | Sequential scan                                 | 8,049 rows, 1.4 MB heap                            |
+| `mira_runs` active automation or task | 0.011 ms | 1       | Index scan, `mira_runs_one_active_conversation` | 2,065 rows                                         |
+| `mira_runs` run behind a reply        | 0.61 ms  | 4       | Index scan, `mira_runs_conversation_history`    | 2,065 rows                                         |
+
+Each retention pass read both tables in full, about 4 GiB of pages every hour, to find a
+few thousand expired rows. The pass took 3.9 s at the median and 5.8 s at most over 24
+hours, against a 30 s timeout.
+
+The two indexes were then tried on synthetic rows of the production size (13.4 million
+`operation_audit` and 3.3 million `job_runs` rows over 30 days, in random physical order,
+with the existing indexes) in a disposable PostgreSQL 19 database limited to four cores
+and 6 GB:
+
+| Measurement                                   | Without                 | With                   |
+| --------------------------------------------- | ----------------------- | ---------------------- |
+| `operation_audit` retention select            | 358 ms, 272,909 buffers | 10.8 ms, 1,529 buffers |
+| `job_runs` retention select                   | 169 ms, 253,900 buffers | 3.4 ms, 380 buffers    |
+| `operation_audit` retention delete, one batch | 1,236 ms                | 130 ms                 |
+| `job_runs` retention delete, one batch        | 562 ms                  | 14.6 ms                |
+| Insert 200,000 `operation_audit` rows         | 24.2 s                  | 25.6 s                 |
+| Insert 50,000 `job_runs` rows                 | 13.7 s                  | 10.3 s                 |
+| Finish those 50,000 runs                      | 11.4 s                  | 12.4 s                 |
+
+Building the indexes took 5.0 s and 1.2 s. They occupy 288 MB and 71 MB. The build blocks
+writes to its table for that time, inside the release's write pause. The write timings
+differ by less than they vary between runs. The trial did not use a copy of the production
+data, so the real build time and sizes can differ.
+
+Not added:
+
+- `mira_audit (owner, target, action)`. The scan takes under a millisecond at 8,049 rows.
+  Measure again if the table grows past a few hundred thousand rows.
+- `mira_runs (owner, automation_id)` and `mira_runs (assistant_message_id)`. Existing
+  indexes already serve both queries.
+
+To measure again, run these statements. They only read. Replace the placeholders with
+existing values and use the configured retention days in place of 30.
+
+```sql
+SET default_transaction_read_only = on;
+SET statement_timeout = '5s';
+
+SELECT c.relname, c.reltuples::bigint AS rows, pg_size_pretty(pg_relation_size(c.oid)) AS heap,
+       pg_size_pretty(pg_indexes_size(c.oid)) AS indexes
+FROM pg_class c
+WHERE c.relnamespace = 'public'::regnamespace
+  AND c.relname IN ('mira_audit', 'operation_audit', 'job_runs', 'mira_runs');
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT a.id FROM mira_audit a
+WHERE a.owner = '<owner>' AND a.action = 'event.received' AND a.target = '<event id>';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id FROM operation_audit WHERE created_at < now() - make_interval(days => 30) LIMIT 5000;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id FROM job_runs
+WHERE state IN ('succeeded', 'failed', 'timed_out', 'cancelled')
+  AND finished_at < now() - make_interval(days => 30) LIMIT 1000;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT EXISTS (SELECT 1 FROM mira_runs
+  WHERE owner = '<owner>' AND (automation_id = '<automation id>' OR task_id = '<task id>')
+    AND state IN ('queued', 'running'));
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT r.id FROM mira_runs r
+WHERE r.assistant_message_id = '<message id>' AND r.conversation_id = '<conversation id>'
+  AND r.owner = '<owner>';
+```
+
+Add a further index as a migration as described above and record the production
+measurement in the pull request.
 
 ## Queue behavior
 
@@ -164,8 +295,18 @@ Machine tokens cannot manage other accounts.
 
 Scrape the worker's private `/metrics` with VictoriaMetrics/Prometheus. Suggested checks:
 `homelab_worker_ready == 0`, stale/missing scrape, sustained failed-job increase, and
-dashboard `/health/ready` failure. Logs contain run ID, action and classified outcome,
+dashboard `/health/ready` failure. Logs contain job ID, action and classified outcome,
 not payloads or raw upstream errors. Keep the worker endpoint off the public proxy.
+
+The dashboard, its worker, the Mira executor and hosts, the terminal host and Auth log to
+standard error.
+Away from a terminal each event is one JSON object with `timestamp`, `level`, `service`
+and `message`, plus `request_id` for an HTTP request, `job_id` and `action` for a job,
+`run_id` for a Mira run, and `error` or `sqlstate` for a failure. On a terminal the same
+events are readable lines. Every HTTP response returns its identifier in `x-request-id`.
+Only the services' own events are written, with fixed messages and identifiers. Do not
+add secrets, tokens, terminal or message content, request paths or personal data to an
+event.
 
 `homelab_worker_paused` distinguishes intentional pauses from failures without suppressing
 real process/database faults. `homelab_schedule_enabled{action}` reports schedule intent;

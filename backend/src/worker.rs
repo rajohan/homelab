@@ -22,10 +22,12 @@ async fn tick(pool: &PgPool) -> Result<(), Box<dyn Error>> {
         ("queued messages", queued),
     ] {
         match result {
-            Ok(count) if count > 0 => println!("{kind}: {count}"),
+            Ok(count) if count > 0 => {
+                tracing::info!(operation = kind, count, "Worker operation finished")
+            }
             Ok(_) => (),
             Err(err) => {
-                eprintln!("{kind}: {}", err.1);
+                tracing::error!(operation = kind, error = %err.1, "Worker operation failed");
                 failed = true;
             }
         }
@@ -68,7 +70,7 @@ pub(crate) async fn run(pool: &PgPool, once: bool) -> Result<(), Box<dyn Error>>
             tokio::select! {
                 biased;
                 _=stopped.changed()=>return,
-                _=timer.tick()=>{if let Err(e)=tick(pool).await{eprintln!("Reminder worker: {e}");}}
+                _=timer.tick()=>{if let Err(e)=tick(pool).await{tracing::warn!(error = %e, "Reminder worker failed");}}
             }
         }
     };

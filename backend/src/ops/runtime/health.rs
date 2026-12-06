@@ -76,10 +76,13 @@ impl Health {
             .map_err(|_| {
                 Error::precondition("Could not bind the worker health listener.")
             })?;
-        let app = Router::new().fallback(handler).with_state(state.clone());
+        let app = Router::new()
+            .fallback(handler)
+            .layer(axum::middleware::from_fn(crate::logging::request))
+            .with_state(state.clone());
         let server = tokio::spawn(async move {
             if axum::serve(socket, app).await.is_err() {
-                eprintln!("Worker health listener stopped.");
+                tracing::error!("Worker health listener stopped");
             }
         });
         Ok(Self {

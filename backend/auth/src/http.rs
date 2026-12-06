@@ -52,7 +52,7 @@ impl std::error::Error for Failure {}
 impl From<sqlx::Error> for Failure {
     fn from(e: sqlx::Error) -> Self {
         if let Some(code) = e.as_database_error().and_then(|e| e.code()) {
-            eprintln!("Auth SQLSTATE {code}");
+            tracing::error!(sqlstate = %code, "Database statement failed");
         }
         Self::unavailable()
     }
@@ -158,6 +158,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
     router
         .layer(DefaultBodyLimit::max(AUTH_BODY_LIMIT))
         .layer(middleware::from_fn(headers))
+        .layer(middleware::from_fn(crate::logging::request))
         .with_state(auth)
 }
 async fn headers(req: axum::extract::Request, next: Next) -> Response {
@@ -410,7 +411,7 @@ async fn rejected(a: &Auth, user: Uuid, event: &str, failure: Failure) -> Failur
         let audited =
             async { sessions::audit(&mut *a.db.acquire().await?, user, event).await };
         if audited.await.is_err() {
-            eprintln!("Auth could not record {event}.");
+            tracing::error!(event, "Audit event could not be recorded");
         }
         if matches!(
             event,

@@ -61,18 +61,12 @@ impl Runtime {
             )
             .await;
         if rpc.close().await.is_err() {
-            eprintln!(
-                "Codex did not shut down cleanly after Mira run {}.",
-                claim.id
-            );
+            tracing::warn!("Codex did not shut down cleanly after the run");
         }
         if let Some(w) = workspace
             && w.release().await.is_err()
         {
-            eprintln!(
-                "Main did not confirm workspace cleanup for Mira run {}.",
-                claim.id
-            );
+            tracing::warn!("Main did not confirm workspace cleanup for the run");
         }
         outcome
     }

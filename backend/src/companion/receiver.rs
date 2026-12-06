@@ -66,13 +66,14 @@ pub(crate) async fn serve_if_configured(
     };
     let api = Router::new()
         .route("/api/mira/computers/{*op}", post(handle))
+        .layer(axum::middleware::from_fn(crate::logging::request))
         .with_state(state);
     Ok(Some(tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, api)
             .with_graceful_shutdown(crate::worker::shutdown())
             .await
         {
-            eprintln!("Private computer receiver stopped ({})", error.kind());
+            tracing::error!(error = ?error.kind(), "Private computer receiver stopped");
         }
     })))
 }

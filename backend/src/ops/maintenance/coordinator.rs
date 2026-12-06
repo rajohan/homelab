@@ -271,8 +271,8 @@ pub(in crate::ops) async fn run(
             return result;
         }
         if result.is_err() {
-            eprintln!(
-                "Could not confirm maintenance status. The next check will use the recorded operation."
+            tracing::warn!(
+                "Could not confirm maintenance status. The next check will use the recorded operation"
             );
         }
     }

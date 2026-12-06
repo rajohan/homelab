@@ -15,6 +15,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+#[tracing::instrument(name = "mira_run", skip_all, fields(run_id = %claim.id))]
 async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), Error> {
     let mut reply = Reply::default();
     const LEASE: Duration = Duration::from_secs(30);
@@ -68,14 +69,12 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
                 }
                 match checked {
                     Ok(Ok(true)) => {}
-                    Ok(Err(error)) if error.transient() => eprintln!(
-                        "Mira run {} lease renewal will retry: {}",
-                        claim.id, error.1
-                    ),
-                    Err(_) if renewed => eprintln!(
-                        "Mira run {} lease check took too long and will be repeated.",
-                        claim.id
-                    ),
+                    Ok(Err(error)) if error.transient() => {
+                        tracing::warn!(error = %error.1, "Lease renewal will retry")
+                    }
+                    Err(_) if renewed => {
+                        tracing::warn!("Lease check took too long and will be repeated")
+                    }
                     // The lease was lost, the run was stopped, or the attempt outlived the lease.
                     Ok(Ok(false)) | Ok(Err(_)) | Err(_) => return,
                 }
@@ -87,7 +86,7 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
         tokio::pin!(lease);
         tokio::select! {
             result=&mut turn=>result.unwrap_or_else(|error|{
-                eprintln!("Mira run {} ended without a known outcome: {}", claim.id, error.1);
+                tracing::error!(error = %error.1, "Run ended without a known outcome");
                 Outcome::Unknown
             }),
             _=&mut deadline=>Outcome::TimedOut,
@@ -149,7 +148,7 @@ fn settled(
             Ok(())
         }
         Err(error) if !error.permanent() => {
-            eprintln!("Mira run did not finish: {}", error.1);
+            tracing::error!(error = %error.1, "Mira run did not finish");
             Ok(())
         }
         result => result,

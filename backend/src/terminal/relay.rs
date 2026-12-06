@@ -89,9 +89,10 @@ async fn collect(pool: &sqlx::PgPool) {
             timeout(Duration::from_secs(5), store(pool, &record)).await,
             Ok(Ok(_))
         ) {
-            eprintln!(
-                "Terminal audit could not record {} for session {}.",
-                record.action, record.session
+            tracing::error!(
+                action = %record.action,
+                session = %record.session,
+                "Terminal audit could not be recorded"
             );
             return;
         }
