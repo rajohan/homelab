@@ -7686,6 +7686,11 @@ export interface Page20 {
         id: string;
         labels: string[];
         number: number;
+        /**
+         * Whether only the operator has created or changed the task. Present when one
+         * task is read; lists leave it out.
+         */
+        operatorAuthored?: boolean | null;
         priority: "low" | "normal" | "high" | "urgent";
         status: "todo" | "in_progress" | "blocked" | "done";
         title: string;
@@ -7721,6 +7726,11 @@ export interface Task {
     id: string;
     labels: string[];
     number: number;
+    /**
+     * Whether only the operator has created or changed the task. Present when one
+     * task is read; lists leave it out.
+     */
+    operatorAuthored?: boolean | null;
     priority: "low" | "normal" | "high" | "urgent";
     status: "todo" | "in_progress" | "blocked" | "done";
     title: string;

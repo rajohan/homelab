@@ -212,7 +212,11 @@ and does not use production credentials.
 - Tasks restore todo, in-progress, blocked and done; Mira/Raymond assignment;
   priorities, labels, descriptions, search, filters and attributed progress. Add
   due dates, completion criteria and links to conversations, files, runs and reports.
-  Assignment alone does not authorize privileged execution. Task state is separate
+  A task's description and completion criteria show images from other sites at
+  once while only the operator is recorded as having created or changed the task.
+  After Mira or an automation has written to it, those images wait for the operator,
+  as they do in Mira's progress notes. Assignment alone does not authorize
+  privileged execution. Task state is separate
   from queued/running/awaiting-input/failed execution state.
 - Automations support one-time, interval, daily, cron and events using the existing
   durable scheduling foundation. Recurrence survives completion of one invocation.
