@@ -59,10 +59,10 @@ time. Resuming in another tab moves the shell there.
 Shells in other tabs keep running while their sign-in has a shell attached. When one of them
 writes more than 256 KiB in the meantime, switching back shows the most recent 256 KiB. The
 dashboard pings the browser every 20 seconds and detaches a view that stays silent for 45
-seconds, so the two-minute window also starts when a laptop sleeps or the network drops
-without closing the connection. A shell that has exited stays resumable for two minutes, so a
-browser that lost the connection before the exit status arrived can still read it. That
-includes a shell that exits in a tab in the background.
+seconds or does not take a message for as long, so the two-minute window also starts when a
+laptop sleeps or the network drops without closing the connection. A shell that has exited
+stays resumable for two minutes, so a browser that lost the connection before the exit status
+arrived can still read it. That includes a shell that exits in a tab in the background.
 
 Each operator can run eight shells and the host 32 in total. Every tab can be closed without
 selecting it. Closing a tab ends its shell, also when the tab is not attached or the shell is

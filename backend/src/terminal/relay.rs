@@ -246,16 +246,21 @@ async fn session(Extension(caller): Extension<Caller>, ws: WebSocketUpgrade) -> 
 
 type Sink = SplitSink<WebSocket, Message>;
 
+/// Send a control message. Like output, it gives up on a browser that stops reading.
 async fn send(sink: &mut Sink, message: &ServerMessage) -> bool {
-    match serde_json::to_string(message) {
-        Ok(text) => sink.send(Message::Text(text.into())).await.is_ok(),
-        Err(_) => false,
-    }
+    let Ok(text) = serde_json::to_string(message) else {
+        return false;
+    };
+    matches!(
+        timeout(SILENCE, sink.send(Message::Text(text.into()))).await,
+        Ok(Ok(()))
+    )
 }
 
 async fn refuse(sink: &mut Sink, code: ErrorCode, message: String) {
-    send(sink, &ServerMessage::Error { code, message }).await;
-    let _ = sink.close().await;
+    if send(sink, &ServerMessage::Error { code, message }).await {
+        let _ = timeout(SILENCE, sink.close()).await;
+    }
 }
 
 /// How the browser side of a view ended.
@@ -364,6 +369,8 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
     let mut renewal = tokio::time::interval(Duration::from_secs(2));
     renewal.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut forwarding = true;
+    // The browser stopped reading or answering, so it gets no close handshake either.
+    let mut stalled = false;
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
@@ -375,6 +382,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                         Ok(Ok(()))
                     )
                 {
+                    stalled = true;
                     break;
                 }
             }
@@ -394,13 +402,13 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                             reason: CloseReason::SignedOut,
                             view: None,
                         };
-                        send(&mut sink, &closed).await;
+                        stalled = !send(&mut sink, &closed).await;
                         break;
                     }
                     _ => {
                         // Auth is unreachable. Detach and let the browser resume later.
                         let (code, _) = unavailable();
-                        send(&mut sink, &ServerMessage::Error {
+                        stalled = !send(&mut sink, &ServerMessage::Error {
                             code,
                             message: "The dashboard sign-in could not be confirmed.".into(),
                         })
@@ -412,7 +420,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             ended = &mut input, if forwarding => {
                 forwarding = false;
                 if matches!(ended, Ok(Input::Invalid)) {
-                    send(&mut sink, &ServerMessage::Error {
+                    stalled = !send(&mut sink, &ServerMessage::Error {
                         code: ErrorCode::BadRequest,
                         message: "The terminal message was not understood.".into(),
                     })
@@ -427,6 +435,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                         timeout(SILENCE, sink.send(Message::Binary(data.into()))).await,
                         Ok(Ok(()))
                     ) {
+                        stalled = true;
                         break;
                     }
                 }
@@ -435,23 +444,28 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                         | ServerMessage::Closed { .. }
                         | ServerMessage::Error { .. })) = serde_json::from_slice(&data)
                     {
-                        send(&mut sink, &event).await;
+                        stalled = !send(&mut sink, &event).await;
                     }
                     break;
                 }
                 _ => {
                     let (code, message) = unavailable();
-                    send(&mut sink, &ServerMessage::Error { code, message }).await;
+                    let error = ServerMessage::Error { code, message };
+                    stalled = !send(&mut sink, &error).await;
                     break;
                 }
             },
         }
     }
     // Read what the browser still sends until it answers the close. Closing a socket
-    // with unread input resets the connection, which would drop the final message.
-    let _ = sink.close().await;
-    if forwarding {
-        let _ = timeout(Duration::from_secs(2), &mut input).await;
+    // with unread input resets the connection, which would drop the final message. A
+    // browser that stopped reading gets neither, so the host connection drops at once
+    // and the reconnection window starts.
+    if !stalled {
+        let _ = timeout(SILENCE, sink.close()).await;
+        if forwarding {
+            let _ = timeout(Duration::from_secs(2), &mut input).await;
+        }
     }
     input.abort();
     reader.abort();

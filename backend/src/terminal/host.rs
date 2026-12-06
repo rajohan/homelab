@@ -93,6 +93,8 @@ struct State {
     viewer: Option<u64>,
     /// The view and attempt that attached last. It holds the shell while `viewer` is set.
     holder: Option<Holder>,
+    /// The latest attempt of each view that attached this shell, attached now or not.
+    attempts: HashMap<Uuid, u32>,
     /// The view generation that lost input to another shell of the same sign-in, and
     /// the view that took it.
     switched: Option<(u64, Uuid)>,
@@ -168,6 +170,7 @@ impl Session {
         let generation = state.generation;
         state.viewer = Some(generation);
         state.holder = Some(holder);
+        state.attempts.insert(holder.view, holder.attempt);
         state.switched = None;
         state.detached = None;
         let (from, reset) = if offset >= state.start && offset <= state.end() {
@@ -632,19 +635,23 @@ impl Host {
             .ok_or_else(|| {
                 failure(ErrorCode::NotFound, "This terminal session has ended.")
             })?;
-        let held = {
+        let (held, stale) = {
             let state = session.state();
-            state.viewer.and(state.holder)
+            let latest = state.attempts.get(&resume.holder.view);
+            (
+                state.viewer.and(state.holder),
+                latest.is_some_and(|&latest| latest >= resume.holder.attempt),
+            )
         };
-        let ours = held.is_some_and(|held| held.view == resume.holder.view);
         // A view's attempts can reach the host out of order. An older one must not
-        // replace the newer attempt that already attached.
-        if ours && held.is_some_and(|held| held.attempt >= resume.holder.attempt) {
+        // follow a newer attempt of the same view, also when that one has detached.
+        if stale {
             return Err(failure(
                 ErrorCode::InUse,
-                "A newer connection of this view holds the shell.",
+                "A newer connection of this view replaced this one.",
             ));
         }
+        let ours = held.is_some_and(|held| held.view == resume.holder.view);
         // Without the operator's choice, a view takes neither the shell from another
         // view nor input from the shell chosen last. Its own lost connection is not
         // another view, so it reconnects.
