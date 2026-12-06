@@ -292,7 +292,7 @@ pub struct Window {
     pub id: WindowId,
     pub child: bool,
     tray: Option<NOTIFYICONDATAW>,
-    frame: Option<Frame>,
+    pub(super) frame: Option<Frame>,
     card: Option<recovery::Card>,
     update_button: HWND,
     tooltip: HWND,

@@ -229,7 +229,7 @@ export function ChatPanel({
         setViewingBrowser(undefined);
         onBrowserClose();
     }
-    const fitBrowser = useRef<(() => void) | null>(null);
+    const fitBrowser = useRef<((finished: boolean) => void) | null>(null);
     const openBrowser =
         selectedTab === "browser" &&
         visible &&
@@ -680,7 +680,7 @@ export function ChatPanel({
                 <>
                     <ChatPaneDivider
                         controls={"chat-pane-" + id}
-                        onCommit={() => fitBrowser.current?.()}
+                        onResize={(finished) => fitBrowser.current?.(finished)}
                     />
                     <ChatWorkspacePanel
                         id={id}

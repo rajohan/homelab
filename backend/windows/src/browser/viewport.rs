@@ -82,6 +82,19 @@ impl Viewport {
         if *previous == Some((effective, area, presented)) {
             return Ok(());
         }
+        // A native drag only changes the controller rectangle. Reapplying
+        // device emulation on every mouse move blocks paint and resets zoom.
+        if effective.mode == Mode::Auto
+            && previous
+                .is_some_and(|(old, _, visible)| old == effective && visible == presented)
+        {
+            page.view.set_bounds(area)?;
+            if let Some(stage) = stage {
+                stage.present(&page.view, area, None, 1.)?;
+            }
+            *previous = Some((effective, area, presented));
+            return Ok(());
+        }
         let mobile = effective.mode == Mode::Mobile;
         let mut rect = area;
         let scale = if presented && effective.mode != Mode::Auto {

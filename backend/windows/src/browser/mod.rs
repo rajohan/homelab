@@ -94,7 +94,7 @@ fn serve(desktop: DesktopSession) -> Result<()> {
     }
     let _apartment = Apartment;
     let changes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut host = session::Session::new(desktop, changes.clone())?;
+    let host = session::Session::new(desktop, changes.clone())?;
     let (tx, rx) = mpsc::sync_channel(4);
     let ui = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
     thread::spawn(move || {
@@ -143,9 +143,13 @@ fn serve(desktop: DesktopSession) -> Result<()> {
         }
         changes.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     });
-    while !host.stopped.get() {
-        if !pump() {
-            return Ok(());
+    let driver = std::rc::Rc::new(std::cell::RefCell::new(host));
+    let owner = std::rc::Rc::downgrade(&driver);
+    let done = std::rc::Rc::new(std::cell::Cell::new(None));
+    let result = done.clone();
+    let step = move |host: &mut session::Session| -> Result<bool> {
+        if host.stopped.get() {
+            return Ok(false);
         }
         match rx.try_recv() {
             Ok((cmd, queued, version)) => {
@@ -166,10 +170,35 @@ fn serve(desktop: DesktopSession) -> Result<()> {
                     host.reply(&cmd)?;
                 }
             }
-            Err(mpsc::TryRecvError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Disconnected) => return Ok(false),
             Err(mpsc::TryRecvError::Empty) => {}
         }
         host.tick()?;
+        Ok(!host.stopped.get())
+    };
+    let step = std::rc::Rc::new(step);
+    let tick = step.clone();
+    driver.borrow().window.frame.during_drag(move || {
+        if let Some(session) = owner.upgrade()
+            && let Ok(mut host) = session.try_borrow_mut()
+            && !host.stopped.get()
+            && let Some(outcome) = match tick(&mut host) {
+                Ok(true) => None,
+                Ok(false) => Some(Ok(())),
+                Err(e) => Some(Err(e)),
+            }
+        {
+            host.stopped.set(true);
+            result.set(Some(outcome));
+        }
+    });
+    while pump() {
+        if let Some(outcome) = done.take() {
+            return outcome;
+        }
+        if !step(&mut driver.borrow_mut())? {
+            break;
+        }
         unsafe {
             MsgWaitForMultipleObjectsEx(None, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }

@@ -26,6 +26,7 @@ struct Inner {
     alive: Cell<bool>,
     hover: Cell<u32>,
     pressed: Cell<u32>,
+    drag: std::cell::OnceCell<Box<dyn Fn()>>,
 }
 pub struct Frame(Box<Inner>);
 fn part(
@@ -129,6 +130,7 @@ impl Frame {
                 alive: Cell::new(true),
                 hover: Cell::new(0),
                 pressed: Cell::new(0),
+                drag: Default::default(),
             }));
             if SetWindowSubclass(
                 hwnd,
@@ -178,6 +180,11 @@ impl Frame {
             frame.0.layout();
             Ok(frame)
         }
+    }
+    // DefWindowProc owns a nested message loop while the frame is dragged.
+    // Keep the application's normal queue moving without re-entering an active tick.
+    pub(crate) fn during_drag(&self, work: impl Fn() + 'static) {
+        let _ = self.0.drag.set(Box::new(work));
     }
     pub fn content(&self) -> RECT {
         self.0.content()
@@ -635,6 +642,18 @@ unsafe extern "system" fn dispatch(
                 if f.draw(&*(l as *const DRAWITEMSTRUCT)) {
                     return 1;
                 }
+            }
+            WM_ENTERSIZEMOVE if f.drag.get().is_some() => {
+                SetTimer(hwnd, FRAME_ID, 16, None);
+            }
+            WM_TIMER if w == FRAME_ID => {
+                if let Some(work) = f.drag.get() {
+                    work();
+                }
+                return 0;
+            }
+            WM_EXITSIZEMOVE => {
+                KillTimer(hwnd, FRAME_ID);
             }
             WM_SIZE | WM_DPICHANGED => {
                 let v = DefSubclassProc(hwnd, m, w, l);

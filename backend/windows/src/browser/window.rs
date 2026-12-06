@@ -35,8 +35,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
             info.ptMinTrackSize.y = 220 * scale / 96;
             LRESULT(0)
         }
-        WM_EXITSIZEMOVE | WM_ACTIVATE
-            if msg == WM_EXITSIZEMOVE || w.0 & 0xffff != WA_INACTIVE as usize =>
+        WM_ENTERSIZEMOVE | WM_ACTIVATE
+            if msg == WM_ENTERSIZEMOVE || w.0 & 0xffff != WA_INACTIVE as usize =>
         {
             CLAIM_REQUESTED.set(true);
             unsafe { DefWindowProcW(hwnd, msg, w, l) }
@@ -87,7 +87,7 @@ pub struct Window {
     pub controls: HWND,
     pub sites: HWND,
     pub stage: Option<super::composition::Stage>,
-    frame: crate::frame::Frame,
+    pub(super) frame: crate::frame::Frame,
     placement: Cell<Option<(RECT, i32, bool)>>,
     site_size: Cell<Option<(i32, i32)>>,
     previous: Cell<Option<(RECT, bool)>>,

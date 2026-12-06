@@ -48,11 +48,15 @@ export function BrowserViewportControls({
     readonly pane: RefObject<HTMLElement | null>;
     readonly resizeWindows: RefObject<ResizeWindowsViewport | null>;
     readonly resizeServer: (value: BrowserViewport) => void;
-    readonly fitOnResize: RefObject<(() => void) | null>;
+    readonly fitOnResize: RefObject<((finished: boolean) => void) | null>;
     readonly close: () => void;
 }) {
     const queries = useQueryClient();
-    const pendingFit = useRef<{ tabId: string; direct: boolean } | null>(null);
+    const pendingFit = useRef<{
+        tabId: string;
+        direct: boolean;
+        explicit: boolean;
+    } | null>(null);
     const change = useMutation({
         mutationFn: (send: () => Promise<void>) => send(),
         retry: false,
@@ -105,10 +109,9 @@ export function BrowserViewportControls({
         // Native geometry follows the window. A deliberate divider drag can take layout
         // control back from another viewer even if its last reported dimensions match.
         if (direct && (!explicit || current.mode === "auto")) return;
-        if (busy) pendingFit.current = { tabId, direct };
+        if (busy) pendingFit.current = { tabId, direct, explicit };
         else match(explicit);
     }
-    useImperativeHandle(fitOnResize, () => () => followPanel(true));
     const flushFit = useEffectEvent(() => {
         const request = pendingFit.current;
         pendingFit.current = null;
@@ -118,34 +121,47 @@ export function BrowserViewportControls({
             !document.hidden &&
             document.hasFocus()
         )
-            followPanel(true);
+            followPanel(request.explicit);
     });
     useEffect(() => {
         // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- An in-flight device command can outlast the drag. Synchronize its final size when the remote host is ready.
         if (!busy) flushFit();
     }, [busy]);
-    const windowResized = useEffectEvent(() => {
-        if (!document.hidden && document.hasFocus()) followPanel(false);
+    const resize = useRef<((finished: boolean) => void) | null>(null);
+    useImperativeHandle(fitOnResize, () => (finished) => resize.current?.(finished), []);
+    const fit = useEffectEvent((finished: boolean) => {
+        if (!document.hidden && document.hasFocus()) followPanel(finished);
     });
     useEffect(() => {
-        let timer: ReturnType<typeof setTimeout>;
-        const schedule = () => {
-            clearTimeout(timer);
-            if (!document.hidden && document.hasFocus())
-                timer = setTimeout(windowResized, 250);
-        };
-        window.addEventListener("resize", schedule);
+        // Sample the current panel while dragging. Never queue intermediate sizes
+        // behind a slower renderer, and commit the final divider position at once.
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const cancel = () => {
             clearTimeout(timer);
+            timer = undefined;
             pendingFit.current = null;
         };
+        const schedule = () => {
+            if (timer !== undefined || document.hidden || !document.hasFocus()) return;
+            timer = setTimeout(() => {
+                timer = undefined;
+                fit(false);
+            }, 100);
+        };
+        resize.current = (finished) => {
+            if (!finished) return schedule();
+            cancel();
+            fit(true);
+        };
+        window.addEventListener("resize", schedule);
         window.addEventListener("blur", cancel);
         return () => {
             cancel();
+            resize.current = null;
             window.removeEventListener("resize", schedule);
             window.removeEventListener("blur", cancel);
         };
-    }, []);
+    }, [tabId, direct]);
     return (
         <>
             {active && (

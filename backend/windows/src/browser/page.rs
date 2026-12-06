@@ -79,6 +79,7 @@ impl Page {
     pub fn new(
         view: Surface,
         failed: Rc<Cell<bool>>,
+        graphics_reset: Rc<Cell<bool>>,
         popup: mpsc::Sender<WindowRequest>,
     ) -> Result<Self> {
         unsafe {
@@ -311,8 +312,18 @@ impl Page {
                 &mut t,
             )?;
             core.add_ProcessFailed(
-                &ProcessFailedEventHandler::create(Box::new(move |_, _| {
-                    failed.set(true);
+                &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                    // WebView2 restarts its GPU process. Reattach after returning
+                    // from the callback, keeping the existing pages and grants.
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                    if let Some(args) = args
+                        && args.ProcessFailedKind(&mut kind).is_ok()
+                        && kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED
+                    {
+                        graphics_reset.set(true);
+                    } else {
+                        failed.set(true);
+                    }
                     Ok(())
                 })),
                 &mut t,

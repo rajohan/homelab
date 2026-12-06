@@ -48,7 +48,7 @@ pub struct Session {
     embed: Option<Embed>,
     environment: Option<ICoreWebView2Environment>,
     _profile: Option<Profile>,
-    window: Window,
+    pub(super) window: Window,
     operator: super::operator::Operator,
     remote_files_blocked: Option<Instant>,
     menu: super::menu::Menu,
@@ -56,6 +56,7 @@ pub struct Session {
     files: super::upload::Uploads,
     changes: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub stopped: Rc<Cell<bool>>,
+    graphics_reset: Rc<Cell<bool>>,
     desktop: DesktopSession,
     checked: Instant,
     prompt: Option<Authenticator>,
@@ -109,6 +110,7 @@ impl Session {
             files: Default::default(),
             changes,
             stopped: Rc::new(Cell::new(false)),
+            graphics_reset: Rc::new(Cell::new(false)),
             desktop,
             checked: Instant::now(),
             prompt: None,
@@ -196,7 +198,12 @@ impl Session {
             },
             None => Surface::new(self.window.sites, env, None)?,
         };
-        let page = Page::new(view, self.stopped.clone(), self.popups.0.clone())?;
+        let page = Page::new(
+            view,
+            self.stopped.clone(),
+            self.graphics_reset.clone(),
+            self.popups.0.clone(),
+        )?;
         // No document can invoke a native file picker before a matching local grant.
         page::devtools(
             &page.view.core,
@@ -1482,6 +1489,28 @@ impl Session {
                 return Err(UNAVAILABLE.into());
             }
             self.checked = Instant::now();
+            if self
+                .window
+                .stage
+                .as_ref()
+                .is_some_and(super::composition::Stage::lost)
+            {
+                self.graphics_reset.set(true);
+            }
+        }
+        if self.graphics_reset.replace(false) && !self.pages.is_empty() {
+            self.fence();
+            // Release the old HWND target before creating another one. Never
+            // recreate the WebViews or navigate to recover a graphics device.
+            if self.window.stage.take().is_some() {
+                self.window.stage =
+                    Some(super::composition::Stage::new(self.window.sites)?);
+            }
+            unsafe {
+                let controller = &self.selected()?.view.controller;
+                controller.SetIsVisible(false)?;
+                controller.SetIsVisible(true)?;
+            }
         }
         let requested = self.window.take_claim() && self.foreground.is_some();
         if requested
