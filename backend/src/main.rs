@@ -47,6 +47,117 @@ impl Error {
     pub fn forbidden(message: &str) -> Self {
         Self(StatusCode::FORBIDDEN, message.into())
     }
+    const UNAVAILABLE: &str = "The database is temporarily unavailable.";
+    /// Whether the database could not be reached or asked the caller to try again. A statement
+    /// the database rejected fails the same way every time and is not transient.
+    pub(crate) fn transient(&self) -> bool {
+        self.0 == StatusCode::INTERNAL_SERVER_ERROR && self.1 == Self::UNAVAILABLE
+    }
+    /// Whether the failure is a fault that repeats on every attempt, such as a statement the
+    /// database rejects. A long-lived loop ends on it so the process restarts and reports it.
+    pub(crate) fn permanent(&self) -> bool {
+        self.0 == StatusCode::INTERNAL_SERVER_ERROR && !self.transient()
+    }
+}
+
+/// How long a database lease is known to be valid, measured on this process's clock. A renewal
+/// counts from the moment it was sent, because the database extends the lease no earlier than
+/// that, however long the answer takes.
+pub(crate) struct LeaseClock {
+    lease: std::time::Duration,
+    valid_until: tokio::time::Instant,
+}
+
+impl LeaseClock {
+    const MARGIN: std::time::Duration = std::time::Duration::from_secs(2);
+    /// Confirm ownership with a renewal before any work starts. A claim alone is not enough:
+    /// it may have waited on a lock and come back with its lease already spent. The renewal
+    /// itself may be slow too, so the clock is returned only if the lease it measured from the
+    /// moment of sending still outlasts the wait before the next renewal. `None` means the
+    /// claim is not known to be owned: lost, too slow, or unreachable for now. A permanent
+    /// fault is returned as an error, because releasing the claim would only repeat it.
+    pub(crate) async fn confirm(
+        lease: std::time::Duration,
+        wait: std::time::Duration,
+        renew: impl Future<Output = Result<bool, Error>>,
+    ) -> Result<Option<Self>, Error> {
+        let sent = tokio::time::Instant::now();
+        let renewed = tokio::time::timeout(lease, renew).await;
+        let clock = Self {
+            lease,
+            valid_until: sent + lease,
+        };
+        match renewed {
+            Ok(Err(error)) if error.permanent() => Err(error),
+            renewed => Ok((matches!(renewed, Ok(Ok(true))) && clock.outlasts(wait))
+                .then_some(clock)),
+        }
+    }
+    /// Record the start of the work, as the last step before it begins. The start is written
+    /// by its own statement, after ownership is known, so a confirmation that was applied
+    /// but answered too late leaves no start behind. The statement renews the lease as well,
+    /// and like the confirmation it counts only if the lease measured from the moment it was
+    /// sent still outlasts the wait before the next renewal. `None` means the work must not
+    /// begin.
+    pub(crate) async fn begin(
+        mut self,
+        wait: std::time::Duration,
+        begin: impl Future<Output = Result<bool, Error>>,
+    ) -> Result<Option<Self>, Error> {
+        let sent = tokio::time::Instant::now();
+        match tokio::time::timeout(self.remaining(), begin).await {
+            Ok(Ok(true)) => {
+                self.renewed(sent);
+                Ok(self.outlasts(wait).then_some(self))
+            }
+            Ok(Err(error)) if error.permanent() => Err(error),
+            _ => Ok(None),
+        }
+    }
+    pub(crate) fn renewed(&mut self, sent: tokio::time::Instant) {
+        self.valid_until = sent + self.lease;
+    }
+    /// Time left for one attempt before the lease can no longer be assumed.
+    pub(crate) fn remaining(&self) -> std::time::Duration {
+        self.valid_until
+            .saturating_duration_since(tokio::time::Instant::now() + Self::MARGIN)
+    }
+    /// Whether the lease is still valid after waiting `wait` for the next attempt.
+    pub(crate) fn outlasts(&self, wait: std::time::Duration) -> bool {
+        self.remaining() > wait
+    }
+}
+
+/// Lets a long-lived loop ride out a bounded stretch of infrastructure failures. A failure that
+/// lasts longer, or one that is a decision, still ends the loop so the process restarts.
+pub(crate) struct Tolerance {
+    limit: std::time::Duration,
+    since: Option<std::time::Instant>,
+}
+
+impl Tolerance {
+    pub(crate) fn new(limit: std::time::Duration) -> Self {
+        Self { limit, since: None }
+    }
+    /// `started` is when the attempt began. An attempt can itself wait a long time, for example
+    /// on a lock, and that wait is part of the outage.
+    pub(crate) fn check(
+        &mut self,
+        what: &str,
+        started: std::time::Instant,
+        result: Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Err(error) = result else {
+            self.since = None;
+            return Ok(());
+        };
+        let since = *self.since.get_or_insert(started);
+        if !error.transient() || since.elapsed() >= self.limit {
+            return Err(error);
+        }
+        eprintln!("{what} failed and will be retried: {}", error.1);
+        Ok(())
+    }
 }
 
 impl From<serde_json::Error> for Error {
@@ -57,23 +168,42 @@ impl From<serde_json::Error> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        match &error {
+        let retry = match &error {
             sqlx::Error::PoolTimedOut => {
-                eprintln!("Database connection pool acquisition timed out.")
+                eprintln!("Database connection pool acquisition timed out.");
+                true
             }
-            sqlx::Error::PoolClosed => eprintln!("Database connection pool is closed."),
+            sqlx::Error::PoolClosed => {
+                eprintln!("Database connection pool is closed.");
+                false
+            }
             sqlx::Error::Io(io) => {
-                eprintln!("Database connection I/O failed ({:?}).", io.kind())
+                eprintln!("Database connection I/O failed ({:?}).", io.kind());
+                true
             }
             _ => {
-                if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
+                let code = error.as_database_error().and_then(|e| e.code());
+                if let Some(code) = &code {
                     eprintln!("Database operation failed (SQLSTATE {code})");
                 }
+                // Connection failures (08), serialization failures and deadlocks (40),
+                // exhausted resources (53), cancellation and shutdown (57), and a lock that
+                // was not granted in time (55P03). Every other SQLSTATE is a rejected statement.
+                code.is_some_and(|code| {
+                    code == "55P03"
+                        || ["08", "40", "53", "57"]
+                            .iter()
+                            .any(|class| code.starts_with(class))
+                })
             }
-        }
+        };
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "The database operation could not be completed.".into(),
+            if retry {
+                Self::UNAVAILABLE.into()
+            } else {
+                "The database operation could not be completed.".into()
+            },
         )
     }
 }
@@ -354,11 +484,12 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         .max_connections(if args.first().is_some_and(|s| s == "browser-host") {
             8
         } else {
-            4
+            10
         })
         .acquire_timeout(std::time::Duration::from_secs(10))
         .idle_timeout(std::time::Duration::from_secs(20))
-        .connect_with(options)
+        // A lock that is never released becomes an error the caller can retry, not a stuck process.
+        .connect_with(options.options([("lock_timeout", "60s")]))
         .await?;
     {
         let revisions: serde_json::Value =
