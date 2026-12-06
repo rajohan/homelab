@@ -191,7 +191,8 @@ pub(super) async fn call(
         "mira_runs_read" => {
             let q: Read = serde_json::from_value(input)?;
             let run = sqlx::query_scalar::<_, sqlx::types::Json<RunDetails>>(concat!(
-                "SELECT to_jsonb(s) FROM (SELECT r.activity,",
+                // A deleted conversation's run stays listed without what it did.
+                "SELECT to_jsonb(s) FROM (SELECT CASE WHEN c.id IS NOT NULL THEN r.activity END AS activity,",
                 project!(),
                 joins!(),
                 "$1 AND r.id=$2) s"
@@ -202,7 +203,9 @@ pub(super) async fn call(
             .await?
             .ok_or_else(|| Error::missing("Run not found."))?;
             let rows=sqlx::query_scalar::<_,sqlx::types::Json<Receipt>>(r#"SELECT to_jsonb(x) FROM (SELECT t.id,t.tool,t.state,t.message,t.created_at::text AS "createdAt",t.finished_at::text AS "finishedAt"
-                FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE r.owner=$1 AND r.id=$2 AND ($3::uuid IS NULL OR t.id<$3)
+                FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
+                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
+                WHERE r.owner=$1 AND r.id=$2 AND ($3::uuid IS NULL OR t.id<$3)
                 ORDER BY t.id DESC LIMIT 32) x"#).bind(owner).bind(q.id).bind(q.before).fetch_all(pool).await?;
             Ok(json!(Details {
                 run: run.0,

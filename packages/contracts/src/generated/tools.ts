@@ -5252,6 +5252,10 @@ export interface Outgoing1 {
 }
 export interface Create2 {
     content: string;
+    /**
+     * A standing preference to attach to every run. Leave out for ordinary memories.
+     */
+    general?: boolean;
     title: string;
 }
 export interface List2 {
@@ -5263,6 +5267,10 @@ export interface Page13 {
     nextCursor: string | null;
     rows: {
         content: string;
+        /**
+         * Attached to every run that uses saved memory, whether or not it matches.
+         */
+        general: boolean;
         id: string;
         title: string;
         updatedAt: string;
@@ -5271,6 +5279,10 @@ export interface Page13 {
 }
 export interface Update2 {
     content: string;
+    /**
+     * Whether to attach it to every run. Leave out to keep the current choice.
+     */
+    general?: boolean | null;
     id: string;
     title: string;
     version: number;
@@ -7686,6 +7698,11 @@ export interface Page20 {
         id: string;
         labels: string[];
         number: number;
+        /**
+         * Whether only the operator has created or changed the task. Present when one
+         * task is read; lists leave it out.
+         */
+        operatorAuthored?: boolean | null;
         priority: "low" | "normal" | "high" | "urgent";
         status: "todo" | "in_progress" | "blocked" | "done";
         title: string;
@@ -7721,6 +7738,11 @@ export interface Task {
     id: string;
     labels: string[];
     number: number;
+    /**
+     * Whether only the operator has created or changed the task. Present when one
+     * task is read; lists leave it out.
+     */
+    operatorAuthored?: boolean | null;
     priority: "low" | "normal" | "high" | "urgent";
     status: "todo" | "in_progress" | "blocked" | "done";
     title: string;

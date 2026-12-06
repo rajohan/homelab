@@ -32,6 +32,8 @@ export function TaskEditor({
     readonly task?: MiraTask | undefined;
     readonly onClose: () => void;
 }) {
+    // Text already in a task that Mira or an automation has written is not the operator's.
+    const externalImages = task && task.operatorAuthored !== true ? "ask" : "show";
     const [value, setValue] = useState<MiraTaskInput>(() =>
         task
             ? {
@@ -111,6 +113,7 @@ export function TaskEditor({
                 </FormField>
                 <MarkdownField
                     label="Description"
+                    externalImages={externalImages}
                     value={value.description}
                     maxLength={taskFields.description.maxLength}
                     onChange={(description) => setValue({ ...value, description })}
@@ -176,6 +179,7 @@ export function TaskEditor({
                 </FormField>
                 <MarkdownField
                     label="Completion criteria"
+                    externalImages={externalImages}
                     value={value.completionCriteria}
                     maxLength={taskFields.completionCriteria.maxLength}
                     onChange={(completionCriteria) =>
