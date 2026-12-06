@@ -63,10 +63,12 @@ pub(crate) struct LeaseClock {
 
 impl LeaseClock {
     const MARGIN: std::time::Duration = std::time::Duration::from_secs(2);
-    pub(crate) fn new(lease: std::time::Duration) -> Self {
+    /// Start from a renewal that succeeded after being sent at `sent`. A claim alone is not
+    /// enough: it may have waited on a lock and come back with its lease already spent.
+    pub(crate) fn since(lease: std::time::Duration, sent: tokio::time::Instant) -> Self {
         Self {
             lease,
-            valid_until: tokio::time::Instant::now() + lease,
+            valid_until: sent + lease,
         }
     }
     pub(crate) fn renewed(&mut self, sent: tokio::time::Instant) {

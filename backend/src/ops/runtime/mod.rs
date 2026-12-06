@@ -231,12 +231,20 @@ async fn execute(
     mut stop: watch::Receiver<bool>,
     metrics: health::Job,
 ) -> Result<(), Error> {
+    const LEASE: Duration = Duration::from_secs(30);
+    // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
+    // confirmed by a renewal before any work starts, and the clock runs from that renewal.
+    let confirmed = Instant::now();
+    let owned = matches!(
+        tokio::time::timeout(LEASE, claim.renew(&pool)).await,
+        Ok(Ok(true))
+    );
     // A failed renewal is retried only while the lease is still known to be valid, however
     // long the attempt itself took. Otherwise the job is interrupted before another worker
     // can claim it.
     let renew = async {
         const EVERY: Duration = Duration::from_secs(5);
-        let mut clock = crate::LeaseClock::new(Duration::from_secs(30));
+        let mut clock = crate::LeaseClock::since(LEASE, confirmed);
         loop {
             tokio::time::sleep(EVERY).await;
             let sent = Instant::now();
@@ -264,7 +272,7 @@ async fn execute(
         }
     };
     // Dropping the handler rolls back its current transaction before settlement tries to lock the run.
-    let outcome = if *stop.borrow() {
+    let outcome = if !owned || *stop.borrow() {
         Completion::Interrupted
     } else {
         tokio::select! {
