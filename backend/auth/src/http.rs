@@ -408,6 +408,15 @@ async fn rejected(a: &Auth, user: Uuid, event: &str, failure: Failure) -> Failur
         if audited.await.is_err() {
             eprintln!("Auth could not record {event}.");
         }
+        if matches!(
+            event,
+            "totp_failed" | "recovery_code_failed" | "security_key_failed"
+        ) {
+            // The count is enforced by `exhausted` before the next proof, not here.
+            let _ =
+                sessions::rate(&a.db, &format!("proof-failed:{user}"), i32::MAX, 86400)
+                    .await;
+        }
     }
     failure
 }
@@ -592,7 +601,8 @@ async fn mutation(
                 .user;
         sessions::rate(&a.db, &format!("proof:{user}"), 10, 300).await?;
         // The short window alone allows thousands of guesses a day against a six-digit code.
-        sessions::rate(&a.db, &format!("proof-day:{user}"), 100, 86400).await?;
+        // This one counts only rejected proofs, so ordinary use never reaches it.
+        sessions::exhausted(&a.db, &format!("proof-failed:{user}"), 100).await?;
     }
     let mut tx = a.db.begin().await?;
     let p = sessions::principal(&mut tx, &token, &a.config, true).await?;

@@ -169,6 +169,25 @@ pub async fn rate(
     rate_in(&mut *db.acquire().await?, bucket, limit, period).await
 }
 
+/// Refuse a bucket that has already reached its limit, without counting this request.
+pub async fn exhausted(db: &PgPool, bucket: &str, limit: i32) -> Result<(), Failure> {
+    let attempts: Option<i32> = sqlx::query_scalar(
+        "SELECT attempts FROM auth_rate_buckets WHERE digest=$1 AND expires_at>now()",
+    )
+    .bind(crypto::digest(bucket))
+    .fetch_optional(db)
+    .await?;
+    if attempts.is_some_and(|attempts| attempts >= limit) {
+        Err(Failure(
+            429,
+            "RATE_LIMITED",
+            "Too many attempts. Try again later.",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 pub async fn by_id(
     db: &mut PgConnection,
     id: Uuid,
