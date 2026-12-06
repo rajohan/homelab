@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.0](https://github.com/rajohan/homelab/compare/v1.1.2...v1.2.0) (2026-12-06)
+
+
+### Features
+
+* **mira:** ask before loading external images in Mira's text ([#392](https://github.com/rajohan/homelab/issues/392)) ([6f5dbd7](https://github.com/rajohan/homelab/commit/6f5dbd733b6ee4b806699d596b7c19b16255ef94))
+
+
+### Bug Fixes
+
+* **browser:** limit the connected proxy's internet traffic to web ports ([#390](https://github.com/rajohan/homelab/issues/390)) ([d21b4bc](https://github.com/rajohan/homelab/commit/d21b4bcb254de41b36de430e93cb5b40772a7cf1))
+* **dashboard:** keep the dashboard and Mira drafts through a dropped session poll ([#387](https://github.com/rajohan/homelab/issues/387)) ([61a5913](https://github.com/rajohan/homelab/commit/61a59139fdb00257bbb308b88c13b0dd70eeff30))
+* **identity:** audit rejected proofs and keep terminals through Auth rate limits ([#386](https://github.com/rajohan/homelab/issues/386)) ([0217ba0](https://github.com/rajohan/homelab/commit/0217ba0d715e497265d477a35e0f70a6f2202438))
+* **ops:** report finished jobs as finished and survive a mistyped TZ ([#388](https://github.com/rajohan/homelab/issues/388)) ([3417cfc](https://github.com/rajohan/homelab/commit/3417cfc01ba9a486550c103aa409a2fe827cb2d2))
+* **windows:** restore the tray icon after Explorer restarts ([#389](https://github.com/rajohan/homelab/issues/389)) ([1ae538a](https://github.com/rajohan/homelab/commit/1ae538aa711c380547fffb78041cead0cd757044))
+
 ## [1.1.2](https://github.com/rajohan/homelab/compare/v1.1.1...v1.1.2) (2026-12-06)
 
 
