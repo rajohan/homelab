@@ -395,7 +395,41 @@ pub(crate) async fn dispatch_run(
         .await
 }
 
-fn main() -> Result<(), Box<dyn StdError>> {
+/// A service failure that was already logged as an event.
+#[derive(Debug)]
+struct Reported;
+
+impl std::fmt::Display for Reported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The service stopped with an error.")
+    }
+}
+
+impl StdError for Reported {}
+
+/// Log a service failure as an event, so a log collector does not get the plain line the
+/// process would otherwise end with.
+fn reported(result: Result<(), Box<dyn StdError>>) -> Result<(), Box<dyn StdError>> {
+    result.map_err(|error| {
+        tracing::error!(error = %error, "Service stopped with an error");
+        Reported.into()
+    })
+}
+
+fn main() -> std::process::ExitCode {
+    match start() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            // Commands keep the plain line. A service has logged its failure already.
+            if !error.is::<Reported>() {
+                eprintln!("Error: {error:?}");
+            }
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn start() -> Result<(), Box<dyn StdError>> {
     if env::args().skip(1).eq(["transport-schemas"]) {
         let mut transports = web::attachment_transports();
         transports.extend(events::transports());
@@ -468,7 +502,7 @@ async fn run() -> Result<(), Box<dyn StdError>> {
     #[cfg(target_os = "linux")]
     if args.len() == 1 && args[0] == "terminal-host" {
         logging::init("terminal-host");
-        return terminal::serve().await;
+        return reported(terminal::serve().await);
     }
     logging::init(match args.first().map(String::as_str) {
         Some("worker") => "dashboard-worker",
@@ -477,6 +511,11 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         Some("code-host") => "mira-code-host",
         _ => "dashboard",
     });
+    reported(service(args).await)
+}
+
+/// Run the selected service until it stops.
+async fn service(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
     events::check_configuration()?;
     let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
     let options: PgConnectOptions = if configured.is_none() {
@@ -523,16 +562,16 @@ async fn run() -> Result<(), Box<dyn StdError>> {
     match args.first().map(String::as_str) {
         #[cfg(unix)]
         Some("browser-host") if args.get(1).is_some_and(|arg| arg == "recover") && args.len() == 2 => {
-            return mira::browser_host::recover(&pool).await.map_err(|e| e.1.into());
+            mira::browser_host::recover(&pool).await.map_err(|e| e.1.into())
         }
         #[cfg(unix)]
         Some("browser-host") if args.len()==1 || (args.len()==2 && args[1]=="--once") => {
             if args.len()==1 { return mira::host::serve(&pool).await.map_err(|e|e.1.into()); }
-            return mira::browser_host::serve(&pool,true,worker::shutdown(),None).await.map_err(|e|e.1.into());
+            mira::browser_host::serve(&pool,true,worker::shutdown(),None).await.map_err(|e|e.1.into())
         }
         #[cfg(unix)]
         Some("code-host") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => {
-            return mira::code_host::serve(&pool,args.len()==2,worker::shutdown(),None).await.map_err(|e|e.1.into());
+            mira::code_host::serve(&pool,args.len()==2,worker::shutdown(),None).await.map_err(|e|e.1.into())
         }
         Some("mira") => {
             let (path, once) = match &args[1..] {
@@ -543,10 +582,10 @@ async fn run() -> Result<(), Box<dyn StdError>> {
                 _ => return Err("Usage: homelab-backend mira [CONFIG] [--once]".into()),
             };
             mira::executor::run(&pool, std::path::Path::new(&path), once).await.map_err(|error|error.1)?;
-            return Ok(());
+            Ok(())
         }
-        Some("worker") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => return worker::run(&pool, args.len()==2).await,
-        Some("web") if args.len() == 1 => return web::serve(pool).await,
-        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | terminal-host | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG]".into()),
+        Some("worker") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => worker::run(&pool, args.len()==2).await,
+        Some("web") if args.len() == 1 => web::serve(pool).await,
+        _ => Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | terminal-host | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG]".into()),
     }
 }
