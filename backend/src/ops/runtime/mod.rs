@@ -242,7 +242,7 @@ async fn execute(
         tokio::select! {
             biased;
             _=stop.changed()=>None,
-            clock=crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool))=>clock,
+            clock=crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool))=>clock?,
         }
     };
     let owned = clock.is_some();
@@ -369,7 +369,7 @@ async fn lanes(
                     let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
                     // A job that could not be settled is recovered when its lease expires.
                     match outcome {
-                        Err(error) if !once => eprintln!("A job could not be settled: {}", error.1),
+                        Err(error) if !once && !error.permanent() => eprintln!("A job could not be settled: {}", error.1),
                         outcome => outcome?,
                     }
                     free[lane] = true;

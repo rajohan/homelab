@@ -53,6 +53,11 @@ impl Error {
     pub(crate) fn transient(&self) -> bool {
         self.0 == StatusCode::INTERNAL_SERVER_ERROR && self.1 == Self::UNAVAILABLE
     }
+    /// Whether the failure is a fault that repeats on every attempt, such as a statement the
+    /// database rejects. A long-lived loop ends on it so the process restarts and reports it.
+    pub(crate) fn permanent(&self) -> bool {
+        self.0 == StatusCode::INTERNAL_SERVER_ERROR && !self.transient()
+    }
 }
 
 /// How long a database lease is known to be valid, measured on this process's clock. A renewal
@@ -68,19 +73,25 @@ impl LeaseClock {
     /// Confirm ownership with a renewal before any work starts. A claim alone is not enough:
     /// it may have waited on a lock and come back with its lease already spent. The renewal
     /// itself may be slow too, so the clock is returned only if the lease it measured from the
-    /// moment of sending still outlasts the wait before the next renewal.
+    /// moment of sending still outlasts the wait before the next renewal. `None` means the
+    /// claim is not known to be owned: lost, too slow, or unreachable for now. A permanent
+    /// fault is returned as an error, because releasing the claim would only repeat it.
     pub(crate) async fn confirm(
         lease: std::time::Duration,
         wait: std::time::Duration,
         renew: impl Future<Output = Result<bool, Error>>,
-    ) -> Option<Self> {
+    ) -> Result<Option<Self>, Error> {
         let sent = tokio::time::Instant::now();
         let renewed = tokio::time::timeout(lease, renew).await;
         let clock = Self {
             lease,
             valid_until: sent + lease,
         };
-        (matches!(renewed, Ok(Ok(true))) && clock.outlasts(wait)).then_some(clock)
+        match renewed {
+            Ok(Err(error)) if error.permanent() => Err(error),
+            renewed => Ok((matches!(renewed, Ok(Ok(true))) && clock.outlasts(wait))
+                .then_some(clock)),
+        }
     }
     pub(crate) fn renewed(&mut self, sent: tokio::time::Instant) {
         self.valid_until = sent + self.lease;

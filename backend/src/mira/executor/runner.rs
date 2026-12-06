@@ -24,7 +24,7 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
     // The same statement restarts the run's budget. The database applies it no earlier than
     // it was sent, so a timer counted from here ends before access to tools does.
     let confirming = tokio::time::Instant::now();
-    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.confirm(pool)).await;
+    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.confirm(pool)).await?;
     let outcome = if let Some(mut clock) = clock {
         let turn =
             crate::mira::github::with_cache(runtime.report(pool, &claim, &mut reply));
@@ -126,10 +126,10 @@ async fn admit(
 }
 
 /// A run that could not be settled is reconciled once its lease expires, so only a one-shot
-/// executor treats that as fatal.
+/// executor treats that as fatal. A permanent fault is fatal either way: it would repeat.
 fn settled(result: Result<(), Error>, once: bool) -> Result<(), Error> {
     match result {
-        Err(error) if !once => {
+        Err(error) if !once && !error.permanent() => {
             eprintln!("Mira run could not be settled: {}", error.1);
             Ok(())
         }
