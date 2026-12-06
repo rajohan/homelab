@@ -1,6 +1,7 @@
 mod authenticator;
 mod chrome;
 mod clipboard;
+mod composition;
 mod context;
 mod controls;
 mod desktop;
@@ -65,7 +66,11 @@ fn line(input: &mut impl BufRead, max: usize) -> io::Result<Option<Vec<u8>>> {
 }
 fn pump() -> bool {
     let mut msg = MSG::default();
-    while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+    // Continuous window messages must not starve the companion pipe or its deadlines.
+    for _ in 0..64 {
+        if !unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            break;
+        }
         if msg.message == WM_QUIT {
             return false;
         }
@@ -91,6 +96,7 @@ fn serve(desktop: DesktopSession) -> Result<()> {
     let changes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut host = session::Session::new(desktop, changes.clone())?;
     let (tx, rx) = mpsc::sync_channel(4);
+    let ui = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
     thread::spawn(move || {
         let mut input = io::stdin().lock();
         let mut sequence = 0u64;
@@ -124,6 +130,15 @@ fn serve(desktop: DesktopSession) -> Result<()> {
             let version = changes.load(std::sync::atomic::Ordering::Acquire);
             if tx.send((cmd, queued, version)).is_err() {
                 break;
+            }
+            // Wake the UI for pipe input instead of waiting for the next idle tick.
+            unsafe {
+                let _ = PostThreadMessageW(
+                    ui,
+                    WM_NULL,
+                    Default::default(),
+                    Default::default(),
+                );
             }
         }
         changes.fetch_add(1, std::sync::atomic::Ordering::AcqRel);

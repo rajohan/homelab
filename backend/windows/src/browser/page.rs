@@ -42,6 +42,7 @@ pub struct Page {
     pub loaded: Rc<Cell<bool>>,
     // Compositor scale and touch mode used to map the remote frame into this page.
     pub presentation: Cell<(f64, bool)>,
+    pub emulated_size: Cell<Option<(i32, i32)>>,
     link: Rc<RefCell<Option<LinkNavigation>>>,
 }
 struct LinkNavigation {
@@ -323,8 +324,54 @@ impl Page {
             document: doc,
             loaded,
             presentation: Cell::new((1., false)),
+            emulated_size: Cell::new(None),
             link,
         })
+    }
+    // A preview includes scrollbars. CSS visualViewport.clientWidth excludes
+    // them, so use the full renderer bounds when mapping desktop coordinates.
+    pub fn frame_ratios(&self, frame: (u32, u32)) -> Result<(f64, f64)> {
+        if frame.0 == 0 || frame.1 == 0 {
+            return Err("No displayed frame".into());
+        }
+        let (w, h) = if self.presentation.get().1 {
+            let metrics = devtools(
+                &self.view.core,
+                "Page.getLayoutMetrics",
+                serde_json::json!({}),
+            )?;
+            let css = &metrics["cssVisualViewport"];
+            (
+                css["clientWidth"].as_f64().ok_or("No viewport")?,
+                css["clientHeight"].as_f64().ok_or("No viewport")?,
+            )
+        } else {
+            let c = &self.view.controller;
+            let mut zoom = 1.;
+            unsafe {
+                c.ZoomFactor(&mut zoom)?;
+            }
+            let (width, height) = if let Some((w, h)) = self.emulated_size.get() {
+                (f64::from(w), f64::from(h))
+            } else {
+                let mut r = Default::default();
+                let mut dpi = 1.;
+                unsafe {
+                    c.Bounds(&mut r)?;
+                    c.cast::<ICoreWebView2Controller3>()?
+                        .RasterizationScale(&mut dpi)?;
+                }
+                (
+                    f64::from(r.right - r.left) / dpi,
+                    f64::from(r.bottom - r.top) / dpi,
+                )
+            };
+            (width / zoom, height / zoom)
+        };
+        if !w.is_finite() || !h.is_finite() || w <= 0. || h <= 0. {
+            return Err("Invalid viewport".into());
+        }
+        Ok((w / f64::from(frame.0), h / f64::from(frame.1)))
     }
     pub fn follow_link(
         &self,

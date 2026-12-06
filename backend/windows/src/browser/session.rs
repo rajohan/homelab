@@ -185,7 +185,17 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         let env = self.environment.as_ref().ok_or(UNAVAILABLE)?;
-        let view = Surface::new(self.window.sites, env, None)?;
+        let view = match &self.window.stage {
+            Some(stage) => match stage.create(env) {
+                Ok(view) => view,
+                Err(_) if self.pages.is_empty() => {
+                    self.window.stage = None;
+                    Surface::new(self.window.sites, env, None)?
+                }
+                Err(e) => return Err(e),
+            },
+            None => Surface::new(self.window.sites, env, None)?,
+        };
         let page = Page::new(view, self.stopped.clone(), self.popups.0.clone())?;
         // No document can invoke a native file picker before a matching local grant.
         page::devtools(
@@ -333,12 +343,21 @@ impl Session {
             .unwrap_or(0);
         let area = self.window.layout(detached, height, embedded)?;
         if let Some(chrome) = &self.chrome {
+            let mut visible = Default::default();
             unsafe {
-                chrome.view.controller.SetIsVisible(detached)?;
-                if detached {
-                    chrome
-                        .view
-                        .set_bounds(window::bounds(self.window.controls)?)?;
+                chrome.view.controller.IsVisible(&mut visible)?;
+                if visible.as_bool() != detached {
+                    chrome.view.controller.SetIsVisible(detached)?;
+                }
+            }
+            if detached {
+                let bounds = window::bounds(self.window.controls)?;
+                let mut current = Default::default();
+                unsafe { chrome.view.controller.Bounds(&mut current)? };
+                if (current.left, current.top, current.right, current.bottom)
+                    != (bounds.left, bounds.top, bounds.right, bounds.bottom)
+                {
+                    chrome.view.set_bounds(bounds)?;
                 }
             }
         }
@@ -365,6 +384,7 @@ impl Session {
             area,
             direct,
             detached || embedded,
+            self.window.stage.as_ref(),
             &mut self.layout,
         )
     }
@@ -1112,8 +1132,15 @@ impl Session {
                     return Err(UNAVAILABLE.into());
                 }
                 let prompting = self.human && self.auth_pending();
-                self.preview
-                    .poll(&self.pages[self.selected], data, prompting)
+                let frame =
+                    self.preview
+                        .poll(&self.pages[self.selected], data, prompting)?;
+                if self.changes.load(std::sync::atomic::Ordering::Acquire) != version
+                    || ready_desktop()? != self.desktop
+                {
+                    return Err(UNAVAILABLE.into());
+                }
+                Ok(frame)
             }
             "operatorForeground" => {
                 self.same(data)?;
@@ -1257,6 +1284,7 @@ impl Session {
                 if let Some(args) = data.get("preview")
                     && current()
                     && let Ok(frame) = self.preview.poll(page, args, false)
+                    && current()
                 {
                     result["preview"] = frame;
                 }

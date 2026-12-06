@@ -1,6 +1,5 @@
 //! Capture only the selected renderer's composited image; discard frames across document changes.
 use super::page::{Page, Result};
-use crate::view::wide;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -10,14 +9,13 @@ use std::{
 };
 use uuid::Uuid;
 use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
+    CapturePreviewCompletedHandler,
     Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
 };
 use webview2_windows::Win32::{
-    Foundation::{E_FAIL, HGLOBAL},
+    Foundation::HGLOBAL,
     Graphics::Imaging::*,
     System::Com::{StructuredStorage::CreateStreamOnHGlobal, *},
-    UI::Shell::SHCreateMemStream,
 };
 struct Capture {
     tab: Uuid,
@@ -31,6 +29,48 @@ pub struct Reader {
 }
 
 impl Reader {
+    pub(super) fn collect(
+        &mut self,
+        page: &Page,
+        budget: Duration,
+    ) -> Result<Option<Picture>> {
+        let doc = page.document.get();
+        // Collect a quick asynchronous capture in this same round trip. WebView2
+        // delivers its callback on this STA, so keep dispatching window messages.
+        let deadline = Instant::now() + budget;
+        let mut picture = self.read(page)?;
+        while picture.is_none() && page.loaded.get() && page.document.get() == doc {
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis();
+            if remaining == 0 {
+                break;
+            }
+            unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    None,
+                    remaining as u32,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                );
+            }
+            if !super::pump() {
+                unsafe { PostQuitMessage(0) };
+                return Err("Browser closed during capture".into());
+            }
+            if page.document.get() != doc {
+                break;
+            }
+            picture = self.read(page)?;
+        }
+        if page.document.get() != doc {
+            self.pending = None;
+            return Ok(None);
+        }
+        Ok(picture)
+    }
+
     /// Read the current renderer for an operator observation without arming input coordinates.
     pub(super) fn observation(
         page: &Page,
@@ -75,31 +115,18 @@ impl Reader {
         if self.pending.is_none() {
             let (tx, done) = mpsc::channel();
             unsafe {
-                if page.presentation.get().0 < 1. {
-                    // The local controller fits its window. Capture the composited page
-                    // at its requested viewport resolution for the remote operator.
-                    page.view.core.CallDevToolsProtocolMethod(
-                        &wide("Page.captureScreenshot"),
-                        &wide(r#"{"format":"jpeg","quality":80,"captureBeyondViewport":false}"#),
-                        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, data| {
-                            let _ = tx.send(status.and_then(|()| viewport_jpeg(&data)));
-                            Ok(())
-                        })),
-                    )
-                } else {
-                    let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-                    let captured = stream.clone();
-                    page.view.core.CapturePreview(
-                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
-                        &stream,
-                        &CapturePreviewCompletedHandler::create(Box::new(
-                            move |status| {
-                                let _ = tx.send(status.map(|()| captured.clone()));
-                                Ok(())
-                            },
-                        )),
-                    )
-                }
+                // Page.captureScreenshot temporarily changes an emulated viewport.
+                // Read the compositor instead, including while a Direct view is scaled.
+                let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+                let captured = stream.clone();
+                page.view.core.CapturePreview(
+                    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+                    &stream,
+                    &CapturePreviewCompletedHandler::create(Box::new(move |status| {
+                        let _ = tx.send(status.map(|()| captured.clone()));
+                        Ok(())
+                    })),
+                )
             }?;
             self.pending = Some(Capture {
                 tab: page.id,
@@ -119,19 +146,6 @@ impl Reader {
     }
 }
 
-fn viewport_jpeg(data: &str) -> webview2_windows::core::Result<IStream> {
-    #[derive(serde::Deserialize)]
-    struct Screenshot<'a> {
-        data: &'a str,
-    }
-    let image: Screenshot<'_> = serde_json::from_str(data).map_err(|_| E_FAIL)?;
-    if image.data.len() > 32 * 1024 * 1024 * 4 / 3 {
-        return Err(E_FAIL.into());
-    }
-    let bytes = STANDARD.decode(image.data).map_err(|_| E_FAIL)?;
-    unsafe { SHCreateMemStream(Some(&bytes)) }.ok_or(E_FAIL.into())
-}
-
 pub struct Picture {
     factory: IWICImagingFactory,
     frame: IWICBitmapFrameDecode,
@@ -143,6 +157,14 @@ pub struct Picture {
 // The 3 MiB companion poll includes a base64 frame, its receipt and the RPC envelope.
 const LIMIT: usize = (3 * 1024 * 1024 - 4096) / 4 * 3;
 impl Picture {
+    pub(super) fn bgra(&self, w: u32, h: u32, pixels: &mut [u8]) -> Result<()> {
+        unsafe {
+            self.source(w, h, &GUID_WICPixelFormat32bppBGRA)?
+                .CopyPixels(std::ptr::null(), w * 4, pixels)?;
+        }
+        Ok(())
+    }
+
     fn decode(stream: IStream) -> Result<Self> {
         unsafe {
             let mut stat = STATSTG::default();
@@ -297,7 +319,13 @@ impl Preview {
     }
     pub fn poll(&mut self, page: &Page, args: &Value, prompt: bool) -> Result<Value> {
         let doc = page.document.get();
-        let Some(picture) = self.reader.read(page)? else {
+        let picture = self.reader.collect(page, Duration::from_millis(24))?;
+        if page.document.get() != doc {
+            return Ok(
+                json!({"pending":true,"tabId":page.id,"documentId":page.document.get(),"securityPrompt":prompt}),
+            );
+        }
+        let Some(picture) = picture else {
             return Ok(
                 json!({"pending":true,"tabId":page.id,"documentId":doc,"securityPrompt":prompt}),
             );

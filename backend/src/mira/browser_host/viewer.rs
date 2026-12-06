@@ -106,14 +106,21 @@ impl Request {
         let bytes = result
             .wait_for(Option::is_some)
             .await
-            .map_err(|_| lost())?
-            .as_ref()
-            .ok_or_else(lost)?
-            .clone();
+            .ok()
+            .and_then(|value| value.clone());
         if request.route(db, host).await? != initial {
             return Err(lost());
         }
-        Ok(bytes)
+        // A missed sample on the same authorized route is transient. The viewer
+        // keeps the last frame but suspends input until a fresh one arrives.
+        match bytes {
+            Some(bytes) => Ok(bytes),
+            None if request.request["kind"] == "preview" => Err(Error(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "The next browser frame is not ready.".into(),
+            )),
+            None => Err(lost()),
+        }
     }
     fn operation(&self, device: Uuid) -> Result<(&'static str, Value), Error> {
         let mut params = self.request.clone();

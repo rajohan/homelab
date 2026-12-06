@@ -58,18 +58,8 @@ pub fn link(page: &Page, data: &Value, frame: (u32, u32)) -> Result<Value> {
             .ok_or("Point outside displayed frame")
     };
     let (x, y) = (point("x", frame.0)?, point("y", frame.1)?);
-    let core = &page.view.core;
-    let metrics = devtools(core, "Page.getLayoutMetrics", json!({}))?;
-    let scaled = |axis: &str, pixel: u64, pixels: u32| -> Result<i32> {
-        let size = metrics["cssVisualViewport"][axis]
-            .as_f64()
-            .filter(|s| s.is_finite() && *s > 0. && *s <= f64::from(i32::MAX))
-            .ok_or("Invalid viewport")?;
-        Ok((pixel as f64 * size / f64::from(pixels)).floor() as i32)
-    };
-    let x = scaled("clientWidth", x, frame.0)?;
-    let y = scaled("clientHeight", y, frame.1)?;
-    let href = at_point(page, (f64::from(x), f64::from(y)), Property::Link)?;
+    let (rx, ry) = page.frame_ratios(frame)?;
+    let href = at_point(page, (x as f64 * rx, y as f64 * ry), Property::Link)?;
     Ok(json!({"link":href.filter(|url| runtime::website(url))}))
 }
 

@@ -264,6 +264,16 @@ impl Channel {
             error.kind()
         ))
     }
+    pub async fn synchronize(&mut self) -> Result<bool, Error> {
+        match self {
+            Self::Local(_) => Ok(true),
+            Self::Windows { .. } => self
+                .send("synchronize", json!({}), None)
+                .await
+                .map(|reply| reply.is_some())
+                .map_err(|e| self.failure("synchronize", e)),
+        }
+    }
     pub async fn request(&mut self, method: &str, params: Value) -> Result<Value, Error> {
         self.send(method, params, None)
             .await
@@ -315,6 +325,9 @@ impl Channel {
                 use sqlx::Row;
                 if !link.alive() {
                     return Err(io::ErrorKind::NotConnected.into());
+                }
+                if !link.ready()? {
+                    return Ok(None);
                 }
                 let mut tx = pool.begin().await.map_err(|_| invalid())?;
                 let row = lease.authority(&mut tx).await.map_err(|_| invalid())?;

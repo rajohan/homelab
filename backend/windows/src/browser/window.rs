@@ -65,6 +65,9 @@ unsafe extern "system" fn canvas_proc(
     w: WPARAM,
     l: LPARAM,
 ) -> LRESULT {
+    if let Some(result) = super::composition::dispatch(hwnd, msg, w, l) {
+        return result;
+    }
     if msg == WM_ERASEBKGND {
         if let Ok(area) = bounds(hwnd) {
             unsafe {
@@ -83,6 +86,7 @@ pub struct Window {
     pub pages: HWND,
     pub controls: HWND,
     pub sites: HWND,
+    pub stage: Option<super::composition::Stage>,
     frame: crate::frame::Frame,
     placement: Cell<Option<(RECT, i32, bool)>>,
     site_size: Cell<Option<(i32, i32)>>,
@@ -111,6 +115,7 @@ impl Window {
             let canvas = w!("Homelab.BrowserCanvas");
             let pane = WNDCLASSW {
                 hInstance: instance.into(),
+                style: CS_DBLCLKS,
                 lpfnWndProc: Some(canvas_proc),
                 lpszClassName: canvas,
                 hCursor: wc.hCursor,
@@ -150,7 +155,7 @@ impl Window {
                 )
             };
             let assembled = (|| -> super::page::Result<Self> {
-                let frame = crate::frame::Frame::browser(host.0)?;
+                let frame = crate::frame::Frame::attach(host.0, true, true)?;
                 let pages = child(host)?;
                 let sites = child(pages)?;
                 let controls = child(host)?;
@@ -158,6 +163,7 @@ impl Window {
                     host,
                     pages,
                     sites,
+                    stage: super::composition::Stage::new(sites).ok(),
                     controls,
                     frame,
                     previous: Default::default(),

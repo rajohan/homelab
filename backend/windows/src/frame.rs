@@ -79,18 +79,9 @@ impl Frame {
     /// The owner must keep this object on the window's creating thread.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn attach(hwnd: HWND, minimize: bool, maximize: bool) -> io::Result<Self> {
-        Self::create(hwnd, minimize, maximize, false)
-    }
-    /// Keep the native resize borders on the sides and bottom of the browser.
-    pub(crate) fn browser(hwnd: HWND) -> io::Result<Self> {
-        Self::create(hwnd, true, true, true)
-    }
-    fn create(
-        hwnd: HWND,
-        minimize: bool,
-        maximize: bool,
-        system_resize_border: bool,
-    ) -> io::Result<Self> {
+        // Maximizable windows keep the native resize borders outside the client area.
+        // Smaller dialogs retain their custom inset and sizing rules.
+        let system_resize_border = maximize;
         unsafe {
             if IsWindow(hwnd) == 0 {
                 return Err(io::Error::last_os_error());
@@ -308,7 +299,7 @@ impl Inner {
     }
     fn hit(&self, p: POINT) -> u32 {
         let cap = self.caption();
-        // The browser paints its caption over the native top resize area.
+        // The window paints its caption over the native top resize area.
         if let Some(grip) = self.native_top_grip.as_ref().map(Cell::get)
             && (0..grip).contains(&p.y)
         {

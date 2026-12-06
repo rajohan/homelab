@@ -213,7 +213,11 @@ impl Devices {
             last_receipt: None,
         });
         drop(s);
-        Some(Link { device, access })
+        Some(Link {
+            device,
+            access,
+            late_sample: None,
+        })
     }
     pub fn expire(&self) {
         self.0.lock().expect("desktop connections").retain(|_, d| {
@@ -241,6 +245,9 @@ impl Devices {
 pub(super) struct Link {
     device: Arc<Device>,
     access: Uuid,
+    // Keep at most one delayed sample in flight. A retry can acknowledge its
+    // original poll without dispatching it again or racing a later command.
+    late_sample: Option<(Instant, oneshot::Receiver<Option<Value>>)>,
 }
 impl Link {
     pub fn device_id(&self) -> Uuid {
@@ -258,13 +265,37 @@ impl Link {
             .as_ref()
             .is_some_and(|s| s.access == self.access)
     }
+    // Drain a late observation before admitting another RPC, including control
+    // changes made by the periodic poll. Never reuse the old payload.
+    pub fn ready(&mut self) -> io::Result<bool> {
+        if let Some((deadline, rx)) = &mut self.late_sample {
+            use oneshot::error::TryRecvError;
+            match rx.try_recv() {
+                Ok(_) => self.late_sample = None,
+                Err(TryRecvError::Closed) => return Err(io::ErrorKind::BrokenPipe.into()),
+                Err(TryRecvError::Empty) if Instant::now() < *deadline => {
+                    return Ok(false);
+                }
+                Err(TryRecvError::Empty) => {
+                    self.device.retire();
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+            }
+        }
+        Ok(true)
+    }
     pub async fn send(
         &mut self,
         method: &str,
         params: Value,
         limit: Duration,
     ) -> io::Result<Option<Value>> {
-        let (tx, rx) = oneshot::channel();
+        if !self.ready()? {
+            return Ok(None);
+        }
+        let sample = method == "preview"
+            || (method == "workspace" && params.get("input").is_none());
+        let (tx, mut rx) = oneshot::channel();
         {
             let mut state = self.device.state.lock().expect("device state");
             let s = state
@@ -280,9 +311,15 @@ impl Link {
             });
         }
         self.device.wake.notify_one();
-        match timeout(limit, rx).await {
+        match timeout(limit, &mut rx).await {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(_)) => Err(io::ErrorKind::BrokenPipe.into()),
+            Err(_) if sample => {
+                // Allow the companion's bounded transport retry to finish. Never
+                // replay input or extend the underlying session/authorization.
+                self.late_sample = Some((Instant::now() + Duration::from_secs(14), rx));
+                Ok(None)
+            }
             Err(_) => {
                 eprintln!("Windows browser companion timed out during {method}.");
                 self.device.retire();
