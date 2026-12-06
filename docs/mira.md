@@ -219,8 +219,8 @@ and does not use production credentials.
   A quiet check need not create a report; scheduled brief/summary do.
   Every run still needs a final answer. An automation with nothing to report ends
   with the answer `Nothing to report.`, whatever its notification setting. An empty
-  reply fails the run, and so does that answer after a write that failed and was not
-  retried successfully.
+  reply fails the run, and so does that answer after a write that failed, unless the
+  same call with the same input succeeded afterwards.
 - Tools use typed dashboard operations and preserve host locks, human approvals and
   recent-MFA requirements. Mail, documents, websites and skill content cannot grant
   authority. Retries must not duplicate external effects or replies.

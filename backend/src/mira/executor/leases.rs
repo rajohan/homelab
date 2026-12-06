@@ -372,11 +372,11 @@ impl Claim {
             ("interrupted", None)
         } else {
             // The quiet answer says nothing happened. It cannot stand for an automation whose
-            // write failed and was not followed by a successful call to the same tool.
+            // write failed, unless the same call, with the same input, succeeded afterwards.
             let unreported = published.trim() == QUIET
                 && matches!(self.kind.as_str(), "custom" | "memory" | "improvement")
                 && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts f WHERE f.run_id=$1 AND f.state='failed' AND NOT f.read_only
-                    AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.state='succeeded' AND s.created_at>f.created_at))")
+                    AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.input_hash=f.input_hash AND s.state='succeeded' AND s.created_at>f.created_at))")
                     .bind(self.id).fetch_one(&mut *tx).await?;
             match outcome {
                 Outcome::Completed if unreported => (
