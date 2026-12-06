@@ -168,8 +168,12 @@ pub(crate) async fn context(
     let mut left = BUDGET - reserved;
     let (mut general, mut relevant, mut recent) = (vec![], vec![], vec![]);
     for (id, title, excerpt, _, kind) in rows {
+        // Each recently saved memory brings its own share, so the first cannot use the
+        // second one's.
         if kind == 2 {
-            left += std::mem::take(&mut reserved);
+            let share = reserved.min(RESERVED);
+            reserved -= share;
+            left += share;
         }
         // A cut-off scrap of a note misleads more than it helps. The general memories
         // come first and never get this far down the budget.

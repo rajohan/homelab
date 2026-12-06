@@ -183,5 +183,17 @@ async fn scrub(
             crate::event_as(tx, owner, actor, kind, &record.to_string()).await?;
         }
     }
+    // The runs stay, without their activity and tool calls. Announce each so an open run
+    // list or run dialog reads it again.
+    let runs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM mira_runs WHERE owner=$1 AND conversation_id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for run in runs {
+        crate::event_as(tx, owner, actor, "run.cleared", &run.to_string()).await?;
+    }
     Ok(())
 }
