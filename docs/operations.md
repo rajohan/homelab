@@ -105,7 +105,8 @@ submissions and new claims; current jobs finish normally. Manual requests can qu
 paused. Heartbeats and health checks continue; resuming combines missed occurrences into
 at most one run per job. Version checks prevent stale controls from overwriting changes.
 
-New integrations implement `JobHandler` and register through `createOperationsRuntime`.
+New integrations register a `Definition` (`backend/src/ops/registry.rs`) and add their
+handler to the dispatcher in `backend/src/ops/runtime/mod.rs`.
 They own their validation, resources and execution policy instead of adding special cases
 to the queue. The first integration reads fixed metric aggregates; absence/staleness is
 shown explicitly and is not reported as healthy infrastructure. No provider credentials
@@ -127,13 +128,13 @@ per account are supported. The UI shows every live token plus recent retired met
 bounded to ten credentials per account. Tokens default to 90 days in the UI; no expiry is
 an explicit option. Auth cookies and browser origins are rejected on the machine endpoint.
 
-Use the same typed tRPC router at `/api/automation` with `Authorization: Bearer <token>`
-and no cookies or Origin header. Transport is tRPC/SuperJSON, not an OIDC token endpoint.
-For example, `GET /api/automation/jobs.list?input={"json":{}}` (URL-encode the input)
-requires `jobs:read`. Runs use `POST /api/automation/jobs.run` with
-`{"json":{"action":"infrastructure.metrics","requestId":"<fresh UUID>"}}` and
-`Content-Type: application/json`, requiring both `jobs:run` and `infrastructure:refresh`. Reuse the request UUID only
-when retrying the same intended request. Each account is limited to 120 requests/minute.
+Machine clients use the MCP endpoint at `/mcp` with `Authorization: Bearer <token>` and no
+cookies. It serves the same operation catalog as the dashboard's own `/api/mcp`, and it is not
+an OIDC token endpoint. Reading jobs requires `jobs:read`. Running an action (`ops_jobs_run`)
+requires `jobs:run` and the action's own grant, for example `infrastructure:refresh` for
+`infrastructure.metrics`, and takes the action and a fresh `requestId` UUID. Reuse the request
+UUID only when retrying the same intended request. Each account is limited to 120
+requests/minute.
 Never put bearer tokens in URLs or logs.
 
 `packages/contracts/src/automationGrants.json` lists the permissions used by the Rust service

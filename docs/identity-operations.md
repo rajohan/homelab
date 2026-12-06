@@ -176,7 +176,7 @@ again. Connected applications must sign in again; non-dashboard clients still re
 
 ## Browser request and WebAuthn boundaries
 
-The private dashboard tRPC API requires same-origin evidence before it validates a session
+The private dashboard API (`/api/mcp`) requires same-origin evidence before it validates a session
 or records activity. GET requests need `Sec-Fetch-Site: same-origin` or an exact `Origin`;
 writes still require the exact `Origin`. Contradictory headers, same-site sibling requests
 and unproven GETs are rejected. Passive session polling does not renew the idle deadline.
@@ -223,7 +223,7 @@ its public login/OIDC endpoints and authenticated account APIs enforce their own
 ## Recovery queue and passive account reads
 
 Account snapshots never extend session activity, whether reached through the dashboard
-BFF or directly on auth. Authenticated same-origin tRPC work and successful security
+BFF or directly on auth. Authenticated same-origin dashboard API work and successful security
 operations remain active; passive polling cannot defeat idle expiry.
 
 Password-reset requests always enqueue the same encrypted job before responding.

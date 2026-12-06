@@ -5,7 +5,7 @@ does not install a second push pipeline or change existing delivery. The header 
 counts until opened; the panel provides server-filtered read state and severity, virtualized
 cursor history, per-item read/unread/dismiss and bounded bulk actions.
 
-`server/notifications/publish.ts` is the producer boundary. A source and stable source key identify
+`publish_notification` in `backend/src/ops/inbox.rs` is the producer boundary. A source and stable source key identify
 an immutable event; identical replays return the existing ID, conflicting content is rejected.
 Titles/messages are bounded plain text. Destinations are fixed dashboard sections, not arbitrary
 URLs. Publication requires the caller's active transaction; the automation endpoint opens its own.
