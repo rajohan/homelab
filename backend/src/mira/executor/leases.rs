@@ -28,6 +28,10 @@ pub(in crate::mira) enum Outcome {
     Failed,
 }
 
+/// The final answer an automation gives when its instructions call for staying quiet and
+/// there is nothing to report. A run needs a final answer to complete, so quiet is said, not
+/// inferred from an empty reply.
+pub(in crate::mira) const QUIET: &str = "Nothing to report.";
 async fn settle_receipts(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -367,7 +371,18 @@ impl Claim {
         } else if cancelled || !dispatch_allowed(&mut tx, self.id).await? {
             ("interrupted", None)
         } else {
+            // The quiet answer says nothing happened. It cannot stand for an automation whose
+            // write failed, unless the same call, with the same input, succeeded afterwards.
+            let unreported = published.trim() == QUIET
+                && matches!(self.kind.as_str(), "custom" | "memory" | "improvement")
+                && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts f WHERE f.run_id=$1 AND f.state='failed' AND NOT f.read_only
+                    AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.input_hash=f.input_hash AND s.state='succeeded' AND s.created_at>f.created_at))")
+                    .bind(self.id).fetch_one(&mut *tx).await?;
             match outcome {
+                Outcome::Completed if unreported => (
+                    "failed",
+                    Some("An action failed and Mira reported nothing."),
+                ),
                 Outcome::Completed if !published.trim().is_empty() => ("completed", None),
                 Outcome::Completed => {
                     ("failed", Some("Mira returned an empty response."))
