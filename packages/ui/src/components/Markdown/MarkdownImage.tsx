@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "../Button/Button";
 import { markdownImageHost } from "./markdownImageHost";
 import { markdownImageUrl } from "./markdownImageUrl";
+import { useShownExternalImage } from "./useShownExternalImage";
 
 /** Display local images and external HTTPS images without sending the dashboard referrer.
  * With `external="ask"` an image on another site is fetched only after the reader asks for it:
@@ -28,7 +29,7 @@ export function MarkdownImage({
     readonly title?: string | undefined;
 }) {
     const [failed, setFailed] = useState("");
-    const [shown, setShown] = useState("");
+    const [shown, show] = useShownExternalImage(src);
     const host = external === "ask" ? markdownImageHost(src) : undefined;
     if (!markdownImageUrl(src) || failed === src)
         return (
@@ -36,7 +37,7 @@ export function MarkdownImage({
                 {alt || "Image unavailable"}
             </span>
         );
-    if (host && shown !== src)
+    if (host && !shown)
         return (
             <span className="inline-flex max-w-full items-center gap-3 rounded-lg border border-dashed border-primary-600 px-4 py-3 align-middle">
                 <Image
@@ -59,7 +60,7 @@ export function MarkdownImage({
                         // A linked image sits inside its link, which must not be followed here.
                         event.preventDefault();
                         event.stopPropagation();
-                        setShown(src);
+                        show();
                     }}
                 >
                     Show image
