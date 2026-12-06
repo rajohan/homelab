@@ -37,7 +37,12 @@ export function MarkdownImage({
                 type="button"
                 className="cursor-pointer text-primary-300 underline underline-offset-2 hover:text-primary-100"
                 title={src}
-                onClick={() => setAllowed(src)}
+                onClick={(event) => {
+                    // A linked image sits inside its link, which must not be followed here.
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setAllowed(src);
+                }}
             >
                 {`Load image from ${host}${alt ? `: ${alt}` : ""}`}
             </button>
