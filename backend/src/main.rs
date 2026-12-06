@@ -47,9 +47,11 @@ impl Error {
     pub fn forbidden(message: &str) -> Self {
         Self(StatusCode::FORBIDDEN, message.into())
     }
-    /// Whether the failure came from infrastructure rather than from a decision about the request.
+    const UNAVAILABLE: &str = "The database is temporarily unavailable.";
+    /// Whether the database could not be reached or asked the caller to try again. A statement
+    /// the database rejected fails the same way every time and is not transient.
     pub(crate) fn transient(&self) -> bool {
-        self.0 == StatusCode::INTERNAL_SERVER_ERROR
+        self.0 == StatusCode::INTERNAL_SERVER_ERROR && self.1 == Self::UNAVAILABLE
     }
 }
 
@@ -134,23 +136,42 @@ impl From<serde_json::Error> for Error {
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        match &error {
+        let retry = match &error {
             sqlx::Error::PoolTimedOut => {
-                eprintln!("Database connection pool acquisition timed out.")
+                eprintln!("Database connection pool acquisition timed out.");
+                true
             }
-            sqlx::Error::PoolClosed => eprintln!("Database connection pool is closed."),
+            sqlx::Error::PoolClosed => {
+                eprintln!("Database connection pool is closed.");
+                false
+            }
             sqlx::Error::Io(io) => {
-                eprintln!("Database connection I/O failed ({:?}).", io.kind())
+                eprintln!("Database connection I/O failed ({:?}).", io.kind());
+                true
             }
             _ => {
-                if let Some(code) = error.as_database_error().and_then(|e| e.code()) {
+                let code = error.as_database_error().and_then(|e| e.code());
+                if let Some(code) = &code {
                     eprintln!("Database operation failed (SQLSTATE {code})");
                 }
+                // Connection failures (08), serialization failures and deadlocks (40),
+                // exhausted resources (53), cancellation and shutdown (57), and a lock that
+                // was not granted in time (55P03). Every other SQLSTATE is a rejected statement.
+                code.is_some_and(|code| {
+                    code == "55P03"
+                        || ["08", "40", "53", "57"]
+                            .iter()
+                            .any(|class| code.starts_with(class))
+                })
             }
-        }
+        };
         Self(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "The database operation could not be completed.".into(),
+            if retry {
+                Self::UNAVAILABLE.into()
+            } else {
+                "The database operation could not be completed.".into()
+            },
         )
     }
 }

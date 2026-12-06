@@ -42,18 +42,30 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
             loop {
                 renew.tick().await;
                 let sent = tokio::time::Instant::now();
-                let renewed = async {
+                // The renewal counts even when the check after it fails: the database has
+                // extended the lease, and the next attempt is measured against that.
+                let mut renewed = false;
+                let attempt = async {
                     if !claim.renew(pool).await? {
                         return Ok(false);
                     }
+                    renewed = true;
                     RunPrincipal::check_lease(pool, claim.id, claim.token).await?;
                     Ok::<_, Error>(true)
                 };
-                match tokio::time::timeout(clock.remaining(), renewed).await {
-                    Ok(Ok(true)) => clock.renewed(sent),
+                let checked = tokio::time::timeout(clock.remaining(), attempt).await;
+                if renewed {
+                    clock.renewed(sent);
+                }
+                match checked {
+                    Ok(Ok(true)) => {}
                     Ok(Err(error)) if error.transient() => eprintln!(
                         "Mira run {} lease renewal will retry: {}",
                         claim.id, error.1
+                    ),
+                    Err(_) if renewed => eprintln!(
+                        "Mira run {} lease check took too long and will be repeated.",
+                        claim.id
                     ),
                     // The lease was lost, the run was stopped, or the attempt outlived the lease.
                     Ok(Ok(false)) | Ok(Err(_)) | Err(_) => return,

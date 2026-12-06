@@ -248,8 +248,23 @@ async fn execute(
     let owned = clock.is_some();
     // The handler never started, so the job goes back to the queue without using an attempt.
     // A cancelled or already lost claim is left to the settlement below.
-    if !owned && claim.release(&pool).await? {
-        return Ok(());
+    if !owned {
+        // Shutdown waits for every lane, so a release that is itself stalled is given up soon
+        // after the stop. The lease then expires and the job is recovered like any abandoned one.
+        let stopped = async {
+            let _ = stop.wait_for(|stop| *stop).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        };
+        let released = tokio::select! {
+            released=claim.release(&pool)=>released?,
+            _=stopped=>{
+                eprintln!("Job {} was left to lease recovery during shutdown.", claim.id);
+                return Ok(());
+            }
+        };
+        if released {
+            return Ok(());
+        }
     }
     // A failed renewal is retried only while the lease is still known to be valid, however
     // long the attempt itself took. Otherwise the job is interrupted before another worker

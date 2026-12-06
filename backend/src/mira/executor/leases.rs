@@ -218,15 +218,38 @@ pub(in crate::mira) async fn dispatch_allowed(
 impl Claim {
     /// Return a run whose turn never started to the queue. Nothing reached the provider, so
     /// there is no outcome to record. A cancelled or already lost run is left to `finish`.
+    /// A pause or removal that committed while the run was claimed saw it running and left it
+    /// alone, so eligibility is checked again under the controls lock: a run that may no longer
+    /// be dispatched is interrupted, because nothing would ever claim it from the queue.
     pub(super) async fn release(&self, pool: &PgPool) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
+        crate::mira::automations::controls(&mut tx, &self.owner).await?;
         let released=sqlx::query("UPDATE mira_runs SET state='queued',worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,started_at=NULL WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested")
             .bind(self.id).bind(self.token).execute(&mut *tx).await?.rows_affected()==1;
         if released {
-            sqlx::query("UPDATE mira_messages SET state='queued' WHERE id=$1")
+            let queued = dispatch_allowed(&mut tx, self.id).await?;
+            if !queued {
+                sqlx::query("UPDATE mira_runs SET state='interrupted',cancel_requested=manual,message='This run was paused or stopped before execution.',finished_at=clock_timestamp() WHERE id=$1")
+                    .bind(self.id).execute(&mut *tx).await?;
+            }
+            sqlx::query("UPDATE mira_messages SET state=$2 WHERE id=$1")
                 .bind(self.assistant)
+                .bind(if queued { "queued" } else { "interrupted" })
                 .execute(&mut *tx)
                 .await?;
+            // Clients read the run again when the event stream advances past `run.started`.
+            crate::event_as(
+                &mut tx,
+                &self.owner,
+                "mira:executor",
+                if queued {
+                    "run.queued"
+                } else {
+                    "run.interrupted"
+                },
+                &self.id.to_string(),
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(released)
