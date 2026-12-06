@@ -87,7 +87,7 @@ async fn apply(
         retire(tx, owner, id).await?;
     }
     if delete {
-        scrub(tx, owner, id).await?;
+        scrub(tx, owner, actor, id).await?;
     }
     sqlx::query("UPDATE mira_conversations SET archived_at=CASE WHEN $3 THEN now() END,deleted_at=CASE WHEN $4 THEN now() END,
         title=CASE WHEN $4 THEN 'Deleted conversation' ELSE title END,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
@@ -121,6 +121,7 @@ async fn retire(
 async fn scrub(
     tx: &mut Transaction<'_, Postgres>,
     owner: &str,
+    actor: &str,
     id: Uuid,
 ) -> Result<(), Error> {
     for statement in [
@@ -146,21 +147,41 @@ async fn scrub(
         "UPDATE mira_tool_receipts SET message=NULL
             WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND message IS NOT NULL",
         "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
-        // Drafts nobody approved and no provider saw belong to the conversation
-        // alone. A cancelled record that was approved or reached the provider
-        // stays: the content it names may still exist there.
-        "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
-            AND approved_at IS NULL AND started_at IS NULL AND provider_message_id IS NULL",
-        "DELETE FROM mira_social_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
-            AND approved_at IS NULL AND started_at IS NULL AND provider_id IS NULL",
-        "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
-            AND approved_at IS NULL AND started_at IS NULL AND phase IS NULL AND provider_version_id IS NULL",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "DELETE FROM mira_subagents WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_tasks SET conversation_id=NULL,version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2",
     ] {
         sqlx::query(statement).bind(owner).bind(id).execute(&mut **tx).await?;
+    }
+    // Drafts nobody approved and no provider saw belong to the conversation alone. A
+    // cancelled record that was approved or reached the provider stays: the content it
+    // names may still exist there. Each deletion is announced so open lists drop it.
+    for (kind, statement) in [
+        (
+            "mail.deleted",
+            "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+                AND approved_at IS NULL AND started_at IS NULL AND provider_message_id IS NULL RETURNING id",
+        ),
+        (
+            "social.deleted",
+            "DELETE FROM mira_social_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+                AND approved_at IS NULL AND started_at IS NULL AND provider_id IS NULL RETURNING id",
+        ),
+        (
+            "publication.deleted",
+            "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+                AND approved_at IS NULL AND started_at IS NULL AND phase IS NULL AND provider_version_id IS NULL RETURNING id",
+        ),
+    ] {
+        let deleted: Vec<Uuid> = sqlx::query_scalar(statement)
+            .bind(owner)
+            .bind(id)
+            .fetch_all(&mut **tx)
+            .await?;
+        for record in deleted {
+            crate::event_as(tx, owner, actor, kind, &record.to_string()).await?;
+        }
     }
     Ok(())
 }

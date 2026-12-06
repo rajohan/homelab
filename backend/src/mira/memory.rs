@@ -114,7 +114,8 @@ WITH terms AS (
 SELECT id, title, excerpt, total, relevant FROM (
     SELECT *, true AS relevant FROM relevant
     UNION ALL SELECT *, false AS relevant FROM recent
-) chosen ORDER BY relevant DESC, score DESC, updated_at DESC, id DESC"#;
+) chosen ORDER BY relevant DESC, CASE WHEN relevant THEN score END DESC NULLS LAST,
+    updated_at DESC, id DESC"#;
 
 /// Chooses the saved memories a run starts with: those that best match the request,
 /// then the most recently saved ones, within one character budget.
