@@ -264,6 +264,15 @@ Scrape the worker's private `/metrics` with VictoriaMetrics/Prometheus. Suggeste
 dashboard `/health/ready` failure. Logs contain run ID, action and classified outcome,
 not payloads or raw upstream errors. Keep the worker endpoint off the public proxy.
 
+The dashboard, its worker, the Mira executor and hosts, and Auth log to standard error.
+Away from a terminal each event is one JSON object with `timestamp`, `level`, `service`
+and `message`, plus `request_id` for an HTTP request, `job_id` and `action` for a job,
+`run_id` for a Mira run, and `error` or `sqlstate` for a failure. On a terminal the same
+events are readable lines. Every HTTP response returns its identifier in `x-request-id`.
+Only the services' own events are written, with fixed messages and identifiers. Do not
+add secrets, tokens, terminal or message content, request paths or personal data to an
+event.
+
 `homelab_worker_paused` distinguishes intentional pauses from failures without suppressing
 real process/database faults. `homelab_schedule_enabled{action}` reports schedule intent;
 `homelab_schedule_overdue{action}` is zero for disabled schedules and while the worker is

@@ -599,7 +599,8 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
                 }
             }
         }))
-        .layer(middleware::from_fn_with_state(csp, secure));
+        .layer(middleware::from_fn_with_state(csp, secure))
+        .layer(middleware::from_fn(crate::logging::request));
     let port: u16 = env::var("HOMELAB_RUST_PORT")
         .or_else(|_| env::var("HOMELAB_DASHBOARD_PORT"))
         .unwrap_or_else(|_| "3100".into())

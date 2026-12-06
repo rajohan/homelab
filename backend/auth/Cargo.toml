@@ -31,6 +31,8 @@ subtle.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 totp-rs.workspace = true
 tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 url = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v7"] }
 webauthn-rs.workspace = true

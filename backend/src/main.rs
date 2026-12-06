@@ -5,6 +5,7 @@ mod browser;
 mod calendar;
 mod companion;
 mod events;
+mod logging;
 mod mail;
 mod mcp;
 mod mira;
@@ -170,21 +171,27 @@ impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
         let retry = match &error {
             sqlx::Error::PoolTimedOut => {
-                eprintln!("Database connection pool acquisition timed out.");
+                tracing::error!(
+                    error = "pool_timed_out",
+                    "Database connection pool acquisition timed out"
+                );
                 true
             }
             sqlx::Error::PoolClosed => {
-                eprintln!("Database connection pool is closed.");
+                tracing::error!(
+                    error = "pool_closed",
+                    "Database connection pool is closed"
+                );
                 false
             }
             sqlx::Error::Io(io) => {
-                eprintln!("Database connection I/O failed ({:?}).", io.kind());
+                tracing::error!(error = ?io.kind(), "Database connection I/O failed");
                 true
             }
             _ => {
                 let code = error.as_database_error().and_then(|e| e.code());
                 if let Some(code) = &code {
-                    eprintln!("Database operation failed (SQLSTATE {code})");
+                    tracing::error!(sqlstate = %code, "Database operation failed");
                 }
                 // Connection failures (08), serialization failures and deadlocks (40),
                 // exhausted resources (53), cancellation and shutdown (57), and a lock that
@@ -460,8 +467,16 @@ async fn run() -> Result<(), Box<dyn StdError>> {
     // The terminal host holds SSH identities but no database or dashboard credentials.
     #[cfg(target_os = "linux")]
     if args.len() == 1 && args[0] == "terminal-host" {
+        logging::init("terminal-host");
         return terminal::serve().await;
     }
+    logging::init(match args.first().map(String::as_str) {
+        Some("worker") => "dashboard-worker",
+        Some("mira") => "mira",
+        Some("browser-host") => "mira-browser-host",
+        Some("code-host") => "mira-code-host",
+        _ => "dashboard",
+    });
     events::check_configuration()?;
     let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
     let options: PgConnectOptions = if configured.is_none() {

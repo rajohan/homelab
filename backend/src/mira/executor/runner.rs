@@ -15,6 +15,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+#[tracing::instrument(name = "mira_run", skip_all, fields(run_id = %claim.id))]
 async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), Error> {
     let mut reply = Reply::default();
     const LEASE: Duration = Duration::from_secs(30);

@@ -158,6 +158,7 @@ pub fn router(auth: Arc<Auth>) -> Router {
     router
         .layer(DefaultBodyLimit::max(AUTH_BODY_LIMIT))
         .layer(middleware::from_fn(headers))
+        .layer(middleware::from_fn(crate::logging::request))
         .with_state(auth)
 }
 async fn headers(req: axum::extract::Request, next: Next) -> Response {

@@ -224,6 +224,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
     }
 }
 
+#[tracing::instrument(name = "job", skip_all, fields(job_id = %claim.id, action = %claim.action))]
 async fn execute(
     pool: PgPool,
     claim: Claim,
