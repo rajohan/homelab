@@ -36,13 +36,63 @@ async fn settle_receipts(
       message=CASE WHEN read_only THEN 'The read did not complete.' ELSE 'Mira could not confirm the outcome of this action.' END,finished_at=clock_timestamp() WHERE run_id=$1 AND state='running'").bind(id).execute(&mut **tx).await?;
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts WHERE run_id=$1 AND state='unknown')").bind(id).fetch_one(&mut **tx).await?)
 }
+/// Return a claimed run whose turn never started to the queue. The caller holds the owner's
+/// controls lock and the run's row. A pause or removal that committed while the run was
+/// claimed saw it running and left it alone, so a run that may no longer be dispatched is
+/// interrupted here, as a running one is when it finishes under the same conditions.
+/// Most such runs would otherwise never be claimed from the queue.
+async fn requeue(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    owner: &str,
+    assistant: Uuid,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE mira_runs SET state='queued',worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,started_at=NULL WHERE id=$1")
+        .bind(id).execute(&mut **tx).await?;
+    let queued = dispatch_allowed(tx, id).await?;
+    if !queued {
+        sqlx::query("UPDATE mira_runs SET state='interrupted',cancel_requested=cancel_requested OR manual,message='This run was paused or stopped before execution.',finished_at=clock_timestamp() WHERE id=$1")
+            .bind(id).execute(&mut **tx).await?;
+    }
+    sqlx::query("UPDATE mira_messages SET state=$2 WHERE id=$1")
+        .bind(assistant)
+        .bind(if queued { "queued" } else { "interrupted" })
+        .execute(&mut **tx)
+        .await?;
+    // Clients read the run again when the event stream advances past `run.started`.
+    crate::event_as(
+        tx,
+        owner,
+        "mira:executor",
+        if queued {
+            "run.queued"
+        } else {
+            "run.interrupted"
+        },
+        &id.to_string(),
+    )
+    .await
+}
+/// Settle runs whose lease expired. `started_at` is written as the last step before the turn
+/// starts, so an expired run without it never reached the provider and goes back to the
+/// queue. Any other expired run has an unknown outcome and needs attention.
 pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
     let mut tx = pool.begin().await?;
-    let expired=sqlx::query("WITH expired AS (SELECT id FROM mira_runs WHERE state='running' AND lease_expires_at<=clock_timestamp() ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED)
-        UPDATE mira_runs r SET state='needs_attention',lease_expires_at=NULL,finished_at=clock_timestamp(),message='Mira disconnected before the run finished.' FROM expired WHERE r.id=expired.id RETURNING r.id,r.owner,r.assistant_message_id,r.conversation_id").fetch_all(&mut *tx).await?;
+    // Runs that started come first: the controls locks taken for the others are then held
+    // only for statements that do not wait on another lock.
+    let expired=sqlx::query("SELECT id,owner,assistant_message_id,conversation_id,started_at IS NULL AS unstarted FROM mira_runs WHERE state='running' AND lease_expires_at<=clock_timestamp() ORDER BY started_at IS NULL,id LIMIT 100 FOR UPDATE SKIP LOCKED").fetch_all(&mut *tx).await?;
     for r in expired {
         let id: Uuid = r.get("id");
         let owner: String = r.get("owner");
+        if r.get("unstarted") {
+            // A control change in progress defers the run to the next pass.
+            if crate::mira::automations::try_controls(&mut tx, &owner).await? {
+                requeue(&mut tx, id, &owner, r.get("assistant_message_id")).await?;
+            }
+            continue;
+        }
+        sqlx::query("UPDATE mira_runs SET state='needs_attention',lease_expires_at=NULL,finished_at=clock_timestamp(),message='Mira disconnected before the run finished.' WHERE id=$1")
+            .bind(id).execute(&mut *tx).await?;
         settle_receipts(&mut tx, id).await?;
         crate::mira::automations::request_continuation(&mut tx, id).await?;
         sqlx::query("UPDATE mira_messages SET state='failed' WHERE id=$1")
@@ -114,6 +164,13 @@ pub(super) async fn claim(
     let task: Option<Uuid> = r.get("task_id");
     let kind: String = r.get("kind");
     let mut interrupted = None;
+    // Read before the claim is committed: a failure after it would leave a claimed run that
+    // recovery returns to the queue, only to fail the same way again.
+    let files: Vec<Uuid> = serde_json::from_value(r.get("attachment_ids"))
+        .unwrap_or_else(|_| {
+            interrupted = Some("The attachments of this run could not be read.");
+            Vec::new()
+        });
     if kind == "memory" && !r.get::<bool, _>("memory_enabled") {
         interrupted = Some("Saved memory is disabled for this automation.");
     }
@@ -173,7 +230,7 @@ pub(super) async fn claim(
     };
     let settings: Value = r.get("settings");
     let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
-    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=clock_timestamp(),observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
+    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
       .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
     let assistant: Uuid = r.get("assistant_message_id");
     sqlx::query("UPDATE mira_messages SET state='streaming' WHERE id=$1")
@@ -200,7 +257,7 @@ pub(super) async fn claim(
         title: r.get("title"),
         kind,
         prompt: r.get("content"),
-        files: serde_json::from_value(r.get("attachment_ids"))?,
+        files,
         images: r.get("images"),
         settings,
         budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
@@ -216,50 +273,27 @@ pub(in crate::mira) async fn dispatch_allowed(
         .await?)
 }
 impl Claim {
-    /// Return a run whose turn never started to the queue. Nothing reached the provider, so
-    /// there is no outcome to record. A cancelled or already lost run is left to `finish`.
-    /// A pause or removal that committed while the run was claimed saw it running and left it
-    /// alone, so eligibility is checked again under the controls lock: a run that may no longer
-    /// be dispatched is interrupted, because nothing would ever claim it from the queue.
+    /// Return a run whose turn never started to the queue at once, instead of waiting for
+    /// its lease to expire. Nothing reached the provider, so there is no outcome to record.
+    /// A cancelled or already lost run is left to `finish`. If this fails, `reconcile` does
+    /// the same once the lease has expired.
     pub(super) async fn release(&self, pool: &PgPool) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
         crate::mira::automations::controls(&mut tx, &self.owner).await?;
-        let released=sqlx::query("UPDATE mira_runs SET state='queued',worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,started_at=NULL WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested")
-            .bind(self.id).bind(self.token).execute(&mut *tx).await?.rows_affected()==1;
-        if released {
-            let queued = dispatch_allowed(&mut tx, self.id).await?;
-            if !queued {
-                sqlx::query("UPDATE mira_runs SET state='interrupted',cancel_requested=manual,message='This run was paused or stopped before execution.',finished_at=clock_timestamp() WHERE id=$1")
-                    .bind(self.id).execute(&mut *tx).await?;
-            }
-            sqlx::query("UPDATE mira_messages SET state=$2 WHERE id=$1")
-                .bind(self.assistant)
-                .bind(if queued { "queued" } else { "interrupted" })
-                .execute(&mut *tx)
-                .await?;
-            // Clients read the run again when the event stream advances past `run.started`.
-            crate::event_as(
-                &mut tx,
-                &self.owner,
-                "mira:executor",
-                if queued {
-                    "run.queued"
-                } else {
-                    "run.interrupted"
-                },
-                &self.id.to_string(),
-            )
-            .await?;
+        let held=sqlx::query("SELECT 1 FROM mira_runs WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested FOR UPDATE")
+            .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?.is_some();
+        if held {
+            requeue(&mut tx, self.id, &self.owner, self.assistant).await?;
         }
         tx.commit().await?;
-        Ok(released)
+        Ok(held)
     }
-    /// Renew the lease before the turn starts and count the run's budget from this moment.
-    /// Access during the run ends at `started_at` plus the budget, and a claim that waited
-    /// would otherwise have spent part of it before any work began.
-    pub(super) async fn confirm(&self, pool: &PgPool) -> Result<bool, Error> {
-        Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds',started_at=clock_timestamp() WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")
-            .bind(self.id).bind(self.token).fetch_optional(pool).await?.unwrap_or(false))
+    /// Record that the turn is about to start. The run's budget counts from here: access
+    /// during the run ends at `started_at` plus the budget, and a claim that waited would
+    /// otherwise have spent part of it before any work began.
+    pub(super) async fn begin(&self, pool: &PgPool) -> Result<bool, Error> {
+        Ok(sqlx::query("UPDATE mira_runs SET started_at=clock_timestamp() WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
+            .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
     }
     pub(in crate::mira) async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
         Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")

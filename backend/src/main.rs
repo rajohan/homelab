@@ -93,6 +93,19 @@ impl LeaseClock {
                 .then_some(clock)),
         }
     }
+    /// Record the start of the work, as the last step before it begins. The start is written
+    /// by its own statement, after ownership is known, so a confirmation that was applied
+    /// but answered too late leaves no start behind. `None` means the work must not begin.
+    pub(crate) async fn begin(
+        self,
+        begin: impl Future<Output = Result<bool, Error>>,
+    ) -> Result<Option<Self>, Error> {
+        match tokio::time::timeout(self.remaining(), begin).await {
+            Ok(Ok(true)) => Ok(Some(self)),
+            Ok(Err(error)) if error.permanent() => Err(error),
+            _ => Ok(None),
+        }
+    }
     pub(crate) fn renewed(&mut self, sent: tokio::time::Instant) {
         self.valid_until = sent + self.lease;
     }

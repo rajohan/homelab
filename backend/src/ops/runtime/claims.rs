@@ -72,23 +72,30 @@ pub(super) async fn journal(
 }
 
 async fn recover(tx: &mut Transaction<'_, Postgres>) -> Result<(), Error> {
-    let rows=sqlx::query("SELECT id,cancel_requested, retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs queued WHERE queued.action='updates.releases' AND queued.state='queued' AND NOT queued.cancel_requested AND queued.id!=lost.id AND (queued.payload->>'source' IS NULL OR queued.payload->>'source'=lost.payload->>'source'))) AS retry FROM job_runs lost WHERE state='running' AND lease_expires_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED").fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT id,cancel_requested,started_at IS NULL AS unstarted, retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs queued WHERE queued.action='updates.releases' AND queued.state='queued' AND NOT queued.cancel_requested AND queued.id!=lost.id AND (queued.payload->>'source' IS NULL OR queued.payload->>'source'=lost.payload->>'source'))) AS retry FROM job_runs lost WHERE state='running' AND lease_expires_at<=now() LIMIT 100 FOR UPDATE SKIP LOCKED").fetch_all(&mut **tx).await?;
     for row in rows {
         let id: Uuid = row.try_get("id")?;
+        // `started_at` is written as the last step before the handler starts. Without it
+        // nothing ran, so the job is queued again and keeps its attempt.
+        let unstarted: bool = row.try_get("unstarted")?;
         let state = if row.try_get("cancel_requested")? {
             "cancelled"
-        } else if row.try_get("retry")? {
+        } else if unstarted || row.try_get("retry")? {
             "queued"
         } else {
             "failed"
         };
-        let message = "Worker ownership expired; external outcome may be unknown.";
+        let message = if unstarted {
+            "The worker could not confirm ownership before starting."
+        } else {
+            "Worker ownership expired; external outcome may be unknown."
+        };
         sqlx::query("DELETE FROM resource_leases WHERE run_id=$1")
             .bind(id)
             .execute(&mut **tx)
             .await?;
-        sqlx::query("UPDATE job_runs SET state=$2,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,available_at=now()+interval '5 seconds',finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,message=$3 WHERE id=$1")
-            .bind(id).bind(state).bind(message).execute(&mut **tx).await?;
+        sqlx::query("UPDATE job_runs SET state=$2,attempt=attempt-CASE WHEN $4 AND $2='queued' THEN 1 ELSE 0 END,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,available_at=now()+interval '5 seconds',finished_at=CASE WHEN $2='queued' THEN NULL ELSE now() END,message=$3 WHERE id=$1")
+            .bind(id).bind(state).bind(message).bind(unstarted).execute(&mut **tx).await?;
         journal(
             tx,
             "system:recovery",
@@ -145,7 +152,7 @@ pub(super) async fn claim(
         payload: row.try_get("payload")?,
         timeout_ms: row.try_get("timeout_ms")?,
     };
-    sqlx::query("UPDATE job_runs SET state='running',attempt=attempt+1,started_at=now(),worker_id=$2,lease_token=$3,lease_expires_at=now()+interval '30 seconds',message=NULL WHERE id=$1")
+    sqlx::query("UPDATE job_runs SET state='running',attempt=attempt+1,started_at=NULL,worker_id=$2,lease_token=$3,lease_expires_at=now()+interval '30 seconds',message=NULL WHERE id=$1")
         .bind(claim.id).bind(worker).bind(claim.token).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO resource_leases(key,run_id,lease_token) SELECT key,$1,$2 FROM unnest($3::text[]) key")
         .bind(claim.id).bind(claim.token).bind(row.try_get::<Vec<String>,_>("resource_keys")?).execute(&mut *tx).await?;
@@ -161,7 +168,8 @@ pub(super) async fn claim(
 }
 
 impl Claim {
-    /// Return a job whose handler never started to the queue, without counting the attempt.
+    /// Return a job whose handler never started to the queue at once, without counting the
+    /// attempt. If this fails, recovery does the same once the lease has expired.
     pub async fn release(&self, pool: &PgPool) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
         lock_queue(&mut tx).await?;
@@ -184,6 +192,12 @@ impl Claim {
         }
         tx.commit().await?;
         Ok(released)
+    }
+    /// Record that the handler is about to start, so time spent waiting to claim the job is
+    /// not counted as time the job ran.
+    pub async fn begin(&self, pool: &PgPool) -> Result<bool, Error> {
+        Ok(sqlx::query("UPDATE job_runs SET started_at=clock_timestamp() WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
+            .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
     }
     pub async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
         Ok(sqlx::query("UPDATE job_runs SET lease_expires_at=now()+interval '30 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
@@ -241,11 +255,18 @@ impl Claim {
         tx.commit().await?;
         Ok(())
     }
-    pub async fn settle(&self, pool: &PgPool, outcome: Completion) -> Result<(), Error> {
+    /// Record the outcome of a job this worker still owns.
+    /// Returns whether it did: a claim lost to recovery is settled by that recovery instead.
+    pub async fn settle(
+        &self,
+        pool: &PgPool,
+        outcome: Completion,
+    ) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
         lock_queue(&mut tx).await?;
         let run=sqlx::query("SELECT cancel_requested,attempt,retry_safe AND attempt<attempt_limit AND NOT(action='updates.releases' AND EXISTS(SELECT 1 FROM job_runs q WHERE q.action='updates.releases' AND q.state='queued' AND NOT q.cancel_requested AND q.id!=r.id AND(q.payload->>'source' IS NULL OR q.payload->>'source'=r.payload->>'source'))) AS retry FROM job_runs r WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() FOR UPDATE")
             .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
+        let owned = run.is_some();
         if let Some(r) = run {
             let cancelled = r.try_get::<bool, _>("cancel_requested")?;
             let state = if cancelled || matches!(outcome, Completion::ManualReview) {
@@ -289,6 +310,6 @@ impl Claim {
             notify(&mut tx, self.id).await?;
         }
         tx.commit().await?;
-        Ok(())
+        Ok(owned)
     }
 }

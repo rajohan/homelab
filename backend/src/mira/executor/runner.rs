@@ -21,10 +21,15 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
     const EVERY: Duration = Duration::from_secs(8);
     // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
     // confirmed by a renewal before the turn starts, and the clock runs from that renewal.
-    // The same statement restarts the run's budget. The database applies it no earlier than
-    // it was sent, so a timer counted from here ends before access to tools does.
+    // The start is then recorded, which also starts the run's budget. The database applies
+    // that no earlier than it was sent, so a timer counted from here ends before access to
+    // tools does.
+    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(pool)).await?;
     let confirming = tokio::time::Instant::now();
-    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.confirm(pool)).await?;
+    let clock = match clock {
+        Some(clock) => clock.begin(claim.begin(pool)).await?,
+        None => None,
+    };
     let outcome = if let Some(mut clock) = clock {
         let turn =
             crate::mira::github::with_cache(runtime.report(pool, &claim, &mut reply));
@@ -89,8 +94,11 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
             _=&mut lease=>Outcome::Stopped,
         }
     } else if claim.release(pool).await? {
-        // The turn never started, so the run goes back to the queue with nothing to report.
-        return Ok(());
+        // The turn never started, so the run is back in the queue with no outcome to record.
+        // It is still reported: a one-shot executor must not exit as if the run had happened.
+        return Err(Error::conflict(
+            "Ownership of the run could not be confirmed, so it was returned to the queue.",
+        ));
     } else {
         Outcome::Stopped
     };
@@ -125,12 +133,13 @@ async fn admit(
     Ok(())
 }
 
-/// A run that could not be settled is reconciled once its lease expires, so only a one-shot
-/// executor treats that as fatal. A permanent fault is fatal either way: it would repeat.
+/// A run that did not start is back in the queue, and one that could not be settled is
+/// reconciled once its lease expires, so only a one-shot executor treats either as fatal.
+/// A permanent fault is fatal either way: it would repeat.
 fn settled(result: Result<(), Error>, once: bool) -> Result<(), Error> {
     match result {
         Err(error) if !once && !error.permanent() => {
-            eprintln!("Mira run could not be settled: {}", error.1);
+            eprintln!("Mira run did not finish: {}", error.1);
             Ok(())
         }
         result => result,

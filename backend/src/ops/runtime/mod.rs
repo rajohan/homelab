@@ -242,7 +242,12 @@ async fn execute(
         tokio::select! {
             biased;
             _=stop.changed()=>None,
-            clock=crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool))=>clock?,
+            clock=async {
+                match crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool)).await? {
+                    Some(clock) => clock.begin(claim.begin(&pool)).await,
+                    None => Ok(None),
+                }
+            }=>clock?,
         }
     };
     let owned = clock.is_some();
@@ -263,7 +268,14 @@ async fn execute(
             }
         };
         if released {
-            return Ok(());
+            // A job set aside for shutdown is simply back in the queue. Otherwise it is
+            // reported, so a one-shot worker does not exit as if the job had run.
+            if *stop.borrow() {
+                return Ok(());
+            }
+            return Err(Error::conflict(
+                "Ownership of the job could not be confirmed, so it was returned to the queue.",
+            ));
         }
     }
     // A failed renewal is retried only while the lease is still known to be valid, however
@@ -313,7 +325,14 @@ async fn execute(
         }
     };
     metrics.complete(outcome.name());
-    claim.settle(&pool, outcome).await?;
+    let settled = claim.settle(&pool, outcome).await?;
+    if !owned && !settled && !*stop.borrow() {
+        // The claim was lost before the handler started, and whoever recovered it has queued
+        // the job again. It is reported, so a one-shot worker does not exit as if it had run.
+        return Err(Error::conflict(
+            "Ownership of the job was lost before it started.",
+        ));
+    }
     println!(
         "{}",
         json!({"service":"dashboard-worker","event":"job_finished","runId":claim.id,"action":claim.action,"outcome":outcome.name()})
@@ -367,9 +386,10 @@ async fn lanes(
                 _ = shutdown.changed() => return Ok(()),
                 Some(done) = running.join_next(), if !running.is_empty() => {
                     let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
-                    // A job that could not be settled is recovered when its lease expires.
+                    // A job that did not start is back in the queue, and one that could not be
+                    // settled is recovered when its lease expires.
                     match outcome {
-                        Err(error) if !once && !error.permanent() => eprintln!("A job could not be settled: {}", error.1),
+                        Err(error) if !once && !error.permanent() => eprintln!("A job did not finish: {}", error.1),
                         outcome => outcome?,
                     }
                     free[lane] = true;
