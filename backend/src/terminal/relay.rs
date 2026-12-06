@@ -40,12 +40,36 @@ const HEARTBEAT: Duration = Duration::from_secs(20);
 /// example after sleep or a dropped network path without a TCP close.
 const SILENCE: Duration = Duration::from_secs(45);
 
-pub(crate) fn router() -> Router {
+pub(crate) fn router(pool: sqlx::PgPool) -> Router {
     // Browser routes require Origin, which browsers send on POST and WebSocket upgrades.
     Router::new()
         .route(super::TARGETS, post(catalog))
         .route(super::END, post(end))
         .route(super::SESSION, get(session))
+        .layer(Extension(pool))
+}
+
+/// Keep who opened or lost a shell in the operations audit, which outlives container logs.
+/// The shell already runs when this is written, so a failed write is logged, not fatal.
+async fn audit(
+    pool: &sqlx::PgPool,
+    actor: &str,
+    action: &str,
+    target: &str,
+    session: &str,
+) {
+    let written = sqlx::query(
+        "INSERT INTO operation_audit(id,actor,action,target,message) VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(actor)
+    .bind(action)
+    .bind(target)
+    .bind(session)
+    .execute(pool);
+    if !matches!(timeout(Duration::from_secs(5), written).await, Ok(Ok(_))) {
+        eprintln!("Terminal audit could not record {action} for session {session}.");
+    }
 }
 
 /// Only the deployment chooses the socket. The browser never supplies a path.
@@ -230,7 +254,11 @@ async fn end(
     }
 }
 
-async fn session(Extension(caller): Extension<Caller>, ws: WebSocketUpgrade) -> Response {
+async fn session(
+    Extension(caller): Extension<Caller>,
+    Extension(pool): Extension<sqlx::PgPool>,
+    ws: WebSocketUpgrade,
+) -> Response {
     let Caller::Browser(who) = caller else {
         return reply(
             StatusCode::FORBIDDEN,
@@ -241,7 +269,7 @@ async fn session(Extension(caller): Extension<Caller>, ws: WebSocketUpgrade) -> 
         .max_message_size(MAX_FRAME)
         .max_frame_size(MAX_FRAME)
         .max_write_buffer_size(4 * 1024 * 1024)
-        .on_upgrade(move |ws| relay(ws, who))
+        .on_upgrade(move |ws| relay(ws, who, pool))
 }
 
 type Sink = SplitSink<WebSocket, Message>;
@@ -270,7 +298,7 @@ enum Input {
     Invalid,
 }
 
-async fn relay(ws: WebSocket, who: crate::web::Browser) {
+async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
     let (mut sink, mut stream) = ws.split();
     let first = match timeout(Duration::from_secs(10), stream.next()).await {
         Ok(Some(Ok(Message::Text(text)))) => {
@@ -324,6 +352,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             .await;
         }
     };
+    let opening = matches!(request, HostRequest::Open { .. });
     // Opening, switching host and resuming all use the dashboard's recent-MFA check.
     if let Err(error) = who.revalidate(true).await {
         return refuse(&mut sink, code(&error), error.1).await;
@@ -332,6 +361,12 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
         Ok(exchange) => exchange,
         Err((code, message)) => return refuse(&mut sink, code, message).await,
     };
+    let (shell, shell_target) = match &ready {
+        HostReply::Ready {
+            session, target, ..
+        } => (session.to_string(), target.clone()),
+        _ => Default::default(),
+    };
     let ready = match ready {
         HostReply::Ready {
             session,
@@ -339,13 +374,18 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             label,
             offset,
             reset,
-        } => ServerMessage::Ready {
-            session,
-            target,
-            label,
-            offset,
-            reset,
-        },
+        } => {
+            if opening {
+                audit(&pool, &who.owner, "terminal.opened", &shell_target, &shell).await;
+            }
+            ServerMessage::Ready {
+                session,
+                target,
+                label,
+                offset,
+                reset,
+            }
+        }
         HostReply::Error { code, message } => {
             return refuse(&mut sink, code, message).await;
         }
@@ -398,6 +438,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                             wire::write_frame(&mut *host, frame::REVOKE, &[]).await
                         })
                         .await;
+                        audit(&pool, &who.owner, "terminal.revoked", &shell_target, &shell).await;
                         let closed = ServerMessage::Closed {
                             reason: CloseReason::SignedOut,
                             view: None,

@@ -399,6 +399,19 @@ fn with_cookie(
     );
     Ok(res)
 }
+/// Record a rejected proof in the account's activity. The caller has already released its
+/// transaction: the audit row references the user row that transaction locks.
+async fn rejected(a: &Auth, user: Uuid, event: &str, failure: Failure) -> Failure {
+    if failure.1 == "INVALID_PROOF" || failure.1 == "INVALID_LOGIN" {
+        let audited =
+            async { sessions::audit(&mut *a.db.acquire().await?, user, event).await };
+        if audited.await.is_err() {
+            eprintln!("Auth could not record {event}.");
+        }
+    }
+    failure
+}
+
 async fn login(
     a: &Auth,
     input: Login,
@@ -427,11 +440,18 @@ async fn login(
     let good = a
         .password_work(move || crypto::verify_password(&input.password, &encoded))
         .await?;
-    let (id, hash) = user.filter(|_| good).ok_or(Failure(
+    let invalid = Failure(
         401,
         "INVALID_LOGIN",
         "The username or password is incorrect.",
-    ))?;
+    );
+    let (id, hash) = match user {
+        Some(user) if good => user,
+        Some((id, _)) => {
+            return Err(rejected(a, id, "password_login_failed", invalid).await);
+        }
+        None => return Err(invalid),
+    };
     let mut tx = a.db.begin().await?;
     let locked: Option<String> =
         sqlx::query_scalar("SELECT password_hash FROM auth_users WHERE id=$1 FOR UPDATE")
@@ -571,6 +591,8 @@ async fn mutation(
                 .await?
                 .user;
         sessions::rate(&a.db, &format!("proof:{user}"), 10, 300).await?;
+        // The short window alone allows thousands of guesses a day against a six-digit code.
+        sessions::rate(&a.db, &format!("proof-day:{user}"), 100, 86400).await?;
     }
     let mut tx = a.db.begin().await?;
     let p = sessions::principal(&mut tx, &token, &a.config, true).await?;
@@ -665,15 +687,19 @@ async fn mutation(
         }
         contracts::PROOF_KEY_FINISH => {
             let req: KeyProof = body(&raw)?;
-            crate::webauthn::verify(
+            let proof = crate::webauthn::verify(
                 &mut tx,
                 &p,
                 &a.config,
                 origin,
                 &req.token,
                 req.response,
-            )
-            .await?;
+            );
+            let outcome = proof.await;
+            if let Err(failure) = outcome {
+                tx.rollback().await?;
+                return Err(rejected(&a, p.user, "security_key_failed", failure).await);
+            }
             ok()
         }
         contracts::LOGOUT => {
@@ -700,14 +726,19 @@ async fn mutation(
         contracts::PROOF_TOTP | contracts::PROOF_RECOVERY => {
             let c: Code = body(&raw)?;
             length(&c.code, 1, 64)?;
-            factor::proof(
-                &mut tx,
-                &p,
-                &a.config.encryption_key,
-                &c.code,
-                op.ends_with("recovery"),
-            )
-            .await?;
+            let recovery = op.ends_with("recovery");
+            let proof =
+                factor::proof(&mut tx, &p, &a.config.encryption_key, &c.code, recovery);
+            let outcome = proof.await;
+            if let Err(failure) = outcome {
+                tx.rollback().await?;
+                let event = if recovery {
+                    "recovery_code_failed"
+                } else {
+                    "totp_failed"
+                };
+                return Err(rejected(&a, p.user, event, failure).await);
+            }
             ok()
         }
         contracts::TOTP_BEGIN => {
@@ -865,7 +896,13 @@ async fn password_change(
             }
             next.as_deref().map(crypto::hash).transpose()
         })
-        .await?;
+        .await;
+    let replacement = match replacement {
+        Ok(replacement) => replacement,
+        Err(failure) => {
+            return Err(rejected(a, p.user, "password_proof_failed", failure).await);
+        }
+    };
     let mut tx = a.db.begin().await?;
     let p = sessions::principal(&mut tx, token, &a.config, true).await?;
     let current: String =

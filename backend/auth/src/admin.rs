@@ -139,7 +139,6 @@ fn keys() -> Result<(), Error> {
         "{}",
         json!({
             "HOMELAB_AUTH_ENCRYPTION_KEY": STANDARD.encode(crypto::random::<32>()?),
-            "HOMELAB_AUTH_COOKIE_KEY": crypto::token()?,
             "HOMELAB_AUTH_PROXY_KEY": crypto::token()?,
             "HOMELAB_AUTH_JWKS": json!({"keys":[signing]}).to_string(),
             "HOMELAB_DASHBOARD_SESSION_KEY": STANDARD.encode(crypto::random::<32>()?)
