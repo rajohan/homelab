@@ -1,8 +1,8 @@
 import { authLogout } from "@homelab/contracts/generated/httpValidators";
-import { ArrowRight, LogOut, RotateCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, LogOut, RotateCw } from "lucide-react";
 import { useState } from "react";
 
-import { Button, Card, ErrorNotice, LoadingState, PageHeader } from "../../../index";
+import { AuthFrame, Button, ErrorNotice, LoadingState } from "../../../index";
 import type { IdentityClient } from "../api/IdentityClient";
 import { useAccountSettings } from "../hooks/useAccountSettings";
 import { AccountActionDialog } from "./dialogs/AccountActionDialog";
@@ -12,7 +12,7 @@ import { SecurityKeysPanel } from "./panels/SecurityKeysPanel";
 
 /**
  * Show only the security methods of account settings to an account that has none, so
- * it registers its first one. Registering ends the sign-in the application had, so the
+ * it registers its first one, in the frame of the sign-in pages. Registering ends the sign-in the application had, so the
  * view keeps its own state until the recovery codes, which are shown once, are saved.
  * @returns The security method panels, their dialogs and the new recovery codes.
  */
@@ -34,27 +34,27 @@ export function SecuritySetupSettings({
     let content;
     if (enrolled)
         content = (
-            <Card className="space-y-4">
+            <div className="space-y-4">
                 <p className="text-sm leading-6 text-primary-300">
                     Continue to open the dashboard with your verified sign-in.
                 </p>
-                <Button icon={ArrowRight} onClick={onComplete}>
+                <Button icon={ArrowRight} fullWidth onClick={onComplete}>
                     Continue
                 </Button>
-            </Card>
+            </div>
         );
     else if (account.isPending)
         content = <LoadingState label="Loading security methods…" />;
     else if (account.data)
         content = (
-            <div className="grid gap-4 xl:grid-cols-2">
+            <div className="grid min-w-0 gap-4">
                 <SecurityKeysPanel data={account.data} onAction={state.setAction} />
                 <AuthenticatorAppsPanel data={account.data} onAction={state.setAction} />
             </div>
         );
     else
         content = (
-            <Card className="space-y-4">
+            <div className="space-y-4">
                 <ErrorNotice error={account.error} />
                 <Button
                     icon={RotateCw}
@@ -63,40 +63,39 @@ export function SecuritySetupSettings({
                 >
                     Try again
                 </Button>
-            </Card>
+            </div>
         );
     return (
-        <div className="w-full space-y-4">
-            <PageHeader
-                icon={ShieldCheck}
-                title="Set up two-step verification"
-                description={
-                    enrolled
-                        ? "Your security method is registered."
-                        : "Your account needs a security key or an authenticator app before you can use the dashboard. Add one to continue."
-                }
-                actions={
-                    !enrolled && (
-                        <Button
-                            icon={LogOut}
-                            variant="secondary"
-                            busy={busy}
-                            onClick={() => {
-                                client.cancelActions();
-                                setBusy(true);
-                                setFailure(undefined);
-                                void client
-                                    .request(authLogout, {})
-                                    .then(onSignedOut)
-                                    .catch(setFailure)
-                                    .finally(() => setBusy(false));
-                            }}
-                        >
-                            Sign out
-                        </Button>
-                    )
-                }
-            />
+        <AuthFrame
+            title="Set up two-step verification"
+            description={
+                enrolled
+                    ? "Your security method is registered."
+                    : "Your account needs a security key or an authenticator app before you can use the dashboard. Add one to continue."
+            }
+            footer={
+                !enrolled && (
+                    <Button
+                        icon={LogOut}
+                        variant="secondary"
+                        size="sm"
+                        busy={busy}
+                        onClick={() => {
+                            client.cancelActions();
+                            setBusy(true);
+                            setFailure(undefined);
+                            void client
+                                .request(authLogout, {})
+                                .then(onSignedOut)
+                                .catch(setFailure)
+                                .finally(() => setBusy(false));
+                        }}
+                    >
+                        Sign out
+                    </Button>
+                )
+            }
+        >
             {failure !== undefined && <ErrorNotice error={failure} />}
             {content}
             {state.action !== undefined && account.data && (
@@ -125,6 +124,6 @@ export function SecuritySetupSettings({
                     }}
                 />
             )}
-        </div>
+        </AuthFrame>
     );
 }

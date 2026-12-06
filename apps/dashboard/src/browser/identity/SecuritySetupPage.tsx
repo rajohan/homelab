@@ -20,7 +20,7 @@ export function SecuritySetupPage({
             globalThis.history.replaceState(null, "", "/settings");
     }, []);
     return (
-        <main className="mx-auto min-h-dvh w-full max-w-5xl p-4 sm:p-6">
+        <>
             <SecuritySetupSettings
                 client={client}
                 // Registering ended the sign-in the dashboard had. Sign in again for
@@ -31,6 +31,6 @@ export function SecuritySetupPage({
                 onSignedOut={onSignedOut}
             />
             <SecurityPrompt client={client} />
-        </main>
+        </>
     );
 }
