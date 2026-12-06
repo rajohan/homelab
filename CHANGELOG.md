@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/rajohan/homelab/compare/v1.0.9...v1.1.0) (2026-12-06)
+
+
+### Features
+
+* **dashboard:** add an interactive operator terminal ([#380](https://github.com/rajohan/homelab/issues/380)) ([280dfbb](https://github.com/rajohan/homelab/commit/280dfbbcabe3677d61cf1154cef11c019792ce42))
+
+
+### Bug Fixes
+
+* **browser:** recover paired PC connections and preserve browser sessions ([#378](https://github.com/rajohan/homelab/issues/378)) ([526b5c4](https://github.com/rajohan/homelab/commit/526b5c420ab398ab54c8bc04d18be5a19a6f3e73))
+
 ## [1.0.9](https://github.com/rajohan/homelab/compare/v1.0.8...v1.0.9) (2026-12-05)
 
 
