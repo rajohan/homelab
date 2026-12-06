@@ -172,7 +172,19 @@ impl Rpc {
         timeout(self.timeout, async {
             self.send(json!({"id":id,"method":method,"params":params}))
                 .await?;
-            receiver.await.map_err(|_| Failure::InvalidReceipt)?
+            // A busy WebView may miss a read-only sample. Only abandon the reply
+            // after the whole command is on the pipe. Waiter drops this ID, so a
+            // late frame cannot answer a later request. Input still fails closed.
+            if method == "preview"
+                || (method == "workspace" && params.get("input").is_none())
+            {
+                timeout(Duration::from_secs(2), receiver)
+                    .await
+                    .map_err(|_| Failure::Rejected)?
+                    .map_err(|_| Failure::InvalidReceipt)?
+            } else {
+                receiver.await.map_err(|_| Failure::InvalidReceipt)?
+            }
         })
         .await
         .map_err(|_| Failure::InvalidReceipt)?

@@ -333,12 +333,21 @@ impl Session {
             .unwrap_or(0);
         let area = self.window.layout(detached, height, embedded)?;
         if let Some(chrome) = &self.chrome {
+            let mut visible = Default::default();
             unsafe {
-                chrome.view.controller.SetIsVisible(detached)?;
-                if detached {
-                    chrome
-                        .view
-                        .set_bounds(window::bounds(self.window.controls)?)?;
+                chrome.view.controller.IsVisible(&mut visible)?;
+                if visible.as_bool() != detached {
+                    chrome.view.controller.SetIsVisible(detached)?;
+                }
+            }
+            if detached {
+                let bounds = window::bounds(self.window.controls)?;
+                let mut current = Default::default();
+                unsafe { chrome.view.controller.Bounds(&mut current)? };
+                if (current.left, current.top, current.right, current.bottom)
+                    != (bounds.left, bounds.top, bounds.right, bounds.bottom)
+                {
+                    chrome.view.set_bounds(bounds)?;
                 }
             }
         }

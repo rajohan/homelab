@@ -65,7 +65,11 @@ fn line(input: &mut impl BufRead, max: usize) -> io::Result<Option<Vec<u8>>> {
 }
 fn pump() -> bool {
     let mut msg = MSG::default();
-    while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+    // Continuous window messages must not starve the companion pipe or its deadlines.
+    for _ in 0..64 {
+        if !unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+            break;
+        }
         if msg.message == WM_QUIT {
             return false;
         }

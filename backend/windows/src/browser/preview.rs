@@ -1,6 +1,5 @@
 //! Capture only the selected renderer's composited image; discard frames across document changes.
 use super::page::{Page, Result};
-use crate::view::wide;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -10,14 +9,13 @@ use std::{
 };
 use uuid::Uuid;
 use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler, CapturePreviewCompletedHandler,
+    CapturePreviewCompletedHandler,
     Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
 };
 use webview2_windows::Win32::{
-    Foundation::{E_FAIL, HGLOBAL},
+    Foundation::HGLOBAL,
     Graphics::Imaging::*,
     System::Com::{StructuredStorage::CreateStreamOnHGlobal, *},
-    UI::Shell::SHCreateMemStream,
 };
 struct Capture {
     tab: Uuid,
@@ -75,31 +73,18 @@ impl Reader {
         if self.pending.is_none() {
             let (tx, done) = mpsc::channel();
             unsafe {
-                if page.presentation.get().0 < 1. {
-                    // The local controller fits its window. Capture the composited page
-                    // at its requested viewport resolution for the remote operator.
-                    page.view.core.CallDevToolsProtocolMethod(
-                        &wide("Page.captureScreenshot"),
-                        &wide(r#"{"format":"jpeg","quality":80,"captureBeyondViewport":false}"#),
-                        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, data| {
-                            let _ = tx.send(status.and_then(|()| viewport_jpeg(&data)));
-                            Ok(())
-                        })),
-                    )
-                } else {
-                    let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-                    let captured = stream.clone();
-                    page.view.core.CapturePreview(
-                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
-                        &stream,
-                        &CapturePreviewCompletedHandler::create(Box::new(
-                            move |status| {
-                                let _ = tx.send(status.map(|()| captured.clone()));
-                                Ok(())
-                            },
-                        )),
-                    )
-                }
+                // Page.captureScreenshot temporarily changes an emulated viewport.
+                // Read the compositor instead, including while a Direct view is scaled.
+                let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+                let captured = stream.clone();
+                page.view.core.CapturePreview(
+                    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+                    &stream,
+                    &CapturePreviewCompletedHandler::create(Box::new(move |status| {
+                        let _ = tx.send(status.map(|()| captured.clone()));
+                        Ok(())
+                    })),
+                )
             }?;
             self.pending = Some(Capture {
                 tab: page.id,
@@ -117,19 +102,6 @@ impl Reader {
         self.pending = None;
         Ok(Some(Picture::decode(stream?)?))
     }
-}
-
-fn viewport_jpeg(data: &str) -> webview2_windows::core::Result<IStream> {
-    #[derive(serde::Deserialize)]
-    struct Screenshot<'a> {
-        data: &'a str,
-    }
-    let image: Screenshot<'_> = serde_json::from_str(data).map_err(|_| E_FAIL)?;
-    if image.data.len() > 32 * 1024 * 1024 * 4 / 3 {
-        return Err(E_FAIL.into());
-    }
-    let bytes = STANDARD.decode(image.data).map_err(|_| E_FAIL)?;
-    unsafe { SHCreateMemStream(Some(&bytes)) }.ok_or(E_FAIL.into())
 }
 
 pub struct Picture {

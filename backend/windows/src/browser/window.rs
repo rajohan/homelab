@@ -150,7 +150,7 @@ impl Window {
                 )
             };
             let assembled = (|| -> super::page::Result<Self> {
-                let frame = crate::frame::Frame::browser(host.0)?;
+                let frame = crate::frame::Frame::attach(host.0, true, true)?;
                 let pages = child(host)?;
                 let sites = child(pages)?;
                 let controls = child(host)?;
