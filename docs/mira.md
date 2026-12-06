@@ -85,7 +85,7 @@ isolated synthetic preview before production deployment.
 ## Implemented core
 
 - The dashboard exposes private Chat, Tasks, Reports and Automations routes through
-  the existing authenticated tRPC boundary. Ownership checks apply to conversations,
+  the existing authenticated dashboard API. Ownership checks apply to conversations,
   files, tasks, reports and notifications. User and model edits use the same validated
   services and version checks.
 - Chat preserves streamed output in PostgreSQL, uses a durable idempotency key per
@@ -233,7 +233,7 @@ not active replacement schedules. All times are Europe/Oslo:
 | Dashboard improvement | 09:30 and 18:30 | At most one bounded improvement PR per pass, or an explained skip/blocker                       |
 
 Dashboard improvement uses an isolated worktree, Mira's verified GitHub identity,
-current Node pin, shared components and required checks. It checks existing tasks/PRs
+current toolchain pins, shared components and required checks. It checks existing tasks/PRs
 before starting. The [automatic repository policy](mira-improvements.md) requires explicit per-automation permission for a bounded fixed Main check and draft PR. It cannot automatically merge, deploy, restart, change secrets or send unrelated external messages. Each job can be disabled independently.
 
 AgentMail keeps Mira's existing inbox. Replace the old custom signature transform
