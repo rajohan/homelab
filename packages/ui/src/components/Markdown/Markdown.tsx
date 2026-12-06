@@ -8,6 +8,7 @@ import { markdownContentStyles } from "./markdownContentStyles";
 import { MarkdownComponentsContext } from "./MarkdownContexts";
 import { markdownHtmlPlugins } from "./markdownDocument";
 import { MarkdownImage } from "./MarkdownImage";
+import { MarkdownImageLink } from "./MarkdownImageLink";
 
 /**
  * Render untrusted Markdown with sanitized markup and responsive images.
@@ -50,6 +51,7 @@ export function Markdown({
                 {...common}
                 components={{
                     ...components,
+                    ...(externalImages === "ask" && { a: MarkdownImageLink }),
                     pre: MarkdownCodeBlock,
                     img: ({ src, alt, title, node }) => (
                         <MarkdownImage
