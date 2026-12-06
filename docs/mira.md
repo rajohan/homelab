@@ -135,7 +135,8 @@ isolated synthetic preview before production deployment.
   settings remain editable when the model catalog is offline.
   Mira starts each run with bounded excerpts from the owner's saved memories: up
   to six that match the request and the two most recently saved, within one
-  character budget. Matching uses PostgreSQL full-text search over the request's
+  character budget. Part of the budget is kept for the recently saved ones, so a
+  full set of matches cannot push them out. Matching uses PostgreSQL full-text search over the request's
   words as written (host names, numbers, commands) and by Norwegian and English
   stem. A title match counts more than a content match, and a recently changed
   memory ranks slightly above an older one. Mira can search the remaining
@@ -204,9 +205,10 @@ and does not use production credentials.
 - Conversations retain streaming messages, attachments, search, archive/delete and
   links to tasks. Deleting a conversation, archived or not, is always a manual
   choice. It removes the text of its messages, the activity and work notes of its
-  runs, its subagent history and its unapproved mail, social and website drafts,
-  and takes it out of history search. Reports, tasks, saved memories and files
-  stay, as do records of external actions that were approved. Internal work files
+  runs, its subagent history and the mail, social and website drafts that were
+  never approved or sent to a provider, and takes it out of history search.
+  Reports, tasks, saved memories and files stay, as do records that were approved
+  or reached a provider, including cancelled ones. Internal work files
   follow the seven-day rule below. Text and voice share context. Memory is separately inspectable,
   editable and removable. Resource pages can pass explicit context to Mira.
 - Tasks restore todo, in-progress, blocked and done; Mira/Raymond assignment;

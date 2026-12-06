@@ -146,11 +146,15 @@ async fn scrub(
         "UPDATE mira_tool_receipts SET message=NULL
             WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND message IS NOT NULL",
         "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
-        // Drafts nobody approved belong to the conversation alone. Approved ones
-        // record an external action and stay.
-        "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')",
-        "DELETE FROM mira_social_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')",
-        "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')",
+        // Drafts nobody approved and no provider saw belong to the conversation
+        // alone. A cancelled record that was approved or reached the provider
+        // stays: the content it names may still exist there.
+        "DELETE FROM mira_mail_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+            AND approved_at IS NULL AND started_at IS NULL AND provider_message_id IS NULL",
+        "DELETE FROM mira_social_drafts WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+            AND approved_at IS NULL AND started_at IS NULL AND provider_id IS NULL",
+        "DELETE FROM mira_publications WHERE owner=$1 AND conversation_id=$2 AND state IN ('draft','cancelled')
+            AND approved_at IS NULL AND started_at IS NULL AND phase IS NULL AND provider_version_id IS NULL",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "DELETE FROM mira_subagents WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",

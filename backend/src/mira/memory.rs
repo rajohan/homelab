@@ -68,6 +68,8 @@ const RECENT: i64 = 2;
 const EXCERPT: usize = 1000;
 /// Characters of excerpts attached to one run in total.
 const BUDGET: usize = 6000;
+/// Part of the budget only the recently saved memories may use.
+const RESERVED: usize = 1500;
 
 // Ranks in the query because the table holds one operator's notes and stays small.
 // Words are matched as written (host names, PR numbers, commands) and by their
@@ -138,11 +140,17 @@ pub(crate) async fn context(
     let Some(total) = rows.first().map(|row| row.3) else {
         return Ok(None);
     };
-    let (mut left, mut relevant, mut recent) = (BUDGET, vec![], vec![]);
+    // Matches come first. They leave the reserved part to the recently saved
+    // memories, which also get whatever the matches did not use.
+    let (mut left, mut relevant, mut recent) = (BUDGET - RESERVED, vec![], vec![]);
+    let mut reserved = RESERVED;
     for (id, title, excerpt, _, matched) in rows {
+        if !matched {
+            left += std::mem::take(&mut reserved);
+        }
         // A cut-off scrap of a note misleads more than it helps.
         if left < 200 {
-            break;
+            continue;
         }
         let excerpt: String = excerpt.chars().take(left).collect();
         left -= excerpt.chars().count();
