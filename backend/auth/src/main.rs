@@ -35,7 +35,7 @@ async fn main() -> std::process::ExitCode {
         }
     } else if serve().await.is_err() {
         // Error chains from configuration, certificates and SQL may repeat secret values.
-        eprintln!(
+        tracing::error!(
             "Identity service failed. Check listener, database, access policy and scoped credentials."
         );
         return std::process::ExitCode::FAILURE;
@@ -86,7 +86,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         loop {
             tokio::select! { _ = interval.tick() => (), _ = background.maintenance_wake.notified() => () }
             if let Err(e) = background.maintenance(&client).await {
-                eprintln!("Identity maintenance failed: {}", e.1);
+                tracing::error!(error = %e.1, "Identity maintenance failed");
             }
         }
     });

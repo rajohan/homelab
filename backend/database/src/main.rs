@@ -49,6 +49,10 @@ struct Signature {
     /// Fingerprint after each later revision of a database created from the baseline file.
     #[serde(default)]
     migrated: BTreeMap<String, String>,
+    /// Digest of the schema objects each later revision adds, removes or changes. It is the
+    /// same for a created and a converted database, so it verifies both.
+    #[serde(default)]
+    steps: BTreeMap<String, String>,
 }
 
 impl Signature {
@@ -78,6 +82,43 @@ impl Signature {
 
 async fn fingerprint(db: &mut PgConnection) -> Result<String> {
     Ok(sqlx::query_scalar(FINGERPRINT).fetch_one(db).await?)
+}
+
+/// The fingerprint query without its final SELECT: the schema objects it hashes.
+fn objects() -> Result<&'static str> {
+    FINGERPRINT
+        .rsplit_once("\nSELECT encode(")
+        .map(|(objects, _)| objects)
+        .ok_or_else(|| "The fingerprint query has an unexpected shape.".into())
+}
+
+/// Remember the schema objects so `change` can tell what the next migration did.
+async fn remember(db: &mut PgConnection) -> Result<()> {
+    // Both statements are built from the committed fingerprint query alone.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP TABLE IF EXISTS pg_temp.homelab_schema_before;
+        CREATE TEMP TABLE homelab_schema_before ON COMMIT DROP AS {} SELECT kind,name,definition FROM objects",
+        objects()?
+    )))
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Digest of the schema objects added, removed or changed since `remember`.
+async fn change(db: &mut PgConnection) -> Result<String> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "{} SELECT encode(sha256(convert_to(COALESCE(jsonb_agg(jsonb_build_array(change,kind,name,definition)
+            ORDER BY change COLLATE \"C\",kind COLLATE \"C\",name COLLATE \"C\",definition COLLATE \"C\")::text,'[]'),'UTF8')),'hex')
+        FROM ((SELECT 'removed'::text AS change,kind,name,definition FROM pg_temp.homelab_schema_before
+               EXCEPT ALL SELECT 'removed',kind,name,definition FROM objects)
+            UNION ALL
+              (SELECT 'added'::text,kind,name,definition FROM objects
+               EXCEPT ALL SELECT 'added',kind,name,definition FROM pg_temp.homelab_schema_before)) changes",
+        objects()?
+    )))
+    .fetch_one(db)
+    .await?)
 }
 
 async fn has_revision(db: &mut PgConnection) -> Result<bool> {
@@ -111,17 +152,29 @@ async fn migrate(
         if migration.revision > sig.baseline && fresh.is_none() {
             fresh = Some(sig.fresh_at(revision) == Some(hash.as_str()));
         }
+        let past = migration.revision > sig.baseline;
+        if past {
+            remember(&mut *db).await?;
+        }
         sqlx::raw_sql(migration.sql).execute(&mut *db).await?;
         revision = migration.revision;
         hash = fingerprint(&mut *db).await?;
-        let verified = if revision <= sig.baseline {
-            sig.valid(revision, &hash, None)
+        // Past the baseline every database must change by the committed step. One created
+        // from the baseline file must also end at the committed fingerprint.
+        let step = if past {
+            change(&mut *db).await?
         } else {
-            fresh != Some(true) || sig.fresh_at(revision) == Some(hash.as_str())
+            String::new()
+        };
+        let verified = if past {
+            sig.steps.get(&revision.to_string()) == Some(&step)
+                && (fresh != Some(true) || sig.fresh_at(revision) == Some(hash.as_str()))
+        } else {
+            sig.valid(revision, &hash, None)
         };
         if !verified {
             return Err(format!(
-                "Revision {revision} failed verification with fingerprint {hash}. The transaction was rolled back."
+                "Revision {revision} failed verification with fingerprint {hash} and step {step}. The transaction was rolled back."
             )
             .into());
         }

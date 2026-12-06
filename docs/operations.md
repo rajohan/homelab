@@ -71,18 +71,27 @@ To change a schema:
 3. Raise that component's `revision` in `backend/sql/baseline/signatures.json`. Leave
    `baseline` alone. It names the revision the baseline file creates.
 4. Run `homelab-db <component> init` on an empty database. It fails and prints the new
-   fingerprint. Add it under `migrated`, keyed by the revision, and run `init` again.
+   fingerprint and step. Add the fingerprint under `migrated` and the step under `steps`,
+   both keyed by the revision, and run `init` again.
 
-CI runs `init` and `inspect` for both databases, so a migration that fails, or one whose
-fingerprint is missing or wrong, fails the build. Services read `revision` from the same
-file and refuse to start on an older database, so deploy a schema change through the
-release flow.
+The step is a digest of the schema objects the migration adds, removes or changes. Every
+database must change by exactly that step, whether it was created from the baseline or
+converted from the pre-1.0 schema.
+
+CI runs `init` and `inspect` for both databases, so a migration after the baseline that
+fails, or one whose fingerprint or step is missing or wrong, fails the build. CI does not
+run a migration at or below the baseline revision, such as `0002-retire-daytona.sql`,
+because a new database starts at the baseline. Do not edit those files. Services read
+`revision` from the same file and refuse to start on an older database, so deploy a schema
+change through the release flow. A release image's schema identity covers the baseline and
+every migration file, so automatic deployment never installs a release that migrates a
+database.
 
 A database converted from the pre-1.0 schema differs from a created one in details that no
 migration changes. Its fingerprint is checked against the committed one before the first
-later migration. After that, the fingerprint stored in `homelab_meta.schema_revision` when
-the migration ran is the reference. A manual schema change makes the next `inspect` or
-`adopt` fail.
+later migration, and each later migration against its committed step. After that, the
+fingerprint stored in `homelab_meta.schema_revision` when the migration ran is the
+reference. A manual schema change makes the next `inspect` or `adopt` fail.
 
 ## Index measurements
 
@@ -289,7 +298,8 @@ Scrape the worker's private `/metrics` with VictoriaMetrics/Prometheus. Suggeste
 dashboard `/health/ready` failure. Logs contain job ID, action and classified outcome,
 not payloads or raw upstream errors. Keep the worker endpoint off the public proxy.
 
-The dashboard, its worker, the Mira executor and hosts, and Auth log to standard error.
+The dashboard, its worker, the Mira executor and hosts, the terminal host and Auth log to
+standard error.
 Away from a terminal each event is one JSON object with `timestamp`, `level`, `service`
 and `message`, plus `request_id` for an HTTP request, `job_id` and `action` for a job,
 `run_id` for a Mira run, and `error` or `sqlstate` for a failure. On a terminal the same

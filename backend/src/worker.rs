@@ -22,10 +22,12 @@ async fn tick(pool: &PgPool) -> Result<(), Box<dyn Error>> {
         ("queued messages", queued),
     ] {
         match result {
-            Ok(count) if count > 0 => println!("{kind}: {count}"),
+            Ok(count) if count > 0 => {
+                tracing::info!(operation = kind, count, "Worker operation finished")
+            }
             Ok(_) => (),
             Err(err) => {
-                eprintln!("{kind}: {}", err.1);
+                tracing::error!(operation = kind, error = %err.1, "Worker operation failed");
                 failed = true;
             }
         }

@@ -20,6 +20,9 @@
         "migrated": {
             "3": "07a70d6168c7d23613f2168c24bc4896a95007f4f59dfaca4d5c7ee3bee0ba0b"
         },
+        "steps": {
+            "3": "4ad5289862bc78bbe645e1939af500e3f74e2e9302bcfab7120810748bfea84c"
+        },
         "previous": [
             "14ad971f65028e8a68e15f3b39f52e7b6b1f889f2c7044721b17d0cf5a8885db",
             "f6f3eda92ff0bfd2a14884b0d7787220d37fcc3540e7809737fc2d23fff66d74"

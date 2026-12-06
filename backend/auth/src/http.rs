@@ -52,7 +52,7 @@ impl std::error::Error for Failure {}
 impl From<sqlx::Error> for Failure {
     fn from(e: sqlx::Error) -> Self {
         if let Some(code) = e.as_database_error().and_then(|e| e.code()) {
-            eprintln!("Auth SQLSTATE {code}");
+            tracing::error!(sqlstate = %code, "Database statement failed");
         }
         Self::unavailable()
     }
@@ -407,7 +407,7 @@ async fn rejected(a: &Auth, user: Uuid, event: &str, failure: Failure) -> Failur
         let audited =
             async { sessions::audit(&mut *a.db.acquire().await?, user, event).await };
         if audited.await.is_err() {
-            eprintln!("Auth could not record {event}.");
+            tracing::error!(event, "Audit event could not be recorded");
         }
         if matches!(
             event,
