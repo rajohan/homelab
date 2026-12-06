@@ -13,12 +13,8 @@ impl Slot {
         }
     }
 }
-/// The moby/profiles release the vendored seccomp profile comes from (tag `seccomp/v…`).
-/// The dependency check compares it with upstream's releases.
-pub const SECCOMP_VERSION: &str = "0.3.0";
-
 /// Docker's default seccomp profile, `seccomp/default.json` from moby/profiles at
-/// `SECCOMP_VERSION`, with only its whitespace changed by the repository formatter. It is
+/// `crate::SECCOMP_VERSION`, with only its whitespace changed by the repository formatter. It is
 /// Apache-2.0 licensed; the license is `docker-default-seccomp.LICENSE` beside it. To follow
 /// upstream, replace the file, format it and raise `SECCOMP_VERSION`.
 const DEFAULT_SECCOMP: &str = include_str!("docker-default-seccomp.json");
