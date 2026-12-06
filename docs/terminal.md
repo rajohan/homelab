@@ -33,8 +33,10 @@ host is configured. The dashboard process never receives the SSH identities.
   Sign-out, revocation or an account that loses access ends the shell. The terminal host also
   checks every shell's sign-in every 15 seconds, including detached ones. If Auth cannot be
   reached for about a minute, it ends the shells.
-- **Audit.** Opening a shell and losing it to sign-out or revocation are written to the
-  operations audit with the operator, the target and the shell's session ID.
+- **Audit.** Opening a shell is written to the operations audit with the operator, the target
+  and the shell's session ID. So is a revocation that the dashboard detects while a view is
+  attached. The terminal host has no database, so a detached shell that it ends after sign-out
+  or revocation appears only in the terminal host's log.
 - **Idle sign-in.** Typing in a shell does not renew the dashboard sign-in's idle lifetime.
   When the sign-in idles out (after one hour by default), its shells close.
 
