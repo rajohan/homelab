@@ -211,6 +211,10 @@ pub(super) struct Task {
     version: i32,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Whether only the operator has created or changed the task. Present when one
+    /// task is read; lists leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    operator_authored: Option<bool>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

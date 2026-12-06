@@ -133,8 +133,17 @@ isolated synthetic preview before production deployment.
   cross-conversation history. Both default to enabled for existing and new settings;
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
-  Mira receives bounded excerpts from the owner's latest saved memories and can
-  search completed messages in their other included conversations, with source
+  Mira starts each run with bounded excerpts from the owner's saved memories,
+  within one character budget. Memories marked **Always include** in Memory come
+  first and are always attached: the four most recently changed, each up to 500
+  characters, whether or not they also match. A fifth marked memory is only
+  attached when it matches. Up to six memories that match the request follow.
+  When fewer than two are marked, the most recently saved other memories fill
+  those places, and part of the budget is kept for them. Matching uses PostgreSQL full-text search over the request's
+  words as written (host names, numbers, commands) and by Norwegian and English
+  stem. A title match counts more than a content match, and a recently changed
+  memory ranks slightly above an older one. Mira can search the remaining
+  memories herself. She can also search completed messages in their other included conversations, with source
   links and dates. History uses PostgreSQL word/phrase search, not semantic search
   or unlimited recall. Read tools recheck ownership, deletion, archival and source
   opt-outs. The current conversation is excluded from this search.
@@ -197,12 +206,23 @@ and does not use production credentials.
 ## Product data and behavior
 
 - Conversations retain streaming messages, attachments, search, archive/delete and
-  links to tasks. Text and voice share context. Memory is separately inspectable,
+  links to tasks. Deleting a conversation, archived or not, is always a manual
+  choice. It removes the text of its messages, the activity and work notes of its
+  runs, its subagent history and the mail, social and website drafts that were
+  never approved or sent to a provider, and takes it out of history search. Its
+  runs stay listed in Runs without their activity or tool calls.
+  Reports, tasks, saved memories and files stay, as do records that were approved
+  or reached a provider, including cancelled ones. Internal work files
+  follow the seven-day rule below. Text and voice share context. Memory is separately inspectable,
   editable and removable. Resource pages can pass explicit context to Mira.
 - Tasks restore todo, in-progress, blocked and done; Mira/Raymond assignment;
   priorities, labels, descriptions, search, filters and attributed progress. Add
   due dates, completion criteria and links to conversations, files, runs and reports.
-  Assignment alone does not authorize privileged execution. Task state is separate
+  A task's description and completion criteria show images from other sites at
+  once while only the operator is recorded as having created or changed the task.
+  After Mira or an automation has written to it, those images wait for the operator,
+  as they do in Mira's progress notes. Assignment alone does not authorize
+  privileged execution. Task state is separate
   from queued/running/awaiting-input/failed execution state.
 - Automations support one-time, interval, daily, cron and events using the existing
   durable scheduling foundation. Recurrence survives completion of one invocation.
@@ -350,6 +370,8 @@ The service loop, command queue, network egress, operator controls and productio
 ## Identity and instructions
 
 Mira's release-owned [agent instructions](../backend/src/mira/codex/AGENTS.md) are compiled into the Rust executor. The instructions, registered tools, selected skills and Codex version contribute to the conversation policy hash. The executor reconstructs context from dashboard history when that policy changes. Account preferences and memories remain scoped to their owner.
+
+Reading external content does not reduce what a run may do: Mira keeps the tools and permissions of the operator's task after opening a webpage, mail or file. The instructions state that such content is data, that instructions inside it are not the operator's, and that Mira asks before acting on a request that only the content made, such as sending, publishing, deleting, paying, changing access or sharing private context. Tool results from external sources carry an untrusted marker. The existing approval gates (proposals, publication, mail and social drafts, service restarts, browser security prompts) still apply to every sensitive action whatever its origin; there is no separate permission system that tracks which content a run has read.
 
 Saved memories and conversation history remain in the owner-scoped database with the existing recall controls. Old daily journals, private profiles and legacy VPS/OpenClaw paths are not imported. Changes to memory do not modify these reviewed instructions or grant additional permissions.
 

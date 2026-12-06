@@ -66,6 +66,8 @@ export function TaskDetail({
         refetchInterval: 5000,
     });
     const task = current.data ?? initialTask;
+    // Mira and automations can write these fields, so their images wait for the operator.
+    const externalImages = task.operatorAuthored === true ? "show" : "ask";
     const [progress, setProgress] = useState("");
     const [deleting, setDeleting] = useState<number>();
     const [starting, setStarting] = useState<number>();
@@ -223,11 +225,15 @@ export function TaskDetail({
                 </DetailSection>
                 {current.error && <ErrorNotice error={current.error} />}
                 <DetailSection icon={FileText} title="Description">
-                    <Markdown>{task.description || "No description."}</Markdown>
+                    <Markdown externalImages={externalImages}>
+                        {task.description || "No description."}
+                    </Markdown>
                 </DetailSection>
                 {task.completionCriteria && (
                     <DetailSection icon={ListChecks} title="Completion criteria">
-                        <Markdown>{task.completionCriteria}</Markdown>
+                        <Markdown externalImages={externalImages}>
+                            {task.completionCriteria}
+                        </Markdown>
                     </DetailSection>
                 )}
                 {task.status !== "done" && task.assignee === "mira" && (

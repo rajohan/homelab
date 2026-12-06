@@ -7,6 +7,7 @@ import {
     Input,
     MarkdownField,
     Modal,
+    Switch,
 } from "@homelab/ui";
 import { Save, X } from "lucide-react";
 import { useState } from "react";
@@ -27,6 +28,7 @@ export function MemoryEditor({
 }) {
     const [title, setTitle] = useState(memory?.title ?? "");
     const [content, setContent] = useState(memory?.content ?? "");
+    const [general, setGeneral] = useState(memory?.general ?? false);
     const save = useOperation(() =>
         memory
             ? api.mira.memory.update.mutate({
@@ -34,8 +36,9 @@ export function MemoryEditor({
                   version: memory.version,
                   title,
                   content,
+                  general,
               })
-            : api.mira.memory.create.mutate({ title, content })
+            : api.mira.memory.create.mutate({ title, content, general })
     );
     return (
         <Modal
@@ -67,6 +70,12 @@ export function MemoryEditor({
                     onChange={setContent}
                     maxLength={32_000}
                     externalImages={memory ? "ask" : "show"}
+                />
+                <Switch
+                    label="Always include"
+                    description="Mira gets the first 500 characters in every run, not only when it matches the request. Only the four most recently changed memories with this on are included."
+                    checked={general}
+                    onChange={setGeneral}
                 />
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>

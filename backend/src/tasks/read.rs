@@ -23,6 +23,12 @@ pub(super) async fn read(pool: &PgPool, owner: &str, key: Lookup) -> Result<Task
     let query = concat!(
         "SELECT to_jsonb(t) FROM (SELECT ",
         task_fields!(),
+        // Text is the operator's own when nobody else is recorded as having created
+        // or changed the task. A change the operator approved is recorded as theirs.
+        // The predicate matches the partial index mira_audit_task_other_authors.
+        r#", NOT EXISTS(SELECT 1 FROM mira_audit a WHERE a.owner=mira_tasks.owner
+            AND a.target=mira_tasks.id::text AND a.action IN ('task.created','task.updated')
+            AND a.actor<>'human:'||a.owner) AS "operatorAuthored""#,
         " FROM mira_tasks WHERE owner=$1
          AND deleted_at IS NULL AND (id=$2 OR task_number=$3::bigint)) t"
     );
