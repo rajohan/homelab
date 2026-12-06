@@ -18,16 +18,11 @@ use uuid::Uuid;
 async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), Error> {
     let mut reply = Reply::default();
     const LEASE: Duration = Duration::from_secs(30);
+    const EVERY: Duration = Duration::from_secs(8);
     // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
     // confirmed by a renewal before the turn starts, and the clock runs from that renewal.
-    let confirmed = tokio::time::Instant::now();
-    let owned = matches!(
-        tokio::time::timeout(LEASE, claim.renew(pool)).await,
-        Ok(Ok(true))
-    );
-    let outcome = if !owned {
-        Outcome::Stopped
-    } else {
+    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(pool)).await;
+    let outcome = if let Some(mut clock) = clock {
         let turn =
             crate::mira::github::with_cache(runtime.report(pool, &claim, &mut reply));
         tokio::pin!(turn);
@@ -43,8 +38,6 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
         // transaction cannot stall it. A failed attempt is retried only while the lease is
         // still known to be valid, however long the attempt itself took.
         let lease = async {
-            const EVERY: Duration = Duration::from_secs(8);
-            let mut clock = crate::LeaseClock::since(LEASE, confirmed);
             let mut renew = timer(EVERY.as_secs());
             loop {
                 renew.tick().await;
@@ -79,6 +72,8 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
             _=&mut deadline=>Outcome::TimedOut,
             _=&mut lease=>Outcome::Stopped,
         }
+    } else {
+        Outcome::Stopped
     };
     let (text, parts) = reply.snapshot();
     claim

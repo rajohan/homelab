@@ -63,13 +63,22 @@ pub(crate) struct LeaseClock {
 
 impl LeaseClock {
     const MARGIN: std::time::Duration = std::time::Duration::from_secs(2);
-    /// Start from a renewal that succeeded after being sent at `sent`. A claim alone is not
-    /// enough: it may have waited on a lock and come back with its lease already spent.
-    pub(crate) fn since(lease: std::time::Duration, sent: tokio::time::Instant) -> Self {
-        Self {
+    /// Confirm ownership with a renewal before any work starts. A claim alone is not enough:
+    /// it may have waited on a lock and come back with its lease already spent. The renewal
+    /// itself may be slow too, so the clock is returned only if the lease it measured from the
+    /// moment of sending still outlasts the wait before the next renewal.
+    pub(crate) async fn confirm(
+        lease: std::time::Duration,
+        wait: std::time::Duration,
+        renew: impl Future<Output = Result<bool, Error>>,
+    ) -> Option<Self> {
+        let sent = tokio::time::Instant::now();
+        let renewed = tokio::time::timeout(lease, renew).await;
+        let clock = Self {
             lease,
             valid_until: sent + lease,
-        }
+        };
+        (matches!(renewed, Ok(Ok(true))) && clock.outlasts(wait)).then_some(clock)
     }
     pub(crate) fn renewed(&mut self, sent: tokio::time::Instant) {
         self.valid_until = sent + self.lease;
