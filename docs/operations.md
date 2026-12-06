@@ -46,9 +46,106 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
 
 Dashboard revision 2 retires Daytona. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
 
-Neither process applies migrations automatically. Worker startup and web readiness fail
+The dashboard and the worker never change the schema themselves. The release's migration
+command does, with `homelab-db dashboard adopt`. Worker startup and web readiness fail
 closed on a schema mismatch. No production service is enabled by checking out this code.
 The dashboard image contains `homelab-backend` and `homelab-db`. Start its worker with the `worker` command.
+
+## Schema migrations
+
+Each database has one baseline file in `backend/sql/baseline/` and numbered migrations in
+`backend/sql/migrations/<component>/`. `homelab-db <component> init` creates a new database
+from the baseline and then applies every later migration. `homelab-db <component> adopt`,
+which a release runs during its write pause, applies the migrations an existing database
+lacks. Both run in one transaction, check the schema fingerprint after each step and roll
+back if a step fails or gives an unexpected schema. A new installation and an upgraded one
+end at the same revision. `inspect` changes nothing and reports whether a newer revision is
+available.
+
+To change a schema:
+
+1. Add the next file, for example `backend/sql/migrations/dashboard/0003-add-index.sql`.
+   Write plain SQL for a database at the previous revision. It runs inside the upgrade
+   transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
+2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
+3. Raise that component's `revision` in `backend/sql/baseline/signatures.json`. Leave
+   `baseline` alone. It names the revision the baseline file creates.
+4. Run `homelab-db <component> init` on an empty database. It fails and prints the new
+   fingerprint. Add it under `migrated`, keyed by the revision, and run `init` again.
+
+CI runs `init` and `inspect` for both databases, so a migration that fails, or one whose
+fingerprint is missing or wrong, fails the build. Services read `revision` from the same
+file and refuse to start on an older database, so deploy a schema change through the
+release flow.
+
+A database converted from the pre-1.0 schema differs from a created one in details that no
+migration changes. Its fingerprint is checked against the committed one before the first
+later migration. After that, the fingerprint stored in `homelab_meta.schema_revision` when
+the migration ran is the reference. A manual schema change makes the next `inspect` or
+`adopt` fail.
+
+## Index candidates
+
+These indexes are not in the schema. Each serves one query and has only been measured on
+synthetic rows in a disposable PostgreSQL 19 database (500,000 `mira_audit`, 2,000,000
+`operation_audit`, 200,000 `job_runs` and 50,000 `mira_runs` rows covering 31 days, cached,
+measured on 2026-12-06). The production database has not been measured. Run the statements
+below against it before adding an index. They only read. Replace the placeholders with
+existing values.
+
+| Candidate                                                                                                | Query it serves                                                         | Without the index        | With the index       | Index size |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------ | -------------------- | ---------- |
+| `mira_audit (owner, target, action)`                                                                     | Audit rows for one event, task or conversation outside the task indexes | 15.3 ms, 8,929 buffers   | 0.10 ms, 11 buffers  | 8.5 MB     |
+| `operation_audit (created_at)`                                                                           | Retention when nothing has expired                                      | 62.5 ms, 37,726 buffers  | 0.006 ms, 3 buffers  | 43 MB      |
+| `operation_audit (created_at)`                                                                           | Retention with expired rows                                             | 0.97 ms, 91 buffers      | 0.90 ms, 106 buffers |            |
+| `job_runs (finished_at) WHERE state IN ('succeeded','failed','timed_out','cancelled')`                   | Retention when nothing has expired                                      | 13.7 ms, 5,405 buffers   | 0.007 ms, 3 buffers  | 4.4 MB     |
+| `mira_runs (owner, automation_id) WHERE state IN ('queued','running')`                                   | Whether an automation or its task already has an active run             | 0.028 ms, 2 buffers      | 0.023 ms, 2 buffers  | 16 kB      |
+| `mira_runs (assistant_message_id)`                                                                       | The run behind a reply in a transcript                                  | 0.080 ms, 19 buffers     | 0.018 ms, 3 buffers  | 1.6 MB     |
+
+Reading of these numbers:
+
+- `mira_audit (owner, target, action)` is the only candidate on a path that runs for each
+  event and task. It is worth adding if the production plan shows a sequential scan and
+  the table is large.
+- The two retention indexes only save one scan per retention pass, and every audit and job
+  insert would pay for them. Add them only if the pass shows up in worker timing.
+- The two `mira_runs` candidates gain nothing. Existing indexes already serve the queries.
+
+```sql
+SET default_transaction_read_only = on;
+SET statement_timeout = '5s';
+
+SELECT c.relname, c.reltuples::bigint AS rows, pg_size_pretty(pg_relation_size(c.oid)) AS heap,
+       pg_size_pretty(pg_indexes_size(c.oid)) AS indexes
+FROM pg_class c
+WHERE c.relnamespace = 'public'::regnamespace
+  AND c.relname IN ('mira_audit', 'operation_audit', 'job_runs', 'mira_runs');
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT a.id FROM mira_audit a
+WHERE a.owner = '<owner>' AND a.action = 'event.received' AND a.target = '<event id>';
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id FROM operation_audit WHERE created_at < now() - make_interval(days => 30) LIMIT 5000;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id FROM job_runs
+WHERE state IN ('succeeded', 'failed', 'timed_out', 'cancelled')
+  AND finished_at < now() - make_interval(days => 30) LIMIT 1000;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT EXISTS (SELECT 1 FROM mira_runs
+  WHERE owner = '<owner>' AND (automation_id = '<automation id>' OR task_id = '<task id>')
+    AND state IN ('queued', 'running'));
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT r.id FROM mira_runs r
+WHERE r.assistant_message_id = '<message id>' AND r.conversation_id = '<conversation id>'
+  AND r.owner = '<owner>';
+```
+
+Use the configured retention days in place of 30. To adopt a candidate, add it as a
+migration as described above and record the production measurement in the pull request.
 
 ## Queue behavior
 
