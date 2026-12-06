@@ -224,10 +224,12 @@ impl Claim {
             .bind(self.id).bind(self.token).fetch_optional(&mut *tx).await?;
         if let Some(r) = run {
             let cancelled = r.try_get::<bool, _>("cancel_requested")?;
-            let state = if cancelled || matches!(outcome, Completion::ManualReview) {
-                "cancelled"
-            } else if matches!(outcome, Completion::Succeeded) {
+            // Work that finished before a cancellation was noticed did happen, so it is not
+            // reported as cancelled.
+            let state = if matches!(outcome, Completion::Succeeded) {
                 "succeeded"
+            } else if cancelled || matches!(outcome, Completion::ManualReview) {
+                "cancelled"
             } else if r.try_get("retry")? {
                 "queued"
             } else if matches!(outcome, Completion::TimedOut) {
