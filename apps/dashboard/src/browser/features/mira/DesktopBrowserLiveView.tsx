@@ -125,7 +125,8 @@ export function DesktopBrowserLiveView({
             if (!response.ok) throw new Error("The paired PC could not resize this tab.");
             if (!checkBrowserViewerViewportOutput(await response.json()))
                 throw new Error("Invalid browser viewport.");
-            wakePreview.current?.();
+            if (native) wakePreview.current?.();
+            else await display.current?.afterResize();
         },
         [control, frame, native, url]
     );

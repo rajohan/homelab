@@ -47,7 +47,7 @@ export function BrowserWorkspace({
     readonly access: MiraBrowserAccessSummary;
     readonly onClose: () => void;
     readonly focusOnOpen?: boolean;
-    readonly fitOnResize: RefObject<(() => void) | null>;
+    readonly fitOnResize: RefObject<((finished: boolean) => void) | null>;
 }) {
     const queries = useQueryClient();
     const pane = useRef<HTMLElement>(null);

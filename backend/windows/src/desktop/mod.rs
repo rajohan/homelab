@@ -603,7 +603,7 @@ fn events(win: &mut window::Window) -> (Events, mpsc::Receiver<Event>) {
     win.bind(bus.clone());
     (bus, rx)
 }
-fn pump(mut event: impl FnMut(Event) -> bool, rx: mpsc::Receiver<Event>) -> Result {
+fn pump(mut event: impl FnMut(Event) -> bool, rx: &mpsc::Receiver<Event>) -> Result {
     loop {
         for e in rx.try_iter() {
             if !event(e) {
@@ -728,7 +728,7 @@ fn verification(id: Uuid, parent: HWND) -> Result {
             }
             _ => true,
         },
-        rx,
+        &rx,
     )
 }
 
@@ -792,7 +792,7 @@ fn notice(title: &str, detail: &str) -> Result {
             }
             true
         },
-        rx,
+        &rx,
     )
 }
 
@@ -892,13 +892,36 @@ fn start(args: &[String]) -> Result {
         app.bounds();
     }
     app.render();
+    let app = std::rc::Rc::new(std::cell::RefCell::new(app));
+    let owner = std::rc::Rc::downgrade(&app);
+    let rx = std::rc::Rc::new(rx);
+    let events = rx.clone();
+    if let Some(frame) = &app.borrow().win.frame {
+        frame.during_drag(move || {
+            if let Some(app) = owner.upgrade()
+                && let Ok(mut app) = app.try_borrow_mut()
+            {
+                for event in events.try_iter().take(32) {
+                    app.handle(event);
+                    if app.state.done() {
+                        unsafe { PostQuitMessage(0) };
+                        break;
+                    }
+                }
+            }
+        });
+    }
     pump(
         |e| {
+            let mut app = app.borrow_mut();
             app.handle(e);
             !app.state.done()
         },
-        rx,
+        &rx,
     )?;
+    let mut app = std::rc::Rc::into_inner(app)
+        .expect("desktop window ownership")
+        .into_inner();
     let installed = app.state.installed.take();
     let reconnect = app.state.reopen_connected();
     drop(app);

@@ -82,6 +82,11 @@ export function watchDesktopBrowserPreview(
     let token: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let fetching = false;
+    let resized: (() => void) | undefined;
+    function settleResize() {
+        resized?.();
+        resized = undefined;
+    }
     let generation = 0;
     let activeUntil = 0;
     let interactingUntil = 0;
@@ -144,6 +149,7 @@ export function watchDesktopBrowserPreview(
                 image.close();
             }
         }
+        if (response.status !== 202 || pendingCaptures >= 3) settleResize();
         report(
             response.status === 202 && !token && frame ? null : { tabId, documentId },
             frame,
@@ -178,6 +184,7 @@ export function watchDesktopBrowserPreview(
                 } else {
                     clear(true);
                 }
+                settleResize();
                 retry = true;
             }
         } finally {
@@ -214,8 +221,10 @@ export function watchDesktopBrowserPreview(
         () => {
             generation++;
             clearTimeout(timer);
-            if (document.hidden) clear(false);
-            else wake();
+            if (document.hidden) {
+                settleResize();
+                clear(false);
+            } else wake();
         },
         { signal }
     );
@@ -223,6 +232,7 @@ export function watchDesktopBrowserPreview(
         "abort",
         () => {
             clearTimeout(timer);
+            settleResize();
             context.clearRect(0, 0, canvas.width, canvas.height);
         },
         { once: true }
@@ -233,5 +243,16 @@ export function watchDesktopBrowserPreview(
         token = null;
         schedule(0);
     };
-    return { wake, input, resync };
+    // A resize rotates the document grant. Wait for the new preview before
+    // issuing another request so the next drag sample cannot use stale coordinates.
+    function afterResize() {
+        if (signal.aborted || document.hidden) return;
+        settleResize();
+        resync();
+        return new Promise<void>((resolve) => {
+            resized = resolve;
+        });
+    }
+    canvas.addEventListener("contextrestored", resync, { signal });
+    return { wake, input, resync, afterResize };
 }

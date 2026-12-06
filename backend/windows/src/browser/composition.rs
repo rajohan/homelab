@@ -26,7 +26,10 @@ use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 pub struct Stage {
     hwnd: HWND,
     device: IDCompositionDesktopDevice,
-    target: IDCompositionTarget,
+    _target: IDCompositionTarget,
+    root: IDCompositionVisual2,
+    render: ID3D11Device,
+    invalid: std::cell::Cell<bool>,
     context: ID3D11DeviceContext,
 }
 struct Active {
@@ -50,12 +53,28 @@ impl Stage {
             let dxgi: IDXGIDevice = windows::core::Interface::cast(&render)?;
             let device: IDCompositionDesktopDevice = DCompositionCreateDevice2(&dxgi)?;
             let target = device.CreateTargetForHwnd(hwnd, true)?;
+            let root = device.CreateVisual()?;
+            target.SetRoot(&root)?;
+            device.Commit()?;
             Ok(Self {
                 hwnd,
                 device,
-                target,
+                _target: target,
+                root,
+                render,
+                invalid: Default::default(),
                 context,
             })
+        }
+    }
+    pub fn lost(&self) -> bool {
+        let active = ACTIVE.with_borrow(Clone::clone);
+        // A live WebView2 process does not imply that it still has a target.
+        // Check the attachment itself, not the colour of the page.
+        unsafe {
+            self.invalid.get()
+                || self.render.GetDeviceRemovedReason().is_err()
+                || active.is_some_and(|a| a.controller.RootVisualTarget().is_err())
         }
     }
     pub fn create(&self, environment: &ICoreWebView2Environment) -> Result<Surface> {
@@ -103,7 +122,8 @@ impl Stage {
                         windows::core::Interface::into_raw(root.clone()),
                     );
                     controller.SetRootVisualTarget(&visual)?;
-                    self.target.SetRoot(&root)?;
+                    self.root.RemoveAllVisuals()?;
+                    self.root.AddVisual(&root, false, None)?;
                     root
                 };
             let transform = self.device.CreateScaleTransform()?;
@@ -267,13 +287,16 @@ pub fn dispatch(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
 // renderer frame on the same composition target during a resolution change.
 pub struct Transition<'a> {
     stage: &'a Stage,
-    live: IDCompositionVisual2,
+    cover: IDCompositionVisual2,
 }
 impl Drop for Transition<'_> {
     fn drop(&mut self) {
         unsafe {
-            let _ = self.stage.target.SetRoot(&self.live);
-            let _ = self.stage.device.Commit();
+            if self.stage.root.RemoveVisual(&self.cover).is_err()
+                || self.stage.device.Commit().is_err()
+            {
+                self.stage.invalid.set(true);
+            }
         }
     }
 }
@@ -344,13 +367,17 @@ impl Stage {
             still.SetContent(&image)?;
             still.SetOffsetX2(b.left as f32)?;
             still.SetOffsetY2(b.top as f32)?;
+            // Keep the renderer attached while its size changes. Replacing the
+            // entire target with the snapshot disconnects the only live surface.
+            self.root.AddVisual(&still, true, &active.visual)?;
             let guard = Transition {
                 stage: self,
-                live: active.visual.clone(),
+                cover: still,
             };
-            self.target.SetRoot(&still)?;
             self.device.Commit()?;
             self.device.WaitForCommitCompletion()?;
+            // Wait until DWM has presented the cover before WebView2 swaps buffers.
+            windows::Win32::Graphics::Dwm::DwmFlush()?;
             Ok(Some(guard))
         }
     }

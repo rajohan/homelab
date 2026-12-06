@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 const storageKey = "mira.chatPanePercent";
 const defaultWidth = 40;
@@ -18,10 +18,10 @@ function savedWidth() {
  */
 export function ChatPaneDivider({
     controls,
-    onCommit,
+    onResize,
 }: {
     readonly controls: string;
-    readonly onCommit?: () => void;
+    readonly onResize?: (finished: boolean) => void;
 }) {
     const handle = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(savedWidth);
@@ -29,6 +29,7 @@ export function ChatPaneDivider({
     const drag = useRef<{ id: number; offset: number; start: number } | null>(null);
     const bounded = (value: number) => Math.max(limits.min, Math.min(limits.max, value));
     const actual = bounded(width);
+    const onDrag = useEffectEvent(() => onResize?.(false));
     useLayoutEffect(() => {
         const bar = handle.current,
             parent = bar?.parentElement;
@@ -54,6 +55,7 @@ export function ChatPaneDivider({
     useLayoutEffect(() => {
         const parent = handle.current?.parentElement;
         parent?.style.setProperty("--chat-share", actual + "%");
+        if (drag.current) onDrag();
         return () => {
             parent?.style.removeProperty("--chat-share");
         };
@@ -67,7 +69,7 @@ export function ChatPaneDivider({
             /* Optional preference. */
         }
         // Measure the sibling after React has applied the final flex basis.
-        if (onCommit) requestAnimationFrame(onCommit);
+        if (onResize) requestAnimationFrame(() => onResize(true));
     }
     return (
         <div
@@ -117,9 +119,10 @@ export function ChatPaneDivider({
                 const changed = drag.current.start !== actual;
                 drag.current = null;
                 if (changed) commit(actual);
+                else onResize?.(true);
             }}
             onLostPointerCapture={() => {
-                if (drag.current) setWidth(drag.current.start);
+                if (drag.current) commit(drag.current.start);
                 drag.current = null;
             }}
             onDoubleClick={() => commit(defaultWidth)}
