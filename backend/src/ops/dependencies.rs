@@ -138,7 +138,7 @@ fn build_pins() -> Result<Pins, Error> {
         "runtime",
         "docker-seccomp",
         Pin {
-            version: homelab_workspace::engine::browser::SECCOMP_VERSION.into(),
+            version: homelab_workspace::SECCOMP_VERSION.into(),
             update: Source::Github {
                 repository: "moby/profiles".into(),
                 tag_prefix: "seccomp/v".into(),

@@ -14,6 +14,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
+/// The moby/profiles release the browser engine's vendored seccomp profile comes from (tag
+/// `seccomp/v…`). The dependency check compares it with upstream's releases. It lives here
+/// because the engine only builds on Unix and the check builds everywhere.
+pub const SECCOMP_VERSION: &str = "0.3.0";
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Splice {
