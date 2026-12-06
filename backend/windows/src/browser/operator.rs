@@ -122,22 +122,12 @@ struct Geometry {
 }
 impl Geometry {
     fn new(page: &Page, size: (u32, u32), scale: f64, mobile: bool) -> Result<Self> {
-        let metrics = devtools(&page.view.core, "Page.getLayoutMetrics", json!({}))?;
-        let ratio = |axis: &str, pixels: u32| -> Result<f64> {
-            let css = metrics["cssVisualViewport"][axis]
-                .as_f64()
-                .filter(|n| n.is_finite() && *n > 0.)
-                .ok_or("No rendered viewport")?;
-            if pixels == 0 {
-                return Err("No displayed frame".into());
-            }
-            Ok(css / f64::from(pixels))
-        };
+        let (x_ratio, y_ratio) = page.frame_ratios(size)?;
         Ok(Self {
             width: size.0,
             height: size.1,
-            x_ratio: ratio("clientWidth", size.0)?,
-            y_ratio: ratio("clientHeight", size.1)?,
+            x_ratio,
+            y_ratio,
             scale,
             mobile,
         })

@@ -1121,8 +1121,15 @@ impl Session {
                     return Err(UNAVAILABLE.into());
                 }
                 let prompting = self.human && self.auth_pending();
-                self.preview
-                    .poll(&self.pages[self.selected], data, prompting)
+                let frame =
+                    self.preview
+                        .poll(&self.pages[self.selected], data, prompting)?;
+                if self.changes.load(std::sync::atomic::Ordering::Acquire) != version
+                    || ready_desktop()? != self.desktop
+                {
+                    return Err(UNAVAILABLE.into());
+                }
+                Ok(frame)
             }
             "operatorForeground" => {
                 self.same(data)?;
@@ -1266,6 +1273,7 @@ impl Session {
                 if let Some(args) = data.get("preview")
                     && current()
                     && let Ok(frame) = self.preview.poll(page, args, false)
+                    && current()
                 {
                     result["preview"] = frame;
                 }

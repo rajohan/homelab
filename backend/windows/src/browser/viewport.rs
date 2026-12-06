@@ -119,6 +119,9 @@ impl Viewport {
             json!({"enabled":presented && mobile,"configuration":if presented && mobile{"mobile"}else{"desktop"}}),
         )?;
         page.presentation.set((scale, mobile));
+        page.emulated_size.set(
+            (effective.mode != Mode::Auto).then_some((effective.width, effective.height)),
+        );
         *previous = Some((effective, area, presented));
         Ok(())
     }

@@ -95,6 +95,7 @@ fn serve(desktop: DesktopSession) -> Result<()> {
     let changes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut host = session::Session::new(desktop, changes.clone())?;
     let (tx, rx) = mpsc::sync_channel(4);
+    let ui = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
     thread::spawn(move || {
         let mut input = io::stdin().lock();
         let mut sequence = 0u64;
@@ -128,6 +129,15 @@ fn serve(desktop: DesktopSession) -> Result<()> {
             let version = changes.load(std::sync::atomic::Ordering::Acquire);
             if tx.send((cmd, queued, version)).is_err() {
                 break;
+            }
+            // Wake the UI for pipe input instead of waiting for the next idle tick.
+            unsafe {
+                let _ = PostThreadMessageW(
+                    ui,
+                    WM_NULL,
+                    Default::default(),
+                    Default::default(),
+                );
             }
         }
         changes.fetch_add(1, std::sync::atomic::Ordering::AcqRel);

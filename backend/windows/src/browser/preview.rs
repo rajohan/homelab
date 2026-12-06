@@ -269,7 +269,42 @@ impl Preview {
     }
     pub fn poll(&mut self, page: &Page, args: &Value, prompt: bool) -> Result<Value> {
         let doc = page.document.get();
-        let Some(picture) = self.reader.read(page)? else {
+        // Collect a quick asynchronous capture in this same round trip. WebView2
+        // delivers its callback on this STA, so keep dispatching window messages.
+        let deadline = Instant::now() + Duration::from_millis(24);
+        let mut picture = self.reader.read(page)?;
+        while picture.is_none() && page.loaded.get() && page.document.get() == doc {
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis();
+            if remaining == 0 {
+                break;
+            }
+            unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    None,
+                    remaining as u32,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                );
+            }
+            if !super::pump() {
+                unsafe { PostQuitMessage(0) };
+                return Err("Browser closed during capture".into());
+            }
+            if page.document.get() != doc {
+                break;
+            }
+            picture = self.reader.read(page)?;
+        }
+        if page.document.get() != doc {
+            self.reader.pending = None;
+            return Ok(
+                json!({"pending":true,"tabId":page.id,"documentId":page.document.get(),"securityPrompt":prompt}),
+            );
+        }
+        let Some(picture) = picture else {
             return Ok(
                 json!({"pending":true,"tabId":page.id,"documentId":doc,"securityPrompt":prompt}),
             );
