@@ -244,7 +244,7 @@ async fn execute(
             _=stop.changed()=>None,
             clock=async {
                 match crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool)).await? {
-                    Some(clock) => clock.begin(claim.begin(&pool)).await,
+                    Some(clock) => clock.begin(EVERY, claim.begin(&pool)).await,
                     None => Ok(None),
                 }
             }=>clock?,
@@ -378,6 +378,7 @@ async fn lanes(
     // A one-shot worker reports every failure. A serving worker rides out a short database outage.
     let mut tolerance =
         crate::Tolerance::new(Duration::from_secs(if once { 0 } else { 120 }));
+    let mut failed: Option<Error> = None;
     let result: Result<(), Error> = async {
         loop {
             if *shutdown.borrow() || (!accepting && running.is_empty()) { return Ok(()); }
@@ -388,7 +389,10 @@ async fn lanes(
                     let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
                     // A job that did not start is back in the queue, and one that could not be
                     // settled is recovered when its lease expires.
+                    // A one-shot worker reports its first failure after the other jobs have
+                    // finished, so one job that did not start does not interrupt the others.
                     match outcome {
+                        Err(error) if once && !error.permanent() => { failed.get_or_insert(error); }
                         Err(error) if !once && !error.permanent() => eprintln!("A job did not finish: {}", error.1),
                         outcome => outcome?,
                     }
@@ -432,7 +436,7 @@ async fn lanes(
     }.await;
     health.drain();
     stop.send_replace(true);
-    let mut result = result;
+    let mut result = result.and(failed.map_or(Ok(()), Err));
     while let Some(done) = running.join_next().await {
         let settled = done
             .map_err(|_| Error::conflict("A worker lane terminated."))

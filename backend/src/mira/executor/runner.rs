@@ -27,7 +27,7 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
     let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(pool)).await?;
     let confirming = tokio::time::Instant::now();
     let clock = match clock {
-        Some(clock) => clock.begin(claim.begin(pool)).await?,
+        Some(clock) => clock.begin(EVERY, claim.begin(pool)).await?,
         None => None,
     };
     let outcome = if let Some(mut clock) = clock {
@@ -135,10 +135,20 @@ async fn admit(
 
 /// A run that did not start is back in the queue, and one that could not be settled is
 /// reconciled once its lease expires, so only a one-shot executor treats either as fatal.
-/// A permanent fault is fatal either way: it would repeat.
-fn settled(result: Result<(), Error>, once: bool) -> Result<(), Error> {
+/// A permanent fault is fatal either way: it would repeat. A one-shot executor keeps its
+/// first failure in `failed` and reports it after the other runs have finished, so one run
+/// that did not start does not cut the others short.
+fn settled(
+    result: Result<(), Error>,
+    once: bool,
+    failed: &mut Option<Error>,
+) -> Result<(), Error> {
     match result {
-        Err(error) if !once && !error.permanent() => {
+        Err(error) if once => {
+            failed.get_or_insert(error);
+            Ok(())
+        }
+        Err(error) if !error.permanent() => {
             eprintln!("Mira run did not finish: {}", error.1);
             Ok(())
         }
@@ -156,11 +166,12 @@ pub(super) async fn run(
     let mut poll = timer(1);
     let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
     let (claimed, mut claims) = mpsc::unbounded_channel();
+    let mut failed = None;
     loop {
         tokio::select! {
             _=poll.tick()=>{},
             Some(result)=pending.next(),if !pending.is_empty()=>{
-                settled(result,once)?;
+                settled(result,once,&mut failed)?;
                 continue
             }
         }
@@ -175,7 +186,7 @@ pub(super) async fn run(
                 tokio::select! {
                     admitted=&mut admission=>break admitted,
                     Some(claim)=claims.recv()=>pending.push(execute(pool,runtime,claim)),
-                    Some(result)=pending.next(),if !pending.is_empty()=>settled(result,once)?,
+                    Some(result)=pending.next(),if !pending.is_empty()=>settled(result,once,&mut failed)?,
                 }
             }
         };
@@ -183,11 +194,11 @@ pub(super) async fn run(
             pending.push(execute(pool, runtime, claim))
         }
         if once {
-            admitted?;
             while let Some(result) = pending.next().await {
-                result?
+                settled(result, once, &mut failed)?
             }
-            return Ok(());
+            admitted?;
+            return failed.map_or(Ok(()), Err);
         }
         tolerance.check("Mira run admission", started, admitted)?;
     }

@@ -288,11 +288,11 @@ impl Claim {
         tx.commit().await?;
         Ok(held)
     }
-    /// Record that the turn is about to start. The run's budget counts from here: access
+    /// Record that the turn is about to start, and renew the lease. The run's budget counts from here: access
     /// during the run ends at `started_at` plus the budget, and a claim that waited would
     /// otherwise have spent part of it before any work began.
     pub(super) async fn begin(&self, pool: &PgPool) -> Result<bool, Error> {
-        Ok(sqlx::query("UPDATE mira_runs SET started_at=clock_timestamp() WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
+        Ok(sqlx::query("UPDATE mira_runs SET started_at=clock_timestamp(),lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp()")
             .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
     }
     pub(in crate::mira) async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {

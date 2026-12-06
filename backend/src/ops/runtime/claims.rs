@@ -193,10 +193,10 @@ impl Claim {
         tx.commit().await?;
         Ok(released)
     }
-    /// Record that the handler is about to start, so time spent waiting to claim the job is
+    /// Record that the handler is about to start and renew the lease, so time spent waiting to claim the job is
     /// not counted as time the job ran.
     pub async fn begin(&self, pool: &PgPool) -> Result<bool, Error> {
-        Ok(sqlx::query("UPDATE job_runs SET started_at=clock_timestamp() WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
+        Ok(sqlx::query("UPDATE job_runs SET started_at=clock_timestamp(),lease_expires_at=now()+interval '30 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
             .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)
     }
     pub async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {

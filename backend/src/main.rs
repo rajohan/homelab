@@ -95,13 +95,21 @@ impl LeaseClock {
     }
     /// Record the start of the work, as the last step before it begins. The start is written
     /// by its own statement, after ownership is known, so a confirmation that was applied
-    /// but answered too late leaves no start behind. `None` means the work must not begin.
+    /// but answered too late leaves no start behind. The statement renews the lease as well,
+    /// and like the confirmation it counts only if the lease measured from the moment it was
+    /// sent still outlasts the wait before the next renewal. `None` means the work must not
+    /// begin.
     pub(crate) async fn begin(
-        self,
+        mut self,
+        wait: std::time::Duration,
         begin: impl Future<Output = Result<bool, Error>>,
     ) -> Result<Option<Self>, Error> {
+        let sent = tokio::time::Instant::now();
         match tokio::time::timeout(self.remaining(), begin).await {
-            Ok(Ok(true)) => Ok(Some(self)),
+            Ok(Ok(true)) => {
+                self.renewed(sent);
+                Ok(self.outlasts(wait).then_some(self))
+            }
             Ok(Err(error)) if error.permanent() => Err(error),
             _ => Ok(None),
         }
