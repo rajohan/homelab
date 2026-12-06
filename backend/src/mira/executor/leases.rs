@@ -254,6 +254,13 @@ impl Claim {
         tx.commit().await?;
         Ok(released)
     }
+    /// Renew the lease before the turn starts and count the run's budget from this moment.
+    /// Access during the run ends at `started_at` plus the budget, and a claim that waited
+    /// would otherwise have spent part of it before any work began.
+    pub(super) async fn confirm(&self, pool: &PgPool) -> Result<bool, Error> {
+        Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds',started_at=clock_timestamp() WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")
+            .bind(self.id).bind(self.token).fetch_optional(pool).await?.unwrap_or(false))
+    }
     pub(in crate::mira) async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
         Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")
             .bind(self.id).bind(self.token).fetch_optional(pool).await?.unwrap_or(false))

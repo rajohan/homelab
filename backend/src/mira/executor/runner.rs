@@ -21,7 +21,10 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
     const EVERY: Duration = Duration::from_secs(8);
     // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
     // confirmed by a renewal before the turn starts, and the clock runs from that renewal.
-    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(pool)).await;
+    // The same statement restarts the run's budget. The database applies it no earlier than
+    // it was sent, so a timer counted from here ends before access to tools does.
+    let confirming = tokio::time::Instant::now();
+    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.confirm(pool)).await;
     let outcome = if let Some(mut clock) = clock {
         let turn =
             crate::mira::github::with_cache(runtime.report(pool, &claim, &mut reply));
@@ -30,7 +33,8 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
             if claim.budget == 0 {
                 std::future::pending::<()>().await
             } else {
-                tokio::time::sleep(Duration::from_secs(claim.budget)).await
+                tokio::time::sleep_until(confirming + Duration::from_secs(claim.budget))
+                    .await
             }
         };
         tokio::pin!(deadline);
