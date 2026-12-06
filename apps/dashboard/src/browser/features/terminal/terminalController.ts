@@ -3,8 +3,10 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 
 import {
+    closeTerminal,
     connectTerminal,
     requiresTerminalProof,
+    type TerminalClosed,
     type TerminalEnd,
     TerminalError,
     type TerminalLink,
@@ -59,6 +61,8 @@ export class TerminalController {
     #attempt = 0;
     /** Cancels the latest connection attempt when a newer one starts. */
     #pending: AbortController | undefined;
+    /** Settles once the latest connection attempt has attached or failed. */
+    #settled: Promise<void>;
     #failures = 0;
     #connectedAt = 0;
     #timer: ReturnType<typeof setTimeout> | undefined;
@@ -123,13 +127,15 @@ export class TerminalController {
         this.#fitView();
         // A Strict Mode probe mount is disposed before this runs, so it never opens a shell.
         const chosen = start.session === undefined || start.take;
-        this.#timer = setTimeout(() => void this.#connect(chosen), 0);
+        this.#settled = new Promise((resolve) => {
+            this.#timer = setTimeout(() => resolve(this.#start(chosen)), 0);
+        });
     }
 
     /** Ask for recent verification if needed and attach to the same shell again. */
     resume() {
         this.#failures = 0;
-        void this.#connect(true);
+        void this.#start(true);
     }
 
     /** Give this shell input when the operator selects it: take input back from
@@ -146,12 +152,27 @@ export class TerminalController {
         this.#offset = 0;
         this.#failures = 0;
         this.#terminal.reset();
-        void this.#connect(true);
+        void this.#start(true);
     }
 
     /** Move keyboard focus into the terminal. */
     focus() {
         this.#terminal.focus();
+    }
+
+    /**
+     * End this view's shell for good, attached or not. A connection attempt on its
+     * way settles first, so a shell the terminal host is still opening ends too
+     * instead of running without a tab.
+     * @returns Whether no shell of this view is left running, and the shell that was ended.
+     */
+    async close(): Promise<TerminalClosed> {
+        let settled: Promise<void>;
+        do {
+            settled = this.#settled;
+            await settled;
+        } while (settled !== this.#settled);
+        return closeTerminal(this.#session);
     }
 
     /** Detach without ending the shell; it stays available for the reconnection window. */
@@ -194,6 +215,11 @@ export class TerminalController {
         }
         // Let the browser deliver its paste event, which the terminal reads.
         return event.code !== "KeyV";
+    }
+
+    #start(prompt: boolean) {
+        this.#settled = this.#connect(prompt);
+        return this.#settled;
     }
 
     async #connect(prompt: boolean) {
@@ -335,7 +361,7 @@ export class TerminalController {
         this.#retrying = true;
         this.#status({ phase: "connecting", resuming: true });
         this.#timer = setTimeout(
-            () => void this.#connect(false),
+            () => void this.#start(false),
             500 * 2 ** this.#failures
         );
         this.#failures++;

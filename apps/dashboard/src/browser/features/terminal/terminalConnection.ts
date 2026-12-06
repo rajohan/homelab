@@ -35,6 +35,14 @@ export function requiresTerminalProof(error: unknown): boolean {
     return error instanceof TerminalError && error.code === "STEP_UP_REQUIRED";
 }
 
+/** What closing a tab did. */
+export interface TerminalClosed {
+    /** Whether no shell of the tab is left running. */
+    readonly ended: boolean;
+    /** The shell that was ended, if the tab had one. */
+    readonly shell?: string;
+}
+
 /** End a shell of this sign-in, attached to a view or not. Ending only takes access
  * away, so it needs no recent verification.
  * @param session - The shell to end.
@@ -53,6 +61,17 @@ export async function endTerminal(session: string): Promise<boolean> {
     } catch {
         return false;
     }
+}
+
+/** End a tab's shell if it has one.
+ * @param session - The shell the tab knows, if any.
+ * @returns Whether no shell of the tab is left running, and the shell that was ended.
+ */
+export async function closeTerminal(
+    session: string | undefined
+): Promise<TerminalClosed> {
+    if (session === undefined) return { ended: true };
+    return { ended: await endTerminal(session), shell: session };
 }
 
 // The server accepts messages up to 64 KiB; large pastes are split well below that.

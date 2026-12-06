@@ -21,9 +21,9 @@ host is configured. The dashboard process never receives the SSH identities.
   terminal host detaches the previous shell and ignores input from any view that no longer
   holds its shell, so switching cannot be skipped by sending input directly. Input the shell
   has not read yet, such as the rest of a paste, stops at the switch too. Only a shell the
-  operator selects takes over. When the page opens or a tab reconnects by itself, it takes
-  neither a shell that another view holds nor input from the shell chosen last; it waits
-  until it is selected.
+  operator opens or selects takes over. When the page opens, a running shell comes back as a
+  tab or a tab reconnects by itself, it takes neither a shell that another view holds nor
+  input from the shell chosen last; it waits until it is selected.
 - **Binding.** A shell belongs to the dashboard sign-in that opened it and to one configured
   target. Another sign-in, including another browser of the same operator, cannot see or
   resume it.
@@ -63,8 +63,8 @@ browser that lost the connection before the exit status arrived can still read i
 includes a shell that exits in a tab in the background.
 
 Each operator can run eight shells and the host 32 in total. Every tab can be closed without
-selecting it. Closing a tab ends its shell, also when the tab is not attached. If the terminal
-host cannot confirm that, the tab stays and says so. Leaving the page only disconnects the
+selecting it. Closing a tab ends its shell, also when the tab is not attached or the shell is
+still opening. If the terminal host cannot confirm that, the tab stays and says so. Leaving the page only disconnects the
 shells. When the page opens again within two minutes, they come back as tabs, and the selected
 one attaches unless another view holds it. A running shell without a tab, for example after
 the connection dropped while it opened, also comes back as a tab. The terminal host logs when

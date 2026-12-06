@@ -1,13 +1,13 @@
-import { Button, EmptyState, ErrorNotice, LoadingState, PageHeader } from "@homelab/ui";
+import { EmptyState, ErrorNotice, LoadingState, PageHeader } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Server, ShieldAlert, SquareTerminal } from "lucide-react";
+import { ShieldAlert, SquareTerminal } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 
 import {
     type TerminalCatalog,
     terminalCatalogQuery,
 } from "../features/terminal/terminalCatalogQuery";
-import { endTerminal } from "../features/terminal/terminalConnection";
+import { closeTerminal } from "../features/terminal/terminalConnection";
 import { type TerminalTab, TerminalTabs } from "../features/terminal/TerminalTabs";
 import type { TerminalHandle } from "../features/terminal/TerminalView";
 
@@ -41,6 +41,8 @@ export function Terminal() {
     const [closing, setClosing] = useState<ReadonlySet<string>>(() => new Set());
     const [failure, setFailure] = useState<string>();
     const handles = useRef(new Map<string, TerminalHandle>());
+    // The tab the operator opened or selected last. A close that finishes later keeps it.
+    const choice = useRef<string>(undefined);
     // Tabs come from a catalog read after the page opened, not from the cache. Later
     // catalogs add running shells that have no tab, such as one whose first message
     // was lost.
@@ -79,6 +81,7 @@ export function Terminal() {
     const show = (key: string) => setShown((current) => new Set(current).add(key));
     const open = (target: { readonly id: string; readonly label: string }) => {
         const key = crypto.randomUUID();
+        choice.current = key;
         setTabs((current) => [
             ...current,
             { key, target: target.id, label: target.label },
@@ -88,30 +91,34 @@ export function Terminal() {
     };
     // Selecting a shell moves input to it, which asks for recent verification if needed.
     const select = (key: string) => {
+        choice.current = key;
         setSelected(key);
         show(key);
         handles.current.get(key)?.activate();
         requestAnimationFrame(() => handles.current.get(key)?.focus());
     };
-    // Closing a tab ends its shell, also when the tab is not attached. The tab stays
-    // until the terminal host confirms, so no shell keeps running without a tab.
+    // Closing a tab ends its shell, also when the tab is not attached. A shell that is
+    // still opening ends once the host has reported it. The tab stays until the
+    // terminal host confirms, so no shell keeps running without a tab.
     const close = async (tab: TerminalTab) => {
-        const shell = tab.session ?? tab.resume;
         const index = tabs.findIndex((item) => item.key === tab.key);
         const current = active?.key === tab.key;
+        const chosen = choice.current;
         setFailure(undefined);
-        if (shell !== undefined) {
-            setClosing((keys) => new Set(keys).add(tab.key));
-            const ended = await endTerminal(shell);
-            setClosing((keys) => new Set([...keys].filter((key) => key !== tab.key)));
-            if (!ended) {
-                setFailure(`The shell on ${tab.label} could not be closed. Try again.`);
-                return;
-            }
-            setDismissed((shells) => new Set(shells).add(shell));
+        setClosing((keys) => new Set(keys).add(tab.key));
+        const view = handles.current.get(tab.key);
+        const closed = await (view?.close() ?? closeTerminal(tab.session ?? tab.resume));
+        setClosing((keys) => new Set([...keys].filter((key) => key !== tab.key)));
+        if (!closed.ended) {
+            setFailure(`The shell on ${tab.label} could not be closed. Try again.`);
+            return;
         }
+        const { shell } = closed;
+        if (shell !== undefined) setDismissed((shells) => new Set(shells).add(shell));
         setTabs((list) => list.filter((item) => item.key !== tab.key));
-        if (current) {
+        // The neighbour follows only if the closed tab is still the operator's choice,
+        // not when another tab was chosen while the shell was ending.
+        if (choice.current === tab.key || (choice.current === chosen && current)) {
             const rest = tabs.filter((item) => item.key !== tab.key);
             const next = rest[Math.min(index, rest.length - 1)];
             if (next) select(next.key);
@@ -160,30 +167,7 @@ export function Terminal() {
                                 <EmptyState
                                     icon={SquareTerminal}
                                     title="No shell is open"
-                                    description="Choose a host to open a shell on it, and use + for more. If your last security verification is older than five minutes, you verify again first."
-                                    action={
-                                        <ul
-                                            aria-label="Hosts"
-                                            className="flex flex-wrap gap-2"
-                                        >
-                                            {targets.map((target) => (
-                                                <li key={target.id}>
-                                                    <Button
-                                                        variant="secondary"
-                                                        size="sm"
-                                                        disabled={full}
-                                                        onClick={() => open(target)}
-                                                    >
-                                                        <Server
-                                                            size={16}
-                                                            aria-hidden="true"
-                                                        />
-                                                        {target.label}
-                                                    </Button>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    }
+                                    description="Use + to open a shell on a host. If your last security verification is older than five minutes, you verify again first."
                                 />
                             </div>
                         </div>
@@ -213,7 +197,12 @@ export function Terminal() {
                                             }}
                                             target={tab.target}
                                             session={tab.resume}
-                                            take={tab.key !== restoredKey}
+                                            // Only a tab the operator opened or
+                                            // selected takes its shell.
+                                            take={
+                                                shown.has(tab.key) &&
+                                                tab.key !== restoredKey
+                                            }
                                             label={tab.label}
                                             onReady={(ready) =>
                                                 setTabs((current) =>

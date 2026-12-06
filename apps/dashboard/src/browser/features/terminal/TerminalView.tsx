@@ -10,13 +10,19 @@ import {
 } from "react";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
-import type { TerminalReady } from "./terminalConnection";
+import {
+    closeTerminal,
+    type TerminalClosed,
+    type TerminalReady,
+} from "./terminalConnection";
 import { TerminalController, type TerminalStatus } from "./terminalController";
 
 export interface TerminalHandle {
     /** Give the shell input after the operator selected it. */
     readonly activate: () => void;
     readonly focus: () => void;
+    /** End the shell for good, after a connection attempt on its way has settled. */
+    readonly close: () => Promise<TerminalClosed>;
 }
 
 /** Show one shell in xterm.js and keep it attached across brief disconnects.
@@ -33,8 +39,10 @@ export function TerminalView({
     readonly target: string;
     /** A running shell to resume instead of opening a new one. */
     readonly session: string | undefined;
-    /** Whether the operator chose that shell. A shell restored when the page opened
-     * does not take it from another view, and waits until it is selected.
+    /** Whether the operator opened or selected this tab, read when the view mounts. A
+     * tab restored when the page opened, or shown because no tab is selected, takes
+     * neither the shell from another view nor input from another shell. It waits until
+     * it is selected.
      */
     readonly take: boolean;
     readonly label: string;
@@ -49,13 +57,16 @@ export function TerminalView({
         resuming: session !== undefined,
     });
     const attached = useEffectEvent(onReady);
+    // Selecting the tab later attaches through activate, not through a new controller.
+    const chosen = useEffectEvent(() => take);
     useImperativeHandle(
         ref,
         () => ({
             activate: () => controller.current?.activate(),
             focus: () => controller.current?.focus(),
+            close: () => controller.current?.close() ?? closeTerminal(session),
         }),
-        []
+        [session]
     );
     useEffect(() => {
         const element = container.current;
@@ -63,7 +74,7 @@ export function TerminalView({
         const instance = new TerminalController(
             element,
             identity,
-            { target, session, take },
+            { target, session, take: chosen() },
             { status: setStatus, ready: (ready) => attached(ready) }
         );
         controller.current = instance;
@@ -71,7 +82,7 @@ export function TerminalView({
             controller.current = null;
             instance.dispose();
         };
-    }, [identity, target, session, take]);
+    }, [identity, target, session]);
     let message: string;
     let action: string | undefined;
     switch (status.phase) {
