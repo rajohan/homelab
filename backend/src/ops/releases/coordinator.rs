@@ -340,7 +340,7 @@ pub(crate) async fn run(
         tokio::select! {biased; _=stop.changed()=>return Ok(()),_=timer.tick()=>{}}
         tokio::select! {biased; _=stop.changed()=>return Ok(()), result=tick(pool,id,&Host)=>{
             if once{return result;}
-            if result.is_err(){eprintln!("Deployment coordinator could not inspect the current operation.");}
+            if result.is_err(){tracing::warn!("Deployment coordinator could not inspect the current operation");}
         }}
     }
 }

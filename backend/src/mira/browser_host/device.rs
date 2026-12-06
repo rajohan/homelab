@@ -220,6 +220,7 @@ pub(super) async fn serve(
         )
         .route("/viewer", post(viewer).layer(DefaultBodyLimit::max(65536)))
         .route("/device", post(poll).layer(DefaultBodyLimit::max(3 << 20)))
+        .layer(axum::middleware::from_fn(crate::logging::request))
         .with_state(Host {
             db: db.clone(),
             host,

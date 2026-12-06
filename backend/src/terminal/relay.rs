@@ -68,7 +68,7 @@ async fn audit(
     .bind(session)
     .execute(pool);
     if !matches!(timeout(Duration::from_secs(5), written).await, Ok(Ok(_))) {
-        eprintln!("Terminal audit could not record {action} for session {session}.");
+        tracing::error!(action, session = %session, "Terminal audit could not be recorded");
     }
 }
 

@@ -34,6 +34,7 @@ pub(super) async fn serve(
         .route("/health/live", get(|| async { "ok" }))
         .route("/health/ready", get(readiness))
         .fallback(|| async { (StatusCode::SERVICE_UNAVAILABLE, "unavailable") })
+        .layer(axum::middleware::from_fn(crate::logging::request))
         .with_state(checks);
     axum::serve(listener, app)
         .await

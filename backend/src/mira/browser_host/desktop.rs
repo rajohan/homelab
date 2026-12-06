@@ -321,7 +321,7 @@ impl Link {
                 Ok(None)
             }
             Err(_) => {
-                eprintln!("Windows browser companion timed out during {method}.");
+                tracing::warn!(method = %method, "Windows browser companion timed out");
                 self.device.retire();
                 Err(io::ErrorKind::TimedOut.into())
             }
