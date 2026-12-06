@@ -17,6 +17,8 @@ function previewText(text: string, json: boolean): string {
 
 /**
  * Render passive file text using the same Markdown and syntax components as Chat.
+ * A file is not text the operator typed here: it may come from an assistant or another site,
+ * so an image on another site is fetched only after the reader asks for it.
  * @returns A bounded formatted preview, source toggle for Markdown and explicit copy action.
  */
 export function TextFilePreview({
@@ -74,7 +76,7 @@ export function TextFilePreview({
             <div className="max-h-[60dvh] min-w-0 overflow-auto overscroll-contain rounded-lg border border-primary-700 bg-surface-card">
                 {presentation.kind === "markdown" && !source ? (
                     <div className="p-4">
-                        <Markdown>{content}</Markdown>
+                        <Markdown externalImages="ask">{content}</Markdown>
                     </div>
                 ) : (
                     <SyntaxSource source={content} language={presentation.language} />

@@ -1,10 +1,17 @@
 import type { ImageLayout } from "@homelab/markdown/imageLayout";
+import { Image } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "../Button/Button";
+import { markdownImageHost } from "./markdownImageHost";
 import { markdownImageUrl } from "./markdownImageUrl";
+import { useShownExternalImage } from "./useShownExternalImage";
 
 /** Display local images and external HTTPS images without sending the dashboard referrer.
- * @returns The image with its alternative text and title, or a labelled fallback.
+ * With `external="ask"` an image on another site is fetched only after the reader asks for it:
+ * the request tells that site the text was read, and its address can carry data out, so text
+ * written by an assistant that reads untrusted content must not trigger it by itself.
+ * @returns The image with its alternative text and title, a placeholder, or a labelled fallback.
  */
 export function MarkdownImage({
     src = "",
@@ -12,7 +19,9 @@ export function MarkdownImage({
     title,
     width,
     layout = "auto",
+    external = "show",
 }: {
+    readonly external?: "ask" | "show";
     readonly src?: string | undefined;
     readonly alt?: string | undefined;
     readonly width?: number | null | undefined;
@@ -20,10 +29,42 @@ export function MarkdownImage({
     readonly title?: string | undefined;
 }) {
     const [failed, setFailed] = useState("");
+    const [shown, show] = useShownExternalImage(src);
+    const host = external === "ask" ? markdownImageHost(src) : undefined;
     if (!markdownImageUrl(src) || failed === src)
         return (
             <span className="text-primary-400" title={title}>
                 {alt || "Image unavailable"}
+            </span>
+        );
+    if (host && !shown)
+        return (
+            <span className="inline-flex max-w-full items-center gap-3 rounded-lg border border-dashed border-primary-600 px-4 py-3 align-middle">
+                <Image
+                    size={22}
+                    aria-hidden="true"
+                    className="shrink-0 text-primary-400"
+                />
+                <span className="grid min-w-0 text-sm leading-5">
+                    <span className="truncate text-primary-100">
+                        {alt || "External image"}
+                    </span>
+                    <span className="truncate text-primary-400">{host}</span>
+                </span>
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0"
+                    aria-label={`Show image from ${host}`}
+                    onClick={(event) => {
+                        // A linked image sits inside its link, which must not be followed here.
+                        event.preventDefault();
+                        event.stopPropagation();
+                        show();
+                    }}
+                >
+                    Show image
+                </Button>
             </span>
         );
     return (

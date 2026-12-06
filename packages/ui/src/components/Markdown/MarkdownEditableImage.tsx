@@ -1,8 +1,9 @@
 import type { ImageSize } from "@homelab/markdown/imageLayout";
 import { AlignLeft, RectangleHorizontal, RotateCcw, WrapText } from "lucide-react";
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useContext, useRef, useState } from "react";
 
 import { DropdownMenu } from "../DropdownMenu/DropdownMenu";
+import { MarkdownExternalImagesContext } from "./MarkdownContexts";
 import { MarkdownImage } from "./MarkdownImage";
 
 const placements = [
@@ -25,6 +26,7 @@ export function MarkdownEditableImage({
     onChange: (size: ImageSize) => void;
     image: ImageSize & { url: string; alt: string; title: string };
 }) {
+    const external = useContext(MarkdownExternalImagesContext);
     const frame = useRef<HTMLSpanElement>(null);
     const drag = useRef<{
         id: number;
@@ -96,6 +98,7 @@ export function MarkdownEditableImage({
                 alt={image.alt}
                 title={image.title || undefined}
                 width={preview ?? image.width}
+                external={external}
             />
             <span className="markdown-image-settings">
                 <DropdownMenu

@@ -72,7 +72,7 @@ export function ReportDetail({
                             The operator deleted the report content.
                         </p>
                     ) : (
-                        <Markdown>{report.markdown}</Markdown>
+                        <Markdown externalImages="ask">{report.markdown}</Markdown>
                     )}
                     <ActionGroup>
                         {!report.deleted && (

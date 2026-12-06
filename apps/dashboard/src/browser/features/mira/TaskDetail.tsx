@@ -254,7 +254,15 @@ export function TaskDetail({
                                     {progressAuthor(entry.actor)} ·{" "}
                                     {formatDateTime(entry.createdAt)}
                                 </p>
-                                <Markdown>{entry.content}</Markdown>
+                                <Markdown
+                                    externalImages={
+                                        progressAuthor(entry.actor) === "You"
+                                            ? "show"
+                                            : "ask"
+                                    }
+                                >
+                                    {entry.content}
+                                </Markdown>
                             </article>
                         ))}
                     <InfiniteScrollTrigger
