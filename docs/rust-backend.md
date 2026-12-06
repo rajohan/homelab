@@ -1,7 +1,8 @@
 # Homelab Rust 1.0 migration and qualification
 
-This is the record of a finished migration. The TypeScript and Python sources named under
-"Source before 1.0" were removed in 1.0, and their replacements are the crates under `backend/`.
+This is the record of a finished migration. The TypeScript and Python server, worker and host
+programs named under "Source before 1.0" were removed in 1.0, and their replacements are the
+crates under `backend/`. The React applications and `packages/ui` in that column remain.
 
 Baseline: Homelab 0.38.1, commit `15ade578`. This inventory follows the **execution environment**. Source extension alone does not identify a backend. The target for 1.0 is every Homelab-owned server and worker, including host-side programs invoked over SSH or deployed by systemd.
 

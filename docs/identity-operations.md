@@ -176,10 +176,10 @@ again. Connected applications must sign in again; non-dashboard clients still re
 
 ## Browser request and WebAuthn boundaries
 
-The private dashboard API (`/api/mcp`) requires same-origin evidence before it validates a session
-or records activity. GET requests need `Sec-Fetch-Site: same-origin` or an exact `Origin`;
-writes still require the exact `Origin`. Contradictory headers, same-site sibling requests
-and unproven GETs are rejected. Passive session polling does not renew the idle deadline.
+The private dashboard API (`/api/mcp`) requires an `Origin` header that exactly matches the
+dashboard on every request, before it validates a session or records activity. Requests
+without it, including same-site sibling requests, are rejected. `Sec-Fetch-Site` is not
+consulted. Passive session polling does not renew the idle deadline.
 
 WebAuthn RP IDs are checked against the Public Suffix List, including private suffixes.
 Use an owned domain covering the approved UI origins, not a suffix such as `com`, `co.uk`
