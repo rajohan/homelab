@@ -69,10 +69,19 @@ const NOTICE: windows::core::PCWSTR = w!("Homelab.Desktop.Notice");
 fn notice_window(hwnd: HWND) -> bool {
     unsafe { !GetPropW(hwnd, NOTICE.as_ptr()).is_null() }
 }
+/// Explorer broadcasts this message when it starts again and has lost every notification icon.
+fn taskbar_created() -> u32 {
+    static MESSAGE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MESSAGE
+        .get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated").as_ptr()) })
+}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isize {
     let child = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CHILD != 0 };
     match msg {
         WAKE => (),
+        created if created != 0 && created == taskbar_created() && !child => {
+            emit(Event::TaskbarCreated)
+        }
         OPEN_EXISTING if !child && !notice_window(hwnd) => emit(Event::Command(OPEN)),
         WM_LBUTTONUP if recovery::dismiss(hwnd) => (),
         WM_CLOSE => emit(Event::Close),
@@ -488,6 +497,15 @@ impl Window {
             SetTimer(self.id.0, TIMER_CHECK, 15 * 60 * 1000, None);
         }
         Ok(())
+    }
+    /// Add the notification icon again after Explorer restarted. Without it a hidden window
+    /// could no longer be opened or closed.
+    pub fn restore_tray(&self) {
+        if let Some(t) = &self.tray {
+            unsafe {
+                Shell_NotifyIconW(NIM_ADD, t);
+            }
+        }
     }
     pub fn update(&mut self, state: &State) {
         if !self.update_button.is_null() {

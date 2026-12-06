@@ -60,6 +60,7 @@ enum Event {
     Activate,
     Command(u16),
     Check,
+    TaskbarCreated,
     VerifySize,
     CancelVerification,
     Menu,
@@ -555,6 +556,10 @@ impl App {
                     .resume_timer(available && self.state.resume_session());
             }
             Event::Check => self.state.check(),
+            Event::TaskbarCreated => {
+                self.win.restore_tray();
+                return;
+            }
             Event::Menu => {
                 let cmd = self.win.show_menu(&self.state);
                 self.command(cmd);
