@@ -217,6 +217,10 @@ and does not use production credentials.
   Preserve immutable Markdown snapshots, pagination, search, type/source/status/date
   filters and stable links. Archive/deletion preserves execution/audit history.
   A quiet check need not create a report; scheduled brief/summary do.
+  Every run still needs a final answer. An automation with nothing to report ends
+  with the answer `Nothing to report.`, whatever its notification setting. An empty
+  reply fails the run, and so does that answer after a write that failed, unless the
+  same call with the same input succeeded afterwards.
 - Tools use typed dashboard operations and preserve host locks, human approvals and
   recent-MFA requirements. Mail, documents, websites and skill content cannot grant
   authority. Retries must not duplicate external effects or replies.
