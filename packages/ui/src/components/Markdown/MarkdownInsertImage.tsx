@@ -5,6 +5,7 @@ import { Button } from "../Button/Button";
 import { Input } from "../Input/Input";
 import { Modal } from "../Modal/Modal";
 import { markdownImageUrl } from "./markdownImageUrl";
+import { showExternalImage } from "./useShownExternalImage";
 
 /** Insert an image at the saved selection from a local asset or an HTTPS address.
  * @returns The shared dashboard dialog with address and alternative text fields.
@@ -43,7 +44,10 @@ export function MarkdownInsertImage({
                 onSubmit={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    if (valid) onInsert(source, alt.trim());
+                    if (!valid) return;
+                    // The operator entered this address, so it needs no second request to show.
+                    showExternalImage(source);
+                    onInsert(source, alt.trim());
                 }}
             >
                 <label htmlFor={id + "-url"} className="grid gap-1 text-sm">

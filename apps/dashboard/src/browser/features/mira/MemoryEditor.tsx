@@ -66,6 +66,7 @@ export function MemoryEditor({
                     value={content}
                     onChange={setContent}
                     maxLength={32_000}
+                    externalImages={memory ? "ask" : "show"}
                 />
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
