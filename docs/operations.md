@@ -44,7 +44,7 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-Dashboard revision 2 retires Daytona. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
+Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and needs no preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
 
 The dashboard and the worker never change the schema themselves. The release's migration
 command does, with `homelab-db dashboard adopt`. Worker startup and web readiness fail
@@ -64,7 +64,7 @@ available.
 
 To change a schema:
 
-1. Add the next file, for example `backend/sql/migrations/dashboard/0003-add-index.sql`.
+1. Add the next file, for example `backend/sql/migrations/dashboard/0004-add-index.sql`.
    Write plain SQL for a database at the previous revision. It runs inside the upgrade
    transaction, so it cannot use `CREATE INDEX CONCURRENTLY`.
 2. List the file with its revision in `MIGRATIONS` in `backend/database/src/main.rs`.
@@ -84,32 +84,57 @@ later migration. After that, the fingerprint stored in `homelab_meta.schema_revi
 the migration ran is the reference. A manual schema change makes the next `inspect` or
 `adopt` fail.
 
-## Index candidates
+## Index measurements
 
-These indexes are not in the schema. Each serves one query and has only been measured on
-synthetic rows in a disposable PostgreSQL 19 database (500,000 `mira_audit`, 2,000,000
-`operation_audit`, 200,000 `job_runs` and 50,000 `mira_runs` rows covering 31 days, cached,
-measured on 2026-12-06). The production database has not been measured. Run the statements
-below against it before adding an index. They only read. Replace the placeholders with
-existing values.
+Dashboard revision 3 adds two indexes for the hourly retention pass:
+`operation_audit_created` on `operation_audit (created_at)` and `job_runs_finished` on
+`job_runs (finished_at)` for finished states. The other candidates were measured and left
+out.
 
-| Candidate                                                                                                | Query it serves                                                         | Without the index        | With the index       | Index size |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------ | -------------------- | ---------- |
-| `mira_audit (owner, target, action)`                                                                     | Audit rows for one event, task or conversation outside the task indexes | 15.3 ms, 8,929 buffers   | 0.10 ms, 11 buffers  | 8.5 MB     |
-| `operation_audit (created_at)`                                                                           | Retention when nothing has expired                                      | 62.5 ms, 37,726 buffers  | 0.006 ms, 3 buffers  | 43 MB      |
-| `operation_audit (created_at)`                                                                           | Retention with expired rows                                             | 0.97 ms, 91 buffers      | 0.90 ms, 106 buffers |            |
-| `job_runs (finished_at) WHERE state IN ('succeeded','failed','timed_out','cancelled')`                   | Retention when nothing has expired                                      | 13.7 ms, 5,405 buffers   | 0.007 ms, 3 buffers  | 4.4 MB     |
-| `mira_runs (owner, automation_id) WHERE state IN ('queued','running')`                                   | Whether an automation or its task already has an active run             | 0.028 ms, 2 buffers      | 0.023 ms, 2 buffers  | 16 kB      |
-| `mira_runs (assistant_message_id)`                                                                       | The run behind a reply in a transcript                                  | 0.080 ms, 19 buffers     | 0.018 ms, 3 buffers  | 1.6 MB     |
+Production, PostgreSQL 19, release 1.1.2, 30 days of retention, measured read-only on
+2026-12-06 without the indexes:
 
-Reading of these numbers:
+| Query                                 | Time     | Buffers | Plan                                            | Table                                              |
+| ------------------------------------- | -------- | ------- | ----------------------------------------------- | -------------------------------------------------- |
+| `operation_audit` retention           | 638 ms   | 285,421 | Parallel sequential scan                        | 13.4 million rows, 2,230 MB heap, 2,377 MB indexes |
+| `job_runs` retention                  | 632 ms   | 235,432 | Sequential scan                                 | 3.3 million rows, 1,839 MB heap, 2,712 MB indexes  |
+| `mira_audit` rows for one event       | 0.88 ms  | 178     | Sequential scan                                 | 8,049 rows, 1.4 MB heap                            |
+| `mira_runs` active automation or task | 0.011 ms | 1       | Index scan, `mira_runs_one_active_conversation` | 2,065 rows                                         |
+| `mira_runs` run behind a reply        | 0.61 ms  | 4       | Index scan, `mira_runs_conversation_history`    | 2,065 rows                                         |
 
-- `mira_audit (owner, target, action)` is the only candidate on a path that runs for each
-  event and task. It is worth adding if the production plan shows a sequential scan and
-  the table is large.
-- The two retention indexes only save one scan per retention pass, and every audit and job
-  insert would pay for them. Add them only if the pass shows up in worker timing.
-- The two `mira_runs` candidates gain nothing. Existing indexes already serve the queries.
+Each retention pass read both tables in full, about 4 GiB of pages every hour, to find a
+few thousand expired rows. The pass took 3.9 s at the median and 5.8 s at most over 24
+hours, against a 30 s timeout.
+
+The two indexes were then tried on synthetic rows of the production size (13.4 million
+`operation_audit` and 3.3 million `job_runs` rows over 30 days, in random physical order,
+with the existing indexes) in a disposable PostgreSQL 19 database limited to four cores
+and 6 GB:
+
+| Measurement                                   | Without                 | With                   |
+| --------------------------------------------- | ----------------------- | ---------------------- |
+| `operation_audit` retention select            | 358 ms, 272,909 buffers | 10.8 ms, 1,529 buffers |
+| `job_runs` retention select                   | 169 ms, 253,900 buffers | 3.4 ms, 380 buffers    |
+| `operation_audit` retention delete, one batch | 1,236 ms                | 130 ms                 |
+| `job_runs` retention delete, one batch        | 562 ms                  | 14.6 ms                |
+| Insert 200,000 `operation_audit` rows         | 24.2 s                  | 25.6 s                 |
+| Insert 50,000 `job_runs` rows                 | 13.7 s                  | 10.3 s                 |
+| Finish those 50,000 runs                      | 11.4 s                  | 12.4 s                 |
+
+Building the indexes took 5.0 s and 1.2 s. They occupy 288 MB and 71 MB. The build blocks
+writes to its table for that time, inside the release's write pause. The write timings
+differ by less than they vary between runs. The trial did not use a copy of the production
+data, so the real build time and sizes can differ.
+
+Not added:
+
+- `mira_audit (owner, target, action)`. The scan takes under a millisecond at 8,049 rows.
+  Measure again if the table grows past a few hundred thousand rows.
+- `mira_runs (owner, automation_id)` and `mira_runs (assistant_message_id)`. Existing
+  indexes already serve both queries.
+
+To measure again, run these statements. They only read. Replace the placeholders with
+existing values and use the configured retention days in place of 30.
 
 ```sql
 SET default_transaction_read_only = on;
@@ -144,8 +169,8 @@ WHERE r.assistant_message_id = '<message id>' AND r.conversation_id = '<conversa
   AND r.owner = '<owner>';
 ```
 
-Use the configured retention days in place of 30. To adopt a candidate, add it as a
-migration as described above and record the production measurement in the pull request.
+Add a further index as a migration as described above and record the production
+measurement in the pull request.
 
 ## Queue behavior
 

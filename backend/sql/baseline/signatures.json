@@ -16,8 +16,10 @@
         "fresh": "3db4418002934d3d007999f0361941894495d8f4cb677ef9beffe57547bb2d4f",
         "legacyRestored": "8776b0ccd01158f92ba68689de645d3d9de1140e2d81919488dd144cf816d0a2",
         "baseline": 2,
-        "revision": 2,
-        "migrated": {},
+        "revision": 3,
+        "migrated": {
+            "3": "07a70d6168c7d23613f2168c24bc4896a95007f4f59dfaca4d5c7ee3bee0ba0b"
+        },
         "previous": [
             "14ad971f65028e8a68e15f3b39f52e7b6b1f889f2c7044721b17d0cf5a8885db",
             "f6f3eda92ff0bfd2a14884b0d7787220d37fcc3540e7809737fc2d23fff66d74"

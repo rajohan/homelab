@@ -16,11 +16,18 @@ struct Migration {
 /// under `backend/sql/migrations/<component>/`, list it here, and raise `revision` in
 /// `signatures.json`. A migration at or below the component's `baseline` revision only
 /// applies to an older database, because the baseline file already contains it.
-const MIGRATIONS: &[Migration] = &[Migration {
-    component: "dashboard",
-    revision: 2,
-    sql: include_str!("../../sql/migrations/dashboard/0002-retire-daytona.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        component: "dashboard",
+        revision: 2,
+        sql: include_str!("../../sql/migrations/dashboard/0002-retire-daytona.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 3,
+        sql: include_str!("../../sql/migrations/dashboard/0003-retention-indexes.sql"),
+    },
+];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
