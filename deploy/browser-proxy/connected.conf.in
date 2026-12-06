@@ -11,6 +11,12 @@ http_access deny !CONNECT !web_protocol
 @dev_acl@
 @allow_home@
 http_access deny restricted
+# Home destinations were decided above. Everything left is the internet, which gets the same
+# web-only ports as the public profile.
+acl web_ports port 80 443
+acl tls_port port 443
+http_access deny !web_ports
+http_access deny CONNECT !tls_port
 acl internet dst 0.0.0.0/1 128.0.0.0/1 2000::/3
 @allow_internet@
 http_access deny all
