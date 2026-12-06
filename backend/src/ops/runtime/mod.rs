@@ -231,10 +231,69 @@ async fn execute(
     mut stop: watch::Receiver<bool>,
     metrics: health::Job,
 ) -> Result<(), Error> {
-    let renew = async {
-        loop {
+    const LEASE: Duration = Duration::from_secs(30);
+    const EVERY: Duration = Duration::from_secs(5);
+    // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
+    // confirmed by a renewal before any work starts, and the clock runs from that renewal.
+    // A stall here must not hold up shutdown, which waits for every lane.
+    let clock = if *stop.borrow() {
+        None
+    } else {
+        tokio::select! {
+            biased;
+            _=stop.changed()=>None,
+            clock=async {
+                match crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool)).await? {
+                    Some(clock) => clock.begin(claim.begin(&pool)).await,
+                    None => Ok(None),
+                }
+            }=>clock?,
+        }
+    };
+    let owned = clock.is_some();
+    // The handler never started, so the job goes back to the queue without using an attempt.
+    // A cancelled or already lost claim is left to the settlement below.
+    if !owned {
+        // Shutdown waits for every lane, so a release that is itself stalled is given up soon
+        // after the stop. The lease then expires and the job is recovered like any abandoned one.
+        let stopped = async {
+            let _ = stop.wait_for(|stop| *stop).await;
             tokio::time::sleep(Duration::from_secs(5)).await;
-            if !claim.renew(&pool).await.unwrap_or(false) {
+        };
+        let released = tokio::select! {
+            released=claim.release(&pool)=>released?,
+            _=stopped=>{
+                eprintln!("Job {} was left to lease recovery during shutdown.", claim.id);
+                return Ok(());
+            }
+        };
+        if released {
+            // A job set aside for shutdown is simply back in the queue. Otherwise it is
+            // reported, so a one-shot worker does not exit as if the job had run.
+            if *stop.borrow() {
+                return Ok(());
+            }
+            return Err(Error::conflict(
+                "Ownership of the job could not be confirmed, so it was returned to the queue.",
+            ));
+        }
+    }
+    // A failed renewal is retried only while the lease is still known to be valid, however
+    // long the attempt itself took. Otherwise the job is interrupted before another worker
+    // can claim it.
+    let renew = async {
+        let Some(mut clock) = clock else { return };
+        loop {
+            tokio::time::sleep(EVERY).await;
+            let sent = Instant::now();
+            match tokio::time::timeout(clock.remaining(), claim.renew(&pool)).await {
+                Ok(Ok(true)) => clock.renewed(sent),
+                Ok(Err(error)) if error.transient() => {
+                    eprintln!("Job {} lease renewal will retry: {}", claim.id, error.1)
+                }
+                Ok(Ok(false)) | Ok(Err(_)) | Err(_) => return,
+            }
+            if !clock.outlasts(EVERY) {
                 return;
             }
         }
@@ -251,7 +310,7 @@ async fn execute(
         }
     };
     // Dropping the handler rolls back its current transaction before settlement tries to lock the run.
-    let outcome = if *stop.borrow() {
+    let outcome = if !owned || *stop.borrow() {
         Completion::Interrupted
     } else {
         tokio::select! {
@@ -259,11 +318,21 @@ async fn execute(
             _=stop.changed()=>Completion::Interrupted,
             _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>Completion::TimedOut,
             _=renew=>Completion::Interrupted,
-            result=run=>result.unwrap_or(Completion::Failed)
+            result=run=>result.unwrap_or_else(|error|{
+                eprintln!("Job {} ({}) failed: {}", claim.id, claim.action, error.1);
+                Completion::Failed
+            })
         }
     };
     metrics.complete(outcome.name());
-    claim.settle(&pool, outcome).await?;
+    let settled = claim.settle(&pool, outcome).await?;
+    if !owned && !settled && !*stop.borrow() {
+        // The claim was lost before the handler started, and whoever recovered it has queued
+        // the job again. It is reported, so a one-shot worker does not exit as if it had run.
+        return Err(Error::conflict(
+            "Ownership of the job was lost before it started.",
+        ));
+    }
     println!(
         "{}",
         json!({"service":"dashboard-worker","event":"job_finished","runId":claim.id,"action":claim.action,"outcome":outcome.name()})
@@ -306,6 +375,9 @@ async fn lanes(
     let mut next_dependency_check = Instant::now();
     let mut startup = true;
     let mut accepting = true;
+    // A one-shot worker reports every failure. A serving worker rides out a short database outage.
+    let mut tolerance =
+        crate::Tolerance::new(Duration::from_secs(if once { 0 } else { 120 }));
     let result: Result<(), Error> = async {
         loop {
             if *shutdown.borrow() || (!accepting && running.is_empty()) { return Ok(()); }
@@ -314,10 +386,17 @@ async fn lanes(
                 _ = shutdown.changed() => return Ok(()),
                 Some(done) = running.join_next(), if !running.is_empty() => {
                     let (lane, outcome): (usize, Result<(),Error>) = done.map_err(|_|Error::conflict("A worker lane terminated."))?;
-                    outcome?;
+                    // A job that did not start is back in the queue, and one that could not be
+                    // settled is recovered when its lease expires.
+                    match outcome {
+                        Err(error) if !once && !error.permanent() => eprintln!("A job did not finish: {}", error.1),
+                        outcome => outcome?,
+                    }
                     free[lane] = true;
                 }
                 _ = poll.tick() => {
+                    let started = std::time::Instant::now();
+                    let pass: Result<(), Error> = async {
                     if Instant::now() >= next_control {
                         heartbeat(pool, id).await?;
                         if accepting {
@@ -331,7 +410,7 @@ async fn lanes(
                         health.refresh(pool,&keys).await?;
                         next_control = Instant::now() + Duration::from_secs(5);
                     }
-                    if !accepting { continue; }
+                    if !accepting { return Ok(()); }
                     for (lane, available) in free.iter_mut().enumerate() {
                         if !*available { continue; }
                         let reserved = capacity > 1 && lane == 0;
@@ -344,6 +423,9 @@ async fn lanes(
                         }
                     }
                     accepting = !once;
+                    Ok(())
+                    }.await;
+                    tolerance.check("Worker control pass", started, pass)?;
                 }
             }
         }
