@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/rajohan/homelab/compare/v1.1.0...v1.1.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **windows:** keep browser sessions alive across delayed frames and align window borders ([#381](https://github.com/rajohan/homelab/issues/381)) ([8f26ec5](https://github.com/rajohan/homelab/commit/8f26ec534a2e5ecac2f17f2e364db9d4ed3fe234))
+
 ## [1.1.0](https://github.com/rajohan/homelab/compare/v1.0.9...v1.1.0) (2026-12-06)
 
 
