@@ -93,8 +93,9 @@ struct State {
     viewer: Option<u64>,
     /// The view and attempt that attached last. It holds the shell while `viewer` is set.
     holder: Option<Holder>,
-    /// The view generation that lost input to another shell of the same sign-in.
-    switched: Option<u64>,
+    /// The view generation that lost input to another shell of the same sign-in, and
+    /// the view that took it.
+    switched: Option<(u64, Uuid)>,
     delivered: u64,
     detached: Option<Instant>,
     /// The SSH client exited with this status.
@@ -193,12 +194,12 @@ impl Session {
     }
 
     /// Detach the current view because the same sign-in attached another shell.
-    fn release(&self) {
+    fn release(&self, by: Uuid) {
         let mut state = self.state();
         let Some(generation) = state.viewer.take() else {
             return;
         };
-        state.switched = Some(generation);
+        state.switched = Some((generation, by));
         state.detached = Some(Instant::now());
         drop(state);
         self.changes.send_replace(());
@@ -222,15 +223,16 @@ impl Session {
     fn next(&self, generation: u64, offset: u64) -> Next {
         let state = self.state();
         if let Some(reason) = state.closed {
-            return Next::Event(ServerMessage::Closed { reason });
+            return Next::Event(ServerMessage::Closed { reason, view: None });
         }
         if state.viewer != Some(generation) {
-            let reason = if state.switched == Some(generation) {
-                CloseReason::Switched
-            } else {
-                CloseReason::Replaced
+            let (reason, view) = match state.switched {
+                Some((switched, by)) if switched == generation => {
+                    (CloseReason::Switched, Some(by))
+                }
+                _ => (CloseReason::Replaced, None),
             };
-            return Next::Event(ServerMessage::Closed { reason });
+            return Next::Event(ServerMessage::Closed { reason, view });
         }
         if offset < state.start {
             return Next::Event(ServerMessage::Error {
@@ -354,7 +356,11 @@ async fn input(
             }
             frame::RESIZE => match wire::decode_size(&payload) {
                 Some((cols, rows)) => {
-                    let _ = session.pty.resize(cols, rows);
+                    // Under control, like input, so a resize still on its way from a
+                    // replaced view cannot follow the size of the view that took over.
+                    if let Some(_control) = session.control(generation) {
+                        let _ = session.pty.resize(cols, rows);
+                    }
                 }
                 None => return,
             },
@@ -463,6 +469,9 @@ impl Host {
             Ok(owner) => owner,
             Err(reply) => return reply,
         };
+        // Ending waits for an attach in progress, so a shell is either attached before
+        // it ends or refused afterwards, and never takes input from another one.
+        let _attaching = self.attaching.lock().expect("terminal attach lock");
         let session = self
             .sessions()
             .get(&id)
@@ -584,7 +593,7 @@ impl Host {
         });
         let (generation, offset, reset) = session.attach(0, holder);
         self.sessions().insert(session.id, session.clone());
-        self.switch(&session);
+        self.switch(&session, holder.view);
         tokio::spawn(pump(session.clone(), child));
         eprintln!(
             "Terminal session {} opened on {} by {}.",
@@ -612,7 +621,13 @@ impl Host {
         let session = self
             .sessions()
             .get(&resume.id)
-            .filter(|s| s.owner == owner && s.login == login && !s.over())
+            // A shell being ended is refused at once, before its SSH client exits.
+            .filter(|s| {
+                s.owner == owner
+                    && s.login == login
+                    && !s.over()
+                    && s.state().closed.is_none()
+            })
             .cloned()
             .ok_or_else(|| {
                 failure(ErrorCode::NotFound, "This terminal session has ended.")
@@ -651,13 +666,15 @@ impl Host {
                 ));
             }
         }
+        *session.token.lock().expect("terminal token") = token;
+        let (generation, from, reset) = session.attach(resume.offset, resume.holder);
+        // After taking control, so a resize still running for the previous view comes
+        // first and later ones from it are ignored.
         let (cols, rows) = resume.size;
         if wire::size_ok(cols, rows) {
             let _ = session.pty.resize(cols, rows);
         }
-        *session.token.lock().expect("terminal token") = token;
-        let (generation, from, reset) = session.attach(resume.offset, resume.holder);
-        self.switch(&session);
+        self.switch(&session, resume.holder.view);
         let ready = HostReply::Ready {
             session: session.id,
             target: session.target.id.clone(),
@@ -669,10 +686,11 @@ impl Host {
     }
 
     /// Give input to one shell per dashboard sign-in. Moving to another shell attaches
-    /// it again, which needs the same recent verification as opening one.
-    fn switch(&self, active: &Session) {
+    /// it again, which needs the same recent verification as opening one. `by` is the
+    /// browser view that now holds input.
+    fn switch(&self, active: &Session, by: Uuid) {
         for session in self.others(active) {
-            session.release();
+            session.release(by);
         }
     }
 

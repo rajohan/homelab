@@ -87,7 +87,12 @@ pub(crate) enum ServerMessage {
     /// The SSH client exited. A missing code means it was stopped by a signal.
     Exit { code: Option<i32> },
     /// This view ended. Only `replaced` and `switched` leave the shell running.
-    Closed { reason: CloseReason },
+    Closed {
+        reason: CloseReason,
+        /// With `switched`, the view whose shell took input. A page uses it to tell a
+        /// late attempt of its own tabs from another window.
+        view: Option<Uuid>,
+    },
     /// The request failed. No shell is attached.
     Error { code: ErrorCode, message: String },
 }

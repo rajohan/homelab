@@ -89,6 +89,13 @@ export function Terminal() {
         setSelected(key);
         show(key);
     };
+    // A tab of this page whose attempt began before the operator chose another one may
+    // still take input when it completes. The chosen tab then takes it back.
+    const reclaims = (key: string, view: string) =>
+        choice.current === key &&
+        [...handles.current].some(
+            ([other, handle]) => other !== key && handle.view() === view
+        );
     // Selecting a shell moves input to it, which asks for recent verification if needed.
     const select = (key: string) => {
         choice.current = key;
@@ -204,6 +211,7 @@ export function Terminal() {
                                                 tab.key !== restoredKey
                                             }
                                             label={tab.label}
+                                            onSwitched={(view) => reclaims(tab.key, view)}
                                             onReady={(ready) =>
                                                 setTabs((current) =>
                                                     current.map((item) =>

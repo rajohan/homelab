@@ -23,7 +23,9 @@ host is configured. The dashboard process never receives the SSH identities.
   has not read yet, such as the rest of a paste, stops at the switch too. Only a shell the
   operator opens or selects takes over. When the page opens, a running shell comes back as a
   tab or a tab reconnects by itself, it takes neither a shell that another view holds nor
-  input from the shell chosen last; it waits until it is selected.
+  input from the shell chosen last; it waits until it is selected. If a tab's attempt that
+  began earlier still takes input after the operator selected another tab, the selected tab
+  takes it back. A shell that is being closed cannot be attached.
 - **Binding.** A shell belongs to the dashboard sign-in that opened it and to one configured
   target. Another sign-in, including another browser of the same operator, cannot see or
   resume it.

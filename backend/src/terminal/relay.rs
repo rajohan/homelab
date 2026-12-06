@@ -390,7 +390,11 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                             wire::write_frame(&mut *host, frame::REVOKE, &[]).await
                         })
                         .await;
-                        send(&mut sink, &ServerMessage::Closed { reason: CloseReason::SignedOut }).await;
+                        let closed = ServerMessage::Closed {
+                            reason: CloseReason::SignedOut,
+                            view: None,
+                        };
+                        send(&mut sink, &closed).await;
                         break;
                     }
                     _ => {

@@ -53,6 +53,7 @@ export class TerminalController {
     readonly #target: string;
     readonly #status: (status: TerminalStatus) => void;
     readonly #attached: (ready: TerminalReady) => void;
+    readonly #reclaims: (view: string) => boolean;
     /** Lets the terminal host tell this view's own lost connection from another view. */
     readonly #view = crypto.randomUUID();
     #session: string | undefined;
@@ -86,6 +87,8 @@ export class TerminalController {
      * @param events - Report status changes and each attachment.
      * @param events.status - Called whenever the connection status changes.
      * @param events.ready - Called after each successful attachment.
+     * @param events.switched - Called when another view of this sign-in took input
+     * from this shell. Returns whether this view takes it back.
      */
     constructor(
         element: HTMLElement,
@@ -98,6 +101,7 @@ export class TerminalController {
         events: {
             readonly status: (status: TerminalStatus) => void;
             readonly ready: (ready: TerminalReady) => void;
+            readonly switched: (view: string) => boolean;
         }
     ) {
         this.#element = element;
@@ -106,6 +110,7 @@ export class TerminalController {
         this.#session = start.session;
         this.#status = events.status;
         this.#attached = events.ready;
+        this.#reclaims = events.switched;
         this.#terminal = new Terminal({
             cursorBlink: true,
             fontFamily: terminalFont,
@@ -153,6 +158,14 @@ export class TerminalController {
         this.#failures = 0;
         this.#terminal.reset();
         void this.#start(true);
+    }
+
+    /**
+     * Identify this view to the page.
+     * @returns The ID the terminal host reports to views this one took input from.
+     */
+    get view() {
+        return this.#view;
     }
 
     /** Move keyboard focus into the terminal. */
@@ -335,9 +348,13 @@ export class TerminalController {
                 return;
             }
             case "closed": {
-                if (event.reason === "switched")
-                    this.#yield("Another shell of this sign-in is in use.");
-                else if (event.reason === "replaced")
+                // A late attempt of another tab on this page may take input after the
+                // operator chose this one. The page then takes it back; a view in
+                // another window keeps it.
+                if (event.reason === "switched") {
+                    if (event.view !== null && this.#reclaims(event.view)) this.resume();
+                    else this.#yield("Another shell of this sign-in is in use.");
+                } else if (event.reason === "replaced")
                     this.#pause("This shell was opened in another view.");
                 else this.#stop(closedReasons[event.reason]);
                 return;

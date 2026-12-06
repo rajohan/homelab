@@ -636,6 +636,11 @@ export type TerminalServerMessage =
     | {
           reason: "replaced" | "switched" | "signedOut" | "expired" | "stopped" | "ended";
           type: "closed";
+          /**
+           * With `switched`, the view whose shell took input. A page uses it to tell a
+           * late attempt of its own tabs from another window.
+           */
+          view: string | null;
           [k: string]: unknown;
       }
     | {

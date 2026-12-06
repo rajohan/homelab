@@ -23,6 +23,8 @@ export interface TerminalHandle {
     readonly focus: () => void;
     /** End the shell for good, after a connection attempt on its way has settled. */
     readonly close: () => Promise<TerminalClosed>;
+    /** The view's identifier, once it has mounted. */
+    readonly view: () => string | undefined;
 }
 
 /** Show one shell in xterm.js and keep it attached across brief disconnects.
@@ -34,6 +36,7 @@ export function TerminalView({
     take,
     label,
     onReady,
+    onSwitched,
     ref,
 }: {
     readonly target: string;
@@ -47,6 +50,10 @@ export function TerminalView({
     readonly take: boolean;
     readonly label: string;
     readonly onReady: (ready: TerminalReady) => void;
+    /** Another view of this sign-in took input from this shell. Return whether this
+     * view takes it back.
+     */
+    readonly onSwitched: (view: string) => boolean;
     readonly ref?: Ref<TerminalHandle>;
 }) {
     const identity = useIdentityClient();
@@ -57,6 +64,7 @@ export function TerminalView({
         resuming: session !== undefined,
     });
     const attached = useEffectEvent(onReady);
+    const switched = useEffectEvent(onSwitched);
     // Selecting the tab later attaches through activate, not through a new controller.
     const chosen = useEffectEvent(() => take);
     useImperativeHandle(
@@ -65,6 +73,7 @@ export function TerminalView({
             activate: () => controller.current?.activate(),
             focus: () => controller.current?.focus(),
             close: () => controller.current?.close() ?? closeTerminal(session),
+            view: () => controller.current?.view,
         }),
         [session]
     );
@@ -75,7 +84,11 @@ export function TerminalView({
             element,
             identity,
             { target, session, take: chosen() },
-            { status: setStatus, ready: (ready) => attached(ready) }
+            {
+                status: setStatus,
+                ready: (ready) => attached(ready),
+                switched: (view) => switched(view),
+            }
         );
         controller.current = instance;
         return () => {
