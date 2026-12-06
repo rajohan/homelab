@@ -197,26 +197,47 @@ impl Artifact {
     }
 }
 /// Remove downloads that an earlier process left behind. An installer that replaces the
-/// application ends the process that would have removed its own download.
+/// application ends the process that would have removed its own download. Only a folder this
+/// module could have made is touched: its name carries a UUID, it is a real directory, and it
+/// holds nothing except the installer.
 fn sweep(parent: &Path) {
     let Ok(entries) = fs::read_dir(parent) else {
         return;
     };
     for entry in entries.flatten() {
+        let name = entry.file_name();
+        let ours = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("mira-update-"))
+            .is_some_and(|id| {
+                id.len() == 32
+                    && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            });
         let stale = entry
             .metadata()
             .and_then(|m| m.modified())
             .ok()
             .and_then(|at| at.elapsed().ok())
             .is_some_and(|age| age > Duration::from_secs(24 * 60 * 60));
-        if stale
-            && entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("mira-update-")
-            && entry.file_type().is_ok_and(|kind| kind.is_dir())
-        {
-            let _ = fs::remove_dir_all(entry.path());
+        // `file_type` does not follow links, so a link or junction is never entered.
+        if !ours || !stale || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let folder = entry.path();
+        let Ok(contents) = fs::read_dir(&folder) else {
+            continue;
+        };
+        let contents: Vec<_> = contents.flatten().collect();
+        let expected = contents.iter().all(|item| {
+            item.file_name() == "setup.exe"
+                && item.file_type().is_ok_and(|kind| kind.is_file())
+        });
+        if expected {
+            for item in contents {
+                let _ = fs::remove_file(item.path());
+            }
+            // Fails, and leaves the folder, if anything appeared in it meanwhile.
+            let _ = fs::remove_dir(&folder);
         }
     }
 }
