@@ -229,7 +229,7 @@ pub async fn after_enroll(
         // A requested new sign-in that changed to this account kept the session this
         // browser held before, in case the registration was abandoned. Replace it now.
         let replaced: Vec<Uuid> =
-            crate::challenges::take_all(db, key, p.user, p.session, REPLACES).await?;
+            crate::challenges::held(db, key, p.session, REPLACES).await?;
         for previous in replaced {
             sessions::replace(db, p.user, previous).await?;
         }

@@ -22,20 +22,46 @@ pub async fn issue<T: Serialize>(
     Ok(token)
 }
 
-/// Consume every unexpired challenge of one purpose that a session holds.
-pub async fn take_all<T: DeserializeOwned>(
+/// Record something for as long as a session lasts. The row ends with the session's
+/// absolute expiry and is deleted with the session, so it never outlives or follows
+/// another one.
+pub async fn hold<T: Serialize>(
     db: &mut PgConnection,
     key: &[u8; 32],
     user: Uuid,
     session: Uuid,
     purpose: &str,
+    payload: &T,
+) -> Result<(), Failure> {
+    let digest = crypto::digest(&crypto::token()?);
+    let envelope = crypto::seal(key, &format!("challenge:{digest}"), payload)?;
+    sqlx::query(
+        "INSERT INTO auth_challenges(digest,user_id,session_id,purpose,encrypted_data,expires_at)
+        SELECT $1,$2,id,$4,$5,expires_at FROM auth_sessions WHERE id=$3 AND user_id=$2",
+    )
+    .bind(digest)
+    .bind(user)
+    .bind(session)
+    .bind(purpose)
+    .bind(envelope)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Consume everything of one purpose that was recorded for a session.
+pub async fn held<T: DeserializeOwned>(
+    db: &mut PgConnection,
+    key: &[u8; 32],
+    session: Uuid,
+    purpose: &str,
 ) -> Result<Vec<T>, Failure> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "DELETE FROM auth_challenges
-        WHERE user_id=$1 AND session_id=$2 AND purpose=$3 AND expires_at>now()
-        RETURNING digest, encrypted_data",
+        "DELETE FROM auth_challenges c USING auth_sessions s
+        WHERE c.session_id=$1 AND c.purpose=$2 AND c.expires_at>now()
+          AND s.id=c.session_id AND s.user_id=c.user_id
+        RETURNING c.digest, c.encrypted_data",
     )
-    .bind(user)
     .bind(session)
     .bind(purpose)
     .fetch_all(db)

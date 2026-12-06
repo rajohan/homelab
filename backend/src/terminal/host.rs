@@ -219,43 +219,42 @@ impl Session {
     }
 
     fn finish(&self, code: Option<i32>) {
-        let ended = {
+        {
             let mut state = self.state();
-            state.exit = Some(code);
             // A shell the host ended has its reason recorded already.
-            state.closed.is_none()
-        };
-        if ended {
-            let reason = match code {
-                Some(code) => format!("The shell exited with status {code}."),
-                None => "The shell was stopped by a signal.".to_owned(),
-            };
-            self.journal.record(self, "terminal.ended", &reason);
+            if state.exit.is_none() && state.closed.is_none() {
+                let reason = match code {
+                    Some(code) => format!("The shell exited with status {code}."),
+                    None => "The shell was stopped by a signal.".to_owned(),
+                };
+                self.journal.record(self, "terminal.ended", &reason);
+            }
+            state.exit = Some(code);
         }
         self.changes.send_replace(());
     }
 
     fn end(&self, reason: CloseReason) {
-        let first = {
+        {
             let mut state = self.state();
-            let first = state.closed.is_none() && state.exit.is_none();
+            if state.closed.is_none() && state.exit.is_none() {
+                let (action, reason) = match reason {
+                    CloseReason::SignedOut => (
+                        "terminal.revoked",
+                        "The dashboard sign-in ended, was revoked or could not be confirmed.",
+                    ),
+                    CloseReason::Expired => (
+                        "terminal.ended",
+                        "No view returned to the shell within the reconnection window.",
+                    ),
+                    CloseReason::Stopped => {
+                        ("terminal.ended", "The terminal host stopped.")
+                    }
+                    _ => ("terminal.ended", "The operator closed the shell."),
+                };
+                self.journal.record(self, action, reason);
+            }
             state.closed.get_or_insert(reason);
-            first
-        };
-        if first {
-            let (action, reason) = match reason {
-                CloseReason::SignedOut => (
-                    "terminal.revoked",
-                    "The dashboard sign-in ended, was revoked or could not be confirmed.",
-                ),
-                CloseReason::Expired => (
-                    "terminal.ended",
-                    "No view returned to the shell within the reconnection window.",
-                ),
-                CloseReason::Stopped => ("terminal.ended", "The terminal host stopped."),
-                _ => ("terminal.ended", "The operator closed the shell."),
-            };
-            self.journal.record(self, action, reason);
         }
         self.stop.send_replace(true);
         self.changes.send_replace(());
@@ -283,7 +282,6 @@ impl Session {
         };
         state.locked = Some(generation);
         state.detached = Some(Instant::now());
-        drop(state);
         self.journal.record(
             self,
             "terminal.locked",
@@ -292,6 +290,7 @@ impl Session {
                 idle.as_secs()
             ),
         );
+        drop(state);
         self.changes.send_replace(());
         self.drained.send_replace(());
     }
@@ -303,10 +302,48 @@ impl Session {
         state.locked.is_some() && state.exit.is_none() && state.closed.is_none()
     }
 
-    /// Attach a view. Only an attach the operator asked for counts as using the shell.
-    /// A view that reconnects by itself keeps the idle time it had.
-    fn attach(&self, offset: u64, holder: Holder, operator: bool) -> (u64, u64, bool) {
+    /// Attach a view. Only an attach the operator asked for counts as using the shell
+    /// and unlocks it; a view that reconnects by itself keeps the idle time it had and
+    /// gets nothing from a locked shell. The decision, the change and its record are made
+    /// under one lock, so the journal has them in the order they happened. A shell that
+    /// has ended is recorded no further.
+    fn attach(
+        &self,
+        offset: u64,
+        holder: Holder,
+        operator: bool,
+        opened: bool,
+    ) -> Option<(u64, u64, bool)> {
         let mut state = self.state();
+        let running = state.exit.is_none() && state.closed.is_none();
+        let locked = state.locked.is_some() && running;
+        if locked && !operator {
+            return None;
+        }
+        if running {
+            let (action, reason) = if opened {
+                (
+                    "terminal.opened",
+                    "The operator opened a shell after a recent security verification.",
+                )
+            } else if locked {
+                (
+                    "terminal.resumed",
+                    "The operator unlocked the shell after a recent security verification.",
+                )
+            } else if operator {
+                (
+                    "terminal.resumed",
+                    "The operator selected the shell after a recent security verification.",
+                )
+            } else {
+                (
+                    "terminal.resumed",
+                    "The view reconnected after a recent security verification.",
+                )
+            };
+            self.journal.record(self, action, reason);
+        }
         state.generation += 1;
         let generation = state.generation;
         state.viewer = Some(generation);
@@ -328,7 +365,7 @@ impl Session {
         // Wake a previous view so it reports that it was replaced.
         self.changes.send_replace(());
         self.drained.send_replace(());
-        (generation, from, reset)
+        Some((generation, from, reset))
     }
 
     fn detach(&self, generation: u64) {
@@ -744,16 +781,13 @@ impl Host {
             drained: watch::Sender::new(()),
             stop: watch::Sender::new(false),
         });
-        let (generation, offset, reset) = session.attach(0, holder, true);
+        // Recorded as opened here, before the shell can be found or its pump runs, so
+        // nothing that ends it can be recorded first.
+        let (generation, offset, reset) = session
+            .attach(0, holder, true, true)
+            .ok_or_else(|| failure(ErrorCode::Locked, "This shell is locked."))?;
         self.sessions().insert(session.id, session.clone());
         self.switch(&session, holder.view);
-        // Before the pump starts: a shell that ends at once must not be recorded as ended
-        // before it was opened.
-        self.journal.record(
-            &session,
-            "terminal.opened",
-            "The operator opened a shell after a recent security verification.",
-        );
         tokio::spawn(pump(session.clone(), child));
         tracing::info!(
             session = %session.id,
@@ -834,24 +868,15 @@ impl Host {
         }
         // Connection upkeep never unlocks a shell. Only the operator's own choice does,
         // also when the view missed the frame that locked it.
-        let unlocking = session.locked();
-        if unlocking && !resume.take {
+        let Some((generation, from, reset)) =
+            session.attach(resume.offset, resume.holder, resume.take, false)
+        else {
             return Err(failure(
                 ErrorCode::Locked,
                 "This shell is locked. Verify your identity to continue.",
             ));
-        }
-        *session.token.lock().expect("terminal token") = token;
-        let reason = if unlocking {
-            "The operator unlocked the shell after a recent security verification."
-        } else if resume.take {
-            "The operator selected the shell after a recent security verification."
-        } else {
-            "The view reconnected after a recent security verification."
         };
-        let (generation, from, reset) =
-            session.attach(resume.offset, resume.holder, resume.take);
-        self.journal.record(&session, "terminal.resumed", reason);
+        *session.token.lock().expect("terminal token") = token;
         // After taking control, so a resize still running for the previous view comes
         // first and later ones from it are ignored.
         let (cols, rows) = resume.size;

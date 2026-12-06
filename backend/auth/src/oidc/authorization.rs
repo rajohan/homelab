@@ -401,24 +401,33 @@ pub(super) async fn complete(
             // password again; the current session stays valid until that succeeds.
             return Err(Failure(403, "LOGIN_REQUIRED", "Sign in again to continue."));
         }
-        if p.enrolling() {
-            // An account without a security method only gets to register one. The
-            // session this browser held before stays until that is done, so an
-            // abandoned registration costs nothing.
-            crate::challenges::issue(
-                &mut tx,
-                &a.config.encryption_key,
-                p.user,
-                Some(p.session),
-                crate::factor::REPLACES,
-                a.config.policy.maximum,
-                &previous,
-            )
-            .await?;
-        } else {
-            // `permitted` has confirmed the new session's second factor. Replace the
-            // session this browser held before; other devices keep theirs.
-            sessions::replace(&mut tx, p.user, previous).await?;
+        // The session this browser held before, and whatever that one was itself still
+        // waiting to replace: a second change of account before a first method exists
+        // must not lose the first.
+        let key = &a.config.encryption_key;
+        let mut replaced: Vec<Uuid> =
+            crate::challenges::held(&mut tx, key, previous, crate::factor::REPLACES)
+                .await?;
+        replaced.push(previous);
+        for previous in replaced {
+            if p.enrolling() {
+                // An account without a security method only gets to register one. The
+                // earlier session stays until that is done, so an abandoned registration
+                // costs nothing. The record lasts exactly as long as the new session.
+                crate::challenges::hold(
+                    &mut tx,
+                    key,
+                    p.user,
+                    p.session,
+                    crate::factor::REPLACES,
+                    &previous,
+                )
+                .await?;
+            } else {
+                // `permitted` has confirmed the new session's second factor. Replace
+                // the earlier session; other devices keep theirs.
+                sessions::replace(&mut tx, p.user, previous).await?;
+            }
         }
     }
     if let Some(d) = &decision
