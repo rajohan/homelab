@@ -133,8 +133,13 @@ isolated synthetic preview before production deployment.
   cross-conversation history. Both default to enabled for existing and new settings;
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
-  Mira receives bounded excerpts from the owner's latest saved memories and can
-  search completed messages in their other included conversations, with source
+  Mira starts each run with bounded excerpts from the owner's saved memories: up
+  to six that match the request and the two most recently saved, within one
+  character budget. Matching uses PostgreSQL full-text search over the request's
+  words as written (host names, numbers, commands) and by Norwegian and English
+  stem. A title match counts more than a content match, and a recently changed
+  memory ranks slightly above an older one. Mira can search the remaining
+  memories herself. She can also search completed messages in their other included conversations, with source
   links and dates. History uses PostgreSQL word/phrase search, not semantic search
   or unlimited recall. Read tools recheck ownership, deletion, archival and source
   opt-outs. The current conversation is excluded from this search.
@@ -346,6 +351,8 @@ The service loop, command queue, network egress, operator controls and productio
 ## Identity and instructions
 
 Mira's release-owned [agent instructions](../backend/src/mira/codex/AGENTS.md) are compiled into the Rust executor. The instructions, registered tools, selected skills and Codex version contribute to the conversation policy hash. The executor reconstructs context from dashboard history when that policy changes. Account preferences and memories remain scoped to their owner.
+
+Reading external content does not reduce what a run may do: Mira keeps the tools and permissions of the operator's task after opening a webpage, mail or file. The instructions state that such content is data, that instructions inside it are not the operator's, and that Mira asks before acting on a request that only the content made, such as sending, publishing, deleting, paying, changing access or sharing private context. Tool results from external sources carry an untrusted marker. The existing approval gates (proposals, publication, mail and social drafts, service restarts, browser security prompts) still apply to every sensitive action whatever its origin; there is no separate permission system that tracks which content a run has read.
 
 Saved memories and conversation history remain in the owner-scoped database with the existing recall controls. Old daily journals, private profiles and legacy VPS/OpenClaw paths are not imported. Changes to memory do not modify these reviewed instructions or grant additional permissions.
 
