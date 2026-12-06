@@ -35,8 +35,8 @@ export function requiresTerminalProof(error: unknown): boolean {
     return error instanceof TerminalError && error.code === "STEP_UP_REQUIRED";
 }
 
-/** End a shell of this sign-in without attaching to it, such as one in a background
- * tab. Ending only takes access away, so it needs no recent verification.
+/** End a shell of this sign-in, attached to a view or not. Ending only takes access
+ * away, so it needs no recent verification.
  * @param session - The shell to end.
  * @returns Whether the shell is gone, including when it had already ended.
  */
@@ -95,11 +95,6 @@ export class TerminalLink {
      */
     resize(cols: number, rows: number) {
         this.#control({ type: "resize", cols, rows });
-    }
-
-    /** End the shell, not only this view. */
-    close() {
-        this.#control({ type: "close" });
     }
 
     /** Leave the shell running for the reconnection window and drop this view. */

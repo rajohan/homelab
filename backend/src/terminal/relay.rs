@@ -276,21 +276,29 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
     let token = who.token().to_owned();
     let login = who.login_id();
     let request = match first {
-        Some(ClientMessage::Open { target, cols, rows }) if wire::size_ok(cols, rows) => {
-            HostRequest::Open {
-                token,
-                login,
-                target,
-                cols,
-                rows,
-            }
-        }
+        Some(ClientMessage::Open {
+            target,
+            cols,
+            rows,
+            view,
+            attempt,
+        }) if wire::size_ok(cols, rows) => HostRequest::Open {
+            token,
+            login,
+            target,
+            cols,
+            rows,
+            view,
+            attempt,
+        },
         Some(ClientMessage::Attach {
             session,
             offset,
             cols,
             rows,
             take,
+            view,
+            attempt,
         }) if wire::size_ok(cols, rows) => HostRequest::Attach {
             token,
             login,
@@ -299,6 +307,8 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             cols,
             rows,
             take,
+            view,
+            attempt,
         },
         _ => {
             return refuse(
@@ -467,7 +477,6 @@ async fn forward_input(
                 Ok(ClientMessage::Resize { cols, rows }) if wire::size_ok(cols, rows) => {
                     (frame::RESIZE, wire::encode_size(cols, rows).to_vec())
                 }
-                Ok(ClientMessage::Close) => (frame::CLOSE, Vec::new()),
                 _ => return Input::Invalid,
             },
             Message::Ping(_) | Message::Pong(_) => continue,

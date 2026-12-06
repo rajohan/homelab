@@ -573,31 +573,47 @@ export type Reply1 =
  */
 export type TerminalClientMessage =
     | {
+          /**
+           * Counts the view's connection attempts. The terminal host refuses an attempt
+           * that is not newer than the one attached, because it may arrive late.
+           */
+          attempt: number;
           cols: number;
           rows: number;
           target: string;
           type: "open";
+          /**
+           * Identifies the browser view across its connections.
+           */
+          view: string;
       }
     | {
+          /**
+           * Counts the view's connection attempts. The terminal host refuses an attempt
+           * that is not newer than the one attached, because it may arrive late.
+           */
+          attempt: number;
           cols: number;
           offset: number;
           rows: number;
           session: string;
           /**
-           * The operator chose this shell, so it takes input from the sign-in's other
-           * shells. Automatic reconnection sends `false` and is refused with `IN_USE`
-           * while another shell of the sign-in is attached.
+           * The operator chose this shell, so it takes the shell from another view and
+           * input from the sign-in's other shells. Opening the page and reconnecting
+           * automatically send `false`, and are refused with `IN_USE` while another view
+           * holds this shell or another shell of the sign-in is attached.
            */
           take: boolean;
           type: "attach";
+          /**
+           * Identifies the browser view across its connections.
+           */
+          view: string;
       }
     | {
           cols: number;
           rows: number;
           type: "resize";
-      }
-    | {
-          type: "close";
       };
 /**
  * A text message to the browser. Terminal output travels in binary messages.

@@ -14,8 +14,6 @@ import type { TerminalReady } from "./terminalConnection";
 import { TerminalController, type TerminalStatus } from "./terminalController";
 
 export interface TerminalHandle {
-    /** End the shell, attached or not. */
-    readonly close: () => void;
     /** Give the shell input after the operator selected it. */
     readonly activate: () => void;
     readonly focus: () => void;
@@ -27,6 +25,7 @@ export interface TerminalHandle {
 export function TerminalView({
     target,
     session,
+    take,
     label,
     onReady,
     ref,
@@ -34,6 +33,10 @@ export function TerminalView({
     readonly target: string;
     /** A running shell to resume instead of opening a new one. */
     readonly session: string | undefined;
+    /** Whether the operator chose that shell. A shell restored when the page opened
+     * does not take it from another view, and waits until it is selected.
+     */
+    readonly take: boolean;
     readonly label: string;
     readonly onReady: (ready: TerminalReady) => void;
     readonly ref?: Ref<TerminalHandle>;
@@ -49,7 +52,6 @@ export function TerminalView({
     useImperativeHandle(
         ref,
         () => ({
-            close: () => controller.current?.close(),
             activate: () => controller.current?.activate(),
             focus: () => controller.current?.focus(),
         }),
@@ -61,7 +63,7 @@ export function TerminalView({
         const instance = new TerminalController(
             element,
             identity,
-            { target, session },
+            { target, session, take },
             { status: setStatus, ready: (ready) => attached(ready) }
         );
         controller.current = instance;
@@ -69,7 +71,7 @@ export function TerminalView({
             controller.current = null;
             instance.dispose();
         };
-    }, [identity, target, session]);
+    }, [identity, target, session, take]);
     let message: string;
     let action: string | undefined;
     switch (status.phase) {

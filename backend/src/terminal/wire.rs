@@ -32,6 +32,11 @@ pub(crate) enum ClientMessage {
         cols: u16,
         #[schemars(range(min = 1, max = 200))]
         rows: u16,
+        /// Identifies the browser view across its connections.
+        view: Uuid,
+        /// Counts the view's connection attempts. The terminal host refuses an attempt
+        /// that is not newer than the one attached, because it may arrive late.
+        attempt: u32,
     },
     /// Resume a detached shell after the last output byte the browser received.
     Attach {
@@ -41,10 +46,16 @@ pub(crate) enum ClientMessage {
         cols: u16,
         #[schemars(range(min = 1, max = 200))]
         rows: u16,
-        /// The operator chose this shell, so it takes input from the sign-in's other
-        /// shells. Automatic reconnection sends `false` and is refused with `IN_USE`
-        /// while another shell of the sign-in is attached.
+        /// The operator chose this shell, so it takes the shell from another view and
+        /// input from the sign-in's other shells. Opening the page and reconnecting
+        /// automatically send `false`, and are refused with `IN_USE` while another view
+        /// holds this shell or another shell of the sign-in is attached.
         take: bool,
+        /// Identifies the browser view across its connections.
+        view: Uuid,
+        /// Counts the view's connection attempts. The terminal host refuses an attempt
+        /// that is not newer than the one attached, because it may arrive late.
+        attempt: u32,
     },
     /// Change the terminal size.
     Resize {
@@ -53,8 +64,6 @@ pub(crate) enum ClientMessage {
         #[schemars(range(min = 1, max = 200))]
         rows: u16,
     },
-    /// End the shell.
-    Close,
 }
 
 /// A text message to the browser. Terminal output travels in binary messages.
@@ -97,7 +106,7 @@ pub(crate) enum CloseReason {
     Expired,
     /// The terminal host stopped.
     Stopped,
-    /// The operator closed the shell's tab in another view.
+    /// The operator closed the shell's tab.
     Ended,
 }
 
@@ -111,8 +120,8 @@ pub(crate) enum ErrorCode {
     NotFound,
     BadRequest,
     Busy,
-    // Another shell of the same sign-in has input. Only an attach without `take`
-    // gets this.
+    // Another view holds the shell, or another shell of the same sign-in has input.
+    // Only an attach without `take` gets this, or an attempt the view has replaced.
     InUse,
     Unavailable,
 }
@@ -176,6 +185,8 @@ pub(crate) enum HostRequest {
         target: String,
         cols: u16,
         rows: u16,
+        view: Uuid,
+        attempt: u32,
     },
     Attach {
         token: String,
@@ -185,6 +196,8 @@ pub(crate) enum HostRequest {
         cols: u16,
         rows: u16,
         take: bool,
+        view: Uuid,
+        attempt: u32,
     },
     End {
         token: String,
@@ -231,8 +244,6 @@ pub(crate) mod frame {
     pub(crate) const INPUT: u8 = 0;
     /// Dashboard to host: columns and rows as two big-endian u16 values.
     pub(crate) const RESIZE: u8 = 1;
-    /// Dashboard to host: the operator ended the shell.
-    pub(crate) const CLOSE: u8 = 2;
     /// Dashboard to host: the dashboard sign-in ended or was revoked.
     pub(crate) const REVOKE: u8 = 3;
 }

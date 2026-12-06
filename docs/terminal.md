@@ -20,9 +20,10 @@ host is configured. The dashboard process never receives the SSH identities.
   another tab attaches that shell again, which needs the same recent verification. The
   terminal host detaches the previous shell and ignores input from any view that no longer
   holds its shell, so switching cannot be skipped by sending input directly. Input the shell
-  has not read yet, such as the rest of a paste, stops at the switch too. An automatic
-  reconnection never takes input from the shell chosen last: while another shell of the
-  sign-in is attached, the tab waits until it is selected again.
+  has not read yet, such as the rest of a paste, stops at the switch too. Only a shell the
+  operator selects takes over. When the page opens or a tab reconnects by itself, it takes
+  neither a shell that another view holds nor input from the shell chosen last; it waits
+  until it is selected.
 - **Binding.** A shell belongs to the dashboard sign-in that opened it and to one configured
   target. Another sign-in, including another browser of the same operator, cannot see or
   resume it.
@@ -62,10 +63,13 @@ browser that lost the connection before the exit status arrived can still read i
 includes a shell that exits in a tab in the background.
 
 Each operator can run eight shells and the host 32 in total. Every tab can be closed without
-selecting it, and closing a tab ends its shell, also when the tab is not attached. Leaving the
-page only disconnects the shells. When the page opens again within two minutes, they come back
-as tabs, and the selected one attaches. The terminal host logs when a shell opens, with the
-target and operator ID, and when it closes. It never records input or output.
+selecting it. Closing a tab ends its shell, also when the tab is not attached. If the terminal
+host cannot confirm that, the tab stays and says so. Leaving the page only disconnects the
+shells. When the page opens again within two minutes, they come back as tabs, and the selected
+one attaches unless another view holds it. A running shell without a tab, for example after
+the connection dropped while it opened, also comes back as a tab. The terminal host logs when
+a shell opens, with the target and operator ID, and when it closes. It never records input or
+output.
 
 Copy with **Ctrl+Shift+C** and paste with **Ctrl+Shift+V**, because **Ctrl+C** belongs to the
 shell.
@@ -146,8 +150,9 @@ After deploying, as a listed operator:
 2. In each shell, check `whoami`, `tty` and `sudo -l`. Resize the window and confirm that
    `stty size` follows.
 3. Run `top`, then close the browser tab. Reopen **Terminal** within two minutes. The shell
-   should be back as a tab with `top` still running. Close each tab and confirm that its
-   shell ends on the host.
+   should be back as a tab with `top` still running. Open **Terminal** in a second window as
+   well: the first window should keep the shell until you resume it in the second. Close
+   each tab and confirm that its shell ends on the host.
 4. Sign out in another tab. The open shell should close within a few seconds.
 5. Sign in as an account that is not in `owners`. The page should report that terminal access
    is not granted.

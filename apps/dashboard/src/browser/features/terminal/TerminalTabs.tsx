@@ -20,6 +20,7 @@ export function TerminalTabs({
     selected,
     targets,
     full,
+    closing,
     onSelect,
     onClose,
     onOpen,
@@ -29,6 +30,8 @@ export function TerminalTabs({
     readonly targets: readonly { readonly id: string; readonly label: string }[];
     /** Whether this page already holds as many shells as the host allows. */
     readonly full: boolean;
+    /** Tabs whose shell is being ended. */
+    readonly closing: ReadonlySet<string>;
     readonly onSelect: (key: string) => void;
     readonly onClose: (tab: TerminalTab) => void;
     readonly onOpen: (target: { readonly id: string; readonly label: string }) => void;
@@ -95,6 +98,7 @@ export function TerminalTabs({
                                     icon={X}
                                     label={`Close shell: ${tab.label}`}
                                     tabIndex={current ? 0 : -1}
+                                    disabled={closing.has(tab.key)}
                                     className="mr-0.5 size-8 min-h-8 [&_svg]:size-3.5"
                                     onClick={() => onClose(tab)}
                                 />

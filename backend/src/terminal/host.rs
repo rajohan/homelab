@@ -68,6 +68,22 @@ struct Session {
     stop: watch::Sender<bool>,
 }
 
+/// A browser view and which of its connection attempts this is.
+#[derive(Clone, Copy)]
+struct Holder {
+    view: Uuid,
+    attempt: u32,
+}
+
+/// What a view sends to attach to a running shell.
+struct Resume {
+    id: Uuid,
+    offset: u64,
+    size: (u16, u16),
+    take: bool,
+    holder: Holder,
+}
+
 #[derive(Default)]
 struct State {
     buffer: VecDeque<u8>,
@@ -75,6 +91,8 @@ struct State {
     start: u64,
     generation: u64,
     viewer: Option<u64>,
+    /// The view and attempt that attached last. It holds the shell while `viewer` is set.
+    holder: Option<Holder>,
     /// The view generation that lost input to another shell of the same sign-in.
     switched: Option<u64>,
     delivered: u64,
@@ -143,11 +161,12 @@ impl Session {
         self.changes.send_replace(());
     }
 
-    fn attach(&self, offset: u64) -> (u64, u64, bool) {
+    fn attach(&self, offset: u64, holder: Holder) -> (u64, u64, bool) {
         let mut state = self.state();
         state.generation += 1;
         let generation = state.generation;
         state.viewer = Some(generation);
+        state.holder = Some(holder);
         state.switched = None;
         state.detached = None;
         let (from, reset) = if offset >= state.start && offset <= state.end() {
@@ -339,9 +358,6 @@ async fn input(
                 }
                 None => return,
             },
-            frame::CLOSE => {
-                session.stop.send_replace(true);
-            }
             frame::REVOKE => {
                 session.end(CloseReason::SignedOut);
                 return;
@@ -519,8 +535,8 @@ impl Host {
         token: String,
         login: String,
         target: &str,
-        cols: u16,
-        rows: u16,
+        (cols, rows): (u16, u16),
+        holder: Holder,
     ) -> Result<(Arc<Session>, u64, HostReply), HostReply> {
         let owner = self.operator(&token, true).await?;
         self.granted(&owner)?;
@@ -566,7 +582,7 @@ impl Host {
             drained: watch::Sender::new(()),
             stop: watch::Sender::new(false),
         });
-        let (generation, offset, reset) = session.attach(0);
+        let (generation, offset, reset) = session.attach(0, holder);
         self.sessions().insert(session.id, session.clone());
         self.switch(&session);
         tokio::spawn(pump(session.clone(), child));
@@ -588,39 +604,59 @@ impl Host {
         &self,
         token: String,
         login: &str,
-        id: Uuid,
-        offset: u64,
-        (cols, rows): (u16, u16),
-        take: bool,
+        resume: Resume,
     ) -> Result<(Arc<Session>, u64, HostReply), HostReply> {
         let owner = self.operator(&token, true).await?;
         self.granted(&owner)?;
         let _attaching = self.attaching.lock().expect("terminal attach lock");
         let session = self
             .sessions()
-            .get(&id)
+            .get(&resume.id)
             .filter(|s| s.owner == owner && s.login == login && !s.over())
             .cloned()
             .ok_or_else(|| {
                 failure(ErrorCode::NotFound, "This terminal session has ended.")
             })?;
-        // Automatic reconnection leaves input with the shell the operator chose last.
-        if !take
-            && self
+        let held = {
+            let state = session.state();
+            state.viewer.and(state.holder)
+        };
+        let ours = held.is_some_and(|held| held.view == resume.holder.view);
+        // A view's attempts can reach the host out of order. An older one must not
+        // replace the newer attempt that already attached.
+        if ours && held.is_some_and(|held| held.attempt >= resume.holder.attempt) {
+            return Err(failure(
+                ErrorCode::InUse,
+                "A newer connection of this view holds the shell.",
+            ));
+        }
+        // Without the operator's choice, a view takes neither the shell from another
+        // view nor input from the shell chosen last. Its own lost connection is not
+        // another view, so it reconnects.
+        if !resume.take {
+            if held.is_some() && !ours {
+                return Err(failure(
+                    ErrorCode::InUse,
+                    "This shell is in use in another view.",
+                ));
+            }
+            if self
                 .others(&session)
                 .iter()
                 .any(|s| s.state().viewer.is_some())
-        {
-            return Err(failure(
-                ErrorCode::InUse,
-                "Another shell of this sign-in is in use.",
-            ));
+            {
+                return Err(failure(
+                    ErrorCode::InUse,
+                    "Another shell of this sign-in is in use.",
+                ));
+            }
         }
+        let (cols, rows) = resume.size;
         if wire::size_ok(cols, rows) {
             let _ = session.pty.resize(cols, rows);
         }
         *session.token.lock().expect("terminal token") = token;
-        let (generation, from, reset) = session.attach(offset);
+        let (generation, from, reset) = session.attach(resume.offset, resume.holder);
         self.switch(&session);
         let ready = HostReply::Ready {
             session: session.id,
@@ -771,7 +807,18 @@ async fn respond(host: Arc<Host>, stream: UnixStream) {
             target,
             cols,
             rows,
-        } => host.open(token, login, &target, cols, rows).await,
+            view,
+            attempt,
+        } => {
+            host.open(
+                token,
+                login,
+                &target,
+                (cols, rows),
+                Holder { view, attempt },
+            )
+            .await
+        }
         HostRequest::Attach {
             token,
             login,
@@ -780,9 +827,17 @@ async fn respond(host: Arc<Host>, stream: UnixStream) {
             cols,
             rows,
             take,
+            view,
+            attempt,
         } => {
-            host.attach(token, &login, session, offset, (cols, rows), take)
-                .await
+            let resume = Resume {
+                id: session,
+                offset,
+                size: (cols, rows),
+                take,
+                holder: Holder { view, attempt },
+            };
+            host.attach(token, &login, resume).await
         }
     };
     match opened {

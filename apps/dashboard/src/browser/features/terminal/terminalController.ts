@@ -4,7 +4,6 @@ import { Terminal } from "@xterm/xterm";
 
 import {
     connectTerminal,
-    endTerminal,
     requiresTerminalProof,
     type TerminalEnd,
     TerminalError,
@@ -36,7 +35,6 @@ const closedReasons = {
     stopped: "The terminal host stopped, so the shell was closed.",
     ended: "The shell was closed in another view.",
 } as const;
-const inUse = "Another shell of this sign-in is in use. Resume to use this one.";
 
 function sizeOf(terminal: Terminal) {
     return { cols: terminal.cols, rows: terminal.rows };
@@ -53,10 +51,14 @@ export class TerminalController {
     readonly #target: string;
     readonly #status: (status: TerminalStatus) => void;
     readonly #attached: (ready: TerminalReady) => void;
+    /** Lets the terminal host tell this view's own lost connection from another view. */
+    readonly #view = crypto.randomUUID();
     #session: string | undefined;
     #offset = 0;
     #link: TerminalLink | undefined;
     #attempt = 0;
+    /** Cancels the latest connection attempt when a newer one starts. */
+    #pending: AbortController | undefined;
     #failures = 0;
     #connectedAt = 0;
     #timer: ReturnType<typeof setTimeout> | undefined;
@@ -74,6 +76,9 @@ export class TerminalController {
      * @param start - The configured target, and the shell to resume if there is one.
      * @param start.target - The configured target's identifier.
      * @param start.session - A running shell of this sign-in to attach to.
+     * @param start.take - Whether the operator chose that shell. Otherwise it does not
+     * take the shell from another view or input from another shell, and waits until
+     * the operator selects it.
      * @param events - Report status changes and each attachment.
      * @param events.status - Called whenever the connection status changes.
      * @param events.ready - Called after each successful attachment.
@@ -81,7 +86,11 @@ export class TerminalController {
     constructor(
         element: HTMLElement,
         identity: IdentityClient,
-        start: { readonly target: string; readonly session?: string | undefined },
+        start: {
+            readonly target: string;
+            readonly session?: string | undefined;
+            readonly take: boolean;
+        },
         events: {
             readonly status: (status: TerminalStatus) => void;
             readonly ready: (ready: TerminalReady) => void;
@@ -113,7 +122,8 @@ export class TerminalController {
         this.#observer.observe(element);
         this.#fitView();
         // A Strict Mode probe mount is disposed before this runs, so it never opens a shell.
-        this.#timer = setTimeout(() => void this.#connect(true), 0);
+        const chosen = start.session === undefined || start.take;
+        this.#timer = setTimeout(() => void this.#connect(chosen), 0);
     }
 
     /** Ask for recent verification if needed and attach to the same shell again. */
@@ -137,12 +147,6 @@ export class TerminalController {
         this.#failures = 0;
         this.#terminal.reset();
         void this.#connect(true);
-    }
-
-    /** End the shell, also when this view is not attached to it. */
-    close() {
-        if (this.#link) this.#link.close();
-        else if (this.#session !== undefined) void endTerminal(this.#session);
     }
 
     /** Move keyboard focus into the terminal. */
@@ -197,22 +201,35 @@ export class TerminalController {
         this.#switched = false;
         this.#retrying = !prompt;
         const attempt = ++this.#attempt;
+        // A superseded attempt must not attach after this one. The terminal host also
+        // refuses it by its attempt number if its request is already on the way.
+        this.#pending?.abort();
+        const pending = new AbortController();
+        this.#pending = pending;
+        const signal = AbortSignal.any([pending.signal, this.#lifetime.signal]);
         this.#link?.detach();
         this.#link = undefined;
         this.#status({ phase: "connecting", resuming: this.#session !== undefined });
+        const view = { view: this.#view, attempt };
         const request: TerminalRequest =
             this.#session === undefined
-                ? { type: "open", target: this.#target, ...sizeOf(this.#terminal) }
+                ? {
+                      type: "open",
+                      target: this.#target,
+                      ...sizeOf(this.#terminal),
+                      ...view,
+                  }
                 : {
                       type: "attach",
                       session: this.#session,
                       offset: this.#offset,
                       ...sizeOf(this.#terminal),
-                      // Only a shell the operator chose takes input from the sign-in's
-                      // other shells; reconnecting leaves it with the one chosen last.
+                      // Only a shell the operator chose takes the shell from another
+                      // view or input from the sign-in's other shells.
                       take: prompt,
+                      ...view,
                   };
-        const current = () => attempt === this.#attempt && !this.#lifetime.signal.aborted;
+        const current = () => attempt === this.#attempt && !signal.aborted;
         const handlers = {
             ready: (ready: TerminalReady) => {
                 if (current()) this.#ready(ready, prompt);
@@ -226,20 +243,16 @@ export class TerminalController {
                 if (current()) this.#end(event);
             },
         };
-        const operation = (signal: AbortSignal) =>
-            connectTerminal(
-                request,
-                handlers,
-                AbortSignal.any([signal, this.#lifetime.signal])
-            );
+        const operation = (cancel: AbortSignal) =>
+            connectTerminal(request, handlers, AbortSignal.any([cancel, signal]));
         try {
             const link = prompt
                 ? await this.#identity.verifiedOperation(
                       operation,
                       requiresTerminalProof,
-                      this.#lifetime.signal
+                      signal
                   )
-                : await operation(this.#lifetime.signal);
+                : await operation(signal);
             if (!current()) {
                 link.detach();
                 return;
@@ -268,9 +281,11 @@ export class TerminalController {
         this.#status({ phase: "paused", message });
     }
 
-    /** Wait until the operator selects this shell again. */
-    #yield() {
-        this.#pause(inUse);
+    /** Wait until the operator selects this shell again.
+     * @param reason - Which view or shell has input instead.
+     */
+    #yield(reason: string) {
+        this.#pause(`${reason} Resume to use it here.`);
         this.#switched = true;
     }
 
@@ -294,7 +309,8 @@ export class TerminalController {
                 return;
             }
             case "closed": {
-                if (event.reason === "switched") this.#yield();
+                if (event.reason === "switched")
+                    this.#yield("Another shell of this sign-in is in use.");
                 else if (event.reason === "replaced")
                     this.#pause("This shell was opened in another view.");
                 else this.#stop(closedReasons[event.reason]);
@@ -343,7 +359,7 @@ export class TerminalController {
                 return;
             }
             case "IN_USE": {
-                this.#yield();
+                this.#yield(error.message);
                 return;
             }
             case "NOT_FOUND": {
