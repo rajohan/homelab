@@ -129,6 +129,7 @@ impl Broker {
             .route("/snapshot", post(snapshot))
             .route("/exec", get(exec))
             .layer(DefaultBodyLimit::max(256))
+            .layer(axum::middleware::from_fn(crate::logging::request))
             .with_state(tx);
         let (cancel, stopped) = watch::channel(false);
         let actor = self.actor.run(rx, stopped);

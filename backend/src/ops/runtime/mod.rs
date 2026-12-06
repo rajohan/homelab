@@ -224,6 +224,7 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
     }
 }
 
+#[tracing::instrument(name = "job", skip_all, fields(job_id = %claim.id, action = %claim.action))]
 async fn execute(
     pool: PgPool,
     claim: Claim,
@@ -263,7 +264,7 @@ async fn execute(
         let released = tokio::select! {
             released=claim.release(&pool)=>released?,
             _=stopped=>{
-                eprintln!("Job {} was left to lease recovery during shutdown.", claim.id);
+                tracing::warn!("Job was left to lease recovery during shutdown");
                 return Ok(());
             }
         };
@@ -289,7 +290,7 @@ async fn execute(
             match tokio::time::timeout(clock.remaining(), claim.renew(&pool)).await {
                 Ok(Ok(true)) => clock.renewed(sent),
                 Ok(Err(error)) if error.transient() => {
-                    eprintln!("Job {} lease renewal will retry: {}", claim.id, error.1)
+                    tracing::warn!(error = %error.1, "Lease renewal will retry")
                 }
                 Ok(Ok(false)) | Ok(Err(_)) | Err(_) => return,
             }
@@ -319,7 +320,7 @@ async fn execute(
             _=tokio::time::sleep(Duration::from_millis(claim.timeout_ms.max(1) as u64))=>Completion::TimedOut,
             _=renew=>Completion::Interrupted,
             result=run=>result.unwrap_or_else(|error|{
-                eprintln!("Job {} ({}) failed: {}", claim.id, claim.action, error.1);
+                tracing::error!(error = %error.1, "Job failed");
                 Completion::Failed
             })
         }
@@ -333,10 +334,7 @@ async fn execute(
             "Ownership of the job was lost before it started.",
         ));
     }
-    println!(
-        "{}",
-        json!({"service":"dashboard-worker","event":"job_finished","runId":claim.id,"action":claim.action,"outcome":outcome.name()})
-    );
+    tracing::info!(outcome = outcome.name(), "Job finished");
     Ok(())
 }
 
@@ -393,7 +391,7 @@ async fn lanes(
                     // finished, so one job that did not start does not interrupt the others.
                     match outcome {
                         Err(error) if once && !error.permanent() => { failed.get_or_insert(error); }
-                        Err(error) if !once && !error.permanent() => eprintln!("A job did not finish: {}", error.1),
+                        Err(error) if !once && !error.permanent() => tracing::error!(error = %error.1, "A job did not finish"),
                         outcome => outcome?,
                     }
                     free[lane] = true;

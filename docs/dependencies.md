@@ -35,7 +35,8 @@ application and proxy base images. A separate Compose check tracks the PostgreSQ
 Windows build-tool pins are centralized in `package.json` under `config.windows`,
 including their checksum, publisher and official update feed. Skill source versions,
 revisions and source paths live under `config.skills`. The updater checks all these
-entries, the pinned Bun release and Rust toolchain feeds every hour. Dependabot continues to own npm dependencies,
+entries, the pinned Bun release and Rust toolchain feeds and the moby/profiles release behind the
+vendored Docker seccomp profile every hour. Dependabot continues to own npm dependencies,
 GitHub Actions and both Dockerfiles. The installed companion
 continues to use the standard Homelab release updater; no locally installed helper is introduced.
 

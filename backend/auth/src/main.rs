@@ -8,6 +8,8 @@ mod email;
 mod factor;
 mod forward;
 mod http;
+#[path = "../../src/logging.rs"]
+mod logging;
 mod maintenance;
 mod oidc;
 mod rotation;
@@ -33,7 +35,7 @@ async fn main() -> std::process::ExitCode {
         }
     } else if serve().await.is_err() {
         // Error chains from configuration, certificates and SQL may repeat secret values.
-        eprintln!(
+        tracing::error!(
             "Identity service failed. Check listener, database, access policy and scoped credentials."
         );
         return std::process::ExitCode::FAILURE;
@@ -42,16 +44,23 @@ async fn main() -> std::process::ExitCode {
 }
 
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
+    logging::init("auth");
     let config = config::Configuration::load()?;
     let database = sqlx::postgres::PgPoolOptions::new()
         .max_connections(7)
         .connect_with(config.database.clone())
         .await?;
     if !config.development {
+        let revisions: serde_json::Value =
+            serde_json::from_str(include_str!("../../sql/baseline/signatures.json"))?;
+        let expected = revisions["identity"]["revision"]
+            .as_i64()
+            .ok_or("Missing identity schema revision.")?;
         let adopted: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT FROM homelab_meta.schema_revision
-             WHERE singleton AND component='identity' AND version=1)",
+             WHERE singleton AND component='identity' AND version::bigint=$1)",
         )
+        .bind(expected)
         .fetch_one(&database)
         .await?;
         if !adopted {
@@ -77,7 +86,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         loop {
             tokio::select! { _ = interval.tick() => (), _ = background.maintenance_wake.notified() => () }
             if let Err(e) = background.maintenance(&client).await {
-                eprintln!("Identity maintenance failed: {}", e.1);
+                tracing::error!(error = %e.1, "Identity maintenance failed");
             }
         }
     });

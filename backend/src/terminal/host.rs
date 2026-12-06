@@ -598,9 +598,11 @@ impl Host {
         self.sessions().insert(session.id, session.clone());
         self.switch(&session, holder.view);
         tokio::spawn(pump(session.clone(), child));
-        eprintln!(
-            "Terminal session {} opened on {} by {}.",
-            session.id, session.target.id, session.owner
+        tracing::info!(
+            session = %session.id,
+            target = %session.target.id,
+            owner = %session.owner,
+            "Terminal session opened"
         );
         let ready = HostReply::Ready {
             session: session.id,
@@ -739,7 +741,7 @@ impl Host {
             for session in &sessions {
                 if session.over() {
                     self.sessions().remove(&session.id);
-                    eprintln!("Terminal session {} closed.", session.id);
+                    tracing::info!(session = %session.id, "Terminal session closed");
                     continue;
                 }
                 let detached = session.state().detached;
@@ -898,10 +900,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
         sessions: Mutex::new(HashMap::new()),
         attaching: Mutex::new(()),
     });
-    eprintln!(
-        "Terminal host ready with {} targets.",
-        host.config.targets.len()
-    );
+    tracing::info!(targets = host.config.targets.len(), "Terminal host ready");
     let supervisor = tokio::spawn(host.clone().supervise());
     let slots = Arc::new(Semaphore::new(64));
     let mut clients = JoinSet::new();
