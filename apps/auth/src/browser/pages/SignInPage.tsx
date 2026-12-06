@@ -56,6 +56,23 @@ export function SignInPage({ client, address }: AuthPageProps) {
         await refresh();
         setSignInAgain(false);
     }
+    // This comes before the setup below: a session that may only register its first
+    // method can be asked to sign in again too, and the handoff would wait forever.
+    if (
+        !session.isError &&
+        (session.data?.authenticated || session.data?.setupRequired) &&
+        signInAgain
+    ) {
+        return (
+            <AuthLayout
+                key={identityKey}
+                title="Sign in again"
+                description="This application asks you to sign in again. You stay signed in if you leave this page."
+            >
+                <SignInForm client={client} onComplete={finish} />
+            </AuthLayout>
+        );
+    }
     // An account without a security method registers its first one in the dashboard's
     // settings. A sign-in that the dashboard started continues there; any other one
     // explains where to go.
@@ -108,17 +125,6 @@ export function SignInPage({ client, address }: AuthPageProps) {
                 onSignedOut={refresh}
                 onLoginRequired={() => setSignInAgain(true)}
             />
-        );
-    }
-    if (!session.isError && session.data?.authenticated && signInAgain) {
-        return (
-            <AuthLayout
-                key={identityKey}
-                title="Sign in again"
-                description="This application asks you to sign in again. You stay signed in if you leave this page."
-            >
-                <SignInForm client={client} onComplete={finish} />
-            </AuthLayout>
         );
     }
     const description = session.data?.authenticated ? (
