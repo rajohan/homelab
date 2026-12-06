@@ -33,10 +33,18 @@ impl Schedule {
         after: DateTime<Utc>,
         anchor: DateTime<Utc>,
     ) -> Result<DateTime<Utc>, Error> {
-        let zone = std::env::var("TZ")
-            .ok()
-            .map(|s| s.parse::<chrono_tz::Tz>().map_err(|_| invalid()))
-            .transpose()?;
+        // A mistyped TZ is a deployment fault. It is reported once and schedules run in UTC,
+        // because failing here would end the worker on every scheduling pass.
+        static ZONE: std::sync::OnceLock<Option<chrono_tz::Tz>> =
+            std::sync::OnceLock::new();
+        let zone = *ZONE.get_or_init(|| {
+            let name = std::env::var("TZ").ok()?;
+            let zone = name.parse().ok();
+            if zone.is_none() {
+                eprintln!("TZ is not a known time zone. Schedules use UTC.");
+            }
+            zone
+        });
         self.next_with_zone(after, anchor, zone)
     }
     pub(crate) fn next_in(
