@@ -1,6 +1,6 @@
 import { Check, Download } from "lucide-react";
 
-import { ActionGroup, Button, CopyTextButton, Modal } from "../../../../index";
+import { Button, CopyTextButton, Modal } from "../../../../index";
 import { downloadRecoveryCodes } from "../../lib/downloadRecoveryCodes";
 
 /**
@@ -37,20 +37,24 @@ export function RecoveryCodesDialog({
                     </li>
                 ))}
             </ul>
-            <ActionGroup className="mt-4" stretch={false}>
-                <CopyTextButton label="Copy recovery codes" text={codes.join("\n")} />
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => downloadRecoveryCodes(codes)}
-                >
-                    <Download aria-hidden="true" className="size-4" />
-                    Download
-                </Button>
-                <Button icon={Check} size="sm" onClick={onClose}>
-                    I saved the codes
-                </Button>
-            </ActionGroup>
+            {/* As wide as the codes: one row where the labels fit on one line, otherwise
+                a stack. Labels never wrap. */}
+            <div className="@container mt-4">
+                <div className="grid grid-cols-1 gap-2 whitespace-nowrap @md:grid-cols-[1fr_1fr_auto]">
+                    <CopyTextButton label="Copy recovery codes" text={codes.join("\n")} />
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => downloadRecoveryCodes(codes)}
+                    >
+                        <Download aria-hidden="true" className="size-4" />
+                        Download
+                    </Button>
+                    <Button icon={Check} size="sm" onClick={onClose}>
+                        I saved the codes
+                    </Button>
+                </div>
+            </div>
         </Modal>
     );
 }

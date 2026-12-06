@@ -78,7 +78,7 @@ export function SecuritySetupSettings({
                     <Button
                         icon={LogOut}
                         variant="secondary"
-                        size="sm"
+                        fullWidth
                         busy={busy}
                         onClick={() => {
                             client.cancelActions();

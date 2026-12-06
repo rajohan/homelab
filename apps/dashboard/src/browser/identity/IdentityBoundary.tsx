@@ -27,16 +27,7 @@ export function IdentityBoundary({
     if (session.data?.setupRequired && !settingUp) setSettingUp(true);
     if (globalThis.location.pathname === "/auth/declined")
         return <AuthorizationDeclined />;
-    if (settingUp)
-        return (
-            <SecuritySetupPage
-                client={client}
-                onSignedOut={() => {
-                    setSettingUp(false);
-                    void session.refetch();
-                }}
-            />
-        );
+    if (settingUp) return <SecuritySetupPage client={client} />;
     if (session.isPending)
         return (
             <main className="flex min-h-dvh items-center justify-center p-4">
