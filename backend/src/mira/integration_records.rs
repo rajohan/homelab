@@ -78,7 +78,6 @@ async fn require_chat_file(
 }
 struct Collection {
     table: &'static str,
-    cursor_query: &'static str,
     list_query: &'static str,
     detail_query: &'static str,
 }
@@ -86,12 +85,15 @@ macro_rules! collection {
     ($table:literal, $projection:literal) => {
         Collection {
             table: $table,
-            cursor_query: concat!("SELECT EXISTS(SELECT FROM ", $table,
-                " WHERE owner=$1 AND id=$2 AND ($3::uuid IS NULL OR conversation_id=$3))"),
-            list_query: concat!("SELECT to_jsonb(item) FROM (SELECT ", $projection, " FROM ", $table,
-                " WHERE owner=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM ", $table,
-                " WHERE owner=$1 AND id=$2 AND ($3::uuid IS NULL OR conversation_id=$3))) AND ($3::uuid IS NULL OR conversation_id=$3)
-                  ORDER BY created_at DESC,id DESC LIMIT 20) item"),
+            // One statement, so the cursor record and the page come from the same snapshot.
+            list_query: concat!("WITH cursor AS (SELECT created_at,id FROM ", $table,
+                " WHERE owner=$1 AND id=$2 AND ($3::uuid IS NULL OR conversation_id=$3))
+                SELECT $2::uuid IS NULL OR EXISTS(SELECT FROM cursor),
+                    COALESCE((SELECT jsonb_agg(to_jsonb(item)-'listed' ORDER BY item.listed) FROM (SELECT ", $projection,
+                ", row_number() OVER (ORDER BY created_at DESC,id DESC) AS listed FROM ", $table,
+                " WHERE owner=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM cursor))
+                  AND ($3::uuid IS NULL OR conversation_id=$3)
+                  ORDER BY created_at DESC,id DESC LIMIT 20) item),'[]'::jsonb)"),
             detail_query: concat!("SELECT to_jsonb(item) FROM (SELECT ", $projection, " FROM ", $table,
                 " WHERE owner=$1 AND id=$2) item"),
         }
@@ -131,25 +133,18 @@ impl Collection {
     async fn page(&self, pool: &PgPool, owner: &str, q: Filter) -> Result<Value, Error> {
         // A cursor whose record was deleted would compare against nothing and end the
         // list early. Have the caller start again instead.
-        if let Some(before) = q.before {
-            let known: bool = sqlx::query_scalar(self.cursor_query)
+        let (known, sqlx::types::Json(rows)): (bool, sqlx::types::Json<Vec<Value>>) =
+            sqlx::query_as(self.list_query)
                 .bind(owner)
-                .bind(before)
+                .bind(q.before)
                 .bind(q.conversation_id)
                 .fetch_one(pool)
                 .await?;
-            if !known {
-                return Err(Error::conflict(
-                    "This list changed. Load it again from the start.",
-                ));
-            }
+        if !known {
+            return Err(Error::conflict(
+                "This list changed. Load it again from the start.",
+            ));
         }
-        let rows: Vec<Value> = sqlx::query_scalar(self.list_query)
-            .bind(owner)
-            .bind(q.before)
-            .bind(q.conversation_id)
-            .fetch_all(pool)
-            .await?;
         Ok(page(rows, 20))
     }
     async fn one<'e>(

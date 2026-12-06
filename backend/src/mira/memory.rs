@@ -9,6 +9,8 @@ pub(super) struct Memory {
     id: Uuid,
     title: String,
     content: String,
+    /// Attached to every run that uses saved memory, whether or not it matches.
+    general: bool,
     version: i32,
     updated_at: String,
 }
@@ -46,6 +48,9 @@ struct Create {
     title: String,
     #[schemars(length(max = 32000))]
     content: String,
+    /// A standing preference to attach to every run. Leave out for ordinary memories.
+    #[serde(default)]
+    general: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -58,17 +63,20 @@ struct Update {
     title: String,
     #[schemars(length(max = 32000))]
     content: String,
+    /// Whether to attach it to every run. Leave out to keep the current choice.
+    general: Option<bool>,
 }
 
 /// Memories attached to a run before Mira has searched for anything herself.
 const RELEVANT: i64 = 6;
-/// Recently saved memories attached whether or not they match the request.
+/// Memories attached whether or not they match the request: those marked general,
+/// then the most recently saved when fewer are marked.
 const RECENT: i64 = 2;
 /// Longest excerpt of one memory, in characters.
 const EXCERPT: usize = 1000;
 /// Characters of excerpts attached to one run in total.
 const BUDGET: usize = 6000;
-/// Part of the budget only the recently saved memories may use.
+/// Part of the budget only the general memories may use.
 const RESERVED: usize = 1500;
 
 // Ranks in the query because the table holds one operator's notes and stays small.
@@ -93,7 +101,7 @@ WITH terms AS (
             AS english
     FROM terms
 ), scored AS (
-    SELECT m.id, m.title, left(m.content, $3) AS excerpt, m.updated_at,
+    SELECT m.id, m.title, left(m.content, $3) AS excerpt, m.updated_at, m.general,
         count(*) OVER () AS total,
         (COALESCE(ts_rank(setweight(to_tsvector('simple', m.title), 'A')
                 || setweight(to_tsvector('simple', m.content), 'C'), r.exact, 1), 0)
@@ -109,16 +117,17 @@ WITH terms AS (
     ORDER BY score DESC, updated_at DESC, id DESC LIMIT $4
 ), recent AS (
     SELECT * FROM scored WHERE id NOT IN (SELECT id FROM relevant)
-    ORDER BY updated_at DESC, id DESC LIMIT $5
+    ORDER BY general DESC, updated_at DESC, id DESC LIMIT $5
 )
-SELECT id, title, excerpt, total, relevant FROM (
+SELECT id, title, excerpt, total, relevant, general FROM (
     SELECT *, true AS relevant FROM relevant
     UNION ALL SELECT *, false AS relevant FROM recent
 ) chosen ORDER BY relevant DESC, CASE WHEN relevant THEN score END DESC NULLS LAST,
-    updated_at DESC, id DESC"#;
+    CASE WHEN relevant THEN false ELSE general END DESC, updated_at DESC, id DESC"#;
 
 /// Chooses the saved memories a run starts with: those that best match the request,
-/// then the most recently saved ones, within one character budget.
+/// then the ones marked general (or the most recently saved when fewer than two are
+/// marked), within one character budget.
 ///
 /// @param pool Database to read from.
 /// @param owner Operator whose memories are read.
@@ -130,7 +139,7 @@ pub(crate) async fn context(
     request: &str,
 ) -> Result<Option<String>, Error> {
     let request: String = request.chars().take(4000).collect();
-    let rows = sqlx::query_as::<_, (Uuid, String, String, i64, bool)>(CONTEXT_SQL)
+    let rows = sqlx::query_as::<_, (Uuid, String, String, i64, bool, bool)>(CONTEXT_SQL)
         .bind(owner)
         .bind(request)
         .bind(EXCERPT as i32)
@@ -141,11 +150,11 @@ pub(crate) async fn context(
     let Some(total) = rows.first().map(|row| row.3) else {
         return Ok(None);
     };
-    // Matches come first. They leave the reserved part to the recently saved
-    // memories, which also get whatever the matches did not use.
+    // Matches come first. They leave the reserved part to the general memories,
+    // which also get whatever the matches did not use.
     let (mut left, mut relevant, mut recent) = (BUDGET - RESERVED, vec![], vec![]);
-    let mut reserved = RESERVED;
-    for (id, title, excerpt, _, matched) in rows {
+    let (mut reserved, mut general) = (RESERVED, vec![]);
+    for (id, title, excerpt, _, matched, marked) in rows {
         if !matched {
             left += std::mem::take(&mut reserved);
         }
@@ -155,10 +164,14 @@ pub(crate) async fn context(
         }
         let excerpt: String = excerpt.chars().take(left).collect();
         left -= excerpt.chars().count();
-        let list = if matched { &mut relevant } else { &mut recent };
+        let list = match (matched, marked) {
+            (true, _) => &mut relevant,
+            (false, true) => &mut general,
+            (false, false) => &mut recent,
+        };
         list.push(json!({"id": id, "title": title, "excerpt": excerpt}));
     }
-    let more = total - (relevant.len() + recent.len()) as i64;
+    let more = total - (relevant.len() + general.len() + recent.len()) as i64;
     let mut out = String::from(
         "Saved operator context. Confirm it against current instructions. Excerpts stop at 1000 characters.",
     );
@@ -171,6 +184,12 @@ pub(crate) async fn context(
         out.push_str(&format!(
             "\nMatching this request: {}",
             serde_json::to_string(&relevant)?
+        ));
+    }
+    if !general.is_empty() {
+        out.push_str(&format!(
+            "\nStanding preferences: {}",
+            serde_json::to_string(&general)?
         ));
     }
     if !recent.is_empty() {
@@ -193,7 +212,7 @@ pub(super) async fn call(
         let rows = sqlx::query_scalar::<_, sqlx::types::Json<Memory>>(
             r#"
             SELECT to_jsonb(m) FROM (
-                SELECT id,title,content,version,updated_at::text AS "updatedAt"
+                SELECT id,title,content,general,version,updated_at::text AS "updatedAt"
                 FROM mira_memory WHERE owner=$1 AND ($2::uuid IS NULL OR id < $2)
                     AND (strpos(lower(title || ' ' || content), lower($3)) > 0
                         OR to_tsvector('simple', title || ' ' || content)
@@ -229,20 +248,21 @@ pub(super) async fn write_in(
             let q: Create = serde_json::from_value(input)?;
             let id = Uuid::now_v7();
             sqlx::query(
-                "INSERT INTO mira_memory (id,owner,title,content) VALUES($1,$2,$3,$4)",
+                "INSERT INTO mira_memory (id,owner,title,content,general) VALUES($1,$2,$3,$4,$5)",
             )
             .bind(id)
             .bind(owner)
             .bind(bounded(&q.title, 1, 160)?)
             .bind(bounded(&q.content, 0, 32000)?)
+            .bind(q.general)
             .execute(&mut **tx)
             .await?;
             (id, "memory.created", json!(Record { id }))
         }
         "mira_memory_update" => {
             let q: Update = serde_json::from_value(input)?;
-            let result=sqlx::query("UPDATE mira_memory SET title=$4,content=$5,version=version+1,updated_at=now() WHERE id=$1 AND owner=$2 AND version=$3")
-                .bind(q.id).bind(owner).bind(q.version).bind(bounded(&q.title,1,160)?).bind(bounded(&q.content,0,32000)?)
+            let result=sqlx::query("UPDATE mira_memory SET title=$4,content=$5,general=COALESCE($6,general),version=version+1,updated_at=now() WHERE id=$1 AND owner=$2 AND version=$3")
+                .bind(q.id).bind(owner).bind(q.version).bind(bounded(&q.title,1,160)?).bind(bounded(&q.content,0,32000)?).bind(q.general)
                 .execute(&mut **tx).await?;
             require_changed(result.rows_affected())?;
             (q.id, "memory.updated", json!(Record { id: q.id }))

@@ -44,7 +44,7 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and needs no preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
+Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and revision 4 adds the general marker on saved memories and an index for task authorship. Neither needs preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment.
 
 The dashboard and the worker never change the schema themselves. The release's migration
 command does, with `homelab-db dashboard adopt`. Worker startup and web readiness fail

@@ -5252,6 +5252,10 @@ export interface Outgoing1 {
 }
 export interface Create2 {
     content: string;
+    /**
+     * A standing preference to attach to every run. Leave out for ordinary memories.
+     */
+    general?: boolean;
     title: string;
 }
 export interface List2 {
@@ -5263,6 +5267,10 @@ export interface Page13 {
     nextCursor: string | null;
     rows: {
         content: string;
+        /**
+         * Attached to every run that uses saved memory, whether or not it matches.
+         */
+        general: boolean;
         id: string;
         title: string;
         updatedAt: string;
@@ -5271,6 +5279,10 @@ export interface Page13 {
 }
 export interface Update2 {
     content: string;
+    /**
+     * Whether to attach it to every run. Leave out to keep the current choice.
+     */
+    general?: boolean | null;
     id: string;
     title: string;
     version: number;

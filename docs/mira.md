@@ -134,9 +134,11 @@ isolated synthetic preview before production deployment.
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
   Mira starts each run with bounded excerpts from the owner's saved memories: up
-  to six that match the request and the two most recently saved, within one
-  character budget. Part of the budget is kept for the recently saved ones, so a
-  full set of matches cannot push them out. Matching uses PostgreSQL full-text search over the request's
+  to six that match the request and two general ones, within one character
+  budget. The general ones are memories marked **Always include** in Memory, most
+  recently changed first. When fewer than two are marked, the most recently saved
+  other memories fill the remaining places. Part of the budget is kept for the
+  general ones, so a full set of matches cannot push them out. Matching uses PostgreSQL full-text search over the request's
   words as written (host names, numbers, commands) and by Norwegian and English
   stem. A title match counts more than a content match, and a recently changed
   memory ranks slightly above an older one. Mira can search the remaining
@@ -206,7 +208,8 @@ and does not use production credentials.
   links to tasks. Deleting a conversation, archived or not, is always a manual
   choice. It removes the text of its messages, the activity and work notes of its
   runs, its subagent history and the mail, social and website drafts that were
-  never approved or sent to a provider, and takes it out of history search.
+  never approved or sent to a provider, and takes it out of history search. Its
+  runs stay listed in Runs without their activity or tool calls.
   Reports, tasks, saved memories and files stay, as do records that were approved
   or reached a provider, including cancelled ones. Internal work files
   follow the seven-day rule below. Text and voice share context. Memory is separately inspectable,
