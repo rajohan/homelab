@@ -16,12 +16,13 @@ address. No production users, password hashes, factors or approvals are imported
 
 Self-service account management intentionally lives only in dashboard Settings. Auth
 `/account` redirects there; there is no second account page to maintain on the auth origin.
-The one exception is the first security method: an account without one registers it on the
-auth sign-in page, with the same shared dialogs as Settings, because it cannot enter the
-dashboard before that. The auth service owns authentication, OIDC, ForwardAuth and
-account-security APIs, which remain operational without dashboard. During a dashboard
-outage, existing users can still sign in to other services and a new account can register
-its first method, but other account changes are unavailable until dashboard returns.
+That includes the first security method: after the password, the sign-in sends an account
+without one to the dashboard, which shows only the security key and authenticator app panels
+of Settings until one is registered. The auth service owns authentication, OIDC, ForwardAuth
+and account-security APIs, which remain operational without dashboard. During a dashboard
+outage, users with a security method can still sign in to other services, but an account
+without one cannot register it, and other account changes are unavailable, until dashboard
+returns.
 Operator recovery remains available through the auth CLI; this does not bypass the MFA
 requirement or automatically enroll a factor.
 
@@ -46,10 +47,17 @@ per account. Password-only logins cannot evict MFA-completed sessions or their O
 the completed-session cap is enforced only after a successful second factor. No account can access settings, clients or protected resources with password alone.
 
 Every account needs a security method. A password-only session of an account without one
-is not signed in: it can register the first authenticator app or security key with a recent
-password, prove the password again and sign out. Everything else is refused with
-`MFA_ENROLLMENT_REQUIRED`, and the sign-in page shows only the setup. Password reset by
-email stays available for recovery. Machine tokens are unaffected.
+is restricted to registering it: it can read its own session and account, register the first
+authenticator app or security key with a recent password, prove the password again and sign
+out. Auth refuses everything else with `MFA_ENROLLMENT_REQUIRED` and issues such a session
+an OIDC grant for the dashboard only, never for another client. The dashboard backend accepts
+a session only when Auth reports it as signed in, so with that grant every dashboard API, MCP,
+the terminal and Mira still answer `401`; only the account routes it forwards to Auth work,
+under the rule above. The dashboard shows such a session the security methods of Settings and
+nothing else. Registering the first method verifies the session, signs out the account's other
+sessions and revokes the grant the dashboard held, so the dashboard signs in again and gets
+new credentials for the verified session; the Auth session cookie itself stays the same.
+Password reset by email stays available for recovery. Machine tokens are unaffected.
 
 State-changing requests that are authenticated by the session cookie carry
 `X-Homelab-CSRF`. The token is a one-way derivation of the session cookie, so it is bound to
@@ -108,8 +116,8 @@ Client-secret-basic and client-secret-post are supported. Browser CORS to token 
 disabled; use a confidential server-side client.
 
 Only dashboard can request `account` scope. Every client requires MFA. A newly created account
-without a factor registers one on the sign-in page; it cannot enter the dashboard, a protected
-resource or another OIDC client before that. Every client, including dashboard, requires explicit
+without a factor registers one in dashboard Settings with a restricted session; it cannot use
+anything else in the dashboard, a protected resource or another OIDC client before that. Every client, including dashboard, requires explicit
 **Approve** or **Deny** when the provider requests consent. Registration never grants automatic
 approval. The shared-design auth page shows the server-validated app name, callback origin and
 requested scopes; the browser cannot choose additional scopes or a different client. Denial returns

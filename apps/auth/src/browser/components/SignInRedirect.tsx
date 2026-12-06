@@ -19,11 +19,14 @@ export function SignInRedirect({
     address,
     onSignedOut,
     onLoginRequired,
+    onRefused,
 }: {
     client: IdentityClient;
     address: URL;
     onSignedOut: () => Promise<void>;
     onLoginRequired: () => void;
+    /** The application did not accept this session. Without it, the error is shown. */
+    onRefused?: () => void;
 }) {
     const pending = useRef<Promise<string | OidcConsent> | undefined>(undefined);
     const [attempt, setAttempt] = useState(0);
@@ -31,6 +34,10 @@ export function SignInRedirect({
     const [consent, setConsent] = useState<OidcConsent>();
     const [failure, setFailure] = useState<unknown>();
     const loginRequired = useEffectEvent(onLoginRequired);
+    const refused = useEffectEvent(() => {
+        onRefused?.();
+        return onRefused !== undefined;
+    });
     useEffect(() => {
         // React may replay effects; one mounted handoff must only submit once.
         pending.current ??= signInDestination(client, address);
@@ -49,7 +56,14 @@ export function SignInRedirect({
                 // valid until the password and verification succeed again.
                 if (error instanceof IdentityError && error.code === "LOGIN_REQUIRED")
                     loginRequired();
-                else setFailure(error);
+                else if (
+                    !(
+                        error instanceof IdentityError &&
+                        error.code === "SIGN_IN_FAILED" &&
+                        refused()
+                    )
+                )
+                    setFailure(error);
             }
         );
         return () => {

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { AccountActions } from "../components/AccountActions";
-import { SecuritySetup } from "../components/SecuritySetup";
+import { SecuritySetupNotice } from "../components/SecuritySetupNotice";
 import { SignedInActions } from "../components/SignedInActions";
 import { SignInForm } from "../components/SignInForm";
 import { SignInRedirect } from "../components/SignInRedirect";
@@ -21,10 +21,9 @@ export function SignInPage({ client, address }: AuthPageProps) {
     const [completed, setCompleted] = useState(false);
     // An application asked for a new sign-in while this browser is still signed in.
     const [signInAgain, setSignInAgain] = useState(false);
-    // Registering the first method signs the session in. The setup stays on screen
-    // until the recovery codes, which are shown once, have been saved.
-    const [settingUp, setSettingUp] = useState(false);
-    if (!session.isError && session.data?.setupRequired && !settingUp) setSettingUp(true);
+    // An application other than the dashboard refused an account without a security
+    // method.
+    const [setupRefused, setSetupRefused] = useState(false);
     const [emailVerified] = useState(() => {
         try {
             return sessionStorage.getItem("homelab.email-verified") === "true";
@@ -56,19 +55,28 @@ export function SignInPage({ client, address }: AuthPageProps) {
         setCompleted(true);
         await refresh();
         setSignInAgain(false);
-        setSettingUp(false);
     }
-    if (
-        !session.isError &&
-        (session.data?.setupRequired || (settingUp && session.data?.authenticated))
-    ) {
+    // An account without a security method registers its first one in the dashboard's
+    // settings. A sign-in that the dashboard started continues there; any other one
+    // explains where to go.
+    if (!session.isError && session.data?.setupRequired) {
+        if (address.searchParams.has("interaction") && !setupRefused)
+            return (
+                <SignInRedirect
+                    key={identityKey + address.href}
+                    client={client}
+                    address={address}
+                    onSignedOut={refresh}
+                    onLoginRequired={() => setSignInAgain(true)}
+                    onRefused={() => setSetupRefused(true)}
+                />
+            );
         return (
-            <SecuritySetup
+            <SecuritySetupNotice
                 key={identityKey}
                 client={client}
-                onComplete={finish}
                 onSignedOut={async () => {
-                    setSettingUp(false);
+                    setSetupRefused(false);
                     await refresh();
                 }}
             />

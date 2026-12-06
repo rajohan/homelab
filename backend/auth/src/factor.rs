@@ -222,6 +222,16 @@ pub async fn after_enroll(
         .fetch_all(&mut *db)
         .await?;
         sessions::revoke(db, &others).await?;
+        // The session was only allowed to register this method. End what applications
+        // were issued for it, so the dashboard signs in again and gets new credentials
+        // for the session that is now verified.
+        let grants: Vec<String> = sqlx::query_scalar(
+            "SELECT grant_id FROM auth_grant_sessions WHERE session_id=$1",
+        )
+        .bind(p.session)
+        .fetch_all(&mut *db)
+        .await?;
+        sessions::revoke_grants(db, &grants).await?;
         codes(db, p.user).await?
     } else {
         Vec::new()

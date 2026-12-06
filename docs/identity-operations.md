@@ -170,8 +170,10 @@ tracked in the acceptance environment's cleanup inventory, not installed by merg
 Removing one factor while another remains preserves the current session's OIDC grants.
 The last factor cannot be removed and MFA cannot be turned off: register the replacement
 first, then remove the old one. Only the operator CLI's `--reset-mfa` clears every factor.
-The account can then only sign in with its password and register a new factor on the
-sign-in page.
+The account can then only sign in with its password and register a new factor in dashboard
+Settings: the sign-in sends it to the dashboard, which shows only the security methods until
+one is registered. This needs the dashboard to be running. Accounts that have a factor sign
+in to other services while the dashboard is down; an account without one waits for it.
 
 ## Browser request and WebAuthn boundaries
 

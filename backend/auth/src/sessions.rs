@@ -43,6 +43,20 @@ impl Principal {
             Err(Failure::mfa())
         }
     }
+    /// Refuse an account without a security method. Its session reads its own state and
+    /// account, proves its password, registers the first method and signs out, nothing
+    /// else.
+    pub fn require_enrolled(&self) -> Result<(), Failure> {
+        if self.enrolling() {
+            Err(Failure(
+                403,
+                "MFA_ENROLLMENT_REQUIRED",
+                "Register a security method to continue.",
+            ))
+        } else {
+            Ok(())
+        }
+    }
     fn recent(at: Option<DateTime<Utc>>, policy: &SessionPolicy) -> Result<(), Failure> {
         if at.is_some_and(|at| at > Utc::now() - Duration::seconds(policy.step_up.into()))
         {
@@ -363,7 +377,10 @@ pub async fn snapshot(
     p: &Principal,
     policy: &SessionPolicy,
 ) -> Result<AccountInfo, Failure> {
-    p.require_authenticated()?;
+    // An account without a security method reads its own account to register one.
+    if !p.enrolling() {
+        p.require_authenticated()?;
+    }
     let data:sqlx::types::Json<AccountInfo>=sqlx::query_scalar("SELECT jsonb_build_object(
        'user',jsonb_build_object('id',$1::uuid,'username',$7::text,'email',$8::text,'emailVerified',$9::bool),
        'applications', coalesce((SELECT jsonb_agg(jsonb_build_object('id',client_id,'name',client_name,'scopes',scopes,'approvedAt',approved_at) ORDER BY client_name) FROM auth_oidc_approvals WHERE user_id=$1),'[]'),

@@ -254,6 +254,7 @@ async fn activity(
     let credential = sessions::credential(&headers, &a.config)?;
     let mut db = a.db.acquire().await?;
     let p = sessions::principal(&mut db, &credential, &a.config, false).await?;
+    p.require_enrolled()?;
     Ok(Json(crate::activity::page(&mut db, &p, params).await?))
 }
 
@@ -611,6 +612,17 @@ async fn mutation(
     let mut tx = a.db.begin().await?;
     let p = sessions::principal(&mut tx, &token, &a.config, true).await?;
     let origin = header("origin").ok_or(Failure::invalid())?;
+    // An account without a security method can only register its first one.
+    if !matches!(
+        op.as_str(),
+        contracts::KEY_BEGIN
+            | contracts::KEY_FINISH
+            | contracts::TOTP_BEGIN
+            | contracts::TOTP_FINISH
+            | contracts::LOGOUT
+    ) {
+        p.require_enrolled()?;
+    }
     let mut touch = false;
     let result = match op.as_str() {
         contracts::HANDOFF => {
