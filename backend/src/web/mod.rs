@@ -359,7 +359,8 @@ async fn principal(
         }
         return Err(if status == StatusCode::UNAUTHORIZED {
             Failure::login()
-        } else if status.is_server_error() {
+        } else if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+            // A rate limit says nothing about the session. Callers must not treat it as revocation.
             Failure::unavailable()
         } else {
             Failure::forbidden()
@@ -541,7 +542,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         );
     let browsers = Router::new()
         .merge(crate::browser::router(pool.clone()))
-        .merge(crate::terminal::router())
+        .merge(crate::terminal::router(pool.clone()))
         .merge(crate::mcp::route("/api/mcp", state, Some(&identity.origin)))
         .route_layer(middleware::from_fn_with_state(
             identity.clone(),

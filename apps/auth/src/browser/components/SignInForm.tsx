@@ -14,7 +14,7 @@ export function SignInForm({
     readonly client: IdentityClient;
     readonly onComplete: () => Promise<void>;
 }) {
-    const [remember, setRemember] = useState(true);
+    const [remember, setRemember] = useState(false);
     return (
         <FieldsForm
             fields={[
