@@ -107,7 +107,11 @@ export class IdentityClient {
                         : AbortSignal.timeout(20_000),
                 }
             );
-            const value: unknown = await response.json();
+            // A proxy error page is not JSON. It is reported by status, not as a parse failure.
+            // A cancelled, timed-out or interrupted body read keeps its own error.
+            const value: unknown = await response.json().catch((error: unknown) => {
+                if (!(error instanceof SyntaxError)) throw error;
+            });
             if (!response.ok) {
                 const decoded = checkAuthErrorOutput(value);
                 if (response.status === 401) this.bindIdentity(undefined);

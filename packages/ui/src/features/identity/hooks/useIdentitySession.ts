@@ -41,7 +41,9 @@ export function useIdentitySession(client: IdentityClient) {
             );
             return result;
         },
-        retry: false,
+        // One dropped poll must not replace the application with the unavailable screen.
+        retry: 2,
+        retryDelay: 1000,
         staleTime: 0,
         ...queryRefresh("normal"),
     });
