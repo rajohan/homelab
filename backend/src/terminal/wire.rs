@@ -134,6 +134,9 @@ pub(crate) enum ErrorCode {
     // Another view holds the shell, or another shell of the same sign-in has input.
     // Only an attach without `take` gets this, or an attempt the view has replaced.
     InUse,
+    // The shell locked after its operator stopped using it. Only an attach the
+    // operator chose unlocks it.
+    Locked,
     Unavailable,
 }
 
@@ -149,6 +152,9 @@ pub(crate) struct Catalog {
     pub targets: Vec<TargetSummary>,
     /// Running shells that belong to this dashboard sign-in.
     pub sessions: Vec<SessionSummary>,
+    /// An attached shell locks after this many seconds without use. Absent when no
+    /// terminal host is configured.
+    pub idle_seconds: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone)]
@@ -253,6 +259,7 @@ pub(crate) enum HostReply {
         granted: bool,
         targets: Vec<TargetSummary>,
         sessions: Vec<SessionSummary>,
+        idle_seconds: u64,
     },
     Ready {
         session: Uuid,

@@ -190,6 +190,7 @@ fn status(code: ErrorCode) -> StatusCode {
         ErrorCode::BadRequest => StatusCode::BAD_REQUEST,
         ErrorCode::Busy => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::InUse => StatusCode::CONFLICT,
+        ErrorCode::Locked => StatusCode::LOCKED,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -230,6 +231,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
                 granted: false,
                 targets: Vec::new(),
                 sessions: Vec::new(),
+                idle_seconds: None,
             },
         );
     }
@@ -245,6 +247,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
                 granted,
                 targets,
                 sessions,
+                idle_seconds,
             },
         )) => reply(
             StatusCode::OK,
@@ -253,6 +256,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
                 granted,
                 targets,
                 sessions,
+                idle_seconds: Some(idle_seconds),
             },
         ),
         Ok((_, _, HostReply::Error { code, message })) => {
@@ -289,7 +293,7 @@ async fn end(
         session,
     };
     let ended = exchange(&request).await;
-    collect(&pool).await;
+    tokio::spawn(async move { collect(&pool).await });
     match ended {
         Ok((_, _, HostReply::Ended)) => StatusCode::NO_CONTENT.into_response(),
         Ok((_, _, HostReply::Error { code, message })) => {
@@ -411,8 +415,13 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
         Ok(exchange) => exchange,
         Err((code, message)) => return refuse(&mut sink, code, message).await,
     };
-    // The terminal host has recorded the opening or the resume, or why it refused.
-    collect(&pool).await;
+    // The terminal host has recorded the opening or the resume, or why it refused. The
+    // view does not wait for the audit: a backlog or a slow database must not keep a
+    // shell on "Connecting".
+    tokio::spawn({
+        let pool = pool.clone();
+        async move { collect(&pool).await }
+    });
     let ready = match ready {
         HostReply::Ready {
             session,

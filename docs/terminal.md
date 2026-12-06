@@ -33,11 +33,13 @@ host is configured. The dashboard process never receives the SSH identities.
   Sign-out, revocation or an account that loses access ends the shell. The terminal host also
   checks every shell's sign-in every 15 seconds, including detached ones. If Auth cannot be
   reached for about a minute, it ends the shells.
-- **Idle lock.** An attached shell locks when its operator has not used it for 15 minutes.
+- **Idle lock.** An attached shell locks when its operator has not used it for 15 minutes,
+  or for the time set in `HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS`.
   Only keys, pastes and the pointer in the terminal count; output, resizes and connection
   upkeep never do. The terminal host detaches the view and the page hides the shell behind
   a lock screen. The shell and its work keep running. Unlocking attaches again, which needs
-  the same recent verification. While the operator uses the shell there is no prompt. A
+  the same recent verification. Only the operator's **Unlock** does that: a view that
+  reconnects or reloads by itself stays locked. While the operator uses the shell there is no prompt. A
   locked shell stays until it is unlocked or closed, it exits, or the sign-in ends.
 - **Audit.** The operations audit records when a shell is opened (`terminal.opened`),
   attached again (`terminal.resumed`), locked (`terminal.locked`), ended (`terminal.ended`)
@@ -146,6 +148,11 @@ docker compose -f deploy/compose.yaml -f deploy/compose.dashboard-image.yaml \
     -f deploy/compose.terminal.yaml up -d --no-build dashboard terminal-host
 ```
 
+Set `HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS` to change how long a shell may stay unused
+before it locks. It is a whole number of seconds from 60 to 86400 and defaults to 900. The
+terminal host refuses to start with any other value. The lock screen states the configured
+time.
+
 The overlay passes `HOMELAB_DASHBOARD_AUTH_ISSUER` and `HOMELAB_DASHBOARD_ORIGIN` to the terminal
 host, which verifies sign-ins with Auth directly. It shares a private socket volume with the
 dashboard and gives the dashboard only `HOMELAB_TERMINAL_SOCKET`. The terminal host needs no
@@ -163,7 +170,7 @@ After deploying, as a listed operator:
 
 1. Open **Terminal**, choose each host and open a shell. Confirm that the prompt asks for
    verification when the last one is older than five minutes, both when opening a shell and
-   when selecting another open tab. Leave a shell untouched for 15 minutes with a command
+   when selecting another open tab. Leave a shell untouched for the idle time with a command
    running: it should lock, unlock after verification and show the command still running.
 2. In each shell, check `whoami`, `tty` and `sudo -l`. Resize the window and confirm that
    `stty size` follows.

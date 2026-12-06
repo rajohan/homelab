@@ -403,12 +403,17 @@ pub(super) async fn complete(
         }
         // `permitted` has confirmed the new session's second factor. Replace the session
         // this browser held before; other devices keep theirs.
-        let replaced: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_sessions WHERE id=$1)")
-                .bind(previous)
-                .fetch_one(&mut *tx)
-                .await?;
-        if replaced {
+        // Revoking needs the lock of the account that owns the session, which is another
+        // account's when the operator signed in as someone else. This request already
+        // holds the new account's lock. If two browsers swap the same two accounts at
+        // the same moment, PostgreSQL ends one request, and signing in again succeeds.
+        let replaced: Option<Uuid> = sqlx::query_scalar(
+            "SELECT u.id FROM auth_users u JOIN auth_sessions s ON s.user_id=u.id WHERE s.id=$1 FOR UPDATE OF u",
+        )
+        .bind(previous)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if replaced.is_some() {
             sessions::revoke(&mut tx, &[previous]).await?;
             sessions::audit(&mut tx, p.user, "session_renewed").await?;
         }

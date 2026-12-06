@@ -27,6 +27,17 @@ export interface TerminalHandle {
     readonly view: () => string | undefined;
 }
 
+/** Say the idle time the terminal host reported, in minutes when it is whole minutes.
+ * @param seconds - The idle time in seconds, if the catalog has arrived.
+ * @returns The time as words for the lock screen.
+ */
+function idleTime(seconds: number | undefined) {
+    if (seconds === undefined) return "a while";
+    if (seconds % 60 !== 0) return `${seconds} seconds`;
+    const minutes = seconds / 60;
+    return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
 /** Show one shell in xterm.js and keep it attached across brief disconnects.
  * @returns The terminal with its connection status and recovery action.
  */
@@ -35,6 +46,7 @@ export function TerminalView({
     session,
     take,
     label,
+    idleSeconds,
     onReady,
     onSwitched,
     ref,
@@ -49,6 +61,8 @@ export function TerminalView({
      */
     readonly take: boolean;
     readonly label: string;
+    /** How long the terminal host waits without use before it locks a shell. */
+    readonly idleSeconds: number | undefined;
     readonly onReady: (ready: TerminalReady) => void;
     /** Another view of this sign-in took input from this shell. Return whether this
      * view takes it back.
@@ -129,7 +143,7 @@ export function TerminalView({
                         <EmptyState
                             icon={Lock}
                             title="Terminal locked"
-                            description="This shell was not used for 15 minutes. It is still running. Verify your identity to continue."
+                            description={`This shell was not used for ${idleTime(idleSeconds)}. It is still running. Verify your identity to continue.`}
                             action={
                                 <Button
                                     icon={LockOpen}

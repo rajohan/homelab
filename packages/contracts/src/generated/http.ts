@@ -662,6 +662,7 @@ export type TerminalServerMessage =
               | "BAD_REQUEST"
               | "BUSY"
               | "IN_USE"
+              | "LOCKED"
               | "UNAVAILABLE";
           message: string;
           type: "error";
@@ -1972,6 +1973,11 @@ export interface TerminalCatalog {
      * This operator is allowed to open shells.
      */
     granted: boolean;
+    /**
+     * An attached shell locks after this many seconds without use. Absent when no
+     * terminal host is configured.
+     */
+    idleSeconds: number | null;
     /**
      * Running shells that belong to this dashboard sign-in.
      */

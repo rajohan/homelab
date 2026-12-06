@@ -5,19 +5,27 @@ import { downloadRecoveryCodes } from "../../lib/downloadRecoveryCodes";
 
 /**
  * Display newly issued one-use recovery codes with explicit copy and download actions.
+ * @param props - The dialog's properties.
+ * @param props.codes - The codes to show.
+ * @param props.onClose - Called when the dialog closes, which discards the codes.
+ * @param props.confirmOnly - Close only with "I saved the codes", not with Escape, the
+ * backdrop or a close button.
  * @returns A one-time presentation; closing it discards the displayed codes.
  */
 export function RecoveryCodesDialog({
     codes,
     onClose,
+    confirmOnly = false,
 }: {
     readonly codes: readonly string[];
     readonly onClose: () => void;
+    readonly confirmOnly?: boolean;
 }) {
     return (
         <Modal
             title="Save your recovery codes"
             onClose={onClose}
+            dismissible={!confirmOnly}
             description="These codes are shown only once. Each code can be used once. Store them offline or in your password manager."
         >
             <ul className="grid min-w-0 grid-cols-1 gap-2">

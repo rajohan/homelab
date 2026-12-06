@@ -42,8 +42,9 @@ const KEPT: usize = 64;
 const LIVENESS: Duration = Duration::from_secs(15);
 /// Consecutive unanswered Auth checks before shells are ended.
 const OUTAGE: u32 = 4;
-/// An attached shell locks when its operator has not used it for this long.
-const IDLE: Duration = Duration::from_secs(15 * 60);
+/// An attached shell locks when its operator has not used it for this many seconds,
+/// unless `HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS` says otherwise.
+const IDLE: u64 = 15 * 60;
 /// Audit records kept until the dashboard has stored them.
 const JOURNAL: usize = 256;
 
@@ -103,6 +104,8 @@ struct Host {
     auth: OperatorCheck,
     sessions: Mutex<HashMap<Uuid, Arc<Session>>>,
     journal: Arc<Journal>,
+    /// An attached shell locks when its operator has not used it for this long.
+    idle: Duration,
     /// Serializes opening and attaching, so the limits and the one attached shell per
     /// sign-in hold under concurrent requests.
     attaching: Mutex<()>,
@@ -267,11 +270,11 @@ impl Session {
 
     /// Detach the view of an operator who stopped using the shell. The shell keeps
     /// running; attaching again needs a recent security verification.
-    fn lock_idle(&self) {
+    fn lock_idle(&self, idle: Duration) {
         let mut state = self.state();
         if state.exit.is_some()
             || state.closed.is_some()
-            || !state.active.is_some_and(|at| at.elapsed() > IDLE)
+            || !state.active.is_some_and(|at| at.elapsed() > idle)
         {
             return;
         }
@@ -284,7 +287,10 @@ impl Session {
         self.journal.record(
             self,
             "terminal.locked",
-            "The operator did not use the shell for 15 minutes.",
+            &format!(
+                "The operator did not use the shell for {} seconds.",
+                idle.as_secs()
+            ),
         );
         self.changes.send_replace(());
         self.drained.send_replace(());
@@ -640,6 +646,7 @@ impl Host {
                 granted: false,
                 targets: Vec::new(),
                 sessions: Vec::new(),
+                idle_seconds: self.idle.as_secs(),
             };
         }
         let mut sessions: Vec<_> = self
@@ -651,6 +658,7 @@ impl Host {
         sessions.sort_by_key(|s| s.id);
         HostReply::Catalog {
             granted: true,
+            idle_seconds: self.idle.as_secs(),
             targets: self
                 .config
                 .targets
@@ -822,8 +830,16 @@ impl Host {
                 ));
             }
         }
-        *session.token.lock().expect("terminal token") = token;
+        // Connection upkeep never unlocks a shell. Only the operator's own choice does,
+        // also when the view missed the frame that locked it.
         let unlocking = session.locked();
+        if unlocking && !resume.take {
+            return Err(failure(
+                ErrorCode::Locked,
+                "This shell is locked. Verify your identity to continue.",
+            ));
+        }
+        *session.token.lock().expect("terminal token") = token;
         let reason = if unlocking {
             "The operator unlocked the shell after a recent security verification."
         } else if resume.take {
@@ -832,7 +848,7 @@ impl Host {
             "The view reconnected after a recent security verification."
         };
         let (generation, from, reset) =
-            session.attach(resume.offset, resume.holder, resume.take || unlocking);
+            session.attach(resume.offset, resume.holder, resume.take);
         self.journal.record(&session, "terminal.resumed", reason);
         // After taking control, so a resize still running for the previous view comes
         // first and later ones from it are ignored.
@@ -877,7 +893,7 @@ impl Host {
             tick.tick().await;
             let sessions: Vec<_> = self.sessions().values().cloned().collect();
             for session in &sessions {
-                session.lock_idle();
+                session.lock_idle(self.idle);
             }
             // Running shells waiting in another tab stay available while their sign-in
             // has a shell attached or locked. The reconnection window starts once none
@@ -1051,6 +1067,25 @@ async fn respond(host: Arc<Host>, stream: UnixStream) {
     }
 }
 
+/// Read `HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS`, the time without use after which an
+/// attached shell locks. An invalid value stops the terminal host.
+fn idle() -> Result<Duration, &'static str> {
+    match std::env::var("HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS") {
+        Err(std::env::VarError::NotPresent) => Ok(Duration::from_secs(IDLE)),
+        Ok(value) => value
+            .parse()
+            .ok()
+            .filter(|seconds| (60..=86_400).contains(seconds))
+            .map(Duration::from_secs)
+            .ok_or(
+                "Set HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS to a whole number of seconds from 60 to 86400.",
+            ),
+        Err(_) => Err(
+            "Set HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS to a whole number of seconds from 60 to 86400.",
+        ),
+    }
+}
+
 /// Run `homelab-backend terminal-host`.
 pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
     let config = config::load()?;
@@ -1065,6 +1100,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
         auth,
         sessions: Mutex::new(HashMap::new()),
         journal: Arc::new(Journal::new()),
+        idle: idle()?,
         attaching: Mutex::new(()),
     });
     tracing::info!(targets = host.config.targets.len(), "Terminal host ready");

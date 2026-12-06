@@ -81,6 +81,8 @@ export function SecuritySetup({
             {codes && (
                 <RecoveryCodesDialog
                     codes={codes}
+                    // Setup finishes only when the operator says the codes are saved.
+                    confirmOnly
                     onClose={() => {
                         setCodes(undefined);
                         void onComplete();

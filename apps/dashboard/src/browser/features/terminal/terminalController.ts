@@ -32,7 +32,8 @@ const MAX_ROWS = 200;
 const RETRIES = 4;
 // A view that stayed attached this long resets the retry budget.
 const STABLE = 10_000;
-// The shell locks after 15 minutes without use, so reporting use this often is enough.
+// The shell locks after a minute or more without use, so reporting use this often is
+// enough.
 const ACTIVITY = 20_000;
 
 const closedReasons = {
@@ -437,6 +438,11 @@ export class TerminalController {
             }
             case "IN_USE": {
                 this.#yield(error.message);
+                return;
+            }
+            case "LOCKED": {
+                // The shell locked while this view was away. Hide what it showed.
+                this.#lock();
                 return;
             }
             case "NOT_FOUND": {

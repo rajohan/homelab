@@ -16,6 +16,7 @@ services:
             HOMELAB_DASHBOARD_ORIGIN:
             HOMELAB_TERMINAL_CONFIG: /etc/homelab-terminal/terminal.json
             HOMELAB_TERMINAL_SOCKET: /run/homelab-terminal/terminal.sock
+            HOMELAB_TERMINAL_IDLE_TIMEOUT_SECONDS:
         volumes:
             - type: bind
               source: ${HOMELAB_TERMINAL_CONFIG:?Set the reviewed terminal target JSON}
