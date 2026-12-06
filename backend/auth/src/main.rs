@@ -48,10 +48,16 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
         .connect_with(config.database.clone())
         .await?;
     if !config.development {
+        let revisions: serde_json::Value =
+            serde_json::from_str(include_str!("../../sql/baseline/signatures.json"))?;
+        let expected = revisions["identity"]["revision"]
+            .as_i64()
+            .ok_or("Missing identity schema revision.")?;
         let adopted: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT FROM homelab_meta.schema_revision
-             WHERE singleton AND component='identity' AND version=1)",
+             WHERE singleton AND component='identity' AND version::bigint=$1)",
         )
+        .bind(expected)
         .fetch_one(&database)
         .await?;
         if !adopted {

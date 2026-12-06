@@ -5,30 +5,68 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const FINGERPRINT: &str = include_str!("../../sql/schema-fingerprint.sql");
 const SIGNATURES: &str = include_str!("../../sql/baseline/signatures.json");
 
+/// One schema change. Applying it to a database at `revision - 1` produces `revision`.
+struct Migration {
+    component: &'static str,
+    revision: i32,
+    sql: &'static str,
+}
+
+/// Every migration, in order per component. To change a schema, add the next numbered file
+/// under `backend/sql/migrations/<component>/`, list it here, and raise `revision` in
+/// `signatures.json`. A migration at or below the component's `baseline` revision only
+/// applies to an older database, because the baseline file already contains it.
+const MIGRATIONS: &[Migration] = &[Migration {
+    component: "dashboard",
+    revision: 2,
+    sql: include_str!("../../sql/migrations/dashboard/0002-retire-daytona.sql"),
+}];
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Signature {
+    /// The revision this release requires.
     revision: i32,
+    /// The revision the baseline file creates and a legacy conversion ends at.
+    baseline: i32,
+    /// Fingerprints of the revisions before the baseline.
     #[serde(default)]
     previous: Vec<String>,
     legacy: String,
     legacy_restored: String,
     journal: String,
+    /// Fingerprint at the baseline revision of a database converted from the legacy schema.
     adopted: String,
+    /// Fingerprint at the baseline revision of a database created from the baseline file.
     fresh: String,
+    /// Fingerprint after each later revision of a database created from the baseline file.
+    #[serde(default)]
+    migrated: BTreeMap<String, String>,
 }
 
 impl Signature {
-    fn current(&self, hash: &str) -> bool {
-        self.adopted == hash || self.fresh == hash
+    /// The fingerprint of a database created from the baseline file, at `revision`.
+    fn fresh_at(&self, revision: i32) -> Option<&str> {
+        if revision == self.baseline {
+            Some(&self.fresh)
+        } else {
+            self.migrated.get(&revision.to_string()).map(String::as_str)
+        }
     }
-}
-
-async fn upgrade_dashboard(db: &mut PgConnection) -> Result<()> {
-    sqlx::raw_sql(include_str!("../../sql/dashboard-v2.sql"))
-        .execute(db)
-        .await?;
-    Ok(())
+    /// Whether `hash` is the schema this tool left behind at `revision`. A converted database
+    /// differs from a created one in details that no migration changes, so past the baseline
+    /// it is compared with the fingerprint recorded when its last migration was applied.
+    fn valid(&self, revision: i32, hash: &str, recorded: Option<&str>) -> bool {
+        if revision < self.baseline {
+            self.previous.iter().any(|previous| previous == hash)
+        } else if self.fresh_at(revision) == Some(hash) {
+            true
+        } else if revision == self.baseline {
+            self.adopted == hash
+        } else {
+            recorded == Some(hash)
+        }
+    }
 }
 
 async fn fingerprint(db: &mut PgConnection) -> Result<String> {
@@ -43,11 +81,67 @@ async fn has_revision(db: &mut PgConnection) -> Result<bool> {
     .await?)
 }
 
+/// Apply every migration after `revision` and verify the schema along the way.
+/// Returns the revision reached and its fingerprint.
+async fn migrate(
+    kind: &str,
+    sig: &Signature,
+    mut revision: i32,
+    mut hash: String,
+    db: &mut PgConnection,
+) -> Result<(i32, String)> {
+    // Decided at the first step past the baseline: a database created from the baseline
+    // file must match the committed fingerprint of every later revision.
+    let mut fresh = None;
+    let from = revision;
+    for migration in MIGRATIONS
+        .iter()
+        .filter(|migration| migration.component == kind && migration.revision > from)
+    {
+        if migration.revision != revision + 1 {
+            return Err("The migration list skips a revision.".into());
+        }
+        if migration.revision > sig.baseline && fresh.is_none() {
+            fresh = Some(sig.fresh_at(revision) == Some(hash.as_str()));
+        }
+        sqlx::raw_sql(migration.sql).execute(&mut *db).await?;
+        revision = migration.revision;
+        hash = fingerprint(&mut *db).await?;
+        let verified = if revision <= sig.baseline {
+            sig.valid(revision, &hash, None)
+        } else {
+            fresh != Some(true) || sig.fresh_at(revision) == Some(hash.as_str())
+        };
+        if !verified {
+            return Err(format!(
+                "Revision {revision} failed verification with fingerprint {hash}. The transaction was rolled back."
+            )
+            .into());
+        }
+    }
+    Ok((revision, hash))
+}
+
 async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
     let signatures: BTreeMap<String, Signature> = serde_json::from_str(SIGNATURES)?;
     let sig = signatures
         .get(kind)
         .ok_or("Choose identity or dashboard.")?;
+    let listed = MIGRATIONS
+        .iter()
+        .filter(|migration| migration.component == kind)
+        .map(|migration| migration.revision);
+    if listed
+        .clone()
+        .max()
+        .unwrap_or(sig.baseline)
+        .max(sig.baseline)
+        != sig.revision
+    {
+        return Err(
+            "signatures.json and the migration list name different revisions.".into(),
+        );
+    }
     let mut tx = db.begin().await?;
     sqlx::query("SET LOCAL search_path TO public")
         .execute(&mut *tx)
@@ -60,76 +154,101 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
     }
     let before = fingerprint(&mut tx).await?;
     let versioned = has_revision(&mut tx).await?;
-    if versioned {
-        let revision: Option<i32> = sqlx::query_scalar("SELECT version FROM homelab_meta.schema_revision WHERE singleton AND component=$1")
-            .bind(kind).fetch_optional(&mut *tx).await?;
-        if revision == Some(sig.revision) && sig.current(&before) {
+    let revision = if versioned {
+        let revision: i32 = sqlx::query_scalar("SELECT version FROM homelab_meta.schema_revision WHERE singleton AND component=$1")
+            .bind(kind).fetch_optional(&mut *tx).await?
+            .ok_or("Unexpected database revision, schema or component.")?;
+        // The column is added with the first migration past the baseline.
+        let recorded: Option<String> = if revision > sig.baseline {
+            sqlx::query_scalar("SELECT fingerprint FROM homelab_meta.schema_revision WHERE singleton AND component=$1")
+                .bind(kind).fetch_one(&mut *tx).await?
+        } else {
+            None
+        };
+        if revision > sig.revision || !sig.valid(revision, &before, recorded.as_deref()) {
+            return Err("Unexpected database revision, schema or component.".into());
+        }
+        if revision == sig.revision {
             println!("{kind}: verified schema revision {}", sig.revision);
             return Ok(());
         }
-        if kind != "dashboard" || revision != Some(1) || !sig.previous.contains(&before) {
-            return Err("Unexpected database revision, schema or component.".into());
-        }
         if action == "inspect" {
-            println!("{kind}: verified revision 1; revision 2 is available");
+            println!(
+                "{kind}: verified revision {revision}; revision {} is available",
+                sig.revision
+            );
             return Ok(());
         }
         if action != "adopt" {
-            return Err(
-                "Use adopt during the release write pause to upgrade revision 1.".into(),
-            );
+            return Err(format!(
+                "Use adopt during the release write pause to upgrade revision {revision}."
+            )
+            .into());
         }
-        upgrade_dashboard(&mut tx).await?;
-        if !sig.current(&fingerprint(&mut tx).await?) {
-            return Err("Upgraded dashboard schema failed verification.".into());
-        }
-        sqlx::query("UPDATE homelab_meta.schema_revision SET version=$1,applied_at=now() WHERE singleton AND component=$2 AND version=1")
-            .bind(sig.revision).bind(kind).execute(&mut *tx).await?;
-        tx.commit().await?;
-        println!("{kind}: upgraded to revision {}", sig.revision);
-        return Ok(());
-    }
-    let legacy = before == sig.legacy || before == sig.legacy_restored;
-    if legacy {
-        let journal:String=sqlx::query_scalar("SELECT encode(sha256(convert_to(string_agg(name||':'||hash,E'\\n' ORDER BY name COLLATE \"C\"),'UTF8')),'hex') FROM drizzle.__drizzle_migrations")
-            .fetch_one(&mut *tx).await?;
-        if journal != sig.journal {
-            return Err("Existing schema has a different migration history.".into());
-        }
-    }
-    match action {
-        "inspect"=>{
-            println!("{kind}: {} ({before})",if legacy{"compatible existing schema"}else{"unrecognized or empty schema"});
-            return Ok(());
-        }
-        "adopt" if legacy=>{
-            if kind=="dashboard"{
-                sqlx::raw_sql(include_str!("../../sql/events.sql")).execute(&mut *tx).await?;
-                sqlx::raw_sql(include_str!("../../sql/access.sql")).execute(&mut *tx).await?;
-                if !sig.previous.contains(&fingerprint(&mut tx).await?) {
-                    return Err("Legacy dashboard did not match its expected intermediate revision.".into());
-                }
-                upgrade_dashboard(&mut tx).await?;
+        revision
+    } else {
+        let legacy = before == sig.legacy || before == sig.legacy_restored;
+        if legacy {
+            let journal:String=sqlx::query_scalar("SELECT encode(sha256(convert_to(string_agg(name||':'||hash,E'\\n' ORDER BY name COLLATE \"C\"),'UTF8')),'hex') FROM drizzle.__drizzle_migrations")
+                .fetch_one(&mut *tx).await?;
+            if journal != sig.journal {
+                return Err("Existing schema has a different migration history.".into());
             }
         }
-        "adopt"=>return Err("Existing database differs from the verified legacy schema. No conversion was applied.".into()),
-        "init"=>{
-            let empty:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)
-                AND NOT EXISTS(SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace)
-                AND NOT EXISTS(SELECT FROM pg_type WHERE typnamespace='public'::regnamespace)
-                AND NOT EXISTS(SELECT FROM pg_namespace WHERE nspname IN ('drizzle','homelab_meta'))").fetch_one(&mut *tx).await?;
-            if !empty {return Err("Initialization requires an empty application database.".into());}
-            let baseline=match kind{"identity"=>include_str!("../../sql/baseline/identity.sql"),"dashboard"=> include_str!("../../sql/baseline/dashboard.sql"),_=>unreachable!()};
-            sqlx::raw_sql(baseline).execute(&mut *tx).await?;
+        match action {
+            "inspect"=>{
+                println!("{kind}: {} ({before})",if legacy{"compatible existing schema"}else{"unrecognized or empty schema"});
+                return Ok(());
+            }
+            "adopt" if legacy=>{
+                if kind=="dashboard"{
+                    sqlx::raw_sql(include_str!("../../sql/events.sql")).execute(&mut *tx).await?;
+                    sqlx::raw_sql(include_str!("../../sql/access.sql")).execute(&mut *tx).await?;
+                }
+                // The converted legacy schema is the revision before the first listed migration.
+                let revision = listed.clone().min().map_or(sig.baseline, |first| first - 1).min(sig.baseline);
+                if !sig.valid(revision, &fingerprint(&mut tx).await?, None) {
+                    return Err("Legacy schema did not match its expected converted revision.".into());
+                }
+                revision
+            }
+            "adopt"=>return Err("Existing database differs from the verified legacy schema. No conversion was applied.".into()),
+            "init"=>{
+                let empty:bool=sqlx::query_scalar("SELECT NOT EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace)
+                    AND NOT EXISTS(SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace)
+                    AND NOT EXISTS(SELECT FROM pg_type WHERE typnamespace='public'::regnamespace)
+                    AND NOT EXISTS(SELECT FROM pg_namespace WHERE nspname IN ('drizzle','homelab_meta'))").fetch_one(&mut *tx).await?;
+                if !empty {return Err("Initialization requires an empty application database.".into());}
+                let baseline=match kind{"identity"=>include_str!("../../sql/baseline/identity.sql"),"dashboard"=> include_str!("../../sql/baseline/dashboard.sql"),_=>unreachable!()};
+                sqlx::raw_sql(baseline).execute(&mut *tx).await?;
+                let created = fingerprint(&mut tx).await?;
+                if sig.fresh != created {
+                    return Err(format!("The baseline produced fingerprint {created}, not the committed one. The transaction was rolled back.").into());
+                }
+                sig.baseline
+            }
+            _=>return Err("Choose inspect, init or adopt.".into()),
         }
-        _=>return Err("Choose inspect, init or adopt.".into()),
-    }
-    let after = fingerprint(&mut tx).await?;
-    if !sig.current(&after) {
+    };
+    let start = fingerprint(&mut tx).await?;
+    let (reached, after) = migrate(kind, sig, revision, start, &mut tx).await?;
+    if reached != sig.revision || !sig.valid(reached, &after, Some(&after)) {
         return Err(
             "Converted schema failed verification. The transaction was rolled back."
                 .into(),
         );
+    }
+    if versioned {
+        sqlx::raw_sql(
+            "ALTER TABLE homelab_meta.schema_revision ADD COLUMN IF NOT EXISTS fingerprint text",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE homelab_meta.schema_revision SET version=$1,fingerprint=$3,applied_at=now() WHERE singleton AND component=$2 AND version=$4")
+            .bind(reached).bind(kind).bind(&after).bind(revision).execute(&mut *tx).await?;
+        tx.commit().await?;
+        println!("{kind}: upgraded to revision {reached}");
+        return Ok(());
     }
     if action == "adopt" {
         // The old journal has been matched in full. Drop it in this conversion
@@ -139,13 +258,11 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
     }
     sqlx::raw_sql("CREATE SCHEMA homelab_meta;
         CREATE TABLE homelab_meta.schema_revision(singleton boolean PRIMARY KEY CHECK(singleton),
-        component text NOT NULL,version integer NOT NULL,applied_at timestamptz NOT NULL DEFAULT now());").execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO homelab_meta.schema_revision(singleton,component,version) VALUES (true,$1,$2)").bind(kind).bind(sig.revision).execute(&mut *tx).await?;
+        component text NOT NULL,version integer NOT NULL,applied_at timestamptz NOT NULL DEFAULT now(),
+        fingerprint text);").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO homelab_meta.schema_revision(singleton,component,version,fingerprint) VALUES (true,$1,$2,$3)").bind(kind).bind(reached).bind(&after).execute(&mut *tx).await?;
     tx.commit().await?;
-    println!(
-        "{kind}: verified and recorded schema revision {}",
-        sig.revision
-    );
+    println!("{kind}: verified and recorded schema revision {reached}");
     Ok(())
 }
 
