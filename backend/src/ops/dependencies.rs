@@ -79,6 +79,7 @@ fn build_pins() -> Result<Pins, Error> {
             "bun" => "Bun",
             "bun-lint" => "Bun Canary (lint)",
             "rust" => "Rust",
+            "docker-seccomp" => "Docker seccomp profile",
             other => other,
         };
         entries.push(Dependency {
@@ -129,6 +130,18 @@ fn build_pins() -> Result<Pins, Error> {
             update: Source::Github {
                 repository: "rust-lang/rust".into(),
                 tag_prefix: String::new(),
+                separator: ".".into(),
+            },
+        },
+    )?;
+    add(
+        "runtime",
+        "docker-seccomp",
+        Pin {
+            version: homelab_workspace::engine::browser::SECCOMP_VERSION.into(),
+            update: Source::Github {
+                repository: "moby/profiles".into(),
+                tag_prefix: "seccomp/v".into(),
                 separator: ".".into(),
             },
         },

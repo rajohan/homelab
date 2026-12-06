@@ -13,9 +13,14 @@ impl Slot {
         }
     }
 }
-/// Docker's default seccomp profile from moby/profiles (Apache-2.0) at commit
-/// 9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae, with only its whitespace changed by the
-/// repository formatter. Replace the file and format it to follow upstream.
+/// The moby/profiles release the vendored seccomp profile comes from (tag `seccomp/v…`).
+/// The dependency check compares it with upstream's releases.
+pub const SECCOMP_VERSION: &str = "0.3.0";
+
+/// Docker's default seccomp profile, `seccomp/default.json` from moby/profiles at
+/// `SECCOMP_VERSION`, with only its whitespace changed by the repository formatter. It is
+/// Apache-2.0 licensed; the license is `docker-default-seccomp.LICENSE` beside it. To follow
+/// upstream, replace the file, format it and raise `SECCOMP_VERSION`.
 const DEFAULT_SECCOMP: &str = include_str!("docker-default-seccomp.json");
 
 /// The seccomp profile for a browser container: Docker's default plus the three system calls

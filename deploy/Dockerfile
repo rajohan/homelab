@@ -65,6 +65,7 @@ COPY --from=codex-runtime /output/rg /usr/local/bin/rg
 COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace
 COPY --from=bun-build /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=release-binaries /homelab-check /opt/homelab/check
+COPY backend/workspace/src/engine/docker-default-seccomp.LICENSE /usr/share/licenses/moby-profiles/LICENSE
 ENV HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v3
 WORKDIR /tmp
 USER 65534:65534
@@ -106,6 +107,7 @@ COPY --from=release-binaries /mira-browser /usr/local/bin/mira-browser
 COPY deploy/browser/proxy-policy.json /opt/mira-browser/
 COPY --from=release-binaries /homelab-check /opt/homelab/check
 COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace
+COPY backend/workspace/src/engine/docker-default-seccomp.LICENSE /usr/share/licenses/moby-profiles/LICENSE
 COPY --from=dashboard-ui /source/apps/dashboard/dist/web/ /app/web/
 COPY apps/dashboard/config/update-targets.json /app/config/update-targets.json
 COPY --from=codex-runtime /output/ /app/mira/runtime/

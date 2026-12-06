@@ -88,7 +88,7 @@ impl Pin {
                 || tag_prefix.len() > 40
                 || !tag_prefix
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-/".contains(&b))
                 || !matches!(separator.as_str(), "." | "_") =>
             {
                 return Err("Invalid source repository or tag pattern.");
