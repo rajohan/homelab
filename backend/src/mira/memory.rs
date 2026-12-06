@@ -60,6 +60,119 @@ struct Update {
     content: String,
 }
 
+/// Memories attached to a run before Mira has searched for anything herself.
+const RELEVANT: i64 = 6;
+/// Recently saved memories attached whether or not they match the request.
+const RECENT: i64 = 2;
+/// Longest excerpt of one memory, in characters.
+const EXCERPT: usize = 1000;
+/// Characters of excerpts attached to one run in total.
+const BUDGET: usize = 6000;
+
+// Ranks in the query because the table holds one operator's notes and stays small.
+// Words are matched as written (host names, PR numbers, commands) and by their
+// Norwegian and English stems. A title match weighs more than a content match, and
+// a memory changed in the last months scores up to 30 % higher than an old one.
+const CONTEXT_SQL: &str = r#"
+WITH terms AS (
+    SELECT string_agg(lexeme, ' ') AS words FROM (
+        SELECT lexeme FROM unnest(to_tsvector('simple', $2))
+        WHERE length(lexeme) >= 2
+            AND length(to_tsvector('norwegian', lexeme)) > 0
+            AND length(to_tsvector('english', lexeme)) > 0
+        ORDER BY lexeme LIMIT 80
+    ) kept
+), request AS (
+    SELECT NULLIF(replace(plainto_tsquery('simple', words)::text, '&', '|'), '')::tsquery
+            AS exact,
+        NULLIF(replace(plainto_tsquery('norwegian', words)::text, '&', '|'), '')::tsquery
+            AS norwegian,
+        NULLIF(replace(plainto_tsquery('english', words)::text, '&', '|'), '')::tsquery
+            AS english
+    FROM terms
+), scored AS (
+    SELECT m.id, m.title, left(m.content, $3) AS excerpt, m.updated_at,
+        count(*) OVER () AS total,
+        (COALESCE(ts_rank(setweight(to_tsvector('simple', m.title), 'A')
+                || setweight(to_tsvector('simple', m.content), 'C'), r.exact, 1), 0)
+            + COALESCE(ts_rank(setweight(to_tsvector('norwegian', m.title), 'A')
+                || setweight(to_tsvector('norwegian', m.content), 'C'), r.norwegian, 1), 0)
+            + COALESCE(ts_rank(setweight(to_tsvector('english', m.title), 'A')
+                || setweight(to_tsvector('english', m.content), 'C'), r.english, 1), 0))
+            * (1 + 0.3 * exp(-GREATEST(extract(epoch FROM now() - m.updated_at), 0)
+                / 7776000.0)) AS score
+    FROM mira_memory m CROSS JOIN request r WHERE m.owner = $1
+), relevant AS (
+    SELECT * FROM scored WHERE score > 0
+    ORDER BY score DESC, updated_at DESC, id DESC LIMIT $4
+), recent AS (
+    SELECT * FROM scored WHERE id NOT IN (SELECT id FROM relevant)
+    ORDER BY updated_at DESC, id DESC LIMIT $5
+)
+SELECT id, title, excerpt, total, relevant FROM (
+    SELECT *, true AS relevant FROM relevant
+    UNION ALL SELECT *, false AS relevant FROM recent
+) chosen ORDER BY relevant DESC, score DESC, updated_at DESC, id DESC"#;
+
+/// Chooses the saved memories a run starts with: those that best match the request,
+/// then the most recently saved ones, within one character budget.
+///
+/// @param pool Database to read from.
+/// @param owner Operator whose memories are read.
+/// @param request Title and text of the request the run answers.
+/// @returns The text to attach, or `None` when nothing is saved.
+pub(crate) async fn context(
+    pool: &PgPool,
+    owner: &str,
+    request: &str,
+) -> Result<Option<String>, Error> {
+    let request: String = request.chars().take(4000).collect();
+    let rows = sqlx::query_as::<_, (Uuid, String, String, i64, bool)>(CONTEXT_SQL)
+        .bind(owner)
+        .bind(request)
+        .bind(EXCERPT as i32)
+        .bind(RELEVANT)
+        .bind(RECENT)
+        .fetch_all(pool)
+        .await?;
+    let Some(total) = rows.first().map(|row| row.3) else {
+        return Ok(None);
+    };
+    let (mut left, mut relevant, mut recent) = (BUDGET, vec![], vec![]);
+    for (id, title, excerpt, _, matched) in rows {
+        // A cut-off scrap of a note misleads more than it helps.
+        if left < 200 {
+            break;
+        }
+        let excerpt: String = excerpt.chars().take(left).collect();
+        left -= excerpt.chars().count();
+        let list = if matched { &mut relevant } else { &mut recent };
+        list.push(json!({"id": id, "title": title, "excerpt": excerpt}));
+    }
+    let more = total - (relevant.len() + recent.len()) as i64;
+    let mut out = String::from(
+        "Saved operator context. Confirm it against current instructions. Excerpts stop at 1000 characters.",
+    );
+    if more > 0 {
+        out.push_str(&format!(
+            " {more} more saved memories are not shown; search them with mira_memory_list."
+        ));
+    }
+    if !relevant.is_empty() {
+        out.push_str(&format!(
+            "\nMatching this request: {}",
+            serde_json::to_string(&relevant)?
+        ));
+    }
+    if !recent.is_empty() {
+        out.push_str(&format!(
+            "\nMost recently saved: {}",
+            serde_json::to_string(&recent)?
+        ));
+    }
+    Ok(Some(out))
+}
+
 pub(super) async fn call(
     pool: &PgPool,
     owner: &str,
@@ -73,7 +186,13 @@ pub(super) async fn call(
             SELECT to_jsonb(m) FROM (
                 SELECT id,title,content,version,updated_at::text AS "updatedAt"
                 FROM mira_memory WHERE owner=$1 AND ($2::uuid IS NULL OR id < $2)
-                    AND strpos(lower(title || ' ' || content), lower($3)) > 0
+                    AND (strpos(lower(title || ' ' || content), lower($3)) > 0
+                        OR to_tsvector('simple', title || ' ' || content)
+                            @@ plainto_tsquery('simple', $3)
+                        OR to_tsvector('norwegian', title || ' ' || content)
+                            @@ plainto_tsquery('norwegian', $3)
+                        OR to_tsvector('english', title || ' ' || content)
+                            @@ plainto_tsquery('english', $3))
                 ORDER BY id DESC LIMIT 30
             ) m"#,
         )

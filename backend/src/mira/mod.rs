@@ -24,7 +24,7 @@ mod integration_records;
 pub(crate) mod integrations;
 mod lifecycle;
 pub(crate) use lifecycle::reopen as reopen_task_chat;
-mod memory;
+pub(crate) mod memory;
 mod observations;
 mod operations;
 pub(crate) mod output;

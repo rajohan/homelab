@@ -96,12 +96,11 @@ pub(super) async fn prepare(
         }
     }
     if p.allows("mira_memory_list") {
-        let memory=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',id,'title',title,'excerpt',left(content,1000)) FROM mira_memory WHERE owner=$1 ORDER BY updated_at DESC,id DESC LIMIT 12").bind(&claim.owner).fetch_all(pool).await?;
-        if !memory.is_empty() {
-            items.push(text(format!(
-                "Saved operator context. Confirm it against current instructions.\n{}",
-                serde_json::to_string(&memory)?
-            )));
+        let request = format!("{}\n{}", claim.title, claim.prompt);
+        if let Some(memory) =
+            crate::mira::memory::context(pool, &claim.owner, &request).await?
+        {
+            items.push(text(memory));
         }
     }
     let mut temp = None;
