@@ -297,7 +297,9 @@ impl Session {
         state.locked.is_some() && state.exit.is_none() && state.closed.is_none()
     }
 
-    fn attach(&self, offset: u64, holder: Holder) -> (u64, u64, bool) {
+    /// Attach a view. Only an attach the operator asked for counts as using the shell.
+    /// A view that reconnects by itself keeps the idle time it had.
+    fn attach(&self, offset: u64, holder: Holder, operator: bool) -> (u64, u64, bool) {
         let mut state = self.state();
         state.generation += 1;
         let generation = state.generation;
@@ -306,7 +308,9 @@ impl Session {
         state.attempts.insert(holder.view, holder.attempt);
         state.switched = None;
         state.locked = None;
-        state.active = Some(Instant::now());
+        if operator || state.active.is_none() {
+            state.active = Some(Instant::now());
+        }
         state.detached = None;
         let (from, reset) = if offset >= state.start && offset <= state.end() {
             (offset, false)
@@ -732,7 +736,7 @@ impl Host {
             drained: watch::Sender::new(()),
             stop: watch::Sender::new(false),
         });
-        let (generation, offset, reset) = session.attach(0, holder);
+        let (generation, offset, reset) = session.attach(0, holder, true);
         self.sessions().insert(session.id, session.clone());
         self.switch(&session, holder.view);
         tokio::spawn(pump(session.clone(), child));
@@ -817,14 +821,16 @@ impl Host {
             }
         }
         *session.token.lock().expect("terminal token") = token;
-        let reason = if session.locked() {
+        let unlocking = session.locked();
+        let reason = if unlocking {
             "The operator unlocked the shell after a recent security verification."
         } else if resume.take {
             "The operator selected the shell after a recent security verification."
         } else {
             "The view reconnected after a recent security verification."
         };
-        let (generation, from, reset) = session.attach(resume.offset, resume.holder);
+        let (generation, from, reset) =
+            session.attach(resume.offset, resume.holder, resume.take || unlocking);
         self.journal.record(&session, "terminal.resumed", reason);
         // After taking control, so a resize still running for the previous view comes
         // first and later ones from it are ignored.

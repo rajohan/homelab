@@ -84,14 +84,29 @@ export class IdentityClient {
         input: NoInfer<I>,
         signal?: AbortSignal
     ): Promise<O> {
+        const identity = this.#identity;
         try {
             return await this.#send(operation, input, signal);
         } catch (error) {
             if (!(error instanceof IdentityError) || error.code !== "CSRF_REQUIRED")
                 throw error;
             // The session changed since its token was read, for example after signing
-            // in. The server refused before doing anything, so one retry is safe.
-            await this.session();
+            // in. The server refused before doing anything, so one retry is safe, but
+            // only for the account and session the request was made for.
+            const session = await this.session();
+            const current =
+                (session.authenticated || session.mfaRequired || session.setupRequired) &&
+                session.userId
+                    ? `${session.userId}:${session.sessionId ?? "missing"}`
+                    : undefined;
+            if (identity && identity !== current) {
+                this.bindIdentity(current);
+                throw new IdentityError(
+                    "SESSION_CHANGED",
+                    409,
+                    "Your sign-in changed in this browser. Nothing was changed. Review the account and try again."
+                );
+            }
             return this.#send(operation, input, signal);
         }
     }
