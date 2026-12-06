@@ -68,6 +68,7 @@ export function Shell() {
         "/alerts": "Incidents",
         "/backups": "Backups",
         "/updates": "Updates",
+        "/terminal": "Terminal",
         "/identity": "Identity",
     };
     const sectionPath = `/${location.pathname.split("/")[1] ?? ""}`;

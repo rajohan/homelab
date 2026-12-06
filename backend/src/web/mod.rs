@@ -128,13 +128,23 @@ impl Browser {
                 "Sign in to continue.".into(),
             ));
         }
-        let owner = principal(&self.identity, &self.token, fresh, false)
+        let owner = principal(self.identity.endpoint(), &self.token, fresh, false)
             .await
             .map_err(|e| crate::Error(e.status, e.message.into()))?;
         if owner != self.owner {
             return Err(crate::Error::forbidden("Session changed."));
         }
         Ok(())
+    }
+
+    /// The opaque Auth access token for services that verify the operator independently.
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// Identify this dashboard sign-in without revealing its cookie.
+    pub(crate) fn login_id(&self) -> String {
+        hex::encode(self.login)
     }
 
     /// Match the dashboard login that opened a paired window, including its original session boundary.
@@ -194,8 +204,25 @@ fn account_path(path: &str) -> bool {
         })
 }
 
+/// The Auth account API reached with a dashboard access token.
+#[derive(Clone, Copy)]
+struct Endpoint<'a> {
+    http: &'a openidconnect::reqwest::Client,
+    issuer: &'a url::Url,
+    origin: &'a url::Url,
+}
+impl Identity {
+    fn endpoint(&self) -> Endpoint<'_> {
+        Endpoint {
+            http: &self.http,
+            issuer: &self.issuer,
+            origin: &self.origin,
+        }
+    }
+}
+
 async fn upstream(
-    identity: &Identity,
+    identity: Endpoint<'_>,
     token: &str,
     method: Method,
     path: &str,
@@ -283,7 +310,7 @@ async fn account(
         None
     };
     let source = upstream(
-        &identity,
+        identity.endpoint(),
         &token,
         method,
         uri.path_and_query().map_or(path, |p| p.as_str()),
@@ -307,7 +334,7 @@ async fn account(
 }
 
 async fn principal(
-    identity: &Identity,
+    endpoint: Endpoint<'_>,
     token: &str,
     fresh: bool,
     activity: bool,
@@ -317,7 +344,7 @@ async fn principal(
     } else {
         (Method::GET, "/api/session", None)
     };
-    let result = upstream(identity, token, method, path, body, activity).await?;
+    let result = upstream(endpoint, token, method, path, body, activity).await?;
     let status = result.status();
     let bytes = result.bytes().await.map_err(|_| Failure::unavailable())?;
     let value: Value =
@@ -363,7 +390,7 @@ async fn browser_identity(
         .headers()
         .get("x-homelab-passive")
         .is_none_or(|h| h != "1");
-    let owner = principal(&identity, &session.token, false, active).await?;
+    let owner = principal(identity.endpoint(), &session.token, false, active).await?;
     request
         .extensions_mut()
         .insert(crate::Caller::Browser(Browser {
@@ -426,9 +453,58 @@ async fn secure(
     response
 }
 
+fn development() -> bool {
+    env::var("NODE_ENV").as_deref() != Ok("production")
+        && env::var("HOMELAB_DASHBOARD_AUTH_DEVELOPMENT").as_deref() == Ok("true")
+}
+
+/// Verifies dashboard operator tokens for a separate service without the dashboard's
+/// OIDC client secret or session key.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) struct OperatorCheck {
+    http: openidconnect::reqwest::Client,
+    issuer: url::Url,
+    origin: url::Url,
+}
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl OperatorCheck {
+    /// Use the dashboard's configured Auth issuer and origin.
+    pub(crate) fn load() -> Result<Self, String> {
+        let dev = development();
+        let url = |name: &str| {
+            env::var(name)
+                .map_err(|_| Failure::configuration())
+                .and_then(|value| identity::origin(value, dev))
+                .map_err(|_| format!("Set {name} to the canonical HTTPS origin."))
+        };
+        Ok(Self {
+            http: crate::ops::http::client()
+                .map_err(|_| "The HTTP client could not be created.".to_owned())?
+                .clone(),
+            issuer: url("HOMELAB_DASHBOARD_AUTH_ISSUER")?,
+            origin: url("HOMELAB_DASHBOARD_ORIGIN")?,
+        })
+    }
+
+    /// Return the operator ID, requiring recent MFA when `fresh` is set.
+    pub(crate) async fn verify(
+        &self,
+        token: &str,
+        fresh: bool,
+    ) -> Result<String, crate::Error> {
+        let endpoint = Endpoint {
+            http: &self.http,
+            issuer: &self.issuer,
+            origin: &self.origin,
+        };
+        principal(endpoint, token, fresh, false)
+            .await
+            .map_err(|e| crate::Error(e.status, e.message.into()))
+    }
+}
+
 pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
-    let development = env::var("NODE_ENV").as_deref() != Ok("production")
-        && env::var("HOMELAB_DASHBOARD_AUTH_DEVELOPMENT").as_deref() == Ok("true");
+    let development = development();
     let host: std::net::IpAddr = env::var("HOMELAB_DASHBOARD_HOST")
         .unwrap_or_else(|_| "127.0.0.1".into())
         .parse()?;
@@ -465,6 +541,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         );
     let browsers = Router::new()
         .merge(crate::browser::router(pool.clone()))
+        .merge(crate::terminal::router())
         .merge(crate::mcp::route("/api/mcp", state, Some(&identity.origin)))
         .route_layer(middleware::from_fn_with_state(
             identity.clone(),

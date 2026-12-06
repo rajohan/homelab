@@ -39,7 +39,7 @@ mod settings;
 mod skill_source;
 pub(crate) mod skills;
 #[cfg(unix)]
-mod socket;
+pub(crate) mod socket;
 mod source;
 pub(crate) mod steering;
 mod task_work;

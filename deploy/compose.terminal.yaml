@@ -1,0 +1,57 @@
+# Optional operator terminal. Only the terminal host receives the SSH identities.
+# Pin it to the same dashboard image as the web app. See docs/terminal.md.
+services:
+    dashboard:
+        environment:
+            HOMELAB_TERMINAL_SOCKET: /run/homelab-terminal/terminal.sock
+        volumes:
+            - terminal-socket:/run/homelab-terminal:ro
+    terminal-host:
+        image: ${HOMELAB_DASHBOARD_IMAGE:?Set the dashboard digest reference from container-images.json}
+        command: [terminal-host]
+        pull_policy: always
+        environment:
+            NODE_ENV: production
+            HOMELAB_DASHBOARD_AUTH_ISSUER:
+            HOMELAB_DASHBOARD_ORIGIN:
+            HOMELAB_TERMINAL_CONFIG: /etc/homelab-terminal/terminal.json
+            HOMELAB_TERMINAL_SOCKET: /run/homelab-terminal/terminal.sock
+        volumes:
+            - type: bind
+              source: ${HOMELAB_TERMINAL_CONFIG:?Set the reviewed terminal target JSON}
+              target: /etc/homelab-terminal/terminal.json
+              read_only: true
+              bind:
+                  create_host_path: false
+            - type: bind
+              source: ${HOMELAB_TERMINAL_KEYS:?Set the private terminal key directory}
+              target: /run/secrets/terminal
+              read_only: true
+              bind:
+                  create_host_path: false
+            - terminal-socket:/run/homelab-terminal
+        read_only: true
+        cap_drop: [ALL]
+        security_opt: [no-new-privileges:true]
+        init: true
+        restart: unless-stopped
+        stop_grace_period: 10s
+        ulimits:
+            core: 0
+        cpus: 1
+        mem_limit: 256m
+        pids_limit: 128
+        healthcheck:
+            test: [CMD, test, -S, /run/homelab-terminal/terminal.sock]
+            interval: 30s
+            timeout: 5s
+            start_period: 10s
+            retries: 3
+        logging:
+            driver: local
+            options:
+                max-size: 5m
+                max-file: "2"
+
+volumes:
+    terminal-socket:

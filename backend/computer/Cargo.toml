@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
-imagesize.workspace = true
 chrono = { workspace = true, features = ["serde", "clock"] }
 hex.workspace = true
 reqwest-mcp.workspace = true
@@ -33,6 +32,7 @@ uuid = { workspace = true, features = ["v4"] }
 secret-service.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+imagesize.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Security_Credentials",
     "Win32_Foundation",

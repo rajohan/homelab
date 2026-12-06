@@ -86,8 +86,8 @@ verification procedure. See [releases](docs/releases.md),
 [deployment](docs/release-deployment.md) and [dependencies](docs/dependencies.md).
 
 See [contributing](CONTRIBUTING.md), [architecture](docs/architecture.md),
-[security](SECURITY.md), [Mira](docs/mira.md), [operations](docs/operations.md)
-and [application controls](docs/applications.md).
+[security](SECURITY.md), [Mira](docs/mira.md), [operations](docs/operations.md),
+[application controls](docs/applications.md) and the [operator terminal](docs/terminal.md).
 
 English code, documentation and UI. Developed with AI assistance. MIT licensed.
 

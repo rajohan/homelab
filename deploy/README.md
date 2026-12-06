@@ -31,6 +31,8 @@ No Docker daemon, development package installation or source tree is needed insi
 
 ## Optional Mira and private computer receiver
 
+For interactive operator shells, include `compose.terminal.yaml` and follow [Operator terminal](../docs/terminal.md). Only the terminal host receives its SSH identities; the dashboard reaches it through a private socket volume.
+
 For manual SSH administration, include the optional `compose.mira-operations.yaml` overlay and qualify the operator-bound destinations described in [Mira host administration](../docs/mira-operations.md). Only the trusted executor receives the private key mounts.
 
 Add `compose.mira.yaml` to the dashboard/worker deployment to supply Mira's tested

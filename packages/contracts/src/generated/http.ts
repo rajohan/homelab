@@ -568,6 +568,95 @@ export type Reply1 =
     | {
           redirect: string;
       };
+/**
+ * A text message from the browser. Keyboard input travels in binary messages.
+ */
+export type TerminalClientMessage =
+    | {
+          /**
+           * Counts the view's connection attempts. The terminal host refuses an attempt
+           * that is not newer than the one attached, because it may arrive late.
+           */
+          attempt: number;
+          cols: number;
+          rows: number;
+          target: string;
+          type: "open";
+          /**
+           * Identifies the browser view across its connections.
+           */
+          view: string;
+      }
+    | {
+          /**
+           * Counts the view's connection attempts. The terminal host refuses an attempt
+           * that is not newer than the one attached, because it may arrive late.
+           */
+          attempt: number;
+          cols: number;
+          offset: number;
+          rows: number;
+          session: string;
+          /**
+           * The operator chose this shell, so it takes the shell from another view and
+           * input from the sign-in's other shells. Opening the page and reconnecting
+           * automatically send `false`, and are refused with `IN_USE` while another view
+           * holds this shell or another shell of the sign-in is attached.
+           */
+          take: boolean;
+          type: "attach";
+          /**
+           * Identifies the browser view across its connections.
+           */
+          view: string;
+      }
+    | {
+          cols: number;
+          rows: number;
+          type: "resize";
+      };
+/**
+ * A text message to the browser. Terminal output travels in binary messages.
+ */
+export type TerminalServerMessage =
+    | {
+          label: string;
+          offset: number;
+          reset: boolean;
+          session: string;
+          target: string;
+          type: "ready";
+          [k: string]: unknown;
+      }
+    | {
+          code: number | null;
+          type: "exit";
+          [k: string]: unknown;
+      }
+    | {
+          reason: "replaced" | "switched" | "signedOut" | "expired" | "stopped" | "ended";
+          type: "closed";
+          /**
+           * With `switched`, the view whose shell took input. A page uses it to tell a
+           * late attempt of its own tabs from another window.
+           */
+          view: string | null;
+          [k: string]: unknown;
+      }
+    | {
+          code:
+              | "STEP_UP_REQUIRED"
+              | "UNAUTHORIZED"
+              | "FORBIDDEN"
+              | "NOT_FOUND"
+              | "BAD_REQUEST"
+              | "BUSY"
+              | "IN_USE"
+              | "UNAVAILABLE";
+          message: string;
+          type: "error";
+          [k: string]: unknown;
+      };
 
 export interface HttpContracts {
     attachmentDelete: {
@@ -1004,6 +1093,16 @@ export interface HttpContracts {
     proposalQuestions: {
         input: Request;
         output: Request1;
+    };
+    terminalEnd: {
+        input: TerminalEnd;
+    };
+    terminalSession: {
+        client: TerminalClientMessage;
+        server: TerminalServerMessage;
+    };
+    terminalTargets: {
+        output: TerminalCatalog;
     };
 }
 export interface FileId {
@@ -1840,6 +1939,45 @@ export interface Request1 {
         }[],
     ];
 }
+/**
+ * End a shell of this dashboard sign-in without attaching to it, such as one in a
+ * tab in the background. Ending only takes access away, so it needs no recent MFA.
+ */
+export interface TerminalEnd {
+    session: string;
+}
+/**
+ * Targets this operator can open and their shells that can be resumed.
+ */
+export interface TerminalCatalog {
+    /**
+     * A terminal host is configured for this dashboard.
+     */
+    configured: boolean;
+    /**
+     * This operator is allowed to open shells.
+     */
+    granted: boolean;
+    /**
+     * Running shells that belong to this dashboard sign-in.
+     */
+    sessions: {
+        /**
+         * A browser view is currently connected to this shell.
+         */
+        attached: boolean;
+        id: string;
+        label: string;
+        target: string;
+        [k: string]: unknown;
+    }[];
+    targets: {
+        id: string;
+        label: string;
+        [k: string]: unknown;
+    }[];
+    [k: string]: unknown;
+}
 
 export const httpOperations = {
     attachmentDelete: {
@@ -2132,4 +2270,13 @@ export const httpOperations = {
         tool: "mira_request_user_input",
         transport: "mcp-field",
     },
+    terminalEnd: { method: "POST", path: "/api/terminal/end", transport: "http" },
+    terminalSession: {
+        method: "GET",
+        path: "/api/terminal/session",
+        payloadProtocol: "terminal",
+        subprotocol: "homelab-terminal",
+        transport: "websocket",
+    },
+    terminalTargets: { method: "POST", path: "/api/terminal/targets", transport: "http" },
 } as const;

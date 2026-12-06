@@ -28,6 +28,7 @@ import { Reports } from "./pages/Reports";
 import { RouteError } from "./pages/RouteError";
 import { Settings } from "./pages/Settings";
 import { Tasks } from "./pages/Tasks";
+import { Terminal } from "./pages/Terminal";
 import { Updates } from "./pages/Updates";
 
 /**
@@ -105,6 +106,11 @@ export function createDashboardRouter(history?: RouterHistory) {
                 getParentRoute: () => root,
                 path: "/backups",
                 component: Backups,
+            }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/terminal",
+                component: Terminal,
             }),
             createRoute({
                 getParentRoute: () => root,

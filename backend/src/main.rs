@@ -13,6 +13,7 @@ mod skill_resources;
 mod ssh;
 mod system;
 mod tasks;
+mod terminal;
 mod web;
 mod worker;
 
@@ -262,6 +263,7 @@ fn main() -> Result<(), Box<dyn StdError>> {
         let mut transports = web::attachment_transports();
         transports.extend(events::transports());
         transports.extend(browser::transports());
+        transports.extend(terminal::transports());
         transports.push(mira::proposal_questions_transport());
         serde_json::to_writer(std::io::stdout().lock(), &transports)?;
         return Ok(());
@@ -324,6 +326,11 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         .map_err(|error| error.1)?;
         println!("{}", serde_json::to_string(&status)?);
         return Ok(());
+    }
+    // The terminal host holds SSH identities but no database or dashboard credentials.
+    #[cfg(target_os = "linux")]
+    if args.len() == 1 && args[0] == "terminal-host" {
+        return terminal::serve().await;
     }
     events::check_configuration()?;
     let configured = env::var("HOMELAB_DASHBOARD_DATABASE_URL").ok();
@@ -394,6 +401,6 @@ async fn run() -> Result<(), Box<dyn StdError>> {
         }
         Some("worker") if args.len() == 1 || (args.len() == 2 && args[1] == "--once") => return worker::run(&pool, args.len()==2).await,
         Some("web") if args.len() == 1 => return web::serve(pool).await,
-        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG]".into()),
+        _ => return Err("Usage: homelab-backend [web | worker [--once] | browser-host [recover|--once] | code-host [--once] | terminal-host | mira [CONFIG] [--once] | codex {probe|qualify|qualify-visual} CONFIG]".into()),
     }
 }

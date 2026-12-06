@@ -89,7 +89,7 @@ async fn authorize(
             .headers()
             .get("x-homelab-passive")
             .is_none_or(|v| v != "1");
-    let owner = principal(&identity, &session.token, false, activity).await?;
+    let owner = principal(identity.endpoint(), &session.token, false, activity).await?;
     request.extensions_mut().insert(Owner(owner));
     let mut response = next.run(request).await;
     let headers = response.headers_mut();

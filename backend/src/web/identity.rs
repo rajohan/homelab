@@ -55,7 +55,7 @@ pub struct Session {
 fn required(name: &str) -> Result<String> {
     env::var(name).map_err(|_| super::Failure::configuration())
 }
-fn origin(value: String, dev: bool) -> Result<Url> {
+pub(super) fn origin(value: String, dev: bool) -> Result<Url> {
     let url = Url::parse(&value).map_err(|_| super::Failure::configuration())?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if (url.scheme() != "https" && !(dev && loopback && url.scheme() == "http"))
