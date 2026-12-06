@@ -17,7 +17,10 @@ export function Markdown({
     children,
     tone = "default",
     compact = false,
+    externalImages = "show",
 }: {
+    /** Use "ask" for text the reader did not write, such as an assistant's reply. */
+    readonly externalImages?: "ask" | "show";
     readonly children: string;
     readonly compact?: boolean;
     readonly tone?: "default" | "onAccent";
@@ -54,6 +57,7 @@ export function Markdown({
                                 node?.properties.dataImageLayout,
                                 node?.properties.width
                             )}
+                            external={externalImages}
                             src={typeof src === "string" ? src : undefined}
                             alt={alt}
                             title={title}

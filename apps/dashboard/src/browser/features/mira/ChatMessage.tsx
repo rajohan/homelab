@@ -34,7 +34,11 @@ export function ChatMessage({
             <div
                 className={`min-w-0 text-primary-100 ${user ? "max-w-[90%] rounded-2xl rounded-br-md bg-surface-card px-4 py-2.5 sm:max-w-[84%]" : "w-full"}`}
             >
-                {message.content && <Markdown>{message.content}</Markdown>}
+                {message.content && (
+                    <Markdown externalImages={user ? "show" : "ask"}>
+                        {message.content}
+                    </Markdown>
+                )}
                 {message.attachmentIds.length > 0 && (
                     <MessageAttachments ids={message.attachmentIds} />
                 )}

@@ -85,7 +85,7 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
                                     />
                                 }
                             />
-                            <Markdown>{memory.content}</Markdown>
+                            <Markdown externalImages="ask">{memory.content}</Markdown>
                         </Card>
                     ))}
                 {query.data?.pages[0]?.rows.length === 0 && (

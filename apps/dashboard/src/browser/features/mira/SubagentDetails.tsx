@@ -85,7 +85,7 @@ export function SubagentDetails({
                             <span className="text-xs font-semibold text-primary-300">
                                 {message.role === "user" ? "Mira" : item.name}
                             </span>
-                            <Markdown>{message.content}</Markdown>
+                            <Markdown externalImages="ask">{message.content}</Markdown>
                         </li>
                     ))}
                 </ol>
