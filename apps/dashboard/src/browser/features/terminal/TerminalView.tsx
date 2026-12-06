@@ -14,9 +14,9 @@ import type { TerminalReady } from "./terminalConnection";
 import { TerminalController, type TerminalStatus } from "./terminalController";
 
 export interface TerminalHandle {
-    /** End the attached shell. Returns whether one was attached. */
-    readonly close: () => boolean;
-    /** Take input back after another shell of this sign-in took it. */
+    /** End the shell, attached or not. */
+    readonly close: () => void;
+    /** Give the shell input after the operator selected it. */
     readonly activate: () => void;
     readonly focus: () => void;
 }
@@ -49,7 +49,7 @@ export function TerminalView({
     useImperativeHandle(
         ref,
         () => ({
-            close: () => controller.current?.close() ?? false,
+            close: () => controller.current?.close(),
             activate: () => controller.current?.activate(),
             focus: () => controller.current?.focus(),
         }),

@@ -32,8 +32,7 @@ export function Shell() {
     const chatWorkspace =
         location.pathname === "/mira" || location.pathname.startsWith("/mira/");
     const taskWorkspace = location.pathname === "/tasks";
-    const terminalWorkspace = location.pathname === "/terminal";
-    const viewportWorkspace = chatWorkspace || taskWorkspace || terminalWorkspace;
+    const viewportWorkspace = chatWorkspace || taskWorkspace;
     const nativeChat = chatWorkspace && usesNativeTouchScroll();
     const [navigationPath, setNavigationPath] = useState<string>();
     const [compactNavigation, setCompactNavigation] = useState(() => {
@@ -153,7 +152,7 @@ export function Shell() {
                         </div>
                     </header>
                     <main
-                        className={`mx-auto w-full min-w-0 flex-1 ${viewportWorkspace ? "flex min-h-0 flex-col" : ""} ${chatWorkspace ? "overflow-hidden sm:p-3 xl:p-5" : "max-w-400 p-4 sm:p-5"} ${taskWorkspace || terminalWorkspace ? "overflow-y-auto" : ""}`}
+                        className={`mx-auto w-full min-w-0 flex-1 ${viewportWorkspace ? "flex min-h-0 flex-col" : ""} ${chatWorkspace ? "overflow-hidden sm:p-3 xl:p-5" : "max-w-400 p-4 sm:p-5"} ${taskWorkspace ? "overflow-y-auto" : ""}`}
                         id="main-content"
                         tabIndex={-1}
                     >

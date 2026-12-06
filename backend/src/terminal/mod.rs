@@ -20,6 +20,7 @@ pub(crate) use relay::router;
 use serde_json::{Value, json};
 
 pub(crate) const TARGETS: &str = "/api/terminal/targets";
+pub(crate) const END: &str = "/api/terminal/end";
 pub(crate) const SESSION: &str = "/api/terminal/session";
 
 fn input<T: schemars::JsonSchema>() -> Value {
@@ -33,6 +34,7 @@ fn input<T: schemars::JsonSchema>() -> Value {
 pub(crate) fn transports() -> Vec<Value> {
     vec![
         json!({"name":"terminalTargets","method":"POST","path":TARGETS,"transport":"http","outputSchema":crate::mcp::serialized_schema::<wire::Catalog>()}),
+        json!({"name":"terminalEnd","method":"POST","path":END,"transport":"http","inputSchema":input::<wire::EndRequest>()}),
         json!({"name":"terminalSession","method":"GET","path":SESSION,"transport":"websocket","subprotocol":wire::PROTOCOL,"payloadProtocol":"terminal","clientSchema":input::<wire::ClientMessage>(),"serverSchema":crate::mcp::serialized_schema::<wire::ServerMessage>()}),
     ]
 }

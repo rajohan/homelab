@@ -35,6 +35,26 @@ export function requiresTerminalProof(error: unknown): boolean {
     return error instanceof TerminalError && error.code === "STEP_UP_REQUIRED";
 }
 
+/** End a shell of this sign-in without attaching to it, such as one in a background
+ * tab. Ending only takes access away, so it needs no recent verification.
+ * @param session - The shell to end.
+ * @returns Whether the shell is gone, including when it had already ended.
+ */
+export async function endTerminal(session: string): Promise<boolean> {
+    const request: HttpContracts["terminalEnd"]["input"] = { session };
+    try {
+        const response = await fetch(httpOperations.terminalEnd.path, {
+            method: httpOperations.terminalEnd.method,
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(request),
+        });
+        return response.ok || response.status === 404;
+    } catch {
+        return false;
+    }
+}
+
 // The server accepts messages up to 64 KiB; large pastes are split well below that.
 const CHUNK = 16 * 1024;
 const encoder = new TextEncoder();

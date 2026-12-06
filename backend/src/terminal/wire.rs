@@ -41,6 +41,10 @@ pub(crate) enum ClientMessage {
         cols: u16,
         #[schemars(range(min = 1, max = 200))]
         rows: u16,
+        /// The operator chose this shell, so it takes input from the sign-in's other
+        /// shells. Automatic reconnection sends `false` and is refused with `IN_USE`
+        /// while another shell of the sign-in is attached.
+        take: bool,
     },
     /// Change the terminal size.
     Resize {
@@ -73,7 +77,7 @@ pub(crate) enum ServerMessage {
     },
     /// The SSH client exited. A missing code means it was stopped by a signal.
     Exit { code: Option<i32> },
-    /// This view ended. Only `replaced` leaves the shell running.
+    /// This view ended. Only `replaced` and `switched` leave the shell running.
     Closed { reason: CloseReason },
     /// The request failed. No shell is attached.
     Error { code: ErrorCode, message: String },
@@ -93,6 +97,8 @@ pub(crate) enum CloseReason {
     Expired,
     /// The terminal host stopped.
     Stopped,
+    /// The operator closed the shell's tab in another view.
+    Ended,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,6 +111,9 @@ pub(crate) enum ErrorCode {
     NotFound,
     BadRequest,
     Busy,
+    // Another shell of the same sign-in has input. Only an attach without `take`
+    // gets this.
+    InUse,
     Unavailable,
 }
 
@@ -139,6 +148,15 @@ pub(crate) struct SessionSummary {
     pub attached: bool,
 }
 
+/// End a shell of this dashboard sign-in without attaching to it, such as one in a
+/// tab in the background. Ending only takes access away, so it needs no recent MFA.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "TerminalEnd")]
+pub(crate) struct EndRequest {
+    pub session: Uuid,
+}
+
 /// The first line the dashboard sends to the terminal host on a new connection.
 #[derive(Serialize, Deserialize)]
 #[serde(
@@ -166,6 +184,12 @@ pub(crate) enum HostRequest {
         offset: u64,
         cols: u16,
         rows: u16,
+        take: bool,
+    },
+    End {
+        token: String,
+        login: String,
+        session: Uuid,
     },
 }
 
@@ -189,6 +213,7 @@ pub(crate) enum HostReply {
         offset: u64,
         reset: bool,
     },
+    Ended,
     Error {
         code: ErrorCode,
         message: String,

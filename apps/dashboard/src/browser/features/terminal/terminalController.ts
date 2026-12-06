@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 
 import {
     connectTerminal,
+    endTerminal,
     requiresTerminalProof,
     type TerminalEnd,
     TerminalError,
@@ -33,7 +34,9 @@ const closedReasons = {
     signedOut: "The dashboard sign-in ended, so the shell was closed.",
     expired: "The shell was closed after it stayed disconnected.",
     stopped: "The terminal host stopped, so the shell was closed.",
+    ended: "The shell was closed in another view.",
 } as const;
+const inUse = "Another shell of this sign-in is in use. Resume to use this one.";
 
 function sizeOf(terminal: Terminal) {
     return { cols: terminal.cols, rows: terminal.rows };
@@ -59,6 +62,10 @@ export class TerminalController {
     #timer: ReturnType<typeof setTimeout> | undefined;
     /** Another shell of this sign-in took input; selecting this one takes it back. */
     #switched = false;
+    /** An automatic reconnection is scheduled or running. It does not take input
+     * from another shell, so selecting this one makes it a chosen resume.
+     */
+    #retrying = false;
 
     /**
      * Mount a terminal and open or resume its shell on the next task.
@@ -115,11 +122,12 @@ export class TerminalController {
         void this.#connect(true);
     }
 
-    /** Take input back after another shell of this sign-in took it. Switching shells
-     * attaches again, which asks for recent verification like opening one.
+    /** Give this shell input when the operator selects it: take input back from
+     * another shell of this sign-in, or turn an automatic reconnection into a chosen
+     * resume. Both attach again, which asks for recent verification like opening one.
      */
     activate() {
-        if (this.#switched) this.resume();
+        if (this.#switched || this.#retrying) this.resume();
     }
 
     /** Start a new shell on the same target in this view. */
@@ -131,13 +139,10 @@ export class TerminalController {
         void this.#connect(true);
     }
 
-    /** End the attached shell.
-     * @returns Whether a shell was attached and asked to end.
-     */
-    close(): boolean {
-        if (!this.#link) return false;
-        this.#link.close();
-        return true;
+    /** End the shell, also when this view is not attached to it. */
+    close() {
+        if (this.#link) this.#link.close();
+        else if (this.#session !== undefined) void endTerminal(this.#session);
     }
 
     /** Move keyboard focus into the terminal. */
@@ -190,6 +195,7 @@ export class TerminalController {
     async #connect(prompt: boolean) {
         clearTimeout(this.#timer);
         this.#switched = false;
+        this.#retrying = !prompt;
         const attempt = ++this.#attempt;
         this.#link?.detach();
         this.#link = undefined;
@@ -202,6 +208,9 @@ export class TerminalController {
                       session: this.#session,
                       offset: this.#offset,
                       ...sizeOf(this.#terminal),
+                      // Only a shell the operator chose takes input from the sign-in's
+                      // other shells; reconnecting leaves it with the one chosen last.
+                      take: prompt,
                   };
         const current = () => attempt === this.#attempt && !this.#lifetime.signal.aborted;
         const handlers = {
@@ -247,6 +256,7 @@ export class TerminalController {
         if (ready.reset || ready.offset !== this.#offset) this.#terminal.reset();
         this.#session = ready.session;
         this.#offset = ready.offset;
+        this.#retrying = false;
         this.#connectedAt = performance.now();
         this.#attached(ready);
         this.#status({ phase: "live" });
@@ -254,10 +264,18 @@ export class TerminalController {
     }
 
     #pause(message: string) {
+        this.#retrying = false;
         this.#status({ phase: "paused", message });
     }
 
+    /** Wait until the operator selects this shell again. */
+    #yield() {
+        this.#pause(inUse);
+        this.#switched = true;
+    }
+
     #stop(message: string) {
+        this.#retrying = false;
         const started = this.#session !== undefined || this.#offset > 0;
         this.#session = undefined;
         this.#status({ phase: "ended", message, started });
@@ -276,12 +294,8 @@ export class TerminalController {
                 return;
             }
             case "closed": {
-                if (event.reason === "switched") {
-                    this.#switched = true;
-                    this.#pause(
-                        "Another shell of this sign-in is in use. Resume to use this one."
-                    );
-                } else if (event.reason === "replaced")
+                if (event.reason === "switched") this.#yield();
+                else if (event.reason === "replaced")
                     this.#pause("This shell was opened in another view.");
                 else this.#stop(closedReasons[event.reason]);
                 return;
@@ -302,6 +316,7 @@ export class TerminalController {
             this.#pause("The connection to the shell was lost.");
             return;
         }
+        this.#retrying = true;
         this.#status({ phase: "connecting", resuming: true });
         this.#timer = setTimeout(
             () => void this.#connect(false),
@@ -325,6 +340,10 @@ export class TerminalController {
         switch (error.code) {
             case "STEP_UP_REQUIRED": {
                 this.#pause("Verify your identity to resume this shell.");
+                return;
+            }
+            case "IN_USE": {
+                this.#yield();
                 return;
             }
             case "NOT_FOUND": {

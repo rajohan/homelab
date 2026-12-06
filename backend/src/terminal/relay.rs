@@ -1,7 +1,7 @@
 //! Dashboard side: authenticate the browser and relay one terminal view to the host.
 use super::wire::{
-    self, Catalog, ClientMessage, CloseReason, ErrorCode, HostReply, HostRequest,
-    MAX_FRAME, ServerMessage, frame,
+    self, Catalog, ClientMessage, CloseReason, EndRequest, ErrorCode, HostReply,
+    HostRequest, MAX_FRAME, ServerMessage, frame,
 };
 use crate::{Caller, Error};
 use axum::{
@@ -44,6 +44,7 @@ pub(crate) fn router() -> Router {
     // Browser routes require Origin, which browsers send on POST and WebSocket upgrades.
     Router::new()
         .route(super::TARGETS, post(catalog))
+        .route(super::END, post(end))
         .route(super::SESSION, get(session))
 }
 
@@ -116,6 +117,7 @@ fn status(code: ErrorCode) -> StatusCode {
         ErrorCode::NotFound => StatusCode::NOT_FOUND,
         ErrorCode::BadRequest => StatusCode::BAD_REQUEST,
         ErrorCode::Busy => StatusCode::TOO_MANY_REQUESTS,
+        ErrorCode::InUse => StatusCode::CONFLICT,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -191,6 +193,43 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
     }
 }
 
+/// End a shell whose tab is not attached, such as one in the background.
+async fn end(
+    Extension(caller): Extension<Caller>,
+    body: Result<Json<EndRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let Caller::Browser(who) = caller else {
+        return reply(
+            StatusCode::FORBIDDEN,
+            &serde_json::json!({"error":"Sign in to use the terminal."}),
+        );
+    };
+    let Ok(Json(EndRequest { session })) = body else {
+        return reply(
+            StatusCode::BAD_REQUEST,
+            &serde_json::json!({"error":"Invalid terminal request."}),
+        );
+    };
+    let request = HostRequest::End {
+        token: who.token().to_owned(),
+        login: who.login_id(),
+        session,
+    };
+    match exchange(&request).await {
+        Ok((_, _, HostReply::Ended)) => StatusCode::NO_CONTENT.into_response(),
+        Ok((_, _, HostReply::Error { code, message })) => {
+            reply(status(code), &serde_json::json!({"error":message}))
+        }
+        Ok(_) => reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &serde_json::json!({"error":unavailable().1}),
+        ),
+        Err((code, message)) => {
+            reply(status(code), &serde_json::json!({"error":message}))
+        }
+    }
+}
+
 async fn session(Extension(caller): Extension<Caller>, ws: WebSocketUpgrade) -> Response {
     let Caller::Browser(who) = caller else {
         return reply(
@@ -251,6 +290,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             offset,
             cols,
             rows,
+            take,
         }) if wire::size_ok(cols, rows) => HostRequest::Attach {
             token,
             login,
@@ -258,6 +298,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             offset,
             cols,
             rows,
+            take,
         },
         _ => {
             return refuse(
@@ -293,7 +334,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
         HostReply::Error { code, message } => {
             return refuse(&mut sink, code, message).await;
         }
-        HostReply::Catalog { .. } => {
+        HostReply::Catalog { .. } | HostReply::Ended => {
             let (code, message) = unavailable();
             return refuse(&mut sink, code, message).await;
         }
@@ -312,6 +353,7 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut renewal = tokio::time::interval(Duration::from_secs(2));
     renewal.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut forwarding = true;
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
@@ -353,7 +395,8 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
                     }
                 }
             }
-            ended = &mut input => {
+            ended = &mut input, if forwarding => {
+                forwarding = false;
                 if matches!(ended, Ok(Input::Invalid)) {
                     send(&mut sink, &ServerMessage::Error {
                         code: ErrorCode::BadRequest,
@@ -390,9 +433,14 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             },
         }
     }
+    // Read what the browser still sends until it answers the close. Closing a socket
+    // with unread input resets the connection, which would drop the final message.
+    let _ = sink.close().await;
+    if forwarding {
+        let _ = timeout(Duration::from_secs(2), &mut input).await;
+    }
     input.abort();
     reader.abort();
-    let _ = sink.close().await;
 }
 
 async fn read_frames(
@@ -427,6 +475,10 @@ async fn forward_input(
         };
         let mut host = to_host.lock().await;
         if wire::write_frame(&mut *host, kind, &payload).await.is_err() {
+            drop(host);
+            // The host ended this view, and its final event is on the way. Discard
+            // further input until the browser closes; see the end of `relay`.
+            while let Some(Ok(_)) = stream.next().await {}
             break;
         }
     }

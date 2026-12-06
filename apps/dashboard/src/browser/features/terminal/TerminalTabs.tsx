@@ -88,15 +88,16 @@ export function TerminalTabs({
                                     />
                                     <span className="truncate">{tab.label}</span>
                                 </button>
-                                {current && (
-                                    <IconButton
-                                        size="sm"
-                                        icon={X}
-                                        label={`Close shell: ${tab.label}`}
-                                        className="mr-0.5 size-8 min-h-8 [&_svg]:size-3.5"
-                                        onClick={() => onClose(tab)}
-                                    />
-                                )}
+                                {/* Any tab can be closed without selecting it first. Like the
+                                    tabs, only the selected one is in the keyboard order. */}
+                                <IconButton
+                                    size="sm"
+                                    icon={X}
+                                    label={`Close shell: ${tab.label}`}
+                                    tabIndex={current ? 0 : -1}
+                                    className="mr-0.5 size-8 min-h-8 [&_svg]:size-3.5"
+                                    onClick={() => onClose(tab)}
+                                />
                             </div>
                         );
                     })}

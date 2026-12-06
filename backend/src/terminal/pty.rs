@@ -105,26 +105,39 @@ impl Pty {
         }
     }
 
-    pub(super) async fn write_all(&self, mut data: &[u8]) -> io::Result<()> {
+    /// Write `data` while `hold` allows it. `hold` runs right before each write and
+    /// returns a guard that is kept until that write returns, so whoever takes the
+    /// same lock stops the remaining writes. The descriptor is non-blocking, so no
+    /// write waits while the guard is held.
+    /// Returns whether all of `data` was written.
+    pub(super) async fn write_while<G>(
+        &self,
+        mut data: &[u8],
+        hold: impl Fn() -> Option<G>,
+    ) -> io::Result<bool> {
         while !data.is_empty() {
             let mut ready = self.master.writable().await?;
             match ready.try_io(|fd| {
+                let Some(_held) = hold() else {
+                    return Ok(None);
+                };
                 let n = unsafe {
                     libc::write(fd.as_raw_fd(), data.as_ptr().cast(), data.len())
                 };
                 if n < 0 {
                     Err(io::Error::last_os_error())
                 } else {
-                    Ok(n as usize)
+                    Ok(Some(n as usize))
                 }
             }) {
-                Ok(Ok(0)) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(Ok(n)) => data = &data[n..],
+                Ok(Ok(None)) => return Ok(false),
+                Ok(Ok(Some(0))) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(Ok(Some(n))) => data = &data[n..],
                 Ok(Err(e)) => return Err(e),
                 Err(_) => continue,
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The kernel signals the SSH client, which forwards the new size to the remote terminal.

@@ -583,6 +583,12 @@ export type TerminalClientMessage =
           offset: number;
           rows: number;
           session: string;
+          /**
+           * The operator chose this shell, so it takes input from the sign-in's other
+           * shells. Automatic reconnection sends `false` and is refused with `IN_USE`
+           * while another shell of the sign-in is attached.
+           */
+          take: boolean;
           type: "attach";
       }
     | {
@@ -612,7 +618,7 @@ export type TerminalServerMessage =
           [k: string]: unknown;
       }
     | {
-          reason: "replaced" | "switched" | "signedOut" | "expired" | "stopped";
+          reason: "replaced" | "switched" | "signedOut" | "expired" | "stopped" | "ended";
           type: "closed";
           [k: string]: unknown;
       }
@@ -624,6 +630,7 @@ export type TerminalServerMessage =
               | "NOT_FOUND"
               | "BAD_REQUEST"
               | "BUSY"
+              | "IN_USE"
               | "UNAVAILABLE";
           message: string;
           type: "error";
@@ -1065,6 +1072,9 @@ export interface HttpContracts {
     proposalQuestions: {
         input: Request;
         output: Request1;
+    };
+    terminalEnd: {
+        input: TerminalEnd;
     };
     terminalSession: {
         client: TerminalClientMessage;
@@ -1909,6 +1919,13 @@ export interface Request1 {
     ];
 }
 /**
+ * End a shell of this dashboard sign-in without attaching to it, such as one in a
+ * tab in the background. Ending only takes access away, so it needs no recent MFA.
+ */
+export interface TerminalEnd {
+    session: string;
+}
+/**
  * Targets this operator can open and their shells that can be resumed.
  */
 export interface TerminalCatalog {
@@ -2232,6 +2249,7 @@ export const httpOperations = {
         tool: "mira_request_user_input",
         transport: "mcp-field",
     },
+    terminalEnd: { method: "POST", path: "/api/terminal/end", transport: "http" },
     terminalSession: {
         method: "GET",
         path: "/api/terminal/session",
