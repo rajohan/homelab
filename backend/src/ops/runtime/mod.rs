@@ -231,19 +231,24 @@ async fn execute(
     mut stop: watch::Receiver<bool>,
     metrics: health::Job,
 ) -> Result<(), Error> {
-    // Only a lost lease interrupts the job. Four missed renewals still fit inside the 30 second lease.
+    // A failed renewal is retried only while the lease is still known to be valid, however
+    // long the attempt itself took. Otherwise the job is interrupted before another worker
+    // can claim it.
     let renew = async {
-        let mut missed = 0;
+        const EVERY: Duration = Duration::from_secs(5);
+        let mut clock = crate::LeaseClock::new(Duration::from_secs(30));
         loop {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            match claim.renew(&pool).await {
-                Ok(true) => missed = 0,
-                Ok(false) => return,
-                Err(error) if missed < 4 => {
-                    missed += 1;
-                    eprintln!("Job {} lease renewal will retry: {}", claim.id, error.1);
+            tokio::time::sleep(EVERY).await;
+            let sent = Instant::now();
+            match tokio::time::timeout(clock.remaining(), claim.renew(&pool)).await {
+                Ok(Ok(true)) => clock.renewed(sent),
+                Ok(Err(error)) if error.transient() => {
+                    eprintln!("Job {} lease renewal will retry: {}", claim.id, error.1)
                 }
-                Err(_) => return,
+                Ok(Ok(false)) | Ok(Err(_)) | Err(_) => return,
+            }
+            if !clock.outlasts(EVERY) {
+                return;
             }
         }
     };

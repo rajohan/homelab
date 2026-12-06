@@ -29,29 +29,32 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
         };
         tokio::pin!(deadline);
         // The lease is renewed beside the turn, so a renewal that waits on the turn's own
-        // transaction cannot stall it. Two missed renewals still fit inside the 30 second lease.
+        // transaction cannot stall it. A failed attempt is retried only while the lease is
+        // still known to be valid, however long the attempt itself took.
         let lease = async {
-            let mut renew = timer(8);
-            let mut missed = 0;
+            const EVERY: Duration = Duration::from_secs(8);
+            let mut clock = crate::LeaseClock::new(Duration::from_secs(30));
+            let mut renew = timer(EVERY.as_secs());
             loop {
                 renew.tick().await;
-                match claim.renew(pool).await {
-                    Ok(true) => missed = 0,
-                    Ok(false) => return,
-                    Err(error) if missed < 2 => {
-                        missed += 1;
-                        eprintln!(
-                            "Mira run {} lease renewal will retry: {}",
-                            claim.id, error.1
-                        );
-                        continue;
+                let sent = tokio::time::Instant::now();
+                let renewed = async {
+                    if !claim.renew(pool).await? {
+                        return Ok(false);
                     }
-                    Err(_) => return,
+                    RunPrincipal::check_lease(pool, claim.id, claim.token).await?;
+                    Ok::<_, Error>(true)
+                };
+                match tokio::time::timeout(clock.remaining(), renewed).await {
+                    Ok(Ok(true)) => clock.renewed(sent),
+                    Ok(Err(error)) if error.transient() => eprintln!(
+                        "Mira run {} lease renewal will retry: {}",
+                        claim.id, error.1
+                    ),
+                    // The lease was lost, the run was stopped, or the attempt outlived the lease.
+                    Ok(Ok(false)) | Ok(Err(_)) | Err(_) => return,
                 }
-                if RunPrincipal::check_lease(pool, claim.id, claim.token)
-                    .await
-                    .is_err()
-                {
+                if !clock.outlasts(EVERY) {
                     return;
                 }
             }

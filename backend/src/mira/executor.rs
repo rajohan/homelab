@@ -228,8 +228,10 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
         loop {
             tick.tick().await;
+            // This connection holds the lock that makes this the only executor. Losing it lets
+            // another executor start, so it ends this one at once and is never retried.
+            session.ping().await?;
             let beat = async {
-                session.ping().await?;
                 let observation = inspect_rx.borrow().clone();
                 let ready =
                     heartbeat(pool, worker, &runtime, &observation, &integrations)

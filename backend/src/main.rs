@@ -53,6 +53,36 @@ impl Error {
     }
 }
 
+/// How long a database lease is known to be valid, measured on this process's clock. A renewal
+/// counts from the moment it was sent, because the database extends the lease no earlier than
+/// that, however long the answer takes.
+pub(crate) struct LeaseClock {
+    lease: std::time::Duration,
+    valid_until: tokio::time::Instant,
+}
+
+impl LeaseClock {
+    const MARGIN: std::time::Duration = std::time::Duration::from_secs(2);
+    pub(crate) fn new(lease: std::time::Duration) -> Self {
+        Self {
+            lease,
+            valid_until: tokio::time::Instant::now() + lease,
+        }
+    }
+    pub(crate) fn renewed(&mut self, sent: tokio::time::Instant) {
+        self.valid_until = sent + self.lease;
+    }
+    /// Time left for one attempt before the lease can no longer be assumed.
+    pub(crate) fn remaining(&self) -> std::time::Duration {
+        self.valid_until
+            .saturating_duration_since(tokio::time::Instant::now() + Self::MARGIN)
+    }
+    /// Whether the lease is still valid after waiting `wait` for the next attempt.
+    pub(crate) fn outlasts(&self, wait: std::time::Duration) -> bool {
+        self.remaining() > wait
+    }
+}
+
 /// Lets a long-lived loop ride out a bounded stretch of infrastructure failures. A failure that
 /// lasts longer, or one that is a decision, still ends the loop so the process restarts.
 pub(crate) struct Tolerance {
