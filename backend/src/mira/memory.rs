@@ -163,8 +163,8 @@ pub(crate) async fn context(
     // General memories are served first and in full measure, so a marked memory is never
     // crowded out. Matches use the rest, apart from what is kept for the recently saved
     // memories that fill in, which also get whatever the matches did not use.
-    let marked = rows.iter().filter(|row| row.4 == 0).count();
-    let mut reserved = RESERVED * (RECENT as usize).saturating_sub(marked);
+    let filling = rows.iter().filter(|row| row.4 == 2).count();
+    let mut reserved = RESERVED * filling;
     let mut left = BUDGET - reserved;
     let (mut general, mut relevant, mut recent) = (vec![], vec![], vec![]);
     for (id, title, excerpt, _, kind) in rows {
