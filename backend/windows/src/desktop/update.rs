@@ -111,6 +111,7 @@ impl Artifact {
             return Err(invalid());
         }
         installation::local_path(parent, true).map_err(io::Error::other)?;
+        sweep(parent);
         let folder = parent.join(format!("mira-update-{}", Uuid::new_v4().simple()));
         fs::create_dir(&folder)?;
         let file = folder.join("setup.exe");
@@ -193,6 +194,30 @@ impl Artifact {
         let ok = job.finish_installer()?;
         self.running = false;
         Ok(ok)
+    }
+}
+/// Remove downloads that an earlier process left behind. An installer that replaces the
+/// application ends the process that would have removed its own download.
+fn sweep(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let stale = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(24 * 60 * 60));
+        if stale
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("mira-update-")
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
     }
 }
 impl Drop for Artifact {
