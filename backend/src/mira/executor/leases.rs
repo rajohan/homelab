@@ -13,9 +13,6 @@ pub(in crate::mira) struct Claim {
     pub assistant: Uuid,
     pub prompt: String,
     pub files: Vec<Uuid>,
-    /// The run belongs to an automation that reports only when something changed, so it may
-    /// finish without a reply.
-    pub quiet: bool,
     pub images: bool,
     pub model: String,
     pub settings: Value,
@@ -31,6 +28,10 @@ pub(in crate::mira) enum Outcome {
     Failed,
 }
 
+/// The final answer an automation gives when its instructions call for staying quiet and
+/// there is nothing to report. A run needs a final answer to complete, so quiet is said, not
+/// inferred from an empty reply.
+pub(in crate::mira) const QUIET: &str = "Nothing to report.";
 async fn settle_receipts(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -129,7 +130,7 @@ pub(super) async fn claim(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('homelab:mira:claim',0))")
         .execute(&mut *tx)
         .await?;
-    let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,COALESCE(a.kind IN('custom','memory') AND a.delivery IN('changes','silent'),false) AS quiet,
+    let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,
       EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) AND coalesce(v->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image') AS images,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
       COALESCE(r.settings->>'model',s.model) AS model,r.settings FROM mira_runs r
@@ -261,7 +262,6 @@ pub(super) async fn claim(
         kind,
         prompt: r.get("content"),
         files,
-        quiet: r.get("quiet"),
         images: r.get("images"),
         settings,
         budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
@@ -371,13 +371,19 @@ impl Claim {
         } else if cancelled || !dispatch_allowed(&mut tx, self.id).await? {
             ("interrupted", None)
         } else {
+            // The quiet answer says nothing happened. It cannot stand for an automation whose
+            // write failed and was not followed by a successful call to the same tool.
+            let unreported = published.trim() == QUIET
+                && matches!(self.kind.as_str(), "custom" | "memory" | "improvement")
+                && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts f WHERE f.run_id=$1 AND f.state='failed' AND NOT f.read_only
+                    AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.state='succeeded' AND s.created_at>f.created_at))")
+                    .bind(self.id).fetch_one(&mut *tx).await?;
             match outcome {
+                Outcome::Completed if unreported => (
+                    "failed",
+                    Some("An action failed and Mira reported nothing."),
+                ),
                 Outcome::Completed if !published.trim().is_empty() => ("completed", None),
-                // An automation told to stay quiet unless something changed has done its
-                // work when it ends without a reply. A chat, a task and a report have not.
-                Outcome::Completed if self.quiet => {
-                    ("completed", Some("Nothing to report."))
-                }
                 Outcome::Completed => {
                     ("failed", Some("Mira returned an empty response."))
                 }
