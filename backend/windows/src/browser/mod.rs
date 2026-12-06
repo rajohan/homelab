@@ -1,6 +1,7 @@
 mod authenticator;
 mod chrome;
 mod clipboard;
+mod composition;
 mod context;
 mod controls;
 mod desktop;

@@ -29,6 +29,48 @@ pub struct Reader {
 }
 
 impl Reader {
+    pub(super) fn collect(
+        &mut self,
+        page: &Page,
+        budget: Duration,
+    ) -> Result<Option<Picture>> {
+        let doc = page.document.get();
+        // Collect a quick asynchronous capture in this same round trip. WebView2
+        // delivers its callback on this STA, so keep dispatching window messages.
+        let deadline = Instant::now() + budget;
+        let mut picture = self.read(page)?;
+        while picture.is_none() && page.loaded.get() && page.document.get() == doc {
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis();
+            if remaining == 0 {
+                break;
+            }
+            unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    None,
+                    remaining as u32,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                );
+            }
+            if !super::pump() {
+                unsafe { PostQuitMessage(0) };
+                return Err("Browser closed during capture".into());
+            }
+            if page.document.get() != doc {
+                break;
+            }
+            picture = self.read(page)?;
+        }
+        if page.document.get() != doc {
+            self.pending = None;
+            return Ok(None);
+        }
+        Ok(picture)
+    }
+
     /// Read the current renderer for an operator observation without arming input coordinates.
     pub(super) fn observation(
         page: &Page,
@@ -115,6 +157,14 @@ pub struct Picture {
 // The 3 MiB companion poll includes a base64 frame, its receipt and the RPC envelope.
 const LIMIT: usize = (3 * 1024 * 1024 - 4096) / 4 * 3;
 impl Picture {
+    pub(super) fn bgra(&self, w: u32, h: u32, pixels: &mut [u8]) -> Result<()> {
+        unsafe {
+            self.source(w, h, &GUID_WICPixelFormat32bppBGRA)?
+                .CopyPixels(std::ptr::null(), w * 4, pixels)?;
+        }
+        Ok(())
+    }
+
     fn decode(stream: IStream) -> Result<Self> {
         unsafe {
             let mut stat = STATSTG::default();
@@ -269,37 +319,8 @@ impl Preview {
     }
     pub fn poll(&mut self, page: &Page, args: &Value, prompt: bool) -> Result<Value> {
         let doc = page.document.get();
-        // Collect a quick asynchronous capture in this same round trip. WebView2
-        // delivers its callback on this STA, so keep dispatching window messages.
-        let deadline = Instant::now() + Duration::from_millis(24);
-        let mut picture = self.reader.read(page)?;
-        while picture.is_none() && page.loaded.get() && page.document.get() == doc {
-            use windows::Win32::UI::WindowsAndMessaging::*;
-            let remaining = deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis();
-            if remaining == 0 {
-                break;
-            }
-            unsafe {
-                MsgWaitForMultipleObjectsEx(
-                    None,
-                    remaining as u32,
-                    QS_ALLINPUT,
-                    MWMO_INPUTAVAILABLE,
-                );
-            }
-            if !super::pump() {
-                unsafe { PostQuitMessage(0) };
-                return Err("Browser closed during capture".into());
-            }
-            if page.document.get() != doc {
-                break;
-            }
-            picture = self.reader.read(page)?;
-        }
+        let picture = self.reader.collect(page, Duration::from_millis(24))?;
         if page.document.get() != doc {
-            self.reader.pending = None;
             return Ok(
                 json!({"pending":true,"tabId":page.id,"documentId":page.document.get(),"securityPrompt":prompt}),
             );

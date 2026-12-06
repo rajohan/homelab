@@ -185,7 +185,17 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         let env = self.environment.as_ref().ok_or(UNAVAILABLE)?;
-        let view = Surface::new(self.window.sites, env, None)?;
+        let view = match &self.window.stage {
+            Some(stage) => match stage.create(env) {
+                Ok(view) => view,
+                Err(_) if self.pages.is_empty() => {
+                    self.window.stage = None;
+                    Surface::new(self.window.sites, env, None)?
+                }
+                Err(e) => return Err(e),
+            },
+            None => Surface::new(self.window.sites, env, None)?,
+        };
         let page = Page::new(view, self.stopped.clone(), self.popups.0.clone())?;
         // No document can invoke a native file picker before a matching local grant.
         page::devtools(
@@ -374,6 +384,7 @@ impl Session {
             area,
             direct,
             detached || embedded,
+            self.window.stage.as_ref(),
             &mut self.layout,
         )
     }

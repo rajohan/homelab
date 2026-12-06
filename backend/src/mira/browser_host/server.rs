@@ -146,7 +146,7 @@ async fn session(
                         last_activity=Instant::now();
                     }
                     _=poll.tick()=>{
-                        if pc.is_some(){io.request("synchronize",json!({})).await?;}
+                        if !io.synchronize().await? {continue;}
                         gestures.sync(&pool,&l,io,&endpoint.control,&view,&mut files).await?;
                         if commands::step(&pool,&l,io,&mut tabs,&mut files,&downloads,&endpoint).await? {last_activity=Instant::now();}
                     }

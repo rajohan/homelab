@@ -116,7 +116,7 @@ fn checked_size(w: i32, h: i32) -> Result<()> {
     }
     Ok(())
 }
-fn device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+pub(crate) fn device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     for kind in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
         let (mut device, mut context) = (None, None);
         let result = unsafe {

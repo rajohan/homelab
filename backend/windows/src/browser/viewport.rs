@@ -71,6 +71,7 @@ impl Viewport {
         area: RECT,
         native: bool,
         presented: bool,
+        stage: Option<&super::composition::Stage>,
         previous: &mut Option<(Viewport, RECT, bool)>,
     ) -> Result<()> {
         let effective = if native && self.follows() {
@@ -97,7 +98,23 @@ impl Viewport {
             rect.right = rect.left + w;
             rect.bottom = rect.top + h;
         }
-        page.view.set_bounds(rect)?;
+        let full = (effective.mode != Mode::Auto).then_some(RECT {
+            left: 0,
+            top: 0,
+            right: effective.width,
+            bottom: effective.height,
+        });
+        let transition = stage
+            .filter(|_| presented)
+            .and_then(|stage| stage.transition(page, full).ok().flatten());
+        let scale = if let Some(stage) = stage {
+            page.view.set_bounds(full.unwrap_or(area))?;
+            stage.present(&page.view, rect, full, scale)?;
+            1.
+        } else {
+            page.view.set_bounds(rect)?;
+            scale
+        };
         let core = &page.view.core;
         if effective.mode == Mode::Auto {
             devtools(core, "Emulation.clearDeviceMetricsOverride", json!({}))?;
@@ -118,6 +135,13 @@ impl Viewport {
             "Emulation.setEmitTouchEventsForMouse",
             json!({"enabled":presented && mobile,"configuration":if presented && mobile{"mobile"}else{"desktop"}}),
         )?;
+        if transition.is_some() {
+            let _ = super::preview::Reader::default()
+                .collect(page, std::time::Duration::from_millis(60));
+            unsafe {
+                let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+            }
+        }
         page.presentation.set((scale, mobile));
         page.emulated_size.set(
             (effective.mode != Mode::Auto).then_some((effective.width, effective.height)),

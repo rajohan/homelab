@@ -265,25 +265,33 @@ impl Link {
             .as_ref()
             .is_some_and(|s| s.access == self.access)
     }
-    pub async fn send(
-        &mut self,
-        method: &str,
-        params: Value,
-        limit: Duration,
-    ) -> io::Result<Option<Value>> {
+    // Drain a late observation before admitting another RPC, including control
+    // changes made by the periodic poll. Never reuse the old payload.
+    pub fn ready(&mut self) -> io::Result<bool> {
         if let Some((deadline, rx)) = &mut self.late_sample {
             use oneshot::error::TryRecvError;
             match rx.try_recv() {
                 Ok(_) => self.late_sample = None,
                 Err(TryRecvError::Closed) => return Err(io::ErrorKind::BrokenPipe.into()),
                 Err(TryRecvError::Empty) if Instant::now() < *deadline => {
-                    return Ok(None);
+                    return Ok(false);
                 }
                 Err(TryRecvError::Empty) => {
                     self.device.retire();
                     return Err(io::ErrorKind::TimedOut.into());
                 }
             }
+        }
+        Ok(true)
+    }
+    pub async fn send(
+        &mut self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> io::Result<Option<Value>> {
+        if !self.ready()? {
+            return Ok(None);
         }
         let sample = method == "preview"
             || (method == "workspace" && params.get("input").is_none());
