@@ -156,7 +156,7 @@ impl Tolerance {
         if !error.transient() || since.elapsed() >= self.limit {
             return Err(error);
         }
-        eprintln!("{what} failed and will be retried: {}", error.1);
+        tracing::warn!(operation = what, error = %error.1, "Operation failed and will be retried");
         Ok(())
     }
 }

@@ -167,7 +167,7 @@ async fn session(
     {
         // A storage failure must not strand a live process.
         if l.save(&pool, snapshot).await.is_err() {
-            eprintln!("Browser profile checkpoint was not saved.");
+            tracing::error!("Browser profile checkpoint was not saved");
         }
     }
     cleanup.reconcile(&pool, &engine).await?;
@@ -203,13 +203,15 @@ pub(crate) async fn serve(
             if let Some(c) = Cleanup::claim(pool, host.host_id).await? {
                 // An uncertain creation retains its slot. Other independent sessions still proceed.
                 if let Err(e) = c.reconcile(pool, &engine).await {
-                    eprintln!("Browser recovery: {}", e.1);
+                    tracing::warn!(error = %e.1, "Browser recovery failed");
                 }
             }
             while let Some(job) = jobs.try_join_next() {
                 match job {
                     Ok(Ok(())) => {}
-                    Ok(Err(Error(_, s))) => eprintln!("Browser session closed: {s}"),
+                    Ok(Err(Error(_, s))) => {
+                        tracing::warn!(error = %s, "Browser session closed")
+                    }
                     Err(_) => return Err(lost()),
                 }
             }

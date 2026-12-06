@@ -266,7 +266,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         loop {
             tick.tick().await;
             if let Err(error) = cleanup(pool, &runtime).await {
-                eprintln!("Mira cleanup will retry: {}", error.1);
+                tracing::warn!(error = %error.1, "Mira cleanup will retry");
             }
         }
         #[allow(unreachable_code)]
@@ -277,7 +277,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         loop {
             tick.tick().await;
             if let Err(error) = integrations.cycle(pool).await {
-                eprintln!("Mira integration dispatch could not complete: {}", error.1);
+                tracing::warn!(error = %error.1, "Mira integration dispatch could not complete");
             }
         }
     };
@@ -289,10 +289,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
             match super::lifecycle::archive_completed(pool, after).await {
                 Ok(next) => after = next,
                 Err(error) => {
-                    eprintln!(
-                        "Mira will retry archiving completed task chats: {}",
-                        error.1
-                    )
+                    tracing::warn!(error = %error.1, "Mira will retry archiving completed task chats")
                 }
             }
         }

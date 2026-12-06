@@ -79,7 +79,7 @@ impl Health {
         let app = Router::new().fallback(handler).with_state(state.clone());
         let server = tokio::spawn(async move {
             if axum::serve(socket, app).await.is_err() {
-                eprintln!("Worker health listener stopped.");
+                tracing::error!("Worker health listener stopped");
             }
         });
         Ok(Self {

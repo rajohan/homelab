@@ -68,7 +68,7 @@ pub(crate) async fn run(pool: &PgPool, once: bool) -> Result<(), Box<dyn Error>>
             tokio::select! {
                 biased;
                 _=stopped.changed()=>return,
-                _=timer.tick()=>{if let Err(e)=tick(pool).await{eprintln!("Reminder worker: {e}");}}
+                _=timer.tick()=>{if let Err(e)=tick(pool).await{tracing::warn!(error = %e, "Reminder worker failed");}}
             }
         }
     };

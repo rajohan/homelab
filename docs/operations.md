@@ -261,7 +261,7 @@ Machine tokens cannot manage other accounts.
 
 Scrape the worker's private `/metrics` with VictoriaMetrics/Prometheus. Suggested checks:
 `homelab_worker_ready == 0`, stale/missing scrape, sustained failed-job increase, and
-dashboard `/health/ready` failure. Logs contain run ID, action and classified outcome,
+dashboard `/health/ready` failure. Logs contain job ID, action and classified outcome,
 not payloads or raw upstream errors. Keep the worker endpoint off the public proxy.
 
 The dashboard, its worker, the Mira executor and hosts, and Auth log to standard error.

@@ -41,7 +41,7 @@ impl Schedule {
             let name = std::env::var("TZ").ok()?;
             // No zone means the machine's local time, so an unknown one must name UTC itself.
             Some(name.parse().unwrap_or_else(|_| {
-                eprintln!("TZ is not a known time zone. Schedules use UTC.");
+                tracing::warn!("TZ is not a known time zone. Schedules use UTC");
                 chrono_tz::UTC
             }))
         });

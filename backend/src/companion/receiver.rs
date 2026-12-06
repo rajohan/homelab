@@ -72,7 +72,7 @@ pub(crate) async fn serve_if_configured(
             .with_graceful_shutdown(crate::worker::shutdown())
             .await
         {
-            eprintln!("Private computer receiver stopped ({})", error.kind());
+            tracing::error!(error = ?error.kind(), "Private computer receiver stopped");
         }
     })))
 }

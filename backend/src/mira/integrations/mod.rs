@@ -113,7 +113,7 @@ pub(crate) fn start_receivers(
                  SELECT key,hash,now() FROM unnest($1::text[],$2::text[]) AS bindings(key,hash)
                  ON CONFLICT(key) DO UPDATE SET binding_hash=excluded.binding_hash,heartbeat_at=excluded.heartbeat_at")
                 .bind(&keys).bind(&hashes).execute(&pool).await;
-            if result.is_err(){eprintln!("Dashboard integration heartbeat could not be recorded.");}
+            if result.is_err(){tracing::warn!("Dashboard integration heartbeat could not be recorded");}
         }
     });
     Ok(())

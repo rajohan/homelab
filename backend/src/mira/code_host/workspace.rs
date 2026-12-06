@@ -187,7 +187,7 @@ impl HostState {
             tokio::select! {
                 biased;
                 _=async {let _=stop.wait_for(|s|*s).await;}=>break,
-                _=ended=>{if self.close().await.is_err(){eprintln!("Main workspace checkpoint or cleanup was interrupted.")}},
+                _=ended=>{if self.close().await.is_err(){tracing::error!("Main workspace checkpoint or cleanup was interrupted")}},
                 item=incoming.recv()=>{
                     let Some(mut request)=item else {break};
                     if !request.reply.is_closed(){
@@ -197,11 +197,13 @@ impl HostState {
                         }
                     }
                 },
-                _=sweep.tick()=>{if self.live.is_none() && self.ctx.store.sweep().is_err(){eprintln!("Main workspace retention sweep failed.")}},
+                _=sweep.tick()=>{if self.live.is_none() && self.ctx.store.sweep().is_err(){tracing::warn!("Main workspace retention sweep failed")}},
             }
         }
         if self.close().await.is_err() {
-            eprintln!("Main workspace did not confirm its final checkpoint or cleanup.")
+            tracing::error!(
+                "Main workspace did not confirm its final checkpoint or cleanup"
+            )
         }
     }
 }

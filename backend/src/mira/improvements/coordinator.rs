@@ -393,7 +393,7 @@ pub(in crate::mira) async fn cycle(
             }
             tx.commit().await?;
         }
-        eprintln!("Scheduled improvement {} stopped ({}).", a.id, e.0);
+        tracing::warn!(improvement_id = %a.id, status = %e.0, "Scheduled improvement stopped");
     }
     sqlx::query("UPDATE mira_improvements SET lease_token=NULL,lease_expires_at=NULL WHERE id=$1 AND lease_token=$2").bind(a.id).bind(a.token).execute(pool).await?;
     Ok(())

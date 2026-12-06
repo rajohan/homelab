@@ -145,10 +145,7 @@ pub(in crate::ops) async fn lifecycle(pool: &PgPool, claim: &Claim) -> Result<()
     // The action's own outcome is the job's outcome. A stale inventory is corrected by the next
     // collection, so it must not turn a completed action into a failure.
     if let Err(error) = refresh(pool, claim).await {
-        eprintln!(
-            "Application inventory refresh failed after job {}: {}",
-            claim.id, error.1
-        );
+        tracing::warn!(error = %error.1, "Application inventory refresh failed after the job");
     }
     result
 }
