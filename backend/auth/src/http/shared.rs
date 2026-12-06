@@ -22,6 +22,14 @@ pub(crate) enum FactorKind {
 pub(crate) struct Session {
     pub authenticated: bool,
     pub mfa_required: bool,
+    /// The account has no security method yet and can only register one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(with = "bool")]
+    pub setup_required: bool,
+    /// Sent back in `x-homelab-csrf` on changes. Only a cookie session has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub csrf_token: Option<String>,
     #[schemars(with = "Vec<FactorKind>")]
     pub methods: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

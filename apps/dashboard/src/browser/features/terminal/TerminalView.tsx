@@ -1,5 +1,5 @@
-import { Button } from "@homelab/ui";
-import { RefreshCw } from "lucide-react";
+import { Button, EmptyState } from "@homelab/ui";
+import { Lock, LockOpen, RefreshCw } from "lucide-react";
 import {
     type Ref,
     useEffect,
@@ -115,6 +115,7 @@ export function TerminalView({
             action = status.started ? "Open new shell" : "Try again";
             break;
         }
+        case "locked":
         case "live": {
             message = "";
         }
@@ -123,8 +124,26 @@ export function TerminalView({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-lg border border-primary-700 bg-primary-900">
             <div className="relative min-h-0 flex-1">
                 <div ref={container} className="absolute inset-2" />
+                {status.phase === "locked" && (
+                    <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-primary-900 p-4">
+                        <EmptyState
+                            icon={Lock}
+                            title="Terminal locked"
+                            description="This shell was not used for 15 minutes. It is still running. Verify your identity to continue."
+                            action={
+                                <Button
+                                    icon={LockOpen}
+                                    size="sm"
+                                    onClick={() => controller.current?.resume()}
+                                >
+                                    Unlock
+                                </Button>
+                            }
+                        />
+                    </div>
+                )}
             </div>
-            {status.phase !== "live" && (
+            {status.phase !== "live" && status.phase !== "locked" && (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-primary-700 bg-primary-800 px-3 py-2">
                     <output className="min-w-0 text-sm text-primary-200">
                         {message}

@@ -33,10 +33,21 @@ host is configured. The dashboard process never receives the SSH identities.
   Sign-out, revocation or an account that loses access ends the shell. The terminal host also
   checks every shell's sign-in every 15 seconds, including detached ones. If Auth cannot be
   reached for about a minute, it ends the shells.
-- **Audit.** Opening a shell is written to the operations audit with the operator, the target
-  and the shell's session ID. So is a revocation that the dashboard detects while a view is
-  attached. The terminal host has no database, so a detached shell that it ends after sign-out
-  or revocation appears only in the terminal host's log.
+- **Idle lock.** An attached shell locks when its operator has not used it for 15 minutes.
+  Only keys, pastes and the pointer in the terminal count; output, resizes and connection
+  upkeep never do. The terminal host detaches the view and the page hides the shell behind
+  a lock screen. The shell and its work keep running. Unlocking attaches again, which needs
+  the same recent verification. While the operator uses the shell there is no prompt. A
+  locked shell stays until it is unlocked or closed, it exits, or the sign-in ends.
+- **Audit.** The operations audit records when a shell is opened (`terminal.opened`),
+  attached again (`terminal.resumed`), locked (`terminal.locked`), ended (`terminal.ended`)
+  or lost with its sign-in (`terminal.revoked`). Each row has the operator, the target, the
+  time on the terminal host, the shell's session ID and the reason. Commands, input, output
+  and credentials are never recorded. The terminal host has no database: it keeps the latest
+  256 records in memory and the dashboard collects them over the private socket when a view
+  attaches or ends and every 15 seconds, which covers shells without a view. Records that the
+  dashboard has not collected are lost when the terminal host stops or restarts, including
+  the shells it ends by stopping; those appear only in the terminal host's log.
 - **Idle sign-in.** Typing in a shell does not renew the dashboard sign-in's idle lifetime.
   When the sign-in idles out (after one hour by default), its shells close.
 
@@ -152,7 +163,8 @@ After deploying, as a listed operator:
 
 1. Open **Terminal**, choose each host and open a shell. Confirm that the prompt asks for
    verification when the last one is older than five minutes, both when opening a shell and
-   when selecting another open tab.
+   when selecting another open tab. Leave a shell untouched for 15 minutes with a command
+   running: it should lock, unlock after verification and show the command still running.
 2. In each shell, check `whoami`, `tty` and `sudo -l`. Resize the window and confirm that
    `stty size` follows.
 3. Run `top`, then close the browser tab. Reopen **Terminal** within two minutes. The shell

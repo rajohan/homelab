@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { AccountActions } from "../components/AccountActions";
+import { SecuritySetup } from "../components/SecuritySetup";
 import { SignedInActions } from "../components/SignedInActions";
 import { SignInForm } from "../components/SignInForm";
 import { SignInRedirect } from "../components/SignInRedirect";
@@ -18,6 +19,12 @@ export function SignInPage({ client, address }: AuthPageProps) {
     const queryClient = useQueryClient();
     const session = useIdentitySession(client);
     const [completed, setCompleted] = useState(false);
+    // An application asked for a new sign-in while this browser is still signed in.
+    const [signInAgain, setSignInAgain] = useState(false);
+    // Registering the first method signs the session in. The setup stays on screen
+    // until the recovery codes, which are shown once, have been saved.
+    const [settingUp, setSettingUp] = useState(false);
+    if (!session.isError && session.data?.setupRequired && !settingUp) setSettingUp(true);
     const [emailVerified] = useState(() => {
         try {
             return sessionStorage.getItem("homelab.email-verified") === "true";
@@ -48,6 +55,24 @@ export function SignInPage({ client, address }: AuthPageProps) {
     async function finish(): Promise<void> {
         setCompleted(true);
         await refresh();
+        setSignInAgain(false);
+        setSettingUp(false);
+    }
+    if (
+        !session.isError &&
+        (session.data?.setupRequired || (settingUp && session.data?.authenticated))
+    ) {
+        return (
+            <SecuritySetup
+                key={identityKey}
+                client={client}
+                onComplete={finish}
+                onSignedOut={async () => {
+                    setSettingUp(false);
+                    await refresh();
+                }}
+            />
+        );
     }
     if (!session.isError && session.data?.mfaRequired) {
         return (
@@ -66,14 +91,26 @@ export function SignInPage({ client, address }: AuthPageProps) {
             />
         );
     }
-    if (!session.isError && session.data?.authenticated && handoff) {
+    if (!session.isError && session.data?.authenticated && handoff && !signInAgain) {
         return (
             <SignInRedirect
                 key={identityKey + address.href}
                 client={client}
                 address={address}
                 onSignedOut={refresh}
+                onLoginRequired={() => setSignInAgain(true)}
             />
+        );
+    }
+    if (!session.isError && session.data?.authenticated && signInAgain) {
+        return (
+            <AuthLayout
+                key={identityKey}
+                title="Sign in again"
+                description="This application asks you to sign in again. You stay signed in if you leave this page."
+            >
+                <SignInForm client={client} onComplete={finish} />
+            </AuthLayout>
         );
     }
     const description = session.data?.authenticated ? (

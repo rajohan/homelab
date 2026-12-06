@@ -64,6 +64,9 @@ pub(crate) enum ClientMessage {
         #[schemars(range(min = 1, max = 200))]
         rows: u16,
     },
+    /// The operator used the terminal: a key, a paste or the pointer. Only this keeps
+    /// the shell from locking. Output, resizes and connection upkeep never count.
+    Activity,
 }
 
 /// A text message to the browser. Terminal output travels in binary messages.
@@ -113,6 +116,9 @@ pub(crate) enum CloseReason {
     Stopped,
     /// The operator closed the shell's tab.
     Ended,
+    /// The operator did not use the shell for a while. It keeps running and resumes
+    /// after a recent security verification.
+    Locked,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, PartialEq, Eq, Debug)]
@@ -209,6 +215,30 @@ pub(crate) enum HostRequest {
         login: String,
         session: Uuid,
     },
+    /// Read what the terminal host has recorded for the operations audit. `epoch` and
+    /// `after` are the position the dashboard has stored; a host that restarted since
+    /// then answers from its beginning.
+    Journal {
+        epoch: Option<Uuid>,
+        after: u64,
+    },
+}
+
+/// One audited event of a shell. It never carries input, output or credentials.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Record {
+    /// The audit row's identifier, so storing a record twice changes nothing.
+    pub id: Uuid,
+    pub sequence: u64,
+    pub session: Uuid,
+    /// The operator's account identifier.
+    pub owner: String,
+    pub target: String,
+    pub action: String,
+    pub reason: String,
+    /// Seconds since the Unix epoch on the terminal host.
+    pub at: i64,
 }
 
 /// The terminal host's reply line. `Ready` is followed by binary frames.
@@ -232,6 +262,11 @@ pub(crate) enum HostReply {
         reset: bool,
     },
     Ended,
+    Journal {
+        /// Identifies this run of the terminal host.
+        epoch: Uuid,
+        records: Vec<Record>,
+    },
     Error {
         code: ErrorCode,
         message: String,
@@ -251,6 +286,8 @@ pub(crate) mod frame {
     pub(crate) const RESIZE: u8 = 1;
     /// Dashboard to host: the dashboard sign-in ended or was revoked.
     pub(crate) const REVOKE: u8 = 3;
+    /// Dashboard to host: the operator used the terminal.
+    pub(crate) const ACTIVITY: u8 = 4;
 }
 
 /// Accept only sizes a browser terminal can reasonably render.

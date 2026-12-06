@@ -18,7 +18,6 @@ import { AccountIdentityPanel } from "./panels/AccountIdentityPanel";
 import { ActivityPanel } from "./panels/ActivityPanel";
 import { ApprovedApplicationsPanel } from "./panels/ApprovedApplicationsPanel";
 import { AuthenticatorAppsPanel } from "./panels/AuthenticatorAppsPanel";
-import { DisableMfaPanel } from "./panels/DisableMfaPanel";
 import { PasswordPanel } from "./panels/PasswordPanel";
 import { ProfilePanel } from "./panels/ProfilePanel";
 import { RecoveryCodesPanel } from "./panels/RecoveryCodesPanel";
@@ -140,10 +139,6 @@ export function AccountSettings({
                                             ? state.notice.message
                                             : undefined
                                     }
-                                />
-                                <DisableMfaPanel
-                                    data={account.data}
-                                    onAction={state.setAction}
                                 />
                             </div>
                         ),

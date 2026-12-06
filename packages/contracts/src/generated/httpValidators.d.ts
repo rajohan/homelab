@@ -124,17 +124,6 @@ export declare const authChangePassword: {
     readonly checkInput: typeof checkAuthChangePasswordInput;
     readonly checkOutput: typeof checkAuthChangePasswordOutput;
 };
-export declare function checkAuthDisableMfaInput(
-    value: unknown
-): value is HttpContracts["authDisableMfa"]["input"];
-export declare function checkAuthDisableMfaOutput(
-    value: unknown
-): value is HttpContracts["authDisableMfa"]["output"];
-export declare const authDisableMfa: {
-    readonly name: "authDisableMfa";
-    readonly checkInput: typeof checkAuthDisableMfaInput;
-    readonly checkOutput: typeof checkAuthDisableMfaOutput;
-};
 export declare function checkAuthErrorOutput(
     value: unknown
 ): value is HttpContracts["authError"]["output"];

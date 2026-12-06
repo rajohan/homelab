@@ -4,8 +4,8 @@ use super::{
     config::{self, Target},
     pty::Pty,
     wire::{
-        self, CloseReason, ErrorCode, HostReply, HostRequest, MAX_FRAME, ServerMessage,
-        SessionSummary, TargetSummary, frame,
+        self, CloseReason, ErrorCode, HostReply, HostRequest, MAX_FRAME, Record,
+        ServerMessage, SessionSummary, TargetSummary, frame,
     },
 };
 use crate::web::OperatorCheck;
@@ -42,11 +42,67 @@ const KEPT: usize = 64;
 const LIVENESS: Duration = Duration::from_secs(15);
 /// Consecutive unanswered Auth checks before shells are ended.
 const OUTAGE: u32 = 4;
+/// An attached shell locks when its operator has not used it for this long.
+const IDLE: Duration = Duration::from_secs(15 * 60);
+/// Audit records kept until the dashboard has stored them.
+const JOURNAL: usize = 256;
+
+/// What happened to shells, for the dashboard's operations audit. The terminal host
+/// has no database, so the dashboard collects these records and stores them.
+struct Journal {
+    epoch: Uuid,
+    records: Mutex<(u64, VecDeque<Record>)>,
+}
+
+impl Journal {
+    fn new() -> Self {
+        Self {
+            epoch: Uuid::new_v4(),
+            records: Mutex::new((0, VecDeque::new())),
+        }
+    }
+
+    fn record(&self, session: &Session, action: &str, reason: &str) {
+        let mut records = self.records.lock().expect("terminal journal");
+        records.0 += 1;
+        let sequence = records.0;
+        if records.1.len() >= JOURNAL {
+            records.1.pop_front();
+        }
+        records.1.push_back(Record {
+            id: Uuid::now_v7(),
+            sequence,
+            session: session.id,
+            owner: session.owner.clone(),
+            target: session.target.id.clone(),
+            action: action.to_owned(),
+            reason: reason.to_owned(),
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs() as i64),
+        });
+    }
+
+    fn after(&self, epoch: Option<Uuid>, after: u64) -> HostReply {
+        let after = if epoch == Some(self.epoch) { after } else { 0 };
+        let records = self.records.lock().expect("terminal journal");
+        HostReply::Journal {
+            epoch: self.epoch,
+            records: records
+                .1
+                .iter()
+                .filter(|record| record.sequence > after)
+                .cloned()
+                .collect(),
+        }
+    }
+}
 
 struct Host {
     config: config::Config,
     auth: OperatorCheck,
     sessions: Mutex<HashMap<Uuid, Arc<Session>>>,
+    journal: Arc<Journal>,
     /// Serializes opening and attaching, so the limits and the one attached shell per
     /// sign-in hold under concurrent requests.
     attaching: Mutex<()>,
@@ -59,6 +115,7 @@ struct Session {
     target: Target,
     token: Mutex<String>,
     pty: Pty,
+    journal: Arc<Journal>,
     state: Mutex<State>,
     /// Wakes views when output or session state changes.
     changes: watch::Sender<()>,
@@ -98,6 +155,11 @@ struct State {
     /// The view generation that lost input to another shell of the same sign-in, and
     /// the view that took it.
     switched: Option<(u64, Uuid)>,
+    /// The view generation that was detached because its operator stopped using the
+    /// shell. The shell keeps running and waits for a verified attach.
+    locked: Option<u64>,
+    /// When the attached operator last used the shell. Output never counts.
+    active: Option<Instant>,
     delivered: u64,
     detached: Option<Instant>,
     /// The SSH client exited with this status.
@@ -154,14 +216,85 @@ impl Session {
     }
 
     fn finish(&self, code: Option<i32>) {
-        self.state().exit = Some(code);
+        let ended = {
+            let mut state = self.state();
+            state.exit = Some(code);
+            // A shell the host ended has its reason recorded already.
+            state.closed.is_none()
+        };
+        if ended {
+            let reason = match code {
+                Some(code) => format!("The shell exited with status {code}."),
+                None => "The shell was stopped by a signal.".to_owned(),
+            };
+            self.journal.record(self, "terminal.ended", &reason);
+        }
         self.changes.send_replace(());
     }
 
     fn end(&self, reason: CloseReason) {
-        self.state().closed.get_or_insert(reason);
+        let first = {
+            let mut state = self.state();
+            let first = state.closed.is_none() && state.exit.is_none();
+            state.closed.get_or_insert(reason);
+            first
+        };
+        if first {
+            let (action, reason) = match reason {
+                CloseReason::SignedOut => (
+                    "terminal.revoked",
+                    "The dashboard sign-in ended, was revoked or could not be confirmed.",
+                ),
+                CloseReason::Expired => (
+                    "terminal.ended",
+                    "No view returned to the shell within the reconnection window.",
+                ),
+                CloseReason::Stopped => ("terminal.ended", "The terminal host stopped."),
+                _ => ("terminal.ended", "The operator closed the shell."),
+            };
+            self.journal.record(self, action, reason);
+        }
         self.stop.send_replace(true);
         self.changes.send_replace(());
+    }
+
+    /// The operator used the shell through the view that holds it.
+    fn used(&self, generation: u64) {
+        if let Some(mut state) = self.control(generation) {
+            state.active = Some(Instant::now());
+        }
+    }
+
+    /// Detach the view of an operator who stopped using the shell. The shell keeps
+    /// running; attaching again needs a recent security verification.
+    fn lock_idle(&self) {
+        let mut state = self.state();
+        if state.exit.is_some()
+            || state.closed.is_some()
+            || !state.active.is_some_and(|at| at.elapsed() > IDLE)
+        {
+            return;
+        }
+        let Some(generation) = state.viewer.take() else {
+            return;
+        };
+        state.locked = Some(generation);
+        state.detached = Some(Instant::now());
+        drop(state);
+        self.journal.record(
+            self,
+            "terminal.locked",
+            "The operator did not use the shell for 15 minutes.",
+        );
+        self.changes.send_replace(());
+        self.drained.send_replace(());
+    }
+
+    /// A locked shell that still runs. Like an attached one, it and the other shells
+    /// of its sign-in wait for the operator instead of the reconnection window.
+    fn locked(&self) -> bool {
+        let state = self.state();
+        state.locked.is_some() && state.exit.is_none() && state.closed.is_none()
     }
 
     fn attach(&self, offset: u64, holder: Holder) -> (u64, u64, bool) {
@@ -172,6 +305,8 @@ impl Session {
         state.holder = Some(holder);
         state.attempts.insert(holder.view, holder.attempt);
         state.switched = None;
+        state.locked = None;
+        state.active = Some(Instant::now());
         state.detached = None;
         let (from, reset) = if offset >= state.start && offset <= state.end() {
             (offset, false)
@@ -230,6 +365,7 @@ impl Session {
         }
         if state.viewer != Some(generation) {
             let (reason, view) = match state.switched {
+                _ if state.locked == Some(generation) => (CloseReason::Locked, None),
                 Some((switched, by)) if switched == generation => {
                     (CloseReason::Switched, Some(by))
                 }
@@ -367,6 +503,7 @@ async fn input(
                 }
                 None => return,
             },
+            frame::ACTIVITY => session.used(generation),
             frame::REVOKE => {
                 session.end(CloseReason::SignedOut);
                 return;
@@ -589,6 +726,7 @@ impl Host {
             target,
             token: Mutex::new(token),
             pty,
+            journal: self.journal.clone(),
             state: Mutex::new(State::default()),
             changes: watch::Sender::new(()),
             drained: watch::Sender::new(()),
@@ -598,6 +736,11 @@ impl Host {
         self.sessions().insert(session.id, session.clone());
         self.switch(&session, holder.view);
         tokio::spawn(pump(session.clone(), child));
+        self.journal.record(
+            &session,
+            "terminal.opened",
+            "The operator opened a shell after a recent security verification.",
+        );
         eprintln!(
             "Terminal session {} opened on {} by {}.",
             session.id, session.target.id, session.owner
@@ -674,7 +817,15 @@ impl Host {
             }
         }
         *session.token.lock().expect("terminal token") = token;
+        let reason = if session.locked() {
+            "The operator unlocked the shell after a recent security verification."
+        } else if resume.take {
+            "The operator selected the shell after a recent security verification."
+        } else {
+            "The view reconnected after a recent security verification."
+        };
         let (generation, from, reset) = session.attach(resume.offset, resume.holder);
+        self.journal.record(&session, "terminal.resumed", reason);
         // After taking control, so a resize still running for the previous view comes
         // first and later ones from it are ignored.
         let (cols, rows) = resume.size;
@@ -717,12 +868,16 @@ impl Host {
         loop {
             tick.tick().await;
             let sessions: Vec<_> = self.sessions().values().cloned().collect();
+            for session in &sessions {
+                session.lock_idle();
+            }
             // Running shells waiting in another tab stay available while their sign-in
-            // has a shell attached. The reconnection window starts once none is, or
-            // when the shell exits.
+            // has a shell attached or locked. The reconnection window starts once none
+            // is, or when the shell exits. A locked shell stays until its operator
+            // verifies again or the sign-in ends.
             let attached: HashSet<&str> = sessions
                 .iter()
-                .filter(|s| s.state().viewer.is_some())
+                .filter(|s| s.state().viewer.is_some() || s.locked())
                 .map(|s| s.login.as_str())
                 .collect();
             for session in &sessions {
@@ -812,6 +967,11 @@ async fn respond(host: Arc<Host>, stream: UnixStream) {
         return;
     };
     let opened = match request {
+        HostRequest::Journal { epoch, after } => {
+            let reply = host.journal.after(epoch, after);
+            let _ = wire::write_line(&mut write, &reply).await;
+            return;
+        }
         HostRequest::Catalog { token, login } => {
             let reply = host.catalog(&token, &login).await;
             let _ = wire::write_line(&mut write, &reply).await;
@@ -896,6 +1056,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
         config,
         auth,
         sessions: Mutex::new(HashMap::new()),
+        journal: Arc::new(Journal::new()),
         attaching: Mutex::new(()),
     });
     eprintln!(

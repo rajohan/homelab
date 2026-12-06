@@ -614,6 +614,9 @@ export type TerminalClientMessage =
           cols: number;
           rows: number;
           type: "resize";
+      }
+    | {
+          type: "activity";
       };
 /**
  * A text message to the browser. Terminal output travels in binary messages.
@@ -634,7 +637,14 @@ export type TerminalServerMessage =
           [k: string]: unknown;
       }
     | {
-          reason: "replaced" | "switched" | "signedOut" | "expired" | "stopped" | "ended";
+          reason:
+              | "replaced"
+              | "switched"
+              | "signedOut"
+              | "expired"
+              | "stopped"
+              | "ended"
+              | "locked";
           type: "closed";
           /**
            * With `switched`, the view whose shell took input. A page uses it to tell a
@@ -702,10 +712,6 @@ export interface HttpContracts {
     };
     authChangePassword: {
         input: ChangePassword;
-        output: Ack;
-    };
-    authDisableMfa: {
-        input: Password;
         output: Ack;
     };
     authError: {
@@ -1200,9 +1206,6 @@ export interface ChangePassword {
     currentPassword: string;
     newPassword: string;
 }
-export interface Password {
-    password: string;
-}
 export interface ErrorBody {
     code: string;
     message: string;
@@ -1230,6 +1233,9 @@ export interface Login {
 }
 export interface SignedIn {
     mfaRequired: boolean;
+}
+export interface Password {
+    password: string;
 }
 export interface Code {
     code: string;
@@ -1261,10 +1267,18 @@ export interface Revocations {
 }
 export interface Session {
     authenticated: boolean;
+    /**
+     * Sent back in `x-homelab-csrf` on changes. Only a cookie session has one.
+     */
+    csrfToken?: string;
     methods: ("totp" | "webauthn")[];
     mfaRequired: boolean;
     recoveryAvailable?: boolean;
     sessionId?: string;
+    /**
+     * The account has no security method yet and can only register one.
+     */
+    setupRequired?: boolean;
     userId?: string;
     username?: string;
 }
@@ -2017,7 +2031,6 @@ export const httpOperations = {
     authBeginTotp: { method: "POST", path: "/api/account/totp/begin" },
     authChangeEmail: { method: "POST", path: "/api/account/email" },
     authChangePassword: { method: "POST", path: "/api/account/password" },
-    authDisableMfa: { method: "POST", path: "/api/account/mfa/disable" },
     authError: {},
     authFinishAssertion: { method: "POST", path: "/api/account/proof/webauthn/finish" },
     authFinishRegistration: { method: "POST", path: "/api/account/webauthn/finish" },

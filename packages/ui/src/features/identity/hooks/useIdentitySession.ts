@@ -17,10 +17,14 @@ export function useIdentitySession(client: IdentityClient) {
             const previous = queryClient.getQueryData<
                 Awaited<ReturnType<IdentityClient["session"]>>
             >(["identity", "session"]);
+            const signedIn = (session: typeof result | undefined) =>
+                Boolean(
+                    session?.authenticated ||
+                    session?.mfaRequired ||
+                    session?.setupRequired
+                );
             if (
-                (!result.authenticated &&
-                    !result.mfaRequired &&
-                    (previous?.authenticated || previous?.mfaRequired)) ||
+                (!signedIn(result) && signedIn(previous)) ||
                 previous?.sessionId !== result.sessionId ||
                 previous?.userId !== result.userId ||
                 previous?.username !== result.username
@@ -35,7 +39,7 @@ export function useIdentitySession(client: IdentityClient) {
                 });
             }
             client.bindIdentity(
-                (result.authenticated || result.mfaRequired) && result.userId
+                signedIn(result) && result.userId
                     ? `${result.userId}:${result.sessionId ?? "missing"}`
                     : undefined
             );
