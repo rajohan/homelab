@@ -747,12 +747,14 @@ impl Host {
         let (generation, offset, reset) = session.attach(0, holder, true);
         self.sessions().insert(session.id, session.clone());
         self.switch(&session, holder.view);
-        tokio::spawn(pump(session.clone(), child));
+        // Before the pump starts: a shell that ends at once must not be recorded as ended
+        // before it was opened.
         self.journal.record(
             &session,
             "terminal.opened",
             "The operator opened a shell after a recent security verification.",
         );
+        tokio::spawn(pump(session.clone(), child));
         tracing::info!(
             session = %session.id,
             target = %session.target.id,

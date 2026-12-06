@@ -32,7 +32,9 @@ export function SecuritySetupSettings({
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<unknown>();
     let content;
-    if (enrolled)
+    // Continue is for a registration that returned no codes. With codes, only their
+    // dialog continues.
+    if (enrolled && !state.recovery)
         content = (
             <div className="space-y-4">
                 <p className="text-sm leading-6 text-primary-300">
@@ -43,6 +45,7 @@ export function SecuritySetupSettings({
                 </Button>
             </div>
         );
+    else if (enrolled) content = null;
     else if (account.isPending)
         content = <LoadingState label="Loading security methods…" />;
     else if (account.data)

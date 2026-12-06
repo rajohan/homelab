@@ -86,9 +86,11 @@ export function AuthenticatorDialog({
                                 token: enrollment.token,
                                 code: values.code ?? "",
                             });
-                            await onComplete("Your authenticator app was registered.");
+                            // The codes are shown once. Record them before anything
+                            // waits.
                             if (result.recoveryCodes.length > 0)
                                 onRecoveryCodes(result.recoveryCodes);
+                            await onComplete("Your authenticator app was registered.");
                         }}
                     />
                 </div>

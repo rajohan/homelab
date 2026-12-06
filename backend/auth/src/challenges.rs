@@ -22,6 +22,29 @@ pub async fn issue<T: Serialize>(
     Ok(token)
 }
 
+/// Consume every unexpired challenge of one purpose that a session holds.
+pub async fn take_all<T: DeserializeOwned>(
+    db: &mut PgConnection,
+    key: &[u8; 32],
+    user: Uuid,
+    session: Uuid,
+    purpose: &str,
+) -> Result<Vec<T>, Failure> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "DELETE FROM auth_challenges
+        WHERE user_id=$1 AND session_id=$2 AND purpose=$3 AND expires_at>now()
+        RETURNING digest, encrypted_data",
+    )
+    .bind(user)
+    .bind(session)
+    .bind(purpose)
+    .fetch_all(db)
+    .await?;
+    rows.iter()
+        .map(|(digest, value)| crypto::open(key, &format!("challenge:{digest}"), value))
+        .collect()
+}
+
 pub async fn take<T: DeserializeOwned>(
     db: &mut PgConnection,
     key: &[u8; 32],

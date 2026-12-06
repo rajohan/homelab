@@ -39,8 +39,9 @@ export function SecurityKeyDialog({
                     const codes = await client.enrollSecurityKey(
                         values.label ?? "Security key"
                     );
-                    await onComplete("Your security key was registered.");
+                    // The codes are shown once. Record them before anything waits.
                     if (codes.length > 0) onRecoveryCodes(codes);
+                    await onComplete("Your security key was registered.");
                 }}
             />
         </Modal>

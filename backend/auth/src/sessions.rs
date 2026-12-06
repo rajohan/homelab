@@ -348,6 +348,29 @@ pub async fn revoke(db: &mut PgConnection, sessions: &[Uuid]) -> Result<(), Fail
     Ok(())
 }
 
+/// Replace the session a browser held before a requested new sign-in; other devices keep
+/// theirs. Revoking needs the lock of the account that owns that session, which is
+/// another account's when the operator signed in as someone else. The caller already
+/// holds the new account's lock. If two browsers swap the same two accounts at the same
+/// moment, PostgreSQL ends one request, and signing in again succeeds.
+pub async fn replace(
+    db: &mut PgConnection,
+    user: Uuid,
+    previous: Uuid,
+) -> Result<(), Failure> {
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "SELECT u.id FROM auth_users u JOIN auth_sessions s ON s.user_id=u.id WHERE s.id=$1 FOR UPDATE OF u",
+    )
+    .bind(previous)
+    .fetch_optional(&mut *db)
+    .await?;
+    if owner.is_some() {
+        revoke(db, &[previous]).await?;
+        audit(db, user, "session_renewed").await?;
+    }
+    Ok(())
+}
+
 pub async fn revoke_grants(db: &mut PgConnection, ids: &[String]) -> Result<(), Failure> {
     sqlx::query(
         "WITH revoked AS (

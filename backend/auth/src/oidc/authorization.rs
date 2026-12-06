@@ -401,21 +401,24 @@ pub(super) async fn complete(
             // password again; the current session stays valid until that succeeds.
             return Err(Failure(403, "LOGIN_REQUIRED", "Sign in again to continue."));
         }
-        // `permitted` has confirmed the new session's second factor. Replace the session
-        // this browser held before; other devices keep theirs.
-        // Revoking needs the lock of the account that owns the session, which is another
-        // account's when the operator signed in as someone else. This request already
-        // holds the new account's lock. If two browsers swap the same two accounts at
-        // the same moment, PostgreSQL ends one request, and signing in again succeeds.
-        let replaced: Option<Uuid> = sqlx::query_scalar(
-            "SELECT u.id FROM auth_users u JOIN auth_sessions s ON s.user_id=u.id WHERE s.id=$1 FOR UPDATE OF u",
-        )
-        .bind(previous)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if replaced.is_some() {
-            sessions::revoke(&mut tx, &[previous]).await?;
-            sessions::audit(&mut tx, p.user, "session_renewed").await?;
+        if p.enrolling() {
+            // An account without a security method only gets to register one. The
+            // session this browser held before stays until that is done, so an
+            // abandoned registration costs nothing.
+            crate::challenges::issue(
+                &mut tx,
+                &a.config.encryption_key,
+                p.user,
+                Some(p.session),
+                crate::factor::REPLACES,
+                a.config.policy.maximum,
+                &previous,
+            )
+            .await?;
+        } else {
+            // `permitted` has confirmed the new session's second factor. Replace the
+            // session this browser held before; other devices keep theirs.
+            sessions::replace(&mut tx, p.user, previous).await?;
         }
     }
     if let Some(d) = &decision
