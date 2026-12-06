@@ -105,16 +105,19 @@ impl Tolerance {
     pub(crate) fn new(limit: std::time::Duration) -> Self {
         Self { limit, since: None }
     }
+    /// `started` is when the attempt began. An attempt can itself wait a long time, for example
+    /// on a lock, and that wait is part of the outage.
     pub(crate) fn check(
         &mut self,
         what: &str,
+        started: std::time::Instant,
         result: Result<(), Error>,
     ) -> Result<(), Error> {
         let Err(error) = result else {
             self.since = None;
             return Ok(());
         };
-        let since = *self.since.get_or_insert_with(std::time::Instant::now);
+        let since = *self.since.get_or_insert(started);
         if !error.transient() || since.elapsed() >= self.limit {
             return Err(error);
         }

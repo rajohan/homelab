@@ -231,6 +231,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
             // This connection holds the lock that makes this the only executor. Losing it lets
             // another executor start, so it ends this one at once and is never retried.
             session.ping().await?;
+            let started = std::time::Instant::now();
             let beat = async {
                 let observation = inspect_rx.borrow().clone();
                 let ready =
@@ -239,7 +240,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
                 health_tx.send_replace(ready.then(std::time::Instant::now));
                 Ok(())
             };
-            tolerance.check("Mira heartbeat", beat.await)?;
+            tolerance.check("Mira heartbeat", started, beat.await)?;
         }
         #[allow(unreachable_code)]
         Ok::<(), Error>(())
@@ -249,12 +250,13 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
         loop {
             tick.tick().await;
+            let started = std::time::Instant::now();
             let next = runtime.login_next(pool, worker).await.map(|changed| {
                 if changed {
                     wake.notify_one()
                 }
             });
-            tolerance.check("Mira provider sign-in polling", next)?;
+            tolerance.check("Mira provider sign-in polling", started, next)?;
         }
         #[allow(unreachable_code)]
         Ok::<(), Error>(())

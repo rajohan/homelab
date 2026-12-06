@@ -161,6 +161,30 @@ pub(super) async fn claim(
 }
 
 impl Claim {
+    /// Return a job whose handler never started to the queue, without counting the attempt.
+    pub async fn release(&self, pool: &PgPool) -> Result<bool, Error> {
+        let mut tx = pool.begin().await?;
+        lock_queue(&mut tx).await?;
+        let released=sqlx::query("UPDATE job_runs SET state='queued',attempt=attempt-1,started_at=NULL,worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,available_at=now() WHERE id=$1 AND state='running' AND lease_token=$2 AND NOT cancel_requested")
+            .bind(self.id).bind(self.token).execute(&mut *tx).await?.rows_affected()==1;
+        if released {
+            sqlx::query("DELETE FROM resource_leases WHERE run_id=$1 AND lease_token=$2")
+                .bind(self.id)
+                .bind(self.token)
+                .execute(&mut *tx)
+                .await?;
+            journal(
+                &mut tx,
+                "system:worker",
+                "jobs.queued",
+                self.id,
+                Some("The worker could not confirm ownership before starting."),
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(released)
+    }
     pub async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
         Ok(sqlx::query("UPDATE job_runs SET lease_expires_at=now()+interval '30 seconds' WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_expires_at>now() AND NOT cancel_requested")
             .bind(self.id).bind(self.token).execute(pool).await?.rows_affected()==1)

@@ -72,6 +72,9 @@ async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), E
             _=&mut deadline=>Outcome::TimedOut,
             _=&mut lease=>Outcome::Stopped,
         }
+    } else if claim.release(pool).await? {
+        // The turn never started, so the run goes back to the queue with nothing to report.
+        return Ok(());
     } else {
         Outcome::Stopped
     };
@@ -138,6 +141,7 @@ pub(super) async fn run(
         }
         // Runs stay polled during admission: a finishing run holds its owner's controls lock, which
         // the scheduler waits for, and it can release that lock only while it is being driven.
+        let started = std::time::Instant::now();
         let admitted = {
             let capacity = 8usize.saturating_sub(pending.len());
             let admission = admit(pool, worker, capacity, &claimed);
@@ -160,6 +164,6 @@ pub(super) async fn run(
             }
             return Ok(());
         }
-        tolerance.check("Mira run admission", admitted)?;
+        tolerance.check("Mira run admission", started, admitted)?;
     }
 }

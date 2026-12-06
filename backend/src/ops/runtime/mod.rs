@@ -235,8 +235,22 @@ async fn execute(
     const EVERY: Duration = Duration::from_secs(5);
     // Claiming can wait on a lock for longer than the lease it sets. Ownership is therefore
     // confirmed by a renewal before any work starts, and the clock runs from that renewal.
-    let clock = crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool)).await;
+    // A stall here must not hold up shutdown, which waits for every lane.
+    let clock = if *stop.borrow() {
+        None
+    } else {
+        tokio::select! {
+            biased;
+            _=stop.changed()=>None,
+            clock=crate::LeaseClock::confirm(LEASE, EVERY, claim.renew(&pool))=>clock,
+        }
+    };
     let owned = clock.is_some();
+    // The handler never started, so the job goes back to the queue without using an attempt.
+    // A cancelled or already lost claim is left to the settlement below.
+    if !owned && claim.release(&pool).await? {
+        return Ok(());
+    }
     // A failed renewal is retried only while the lease is still known to be valid, however
     // long the attempt itself took. Otherwise the job is interrupted before another worker
     // can claim it.
@@ -346,6 +360,7 @@ async fn lanes(
                     free[lane] = true;
                 }
                 _ = poll.tick() => {
+                    let started = std::time::Instant::now();
                     let pass: Result<(), Error> = async {
                     if Instant::now() >= next_control {
                         heartbeat(pool, id).await?;
@@ -375,7 +390,7 @@ async fn lanes(
                     accepting = !once;
                     Ok(())
                     }.await;
-                    tolerance.check("Worker control pass", pass)?;
+                    tolerance.check("Worker control pass", started, pass)?;
                 }
             }
         }

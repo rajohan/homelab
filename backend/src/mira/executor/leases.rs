@@ -216,6 +216,21 @@ pub(in crate::mira) async fn dispatch_allowed(
         .await?)
 }
 impl Claim {
+    /// Return a run whose turn never started to the queue. Nothing reached the provider, so
+    /// there is no outcome to record. A cancelled or already lost run is left to `finish`.
+    pub(super) async fn release(&self, pool: &PgPool) -> Result<bool, Error> {
+        let mut tx = pool.begin().await?;
+        let released=sqlx::query("UPDATE mira_runs SET state='queued',worker_id=NULL,lease_token=NULL,lease_expires_at=NULL,started_at=NULL WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested")
+            .bind(self.id).bind(self.token).execute(&mut *tx).await?.rows_affected()==1;
+        if released {
+            sqlx::query("UPDATE mira_messages SET state='queued' WHERE id=$1")
+                .bind(self.assistant)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(released)
+    }
     pub(in crate::mira) async fn renew(&self, pool: &PgPool) -> Result<bool, Error> {
         Ok(sqlx::query_scalar::<_,bool>("UPDATE mira_runs SET lease_expires_at=clock_timestamp()+interval '30 seconds' WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_expires_at>clock_timestamp() RETURNING NOT cancel_requested")
             .bind(self.id).bind(self.token).fetch_optional(pool).await?.unwrap_or(false))
