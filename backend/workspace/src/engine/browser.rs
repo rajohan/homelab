@@ -13,6 +13,31 @@ impl Slot {
         }
     }
 }
+/// Docker's default seccomp profile from moby/profiles (Apache-2.0) at commit
+/// 9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae, with only its whitespace changed by the
+/// repository formatter. Replace the file and format it to follow upstream.
+const DEFAULT_SECCOMP: &str = include_str!("docker-default-seccomp.json");
+
+/// The seccomp profile for a browser container: Docker's default plus the three system calls
+/// Chromium's own sandbox needs to put each renderer in fresh user, PID and network
+/// namespaces and an empty root. The default profile allows them only to a container that
+/// holds `CAP_SYS_ADMIN` or `CAP_SYS_CHROOT`; this container holds no capability, and the
+/// sandbox gets them inside the user namespace it creates instead. `clone3` stays refused
+/// with `ENOSYS`, as in the default, so the C library falls back to `clone`.
+fn seccomp() -> io::Result<String> {
+    let mut profile: Value =
+        serde_json::from_str(DEFAULT_SECCOMP).map_err(|_| invalid())?;
+    profile["syscalls"]
+        .as_array_mut()
+        .ok_or_else(invalid)?
+        .push(json!({
+            "names":["clone","unshare","chroot"],
+            "action":"SCMP_ACT_ALLOW",
+            "comment":"Chromium's namespace sandbox"
+        }));
+    Ok(format!("seccomp={profile}"))
+}
+
 impl Engine {
     /// The caller commits creation intent before this call and records the returned immutable ID before attaching.
     pub async fn create_browser(
@@ -30,7 +55,7 @@ impl Engine {
         let mut env = vec!["HOME=/home/mira".to_owned()];
         let mut host = json!({
             "AutoRemove":true, "Init":true, "NetworkMode":"none", "ReadonlyRootfs":true,
-            "CapDrop":["ALL"], "SecurityOpt":["no-new-privileges:true"],
+            "CapDrop":["ALL"], "SecurityOpt":["no-new-privileges:true", seccomp()?],
             "Memory":1536_u64*1024*1024, "NanoCpus":2_000_000_000_u64, "PidsLimit":256,
             "Tmpfs":{
                 "/tmp":"rw,nosuid,nodev,size=256m",

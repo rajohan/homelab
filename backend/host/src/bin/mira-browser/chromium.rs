@@ -71,9 +71,10 @@ pub(super) fn command(scope: &str, path: &Path) -> io::Result<Command> {
     serde_json::to_writer(&mut dest, &policy)?;
     dest.flush()?;
     drop(dest);
+    // Chromium runs with its own sandbox. It must fail to start rather than run without one,
+    // so there is no flag here that turns the sandbox or any of its layers off.
     let flags = [
         "--remote-debugging-pipe",
-        "--no-sandbox",
         "--disable-dev-shm-usage",
         "--disable-extensions",
         "--disable-background-networking",
