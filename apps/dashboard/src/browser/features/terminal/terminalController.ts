@@ -57,6 +57,8 @@ export class TerminalController {
     #failures = 0;
     #connectedAt = 0;
     #timer: ReturnType<typeof setTimeout> | undefined;
+    /** Another shell of this sign-in took input; selecting this one takes it back. */
+    #switched = false;
 
     /**
      * Mount a terminal and open or resume its shell on the next task.
@@ -111,6 +113,13 @@ export class TerminalController {
     resume() {
         this.#failures = 0;
         void this.#connect(true);
+    }
+
+    /** Take input back after another shell of this sign-in took it. Switching shells
+     * attaches again, which asks for recent verification like opening one.
+     */
+    activate() {
+        if (this.#switched) this.resume();
     }
 
     /** Start a new shell on the same target in this view. */
@@ -180,6 +189,7 @@ export class TerminalController {
 
     async #connect(prompt: boolean) {
         clearTimeout(this.#timer);
+        this.#switched = false;
         const attempt = ++this.#attempt;
         this.#link?.detach();
         this.#link = undefined;
@@ -266,7 +276,12 @@ export class TerminalController {
                 return;
             }
             case "closed": {
-                if (event.reason === "replaced")
+                if (event.reason === "switched") {
+                    this.#switched = true;
+                    this.#pause(
+                        "Another shell of this sign-in is in use. Resume to use this one."
+                    );
+                } else if (event.reason === "replaced")
                     this.#pause("This shell was opened in another view.");
                 else this.#stop(closedReasons[event.reason]);
                 return;

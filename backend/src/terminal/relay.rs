@@ -16,7 +16,12 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::{SinkExt, StreamExt, stream::SplitSink};
-use std::{io, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    io,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::{
     io::{AsyncRead, AsyncWrite, BufReader, ReadHalf, WriteHalf},
     sync::{Mutex, mpsc},
@@ -27,6 +32,13 @@ trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}
 type Stream = Box<dyn Socket>;
 type HostWriter = Arc<Mutex<WriteHalf<Stream>>>;
+/// When the browser last sent anything, including a pong.
+type Seen = Arc<std::sync::Mutex<Instant>>;
+
+const HEARTBEAT: Duration = Duration::from_secs(20);
+/// A browser that answers no ping and sends nothing for this long has gone away, for
+/// example after sleep or a dropped network path without a TCP close.
+const SILENCE: Duration = Duration::from_secs(45);
 
 pub(crate) fn router() -> Router {
     // Browser routes require Origin, which browsers send on POST and WebSocket upgrades.
@@ -290,19 +302,27 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
         return;
     }
     let to_host: HostWriter = Arc::new(Mutex::new(to_host));
+    let seen: Seen = Arc::new(std::sync::Mutex::new(Instant::now()));
     // Keep both directions independent: a shell that is not reading input must
     // never stop its output from reaching the browser.
-    let mut input = tokio::spawn(forward_input(stream, to_host.clone()));
+    let mut input = tokio::spawn(forward_input(stream, to_host.clone(), seen.clone()));
     let (frames, mut output) = mpsc::channel(4);
     let reader = tokio::spawn(read_frames(from_host, frames));
-    let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
+    let mut heartbeat = tokio::time::interval(HEARTBEAT);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut renewal = tokio::time::interval(Duration::from_secs(2));
     renewal.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
-                if sink.send(Message::Ping(Bytes::new())).await.is_err() {
+                // Detaching lets the host start the reconnection window.
+                let silent = seen.lock().expect("terminal heartbeat").elapsed() > SILENCE;
+                if silent
+                    || !matches!(
+                        timeout(SILENCE, sink.send(Message::Ping(Bytes::new()))).await,
+                        Ok(Ok(()))
+                    )
+                {
                     break;
                 }
             }
@@ -345,7 +365,11 @@ async fn relay(ws: WebSocket, who: crate::web::Browser) {
             }
             next = output.recv() => match next {
                 Some((frame::OUTPUT, data)) => {
-                    if sink.send(Message::Binary(data.into())).await.is_err() {
+                    // A browser that stops reading must not hold the view open forever.
+                    if !matches!(
+                        timeout(SILENCE, sink.send(Message::Binary(data.into()))).await,
+                        Ok(Ok(()))
+                    ) {
                         break;
                     }
                 }
@@ -385,8 +409,10 @@ async fn read_frames(
 async fn forward_input(
     mut stream: futures_util::stream::SplitStream<WebSocket>,
     to_host: HostWriter,
+    seen: Seen,
 ) -> Input {
     while let Some(Ok(message)) = stream.next().await {
+        *seen.lock().expect("terminal heartbeat") = Instant::now();
         let (kind, payload) = match message {
             Message::Binary(data) => (frame::INPUT, data.to_vec()),
             Message::Text(text) => match serde_json::from_str(text.as_str()) {

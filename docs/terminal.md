@@ -12,10 +12,14 @@ host is configured. The dashboard process never receives the SSH identities.
 
 - **Who.** Only signed-in dashboard operators listed in the terminal host's `owners` can open
   shells. Machine tokens and Mira cannot use the terminal.
-- **Recent MFA.** Opening a shell, switching to another host and resuming a disconnected
+- **Recent MFA.** Opening a shell, switching to another shell and resuming a disconnected
   shell each need a security verification from the last five minutes. This uses Auth's
   existing step-up check and the dashboard's shared verification prompt. Both the dashboard
   and the terminal host check it with Auth independently.
+- **One shell takes input.** Per dashboard sign-in, one shell is attached at a time. Selecting
+  another tab attaches that shell again, which needs the same recent verification. The
+  terminal host detaches the previous shell and ignores input from any view that no longer
+  holds its shell, so switching cannot be skipped by sending input directly.
 - **Binding.** A shell belongs to the dashboard sign-in that opened it and to one configured
   target. Another sign-in, including another browser of the same operator, cannot see or
   resume it.
@@ -45,6 +49,13 @@ the shell keeps running for two minutes. The browser reconnects automatically an
 from the last byte it received; if that output is no longer retained, the screen is cleared
 and redrawn from what is. After two minutes the shell is closed. One view is attached at a
 time. Resuming in another tab moves the shell there.
+
+Shells in other tabs keep running while their sign-in has a shell attached. When one of them
+writes more than 256 KiB in the meantime, switching back shows the most recent 256 KiB. The
+dashboard pings the browser every 20 seconds and detaches a view that stays silent for 45
+seconds, so the two-minute window also starts when a laptop sleeps or the network drops
+without closing the connection. A shell that has exited stays resumable for two minutes, so a
+browser that lost the connection before the exit status arrived can still read it.
 
 Each operator can run eight shells and the host 32 in total. Closing a connected tab ends its
 shell. Leaving the page only disconnects it, and a disconnected shell stays under **Running
@@ -93,7 +104,8 @@ shell.
 }
 ```
 
-Replace the synthetic owner with the intended Homelab account ID. `owners` takes 1–16 account
+List every host the page should offer, including Home Assistant's own SSH endpoint; the page
+shows only configured targets. Replace the synthetic owner with the intended Homelab account ID. `owners` takes 1–16 account
 IDs and `targets` up to 64 entries. An `id` is lowercase letters, digits and hyphens and starts
 with a letter. `port` defaults to 22. Paths must be absolute. Use each host's own SSH endpoint,
 for example Home Assistant's rather than the Proxmox host that runs it. The terminal host
@@ -113,12 +125,19 @@ host, which verifies sign-ins with Auth directly. It shares a private socket vol
 dashboard and gives the dashboard only `HOMELAB_TERMINAL_SOCKET`. The terminal host needs no
 database and no dashboard secrets.
 
+Keep the terminal host on the dashboard's image, because the dashboard and the terminal host
+speak a private protocol that changes with releases. With [release deployment](release-deployment.md),
+add the service to the dashboard recipe as `{ "name": "terminal-host", "app": "dashboard" }`,
+and add the systemd unit that owns it to `units`. A release then replaces it together with the
+dashboard and verifies its image and health check.
+
 ## Qualification
 
 After deploying, as a listed operator:
 
 1. Open **Terminal**, choose each host and open a shell. Confirm that the prompt asks for
-   verification when the last one is older than five minutes.
+   verification when the last one is older than five minutes, both when opening a shell and
+   when selecting another open tab.
 2. In each shell, check `whoami`, `tty` and `sudo -l`. Resize the window and confirm that
    `stty size` follows.
 3. Run `top`, then close the browser tab. Reopen **Terminal** within two minutes and resume the

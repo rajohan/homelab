@@ -43,8 +43,10 @@ export function Terminal() {
     };
     const open = (target: { readonly id: string; readonly label: string }) =>
         add({ key: crypto.randomUUID(), target: target.id, label: target.label });
+    // Selecting a shell moves input to it, which asks for recent verification if needed.
     const select = (key: string) => {
         setSelected(key);
+        handles.current.get(key)?.activate();
         requestAnimationFrame(() => handles.current.get(key)?.focus());
     };
     const close = (tab: TerminalTab) => {
@@ -54,14 +56,20 @@ export function Terminal() {
         const index = tabs.findIndex((item) => item.key === tab.key);
         const rest = tabs.filter((item) => item.key !== tab.key);
         setTabs(rest);
-        if (active?.key === tab.key)
-            setSelected(rest[Math.min(index, rest.length - 1)]?.key);
+        if (active?.key === tab.key) {
+            const next = rest[Math.min(index, rest.length - 1)];
+            if (next) select(next.key);
+            else setSelected(undefined);
+        }
         void client.invalidateQueries({ queryKey: terminalCatalogQuery.queryKey });
     };
     let content: ReactNode;
-    if (catalog.isPending) content = <LoadingState label="Loading terminal hosts…" />;
-    else if (catalog.isError) content = <ErrorNotice error={catalog.error} />;
-    else if (granted)
+    // A failed refresh keeps the last host list, so open shells stay mounted.
+    if (catalog.data === undefined && catalog.isError)
+        content = <ErrorNotice error={catalog.error} />;
+    else if (catalog.data === undefined)
+        content = <LoadingState label="Loading terminal hosts…" />;
+    else if (granted || tabs.length > 0)
         content = (
             <>
                 {running.length > 0 && (

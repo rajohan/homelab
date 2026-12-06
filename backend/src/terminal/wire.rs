@@ -85,6 +85,8 @@ pub(crate) enum ServerMessage {
 pub(crate) enum CloseReason {
     /// Another view of the same sign-in took over the shell.
     Replaced,
+    /// The same sign-in attached another shell. One shell per sign-in takes input.
+    Switched,
     /// The dashboard sign-in ended, was revoked or could not be confirmed.
     SignedOut,
     /// The shell stayed disconnected longer than the reconnection window.

@@ -11,7 +11,7 @@ use super::{
 use crate::web::OperatorCheck;
 use axum::http::StatusCode;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     error::Error as StdError,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
@@ -37,6 +37,8 @@ const CHUNK: usize = 16 * 1024;
 const GRACE: Duration = Duration::from_secs(120);
 const PER_OPERATOR: usize = 8;
 const TOTAL: usize = 32;
+/// Running shells plus ended ones kept for the reconnection window.
+const KEPT: usize = 64;
 const LIVENESS: Duration = Duration::from_secs(15);
 /// Consecutive unanswered Auth checks before shells are ended.
 const OUTAGE: u32 = 4;
@@ -45,6 +47,9 @@ struct Host {
     config: config::Config,
     auth: OperatorCheck,
     sessions: Mutex<HashMap<Uuid, Arc<Session>>>,
+    /// Serializes opening and attaching, so the limits and the one attached shell per
+    /// sign-in hold under concurrent requests.
+    attaching: Mutex<()>,
 }
 
 struct Session {
@@ -70,13 +75,16 @@ struct State {
     start: u64,
     generation: u64,
     viewer: Option<u64>,
+    /// The view generation that lost input to another shell of the same sign-in.
+    switched: Option<u64>,
     delivered: u64,
     detached: Option<Instant>,
     /// The SSH client exited with this status.
     exit: Option<Option<i32>>,
     /// The host ended the shell.
     closed: Option<CloseReason>,
-    /// A view received the final event.
+    /// A view was sent the final event. The shell stays resumable for the
+    /// reconnection window in case the browser never received it.
     reported: bool,
     failures: u32,
 }
@@ -140,6 +148,7 @@ impl Session {
         state.generation += 1;
         let generation = state.generation;
         state.viewer = Some(generation);
+        state.switched = None;
         state.detached = None;
         let (from, reset) = if offset >= state.start && offset <= state.end() {
             (offset, false)
@@ -164,15 +173,43 @@ impl Session {
         self.drained.send_replace(());
     }
 
-    fn next(&self, generation: u64, offset: u64) -> Next {
+    /// Detach the current view because the same sign-in attached another shell.
+    fn release(&self) {
         let mut state = self.state();
+        let Some(generation) = state.viewer.take() else {
+            return;
+        };
+        state.switched = Some(generation);
+        state.detached = Some(Instant::now());
+        drop(state);
+        self.changes.send_replace(());
+        self.drained.send_replace(());
+    }
+
+    /// Whether this view still controls the shell.
+    fn current(&self, generation: u64) -> bool {
+        self.state().viewer == Some(generation)
+    }
+
+    fn reported(&self, generation: u64) {
+        let mut state = self.state();
+        if state.viewer == Some(generation) {
+            state.reported = true;
+        }
+    }
+
+    fn next(&self, generation: u64, offset: u64) -> Next {
+        let state = self.state();
         if let Some(reason) = state.closed {
             return Next::Event(ServerMessage::Closed { reason });
         }
         if state.viewer != Some(generation) {
-            return Next::Event(ServerMessage::Closed {
-                reason: CloseReason::Replaced,
-            });
+            let reason = if state.switched == Some(generation) {
+                CloseReason::Switched
+            } else {
+                CloseReason::Replaced
+            };
+            return Next::Event(ServerMessage::Closed { reason });
         }
         if offset < state.start {
             return Next::Event(ServerMessage::Error {
@@ -189,7 +226,6 @@ impl Session {
             );
         }
         if let Some(code) = state.exit {
-            state.reported = true;
             return Next::Event(ServerMessage::Exit { code });
         }
         Next::Idle
@@ -208,9 +244,13 @@ impl Session {
     fn over(&self) -> bool {
         let state = self.state();
         state.exit.is_some()
-            && (state.reported
-                || state.closed.is_some()
+            && (state.closed.is_some()
                 || state.detached.is_some_and(|at| at.elapsed() > GRACE))
+    }
+
+    /// Whether the shell still runs, or ended without any view seeing its exit.
+    fn listed(&self) -> bool {
+        !self.over() && !self.state().reported
     }
 
     fn summary(&self) -> SessionSummary {
@@ -234,8 +274,10 @@ async fn pump(session: Arc<Session>, mut child: Child) {
             let _ = child.start_kill();
             stopping = true;
         }
+        // Mark progress as seen before checking it, so a view that catches up in
+        // between still wakes this loop.
+        drained.borrow_and_update();
         if !stopping && session.lagging() {
-            drained.borrow_and_update();
             tokio::select! {
                 _ = drained.changed() => {}
                 _ = stop.changed() => {}
@@ -261,8 +303,17 @@ async fn pump(session: Arc<Session>, mut child: Child) {
 }
 
 /// Apply input and control frames from one view. Returns when the view disconnects.
-async fn input(session: Arc<Session>, mut from_web: BufReader<OwnedReadHalf>) {
+async fn input(
+    session: Arc<Session>,
+    generation: u64,
+    mut from_web: BufReader<OwnedReadHalf>,
+) {
     while let Ok((kind, payload)) = wire::read_frame(&mut from_web).await {
+        // A replaced or switched view no longer controls the shell; its view loop
+        // reports why. Revocation still applies, because it only takes access away.
+        if kind != frame::REVOKE && !session.current(generation) {
+            continue;
+        }
         match kind {
             frame::INPUT => {
                 if session.pty.write_all(&payload).await.is_err() {
@@ -296,7 +347,7 @@ async fn view(
 ) {
     let mut changes = session.changes.subscribe();
     // Input runs separately so a shell that is not reading cannot hold back its output.
-    let mut input = tokio::spawn(input(session.clone(), from_web));
+    let mut input = tokio::spawn(input(session.clone(), generation, from_web));
     loop {
         changes.borrow_and_update();
         match session.next(generation, offset) {
@@ -312,8 +363,13 @@ async fn view(
                 continue;
             }
             Next::Event(event) => {
-                if let Ok(bytes) = serde_json::to_vec(&event) {
-                    let _ = wire::write_frame(&mut to_web, frame::EVENT, &bytes).await;
+                if let Ok(bytes) = serde_json::to_vec(&event)
+                    && wire::write_frame(&mut to_web, frame::EVENT, &bytes)
+                        .await
+                        .is_ok()
+                    && matches!(event, ServerMessage::Exit { .. })
+                {
+                    session.reported(generation);
                 }
                 break;
             }
@@ -387,7 +443,7 @@ impl Host {
         let mut sessions: Vec<_> = self
             .sessions()
             .values()
-            .filter(|s| s.owner == owner && s.login == login && !s.over())
+            .filter(|s| s.owner == owner && s.login == login && s.listed())
             .map(|s| s.summary())
             .collect();
         sessions.sort_by_key(|s| s.id);
@@ -406,10 +462,16 @@ impl Host {
         }
     }
 
+    /// Call with `attaching` held, so no other shell starts between this check and its insert.
     fn capacity(&self, owner: &str) -> Result<(), HostReply> {
         let sessions = self.sessions();
-        if sessions.len() >= TOTAL
-            || sessions.values().filter(|s| s.owner == owner).count() >= PER_OPERATOR
+        let running: Vec<_> = sessions
+            .values()
+            .filter(|s| s.state().exit.is_none())
+            .collect();
+        if sessions.len() >= KEPT
+            || running.len() >= TOTAL
+            || running.iter().filter(|s| s.owner == owner).count() >= PER_OPERATOR
         {
             return Err(failure(
                 ErrorCode::Busy,
@@ -441,6 +503,8 @@ impl Host {
         if !wire::size_ok(cols, rows) {
             return Err(failure(ErrorCode::BadRequest, "Invalid terminal size."));
         }
+        // No await from here on: the guard spans the check, the start and the insert.
+        let _attaching = self.attaching.lock().expect("terminal attach lock");
         self.capacity(&owner)?;
         let unavailable =
             |_| failure(ErrorCode::Unavailable, "The shell could not be started.");
@@ -470,6 +534,7 @@ impl Host {
         });
         let (generation, offset, reset) = session.attach(0);
         self.sessions().insert(session.id, session.clone());
+        self.switch(&session);
         tokio::spawn(pump(session.clone(), child));
         eprintln!(
             "Terminal session {} opened on {} by {}.",
@@ -496,6 +561,7 @@ impl Host {
     ) -> Result<(Arc<Session>, u64, HostReply), HostReply> {
         let owner = self.operator(&token, true).await?;
         self.granted(&owner)?;
+        let _attaching = self.attaching.lock().expect("terminal attach lock");
         let session = self
             .sessions()
             .get(&id)
@@ -509,6 +575,7 @@ impl Host {
         }
         *session.token.lock().expect("terminal token") = token;
         let (generation, from, reset) = session.attach(offset);
+        self.switch(&session);
         let ready = HostReply::Ready {
             session: session.id,
             target: session.target.id.clone(),
@@ -519,6 +586,20 @@ impl Host {
         Ok((session, generation, ready))
     }
 
+    /// Give input to one shell per dashboard sign-in. Moving to another shell attaches
+    /// it again, which needs the same recent verification as opening one.
+    fn switch(&self, active: &Session) {
+        let others: Vec<_> = self
+            .sessions()
+            .values()
+            .filter(|s| s.login == active.login && s.id != active.id)
+            .cloned()
+            .collect();
+        for session in others {
+            session.release();
+        }
+    }
+
     /// End shells whose view did not return or whose dashboard sign-in ended.
     async fn supervise(self: Arc<Self>) {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
@@ -526,6 +607,22 @@ impl Host {
         loop {
             tick.tick().await;
             let sessions: Vec<_> = self.sessions().values().cloned().collect();
+            // Shells waiting in another tab stay available while their sign-in has a
+            // shell attached. The reconnection window starts once none is.
+            let attached: HashSet<&str> = sessions
+                .iter()
+                .filter(|s| s.state().viewer.is_some())
+                .map(|s| s.login.as_str())
+                .collect();
+            for session in &sessions {
+                if attached.contains(session.login.as_str()) {
+                    let mut state = session.state();
+                    if state.viewer.is_none() && !state.reported && state.closed.is_none()
+                    {
+                        state.detached = Some(Instant::now());
+                    }
+                }
+            }
             for session in &sessions {
                 if session.over() {
                     self.sessions().remove(&session.id);
@@ -657,6 +754,7 @@ pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
         config,
         auth,
         sessions: Mutex::new(HashMap::new()),
+        attaching: Mutex::new(()),
     });
     eprintln!(
         "Terminal host ready with {} targets.",

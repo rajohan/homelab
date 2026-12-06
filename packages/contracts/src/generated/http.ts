@@ -612,7 +612,7 @@ export type TerminalServerMessage =
           [k: string]: unknown;
       }
     | {
-          reason: "replaced" | "signedOut" | "expired" | "stopped";
+          reason: "replaced" | "switched" | "signedOut" | "expired" | "stopped";
           type: "closed";
           [k: string]: unknown;
       }
