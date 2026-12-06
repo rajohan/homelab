@@ -39,11 +39,11 @@ impl Schedule {
             std::sync::OnceLock::new();
         let zone = *ZONE.get_or_init(|| {
             let name = std::env::var("TZ").ok()?;
-            let zone = name.parse().ok();
-            if zone.is_none() {
+            // No zone means the machine's local time, so an unknown one must name UTC itself.
+            Some(name.parse().unwrap_or_else(|_| {
                 eprintln!("TZ is not a known time zone. Schedules use UTC.");
-            }
-            zone
+                chrono_tz::UTC
+            }))
         });
         self.next_with_zone(after, anchor, zone)
     }
