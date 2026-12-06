@@ -133,12 +133,13 @@ isolated synthetic preview before production deployment.
   cross-conversation history. Both default to enabled for existing and new settings;
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
-  Mira starts each run with bounded excerpts from the owner's saved memories: up
-  to six that match the request and two general ones, within one character
-  budget. The general ones are memories marked **Always include** in Memory, most
-  recently changed first. When fewer than two are marked, the most recently saved
-  other memories fill the remaining places. Part of the budget is kept for the
-  general ones, so a full set of matches cannot push them out. Matching uses PostgreSQL full-text search over the request's
+  Mira starts each run with bounded excerpts from the owner's saved memories,
+  within one character budget. Memories marked **Always include** in Memory come
+  first and are always attached: the four most recently changed, each up to 500
+  characters, whether or not they also match. A fifth marked memory is only
+  attached when it matches. Up to six memories that match the request follow.
+  When fewer than two are marked, the most recently saved other memories fill
+  those places, and part of the budget is kept for them. Matching uses PostgreSQL full-text search over the request's
   words as written (host names, numbers, commands) and by Norwegian and English
   stem. A title match counts more than a content match, and a recently changed
   memory ranks slightly above an older one. Mira can search the remaining

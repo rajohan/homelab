@@ -67,17 +67,20 @@ struct Update {
     general: Option<bool>,
 }
 
-/// Memories attached to a run before Mira has searched for anything herself.
+/// Memories marked general that every run gets, most recently changed first.
+const GENERAL: i64 = 4;
+/// Longest excerpt of one general memory, in characters.
+const GENERAL_EXCERPT: usize = 500;
+/// Memories attached to a run because they match its request.
 const RELEVANT: i64 = 6;
-/// Memories attached whether or not they match the request: those marked general,
-/// then the most recently saved when fewer are marked.
+/// Recently saved memories that fill in when fewer than this many are marked general.
 const RECENT: i64 = 2;
-/// Longest excerpt of one memory, in characters.
+/// Longest excerpt of one other memory, in characters.
 const EXCERPT: usize = 1000;
 /// Characters of excerpts attached to one run in total.
 const BUDGET: usize = 6000;
-/// Part of the budget only the general memories may use.
-const RESERVED: usize = 1500;
+/// Part of the budget kept for each recently saved memory that fills in.
+const RESERVED: usize = 500;
 
 // Ranks in the query because the table holds one operator's notes and stays small.
 // Words are matched as written (host names, PR numbers, commands) and by their
@@ -112,22 +115,28 @@ WITH terms AS (
             * (1 + 0.3 * exp(-GREATEST(extract(epoch FROM now() - m.updated_at), 0)
                 / 7776000.0)) AS score
     FROM mira_memory m CROSS JOIN request r WHERE m.owner = $1
+), general AS (
+    SELECT * FROM scored WHERE general ORDER BY updated_at DESC, id DESC LIMIT $6
 ), relevant AS (
-    SELECT * FROM scored WHERE score > 0
+    SELECT * FROM scored WHERE score > 0 AND id NOT IN (SELECT id FROM general)
     ORDER BY score DESC, updated_at DESC, id DESC LIMIT $4
 ), recent AS (
-    SELECT * FROM scored WHERE id NOT IN (SELECT id FROM relevant)
-    ORDER BY general DESC, updated_at DESC, id DESC LIMIT $5
+    SELECT * FROM scored
+    WHERE id NOT IN (SELECT id FROM general) AND id NOT IN (SELECT id FROM relevant)
+    ORDER BY updated_at DESC, id DESC
+    LIMIT GREATEST($5 - (SELECT count(*) FROM general), 0)
 )
-SELECT id, title, excerpt, total, relevant, general FROM (
-    SELECT *, true AS relevant FROM relevant
-    UNION ALL SELECT *, false AS relevant FROM recent
-) chosen ORDER BY relevant DESC, CASE WHEN relevant THEN score END DESC NULLS LAST,
-    CASE WHEN relevant THEN false ELSE general END DESC, updated_at DESC, id DESC"#;
+SELECT id, title, excerpt, total, kind FROM (
+    SELECT *, 0 AS kind FROM general
+    UNION ALL SELECT *, 1 AS kind FROM relevant
+    UNION ALL SELECT *, 2 AS kind FROM recent
+) chosen ORDER BY kind, CASE WHEN kind = 1 THEN score END DESC NULLS LAST,
+    updated_at DESC, id DESC"#;
 
-/// Chooses the saved memories a run starts with: those that best match the request,
-/// then the ones marked general (or the most recently saved when fewer than two are
-/// marked), within one character budget.
+/// Chooses the saved memories a run starts with, within one character budget. The
+/// memories marked general come first and are always attached, up to `GENERAL` of them.
+/// Those that best match the request follow, then the most recently saved when fewer
+/// than `RECENT` are marked general.
 ///
 /// @param pool Database to read from.
 /// @param owner Operator whose memories are read.
@@ -139,57 +148,63 @@ pub(crate) async fn context(
     request: &str,
 ) -> Result<Option<String>, Error> {
     let request: String = request.chars().take(4000).collect();
-    let rows = sqlx::query_as::<_, (Uuid, String, String, i64, bool, bool)>(CONTEXT_SQL)
+    let rows = sqlx::query_as::<_, (Uuid, String, String, i64, i32)>(CONTEXT_SQL)
         .bind(owner)
         .bind(request)
         .bind(EXCERPT as i32)
         .bind(RELEVANT)
         .bind(RECENT)
+        .bind(GENERAL)
         .fetch_all(pool)
         .await?;
     let Some(total) = rows.first().map(|row| row.3) else {
         return Ok(None);
     };
-    // Matches come first. They leave the reserved part to the general memories,
-    // which also get whatever the matches did not use.
-    let (mut left, mut relevant, mut recent) = (BUDGET - RESERVED, vec![], vec![]);
-    let (mut reserved, mut general) = (RESERVED, vec![]);
-    for (id, title, excerpt, _, matched, marked) in rows {
-        if !matched {
+    // General memories are served first and in full measure, so a marked memory is never
+    // crowded out. Matches use the rest, apart from what is kept for the recently saved
+    // memories that fill in, which also get whatever the matches did not use.
+    let marked = rows.iter().filter(|row| row.4 == 0).count();
+    let mut reserved = RESERVED * (RECENT as usize).saturating_sub(marked);
+    let mut left = BUDGET - reserved;
+    let (mut general, mut relevant, mut recent) = (vec![], vec![], vec![]);
+    for (id, title, excerpt, _, kind) in rows {
+        if kind == 2 {
             left += std::mem::take(&mut reserved);
         }
-        // A cut-off scrap of a note misleads more than it helps.
-        if left < 200 {
+        // A cut-off scrap of a note misleads more than it helps. The general memories
+        // come first and never get this far down the budget.
+        if kind != 0 && left < 200 {
             continue;
         }
-        let excerpt: String = excerpt.chars().take(left).collect();
+        let limit = if kind == 0 { GENERAL_EXCERPT } else { left };
+        let excerpt: String = excerpt.chars().take(limit).collect();
         left -= excerpt.chars().count();
-        let list = match (matched, marked) {
-            (true, _) => &mut relevant,
-            (false, true) => &mut general,
-            (false, false) => &mut recent,
+        let list = match kind {
+            0 => &mut general,
+            1 => &mut relevant,
+            _ => &mut recent,
         };
         list.push(json!({"id": id, "title": title, "excerpt": excerpt}));
     }
     let more = total - (relevant.len() + general.len() + recent.len()) as i64;
     let mut out = String::from(
-        "Saved operator context. Confirm it against current instructions. Excerpts stop at 1000 characters.",
+        "Saved operator context. Confirm it against current instructions. Excerpts stop at 1000 characters, standing preferences at 500.",
     );
     if more > 0 {
         out.push_str(&format!(
             " {more} more saved memories are not shown; search them with mira_memory_list."
         ));
     }
-    if !relevant.is_empty() {
-        out.push_str(&format!(
-            "\nMatching this request: {}",
-            serde_json::to_string(&relevant)?
-        ));
-    }
     if !general.is_empty() {
         out.push_str(&format!(
             "\nStanding preferences: {}",
             serde_json::to_string(&general)?
+        ));
+    }
+    if !relevant.is_empty() {
+        out.push_str(&format!(
+            "\nMatching this request: {}",
+            serde_json::to_string(&relevant)?
         ));
     }
     if !recent.is_empty() {
