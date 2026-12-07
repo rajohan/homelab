@@ -57,6 +57,46 @@ pub(super) const FILES: &[Entry] = &[
         ),
     },
     Entry {
+        path: "/etc/systemd/system/homelab-host-files.service",
+        mode: 0o644,
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-host-files.service"
+        ),
+    },
+    Entry {
+        path: "/etc/systemd/system/homelab-host-files.timer",
+        mode: 0o644,
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-host-files.timer"
+        ),
+    },
+    Entry {
         path: "/etc/systemd/system/loki.service",
         mode: 0o644,
         hosts: &["monitor"],

@@ -326,6 +326,7 @@ pub(super) async fn install(
     }
     if component == "homelab-host" {
         // Written by the installed tool, because the new units call verbs only it has.
+        // A run that fails leaves a marker, and the host's retry timer finishes it.
         let tool = path.to_str().ok_or("invalid_native_path")?;
         if crate::software::run(tool, &["host-files", "--apply"], 300)
             .await

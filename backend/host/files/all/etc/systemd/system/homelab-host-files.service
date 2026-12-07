@@ -1,0 +1,7 @@
+[Unit]
+Description=Finish writing the Homelab host files
+ConditionPathExists=/var/lib/homelab-host-files/apply-pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-host host-files --apply

@@ -218,6 +218,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "native_binary_too_large") => {
             "The application executable exceeds the updater's size limit. Check the installed updater before trying again."
         }
+        ("native-install", "host_files_not_applied") => {
+            "The host tool was updated. Writing this host's scripts and units did not finish. The host retries every 15 minutes; if it keeps failing, check homelab-host-files.service on the host."
+        }
         ("native-install", "release_download_failed") => {
             "The official release could not be downloaded. Refresh the source before retrying."
         }

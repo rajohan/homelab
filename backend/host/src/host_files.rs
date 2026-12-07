@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 const STATE: &str = "/var/lib/homelab-host-files";
+/// Retries `--apply` for as long as a run has left its marker in `STATE`.
+const RETRY: &str = "homelab-host-files.timer";
 
 #[cfg_attr(not(unix), expect(dead_code))]
 pub(super) struct Entry {
@@ -66,6 +68,12 @@ fn write(_: &Entry) -> Result<()> {
 pub(crate) async fn sync(apply: bool) -> Result<Value> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
     let host = name.trim().split('.').next().unwrap_or_default();
+    let unfinished = Path::new(STATE).join("apply-pending");
+    if apply {
+        // Stays until this run has succeeded, so the retry timer picks up a failed one.
+        fs::create_dir_all(STATE)?;
+        fs::write(&unfinished, b"")?;
+    }
     // Compare everything first, so an unexpected path stops the run before any file is written.
     let mut stale = Vec::new();
     for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
@@ -112,6 +120,13 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
             software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
             fs::remove_file(&marker)?;
         }
+        if table::FILES
+            .iter()
+            .any(|e| e.hosts.contains(&host) && e.path.ends_with(RETRY))
+        {
+            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
+        }
+        fs::remove_file(&unfinished)?;
     }
     Ok(json!({"host":host,"applied":apply,"changed":changed,"removed":removed}))
 }
