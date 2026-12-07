@@ -60,11 +60,15 @@ fn write(_: &Entry) -> Result<()> {
 pub(crate) async fn sync(apply: bool) -> Result<Value> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
     let host = name.trim().split('.').next().unwrap_or_default();
-    let mut changed = Vec::new();
+    // Compare everything first, so an unexpected path stops the run before any file is written.
+    let mut stale = Vec::new();
     for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
-        if matches(entry)? {
-            continue;
+        if !matches(entry)? {
+            stale.push(entry);
         }
+    }
+    let mut changed = Vec::new();
+    for entry in stale {
         if apply {
             write(entry)?;
         }
