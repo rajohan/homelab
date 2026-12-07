@@ -258,9 +258,9 @@ pub(super) async fn install(
     let limit = if adguard { 100 << 20 } else { 1 << 30 };
     // A stable path links to the installed version. The new one is then added beside it.
     let linked = links::current(path)?;
-    if let (Some(_), Some(service)) = (&linked, service) {
-        // Until systemd has loaded the unit that names the link, a restart would bring
-        // back the old file while the link already answers with the new version.
+    if let (true, Some(service)) = (linked.is_some() || links::stable(path), service) {
+        // Until systemd has loaded the unit that names the stable path, a restart would
+        // bring back the old file while that path already answers with the new version.
         let (_, loaded) = command::capture(
             "/usr/bin/systemctl",
             ["show", "--property", "ExecStart", "--value", service],
@@ -348,7 +348,12 @@ pub(super) async fn install(
                 return Err("native_version_changed".into());
             }
             std::fs::rename(&staged, &fresh)?;
-            links::point(path, &fresh, dir.path())?;
+            if let Err(e) = links::point(path, &fresh, dir.path()) {
+                // The link may name the new version already, which nothing has verified.
+                let _ = links::point(path, previous, dir.path());
+                let _ = std::fs::remove_file(&fresh);
+                return Err(e);
+            }
             Some(fresh)
         }
     };
