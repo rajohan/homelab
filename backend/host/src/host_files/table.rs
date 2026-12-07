@@ -1267,26 +1267,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/lib/homelab-certificates/distribute.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["edge"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-certificates/distribute.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-certificates/receiver.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["adguard", "db", "main", "monitor", "pbs", "pve", "sentinel"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-certificates/receiver.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/lib/homelab-pgadmin/doppler_reader.py",
         mode: 0o644,
         group: "root",
@@ -1302,26 +1282,6 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["db"],
         body: include_bytes!("../../files/all/usr/local/lib/homelab-pgadmin/run_wsgi.py"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-secrets/runtime.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
-        body: include_bytes!("../../files/all/usr/local/lib/homelab-secrets/runtime.py"),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -1386,14 +1346,6 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["sentinel"],
         body: include_bytes!("../../files/all/usr/local/sbin/receive-pve-recovery"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/sbin/set-code-server-password",
-        mode: 0o700,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!("../../files/all/usr/local/sbin/set-code-server-password"),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -2865,4 +2817,29 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
         "/usr/local/libexec/homelab-logging/log-delivery.py",
         &["monitor"],
     ),
+    (
+        "/usr/local/lib/homelab-certificates/distribute.py",
+        &["edge"],
+    ),
+    (
+        "/usr/local/lib/homelab-certificates/receiver.py",
+        &["adguard", "db", "main", "monitor", "pbs", "pve", "sentinel"],
+    ),
+    (
+        "/usr/local/lib/homelab-secrets/runtime.py",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
+    ("/usr/local/sbin/set-code-server-password", &["main"]),
 ];

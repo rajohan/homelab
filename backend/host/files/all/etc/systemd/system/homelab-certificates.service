@@ -6,7 +6,7 @@ After=network-online.target traefik-edge.service
 [Service]
 Type=oneshot
 User=root
-ExecStart=/usr/bin/python3 -B /usr/local/lib/homelab-certificates/distribute.py
+ExecStart=/usr/local/libexec/homelab-host certificates-distribute
 TimeoutStartSec=10min
 UMask=0077
 NoNewPrivileges=true

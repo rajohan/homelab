@@ -1,5 +1,11 @@
 mod app_health;
 mod apt;
+#[cfg(unix)]
+mod certificate_distribute;
+#[cfg(unix)]
+mod certificate_receive;
+#[cfg(unix)]
+mod code_server;
 mod command;
 mod compose_file;
 #[cfg(unix)]
@@ -16,6 +22,8 @@ mod host_files;
 mod host_health;
 mod inventory;
 #[cfg(unix)]
+mod local;
+#[cfg(unix)]
 mod log_delivery;
 mod maintenance;
 mod metrics;
@@ -26,7 +34,11 @@ mod native;
 mod network_guard;
 mod nft;
 mod publish;
+#[cfg(unix)]
+mod python_json;
 mod release;
+#[cfg(unix)]
+mod secrets;
 #[cfg(unix)]
 mod sentinel_watch;
 mod software;
@@ -138,6 +150,27 @@ async fn run() -> Result<()> {
         #[cfg(unix)]
         [verb, options @ ..] if verb == "sentinel-watch" => {
             return sentinel_watch::run_verb(options).await;
+        }
+        #[cfg(unix)]
+        [verb, rest @ ..] if verb == "secrets" => {
+            secrets::run(rest).await;
+            return Ok(());
+        }
+        #[cfg(unix)]
+        [verb] if verb == "certificate-receive" => {
+            certificate_receive::run().await;
+            return Ok(());
+        }
+        #[cfg(unix)]
+        [verb] if verb == "certificates-distribute" => {
+            if !certificate_distribute::run().await? {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        #[cfg(unix)]
+        [verb] if verb == "code-server-password" => {
+            return code_server::set_password().await;
         }
         [verb, hash, id, options @ ..] if verb == "release-recover" => {
             let restored = match options {
