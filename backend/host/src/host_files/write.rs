@@ -94,6 +94,8 @@ fn matches(entry: &Entry) -> Result<bool> {
             && found.uid() == 0
             && found.gid() == group(entry.group)?
             && fs::read(entry.path)? == entry.body),
+        // An operator masked this unit, and it stays masked.
+        Ok(_) if units::masked(entry.path) => Ok(true),
         Ok(_) => Err("host_file_not_regular".into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e.into()),
@@ -191,6 +193,8 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         .filter(|path| fs::symlink_metadata(path).is_err())
         .collect::<Vec<_>>();
     let mut removed = Vec::new();
+    // Retired unit files that an earlier release removed without stopping the unit.
+    let mut gone = Vec::new();
     for (path, hosts) in table::RETIRED {
         if !hosts.contains(&host.as_str()) {
             continue;
@@ -199,7 +203,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             // Only a file or link can be removed, and that is known before anything is written.
             Ok(found) if found.is_dir() => return Err("host_file_not_regular".into()),
             Ok(_) => removed.push(*path),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                gone.extend(retired_unit(path));
+            }
             Err(e) => return Err(e.into()),
         }
     }
@@ -273,6 +279,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     if apply {
+        for unit in gone {
+            units::stop(unit).await?;
+        }
         for path in &removed {
             if let Some(unit) = retired_unit(path) {
                 units::disable(unit).await?;

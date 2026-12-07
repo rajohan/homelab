@@ -70,6 +70,30 @@ async fn active(unit: &str) -> Result<bool> {
     Ok(activity(unit).await? == "active")
 }
 
+/// Whether the unit has a process that read its definition: active, or active and
+/// reloading its configuration just now.
+async fn running(unit: &str) -> Result<bool> {
+    Ok(matches!(
+        activity(unit).await?.as_str(),
+        "active" | "reloading"
+    ))
+}
+
+/// Whether the path is a unit file an operator masked: a link to `/dev/null`.
+pub(super) fn masked(path: &str) -> bool {
+    unit_of(path).is_some_and(|unit| path.ends_with(unit))
+        && fs::read_link(path).is_ok_and(|to| to == Path::new("/dev/null"))
+}
+
+/// Stops a retired unit that still runs although an earlier release already removed
+/// its file without stopping it.
+pub(super) async fn stop(unit: &str) -> Result<()> {
+    if running(unit).await? {
+        software::run(SYSTEMCTL, &["stop", unit], 120).await?;
+    }
+    Ok(())
+}
+
 /// When the unit last became active. A restart changes it.
 async fn started(unit: &str) -> Result<String> {
     let (status, printed) = command::capture_with_timeout(
@@ -163,7 +187,7 @@ async fn stale() -> Result<Vec<(String, String)>> {
     let mut running = Vec::new();
     for (unit, stamp) in recorded()? {
         let keep = match activity(&unit).await?.as_str() {
-            "active" => started(&unit).await? == stamp,
+            "active" | "reloading" => started(&unit).await? == stamp,
             "failed" => automatic(&unit),
             _ => false,
         };
@@ -198,7 +222,7 @@ fn automatic(unit: &str) -> bool {
 pub(super) async fn note(units: &[&str]) -> Result<()> {
     let mut running = stale().await?;
     for &unit in units {
-        if !running.iter().any(|(name, _)| name == unit) && active(unit).await? {
+        if !running.iter().any(|(name, _)| name == unit) && self::running(unit).await? {
             running.push((unit.to_owned(), started(unit).await?));
         }
     }
