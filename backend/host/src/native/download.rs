@@ -16,6 +16,8 @@ impl<'a> Fetch<'a> {
         }) {
             return Err("invalid_release_credential".into());
         }
+        // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
             .no_proxy()

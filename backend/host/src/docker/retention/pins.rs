@@ -129,7 +129,8 @@ pub(super) fn runtime(host: &str) -> Result<Names> {
     }
     Ok(set)
 }
-fn complete(root: &Path, dir: &Path, id: &str) -> Result<Option<String>> {
+// The release journal writes `updatedAt` as seconds since the epoch.
+fn complete(root: &Path, dir: &Path, id: &str) -> Result<Option<f64>> {
     let intent = dir.join("intent.json");
     let status = dir.join("status.json");
     if !intent.try_exists()? || !status.try_exists()? {
@@ -151,16 +152,13 @@ fn complete(root: &Path, dir: &Path, id: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     Ok(Some(
-        s["updatedAt"]
-            .as_str()
-            .ok_or("invalid_receipt_timestamp")?
-            .into(),
+        s["updatedAt"].as_f64().ok_or("invalid_receipt_timestamp")?,
     ))
 }
 pub(super) fn deployments(protected: &mut Names) -> Result<()> {
     let root = Path::new("/var/lib/homelab-releases");
     let mut retained = Vec::new();
-    let mut latest: Option<(String, PathBuf)> = None;
+    let mut latest: Option<(f64, PathBuf)> = None;
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name();
