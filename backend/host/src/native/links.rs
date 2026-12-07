@@ -109,7 +109,18 @@ pub(crate) fn adopt() -> Result<Vec<&'static str>> {
     for (stable, legacy) in ADOPTED {
         let link = Path::new(stable);
         let file = link.with_file_name(legacy);
-        // A host without the program has neither, and a path that exists is left alone.
+        // What is already at the stable path has to be something a unit can start: the
+        // program itself, or a link to a version of it. The units are written next.
+        if let Ok(existing) = fs::symlink_metadata(link) {
+            let usable = existing.is_file()
+                || (existing.file_type().is_symlink()
+                    && current(link).is_ok_and(|file| file.is_some()));
+            if !usable {
+                return Err("native_path_changed".into());
+            }
+            continue;
+        }
+        // A host without the program has neither path.
         let (Err(missing), Ok(found)) =
             (fs::symlink_metadata(link), fs::symlink_metadata(&file))
         else {

@@ -258,6 +258,20 @@ pub(super) async fn install(
     let limit = if adguard { 100 << 20 } else { 1 << 30 };
     // A stable path links to the installed version. The new one is then added beside it.
     let linked = links::current(path)?;
+    if let (Some(_), Some(service)) = (&linked, service) {
+        // Until systemd has loaded the unit that names the link, a restart would bring
+        // back the old file while the link already answers with the new version.
+        let (_, loaded) = command::capture(
+            "/usr/bin/systemctl",
+            ["show", "--property", "ExecStart", "--value", service],
+            false,
+        )
+        .await?;
+        let link = path.to_str().ok_or("invalid_native_path")?;
+        if !loaded.contains(&format!("path={link} ;")) {
+            return Err("native_path_changed".into());
+        }
+    }
     let installed = linked.as_deref().unwrap_or(path);
     let (original, identity, prior_hash) = signature(installed, limit)?;
     if version(path, arg, component).await? != old {
