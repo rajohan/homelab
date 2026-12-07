@@ -543,8 +543,8 @@ async fn service(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
         })
         .acquire_timeout(std::time::Duration::from_secs(10))
         .idle_timeout(std::time::Duration::from_secs(20))
-        // A lock that is never released becomes an error the caller can retry, not a stuck process.
-        .connect_with(options.options([("lock_timeout", "60s")]))
+        // No startup `options`: PgBouncer refuses connections that carry settings there.
+        .connect_with(options)
         .await?;
     {
         let revisions: serde_json::Value =
