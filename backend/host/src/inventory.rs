@@ -76,6 +76,7 @@ fn provider(p: &str) -> Option<(&'static str, &'static [&'static str])> {
         "blackbox-exporter" => ("Blackbox Exporter", &["--version"]),
         "alertmanager" => ("Alertmanager", &["--version"]),
         "victoriametrics" => ("VictoriaMetrics", &["-version"]),
+        "prometheus" => ("Prometheus", &["--version"]),
         "alloy" => ("Grafana Alloy", &["--version"]),
         "loki" => ("Grafana Loki", &["-version"]),
         "traefik" => ("Traefik", &["version"]),

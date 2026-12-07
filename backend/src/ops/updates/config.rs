@@ -202,10 +202,17 @@ impl Recipe {
                 service: unit,
             } => {
                 application == provider
-                    && provider == "victoriametrics"
                     && matches!(
-                        component.as_str(),
-                        "victoriametrics" | "vmalert" | "vmbackup"
+                        (provider, component.as_str()),
+                        (
+                            "victoriametrics",
+                            "victoriametrics"
+                                | "vmalert"
+                                | "vmbackup"
+                                | "vmctl"
+                                | "vmrestore"
+                        ) | ("alertmanager", "amtool")
+                            | ("prometheus", "promtool")
                     )
                     && path(binary)
                     && unit.as_deref().is_none_or(service)
