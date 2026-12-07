@@ -9,6 +9,8 @@ use std::{fs, path::Path};
 const STATE: &str = "/var/lib/homelab-host-files";
 /// Retries `--apply` for as long as a run has left its marker in `STATE`.
 const RETRY: &str = "homelab-host-files.timer";
+/// The retry service and timer.
+const RETRY_UNITS: &str = "/etc/systemd/system/homelab-host-files.";
 
 #[cfg_attr(not(unix), expect(dead_code))]
 pub(super) struct Entry {
@@ -69,11 +71,17 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
     let host = name.trim().split('.').next().unwrap_or_default();
     let unfinished = Path::new(STATE).join("apply-pending");
-    if apply {
-        // Stays until this run has succeeded, so the retry timer picks up a failed one.
+    let _lock = if apply {
         fs::create_dir_all(STATE)?;
+        // One run at a time, so a run that finishes cannot clear the marker of one still going.
+        let lock = fs::File::open(STATE)?;
+        lock.lock()?;
+        // Stays until this run has succeeded, so the retry timer picks up a failed one.
         fs::write(&unfinished, b"")?;
-    }
+        Some(lock)
+    } else {
+        None
+    };
     // Compare everything first, so an unexpected path stops the run before any file is written.
     let mut stale = Vec::new();
     for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
@@ -108,6 +116,23 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
             fs::create_dir_all(STATE)?;
             fs::write(&marker, b"")?;
         }
+        // The retry timer is written and enabled first, so a failure below is retried
+        // even on a host that gets these units for the first time.
+        let (retry, stale): (Vec<_>, Vec<_>) = stale
+            .into_iter()
+            .partition(|e| e.path.starts_with(RETRY_UNITS));
+        for entry in &retry {
+            write(entry)?;
+        }
+        if table::FILES
+            .iter()
+            .any(|e| e.hosts.contains(&host) && e.path.ends_with(RETRY))
+        {
+            if !retry.is_empty() {
+                software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+            }
+            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
+        }
         for entry in stale {
             write(entry)?;
         }
@@ -119,12 +144,6 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
         if reload {
             software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
             fs::remove_file(&marker)?;
-        }
-        if table::FILES
-            .iter()
-            .any(|e| e.hosts.contains(&host) && e.path.ends_with(RETRY))
-        {
-            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
         }
         fs::remove_file(&unfinished)?;
     }
