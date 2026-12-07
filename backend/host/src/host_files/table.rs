@@ -1237,40 +1237,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/opt/homelab-monitoring/host-health.py",
-        mode: 0o700,
-        group: "root",
-        hosts: &["pve"],
-        body: include_bytes!("../../files/pve/opt/homelab-monitoring/host-health.py"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/opt/homelab-monitoring/host-health.py",
-        mode: 0o700,
-        group: "root",
-        hosts: &["sentinel"],
-        body: include_bytes!(
-            "../../files/sentinel/opt/homelab-monitoring/host-health.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/opt/homelab-monitoring/host-health.py",
-        mode: 0o700,
-        group: "root",
-        hosts: &["pbs"],
-        body: include_bytes!("../../files/pbs/opt/homelab-monitoring/host-health.py"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/opt/homelab-monitoring/storage-detail.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["pve", "sentinel"],
-        body: include_bytes!("../../files/all/opt/homelab-monitoring/storage-detail.py"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/lib/code-server-gist-bridge/gist-bridge/bridge.cjs",
         mode: 0o644,
         group: "root",
@@ -1321,16 +1287,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/lib/homelab-monitoring/sentinel_watch.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["sentinel"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-monitoring/sentinel_watch.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/lib/homelab-pgadmin/doppler_reader.py",
         mode: 0o644,
         group: "root",
@@ -1366,16 +1322,6 @@ pub(super) const FILES: &[Entry] = &[
             "sentinel",
         ],
         body: include_bytes!("../../files/all/usr/local/lib/homelab-secrets/runtime.py"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/libexec/homelab-logging/log-delivery.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/usr/local/libexec/homelab-logging/log-delivery.py"
-        ),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -2902,5 +2848,21 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     (
         "/usr/local/lib/homelab-db-provision/__pycache__/phase2.cpython-313.pyc",
         &["db"],
+    ),
+    (
+        "/opt/homelab-monitoring/host-health.py",
+        &["pbs", "pve", "sentinel"],
+    ),
+    (
+        "/opt/homelab-monitoring/storage-detail.py",
+        &["pve", "sentinel"],
+    ),
+    (
+        "/usr/local/lib/homelab-monitoring/sentinel_watch.py",
+        &["sentinel"],
+    ),
+    (
+        "/usr/local/libexec/homelab-logging/log-delivery.py",
+        &["monitor"],
     ),
 ];

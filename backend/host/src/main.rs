@@ -12,17 +12,27 @@ mod edge_ddns;
 mod files;
 mod ha;
 mod host_files;
+#[cfg(unix)]
+mod host_health;
 mod inventory;
+#[cfg(unix)]
+mod log_delivery;
 mod maintenance;
 mod metrics;
+#[cfg(unix)]
+mod monitoring;
 mod native;
 #[cfg(unix)]
 mod network_guard;
 mod nft;
 mod publish;
 mod release;
+#[cfg(unix)]
+mod sentinel_watch;
 mod software;
 mod stack_pin;
+#[cfg(unix)]
+mod storage_detail;
 
 use std::{
     error::Error,
@@ -112,6 +122,22 @@ async fn run() -> Result<()> {
         #[cfg(unix)]
         [verb, options @ ..] if verb == "database-backup-health" => {
             return database::backup_health::run(options).await;
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "host-health" => {
+            return host_health::run_verb(options).await;
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "storage-detail" => {
+            return storage_detail::run_verb(options).await;
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "log-delivery" => {
+            return log_delivery::run_verb(options).await;
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "sentinel-watch" => {
+            return sentinel_watch::run_verb(options).await;
         }
         [verb, hash, id, options @ ..] if verb == "release-recover" => {
             let restored = match options {

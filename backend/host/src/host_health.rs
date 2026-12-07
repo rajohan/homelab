@@ -1,0 +1,705 @@
+//! Read-only backup, ZFS, UPS and Proxmox sign-in checks on PVE, PBS and Sentinel.
+//!
+//! The numeric state file and the text file for the Node Exporter are the only writes.
+//! No task is started, nothing is repaired or restarted, and no UPS command is sent.
+
+use crate::{
+    Result,
+    monitoring::{self, Output},
+};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+const SUCCESS_ID: &str = "39f53479d3a045ac8e11786248231fbf";
+const FAILURE_ID: &str = "be02cf6855d2428ba40df7e9d022f03d";
+const HOST_UNITS: [(&str, &str, &str); 3] = [
+    ("pve", "pve-backup", "pve-host"),
+    ("sentinel", "sentinel-backup", "sentinel-host"),
+    ("pbs", "pbs-recovery", "pbs-config"),
+];
+/// Backup groups on PBS and their task labels, in the order the metrics are written.
+const PBS_BACKUPS: [(&str, &str); 12] = [
+    ("pve-backups:vm/100", "pbs-vm-100"),
+    ("pve-backups:vm/101", "pbs-vm-101"),
+    ("pve-backups:ct/102", "pbs-ct-102"),
+    ("pve-backups:vm/103", "pbs-vm-103"),
+    ("pve-backups:vm/104", "pbs-vm-104"),
+    ("pve-backups:vm/105", "pbs-vm-105"),
+    ("pve-backups:host/pve", "pbs-host-pve"),
+    ("pve-backups:host/sentinel", "pbs-host-sentinel"),
+    ("pve-backups:vm/106", "pbs-vm-106"),
+    ("pve-backups:vm/107", "pbs-vm-107"),
+    ("pve-backups:vm/108", "pbs-vm-108"),
+    ("pve-backups:vm/109", "pbs-vm-109"),
+];
+const STATE: &str = "/var/lib/homelab-monitoring/host-health-state.json";
+const TEXTFILE: &str = "/var/lib/node_exporter/textfile_collector/host-health.prom";
+const AUTH: &str = "https://auth.rajohan.no";
+
+/// Newest success and failure per task, in Unix seconds. Zero means never seen.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Record {
+    success: f64,
+    failure: f64,
+}
+type State = BTreeMap<String, Record>;
+
+fn allowed(task: &str) -> bool {
+    matches!(task, "pve-guest-job" | "pbs-verification")
+        || HOST_UNITS.iter().any(|unit| unit.2 == task)
+        || PBS_BACKUPS.iter().any(|backup| backup.1 == task)
+}
+
+fn checked(value: f64, maximum: f64) -> Result<f64> {
+    if !value.is_finite() || value < 0.0 || value > maximum {
+        return Err("invalid_numeric_result".into());
+    }
+    Ok(value)
+}
+
+fn number(value: &Value) -> Result<f64> {
+    match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    }
+    .ok_or_else(|| "invalid_numeric_result".into())
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(Value::Array(items)) => !items.is_empty(),
+        Some(Value::Object(fields)) => !fields.is_empty(),
+    }
+}
+
+async fn run(args: &[&str], deadline: Instant, seconds: u64) -> Result<String> {
+    let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or("collector_deadline")?
+        .min(Duration::from_secs(seconds));
+    let (status, text) = monitoring::read_only(args, remaining).await?;
+    if !status.success() {
+        return Err("read_only_command_failed".into());
+    }
+    Ok(text)
+}
+
+fn key_values(text: &str, separator: char) -> BTreeMap<&str, &str> {
+    text.lines()
+        .filter_map(|line| line.split_once(separator))
+        .map(|(key, value)| (key, value.trim()))
+        .collect()
+}
+
+fn sample(name: &str, value: f64, labels: &[(&str, &str)]) -> String {
+    let mut labels = labels.to_vec();
+    labels.sort_unstable();
+    let mut line = name.to_owned();
+    for (index, (key, text)) in labels.iter().enumerate() {
+        let quoted = Value::from(*text);
+        let _ = write!(line, "{}{key}={quoted}", if index == 0 { '{' } else { ',' });
+    }
+    if !labels.is_empty() {
+        line.push('}');
+    }
+    let _ = write!(line, " {value:.6}");
+    line
+}
+
+fn flag(value: bool) -> f64 {
+    f64::from(u8::from(value))
+}
+
+fn update_event(
+    state: &mut State,
+    task: &str,
+    timestamp: f64,
+    success: bool,
+    now: f64,
+) -> Result<()> {
+    if !allowed(task) {
+        return Err("unexpected_task_label".into());
+    }
+    let timestamp = checked(timestamp, now + 300.0)?;
+    if timestamp <= 0.0 {
+        return Ok(());
+    }
+    let record = state.entry(task.to_owned()).or_default();
+    let slot = if success {
+        &mut record.success
+    } else {
+        &mut record.failure
+    };
+    *slot = slot.max(timestamp);
+    Ok(())
+}
+
+fn journal_events(
+    text: &str,
+    unit: &str,
+    state: &mut State,
+    task: &str,
+    now: f64,
+) -> Result<()> {
+    for line in text.lines() {
+        let row: Value = serde_json::from_str(line)?;
+        let field = |key: &str| row.get(key).and_then(Value::as_str);
+        // Match events from the service manager, not text printed by the backup process.
+        if !row.is_object() || field("_PID") != Some("1") || field("UNIT") != Some(unit) {
+            continue;
+        }
+        let success = match field("MESSAGE_ID") {
+            Some(SUCCESS_ID) if field("JOB_RESULT") == Some("done") => true,
+            Some(FAILURE_ID) => false,
+            _ => continue,
+        };
+        let micros = match row.get("__REALTIME_TIMESTAMP") {
+            Some(Value::String(text)) => text.trim().parse::<i64>().ok(),
+            Some(Value::Number(n)) => n.as_i64(),
+            _ => None,
+        }
+        .ok_or("invalid_journal_timestamp")?;
+        update_event(state, task, micros as f64 / 1e6, success, now)?;
+    }
+    Ok(())
+}
+
+fn rows(text: &str) -> Result<Vec<serde_json::Map<String, Value>>> {
+    Ok(serde_json::from_str(text)?)
+}
+
+fn pbs_events(text: &str, state: &mut State, now: f64) -> Result<()> {
+    for row in rows(text)? {
+        let field = |key: &str| row.get(key).and_then(Value::as_str);
+        // A running task is neither a success nor a failure.
+        let (Some(status), true) = (field("status"), truthy(row.get("endtime"))) else {
+            continue;
+        };
+        let task = match (field("worker_type"), field("worker_id")) {
+            (Some("backup"), Some(id)) => PBS_BACKUPS
+                .iter()
+                .find(|backup| backup.0 == id)
+                .map(|backup| backup.1),
+            (Some("verificationjob"), Some("pve-backups:pve-weekly-verify")) => {
+                Some("pbs-verification")
+            }
+            _ => None,
+        };
+        if let Some(task) = task {
+            update_event(state, task, number(&row["endtime"])?, status == "OK", now)?;
+        }
+    }
+    Ok(())
+}
+
+fn pve_events(text: &str, state: &mut State, now: f64) -> Result<()> {
+    for row in rows(text)? {
+        let field = |key: &str| row.get(key).and_then(Value::as_str);
+        // An empty ID is the scheduled job for all guests. A later success of one guest
+        // must not hide a failure of the complete scheduled job.
+        if let (Some("vzdump"), Some(""), Some("pve"), Some(status), true) = (
+            field("type"),
+            field("id"),
+            field("node"),
+            field("status"),
+            truthy(row.get("endtime")),
+        ) {
+            let ended = number(&row["endtime"])?;
+            update_event(state, "pve-guest-job", ended, status == "OK", now)?;
+        }
+    }
+    Ok(())
+}
+
+fn task_metrics(state: &State, expected: &[&str]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for task in expected {
+        let record = state.get(*task).copied().unwrap_or_default();
+        let (successful, failed) = (record.success, record.failure);
+        let labels = [("task", *task)];
+        let age = if *task == "pbs-verification" {
+            9.0 * 86400.0
+        } else {
+            32.0 * 3600.0
+        };
+        lines.extend([
+            sample(
+                "homelab_backup_last_success_timestamp_seconds",
+                successful,
+                &labels,
+            ),
+            sample(
+                "homelab_backup_last_failure_timestamp_seconds",
+                failed,
+                &labels,
+            ),
+            sample(
+                "homelab_backup_history_known",
+                flag(successful.max(failed) > 0.0),
+                &labels,
+            ),
+            sample(
+                "homelab_backup_last_completed_success",
+                flag(successful > 0.0 && successful >= failed),
+                &labels,
+            ),
+            sample("homelab_backup_max_age_seconds", age, &labels),
+        ]);
+    }
+    lines
+}
+
+fn ups_metrics(text: &str) -> Result<Vec<String>> {
+    let values = key_values(text, ':');
+    let tokens = values
+        .get("ups.status")
+        .map(|status| status.split_whitespace().collect::<Vec<_>>())
+        .unwrap_or_default();
+    let has = |token: &str| tokens.contains(&token);
+    if !has("OL") && !has("OB") {
+        return Err("ups_line_state_absent".into());
+    }
+    let mut lines = vec![
+        sample("homelab_ups_online", flag(has("OL")), &[]),
+        sample("homelab_ups_on_battery", flag(has("OB")), &[]),
+        sample("homelab_ups_low_battery", flag(has("LB")), &[]),
+        sample("homelab_ups_forced_shutdown", flag(has("FSD")), &[]),
+    ];
+    let reading = |field: &str, maximum: f64| {
+        values.get(field).map(|text| {
+            checked(
+                text.parse::<f64>().map_err(|_| "invalid_numeric_result")?,
+                maximum,
+            )
+        })
+    };
+    for (field, metric, maximum) in [
+        (
+            "battery.charge",
+            "homelab_ups_battery_charge_percent",
+            100.0,
+        ),
+        (
+            "battery.runtime",
+            "homelab_ups_battery_runtime_seconds",
+            10.0 * 86400.0,
+        ),
+    ] {
+        if let Some(value) = reading(field, maximum) {
+            lines.push(sample(metric, value?, &[]));
+        }
+    }
+    // Optional sensors must not suppress line state or low battery monitoring. A missing
+    // or invalid reading stays absent and never becomes a measured zero. Load may exceed
+    // 100% during overload, so it is not clamped to 100%.
+    for (field, metric) in [
+        ("ups.load", "homelab_ups_load_percent"),
+        ("input.voltage", "homelab_ups_input_voltage_volts"),
+        ("battery.voltage", "homelab_ups_battery_voltage_volts"),
+    ] {
+        if let Some(Ok(value)) = reading(field, 1000.0) {
+            lines.push(sample(metric, value, &[]));
+        }
+    }
+    Ok(lines)
+}
+
+fn zfs_metrics(text: &str) -> Result<Vec<String>> {
+    let mut found = BTreeMap::new();
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let columns = line.split_whitespace().collect::<Vec<_>>();
+        let [pool, health] = columns.as_slice() else {
+            return Err("unexpected_zpool_format".into());
+        };
+        found.insert(*pool, *health);
+    }
+    // The expected pools are fixed, so an absent pool cannot silently disappear.
+    Ok(["rpool", "vault"]
+        .into_iter()
+        .flat_map(|pool| {
+            let labels = [("pool", pool)];
+            [
+                sample(
+                    "homelab_zfs_pool_present",
+                    flag(found.contains_key(pool)),
+                    &labels,
+                ),
+                sample(
+                    "homelab_zfs_pool_healthy",
+                    flag(found.get(pool) == Some(&"ONLINE")),
+                    &labels,
+                ),
+            ]
+        })
+        .collect())
+}
+
+fn load_state(now: f64) -> Result<State> {
+    use std::os::unix::fs::MetadataExt;
+    let path = Path::new(STATE);
+    let info = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(State::new()),
+        other => other?,
+    };
+    if !info.is_file()
+        || info.len() > 16384
+        || info.uid() != 0
+        || info.mode() & 0o7777 != 0o600
+    {
+        return Err("invalid_state_file".into());
+    }
+    let text = std::fs::read_to_string(path)?;
+    let data: Value = serde_json::from_str(&text)?;
+    let tasks = data.get("tasks").and_then(Value::as_object);
+    let (true, Some(1.0), Some(tasks)) = (
+        text.is_ascii(),
+        data.get("version").and_then(Value::as_f64),
+        tasks,
+    ) else {
+        return Err("unexpected_state_schema".into());
+    };
+    let mut state = State::new();
+    for (task, record) in tasks {
+        let field = |key: &str| {
+            let value = record.get(key).and_then(Value::as_f64);
+            checked(value.ok_or("unexpected_state_fields")?, now + 300.0)
+        };
+        if !allowed(task) || record.as_object().is_none_or(|fields| fields.len() != 2) {
+            return Err("unexpected_state_fields".into());
+        }
+        let record = Record {
+            success: field("success")?,
+            failure: field("failure")?,
+        };
+        state.insert(task.clone(), record);
+    }
+    Ok(state)
+}
+
+fn state_text(state: &State) -> String {
+    let tasks = state
+        .iter()
+        .map(|(task, record)| {
+            format!(
+                "{}: {{\"failure\": {:?}, \"success\": {:?}}}",
+                Value::from(task.as_str()),
+                record.failure,
+                record.success
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{{\"tasks\": {{{tasks}}}, \"version\": 1}}\n")
+}
+
+/// Read the OIDC discovery document from this host over one IP family. No credentials,
+/// cookies, source address binding or TLS bypass are used, so IPv6 observes the same
+/// default source address selection as a Proxmox sign-in.
+async fn auth_ready(host: &str, family: &str, deadline: Instant) -> Result<bool> {
+    let family_flag = if family == "ipv6" { "-6" } else { "-4" };
+    let address = format!("{AUTH}/.well-known/openid-configuration");
+    let discovery: serde_json::Map<String, Value> = serde_json::from_str(
+        &run(
+            &[
+                "curl",
+                family_flag,
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--connect-timeout",
+                "2",
+                "--max-time",
+                "4",
+                "--proto",
+                "=https",
+                &address,
+            ],
+            deadline,
+            5,
+        )
+        .await?,
+    )?;
+    let mut ready = [
+        ("issuer", ""),
+        ("authorization_endpoint", "/authorize"),
+        ("token_endpoint", "/token"),
+        ("jwks_uri", "/jwks"),
+    ]
+    .iter()
+    .all(|(key, path)| {
+        discovery.get(*key).and_then(Value::as_str) == Some(&format!("{AUTH}{path}"))
+    });
+    if family == "ipv6" {
+        let text = run(
+            &["ip", "-j", "-6", "route", "get", "fde7:3c56:e387:50::2"],
+            deadline,
+            5,
+        )
+        .await?;
+        let routes: Vec<Value> = serde_json::from_str(&text)?;
+        let expected = if host == "pve" {
+            "fde7:3c56:e387:10::10"
+        } else {
+            "fde7:3c56:e387:10::11"
+        };
+        ready = ready
+            && routes.len() == 1
+            && routes[0].get("prefsrc").and_then(Value::as_str) == Some(expected);
+    }
+    Ok(ready)
+}
+
+async fn unit_checks(
+    name: &str,
+    task: &str,
+    state: &mut State,
+    now: f64,
+    deadline: Instant,
+) -> Result<Vec<String>> {
+    let unit = format!("{name}.service");
+    let timer = format!("{name}.timer");
+    let journal = run(
+        &[
+            "journalctl",
+            "-u",
+            &unit,
+            "--since",
+            "2 days ago",
+            "-n",
+            "800",
+            "-o",
+            "json",
+            "--output-fields=__REALTIME_TIMESTAMP,_PID,MESSAGE_ID,UNIT,JOB_RESULT",
+            "--no-pager",
+        ],
+        deadline,
+        5,
+    )
+    .await?;
+    journal_events(&journal, &unit, state, task, now)?;
+    let result = run(
+        &[
+            "systemctl",
+            "show",
+            &unit,
+            "-p",
+            "LoadState",
+            "-p",
+            "Result",
+            "-p",
+            "ActiveState",
+        ],
+        deadline,
+        5,
+    )
+    .await?;
+    let result = key_values(&result, '=');
+    let timer = run(
+        &[
+            "systemctl",
+            "show",
+            &timer,
+            "-p",
+            "LoadState",
+            "-p",
+            "UnitFileState",
+            "-p",
+            "ActiveState",
+        ],
+        deadline,
+        5,
+    )
+    .await?;
+    let timer = key_values(&timer, '=');
+    if result.get("LoadState") != Some(&"loaded")
+        || timer.get("LoadState") != Some(&"loaded")
+    {
+        return Err("backup_unit_missing".into());
+    }
+    let labels = [("task", task)];
+    let active = result.get("ActiveState").copied();
+    Ok(vec![
+        sample(
+            "homelab_backup_current_failed",
+            flag(result.get("Result") != Some(&"success")),
+            &labels,
+        ),
+        sample(
+            "homelab_backup_current_running",
+            flag(matches!(active, Some("active" | "activating"))),
+            &labels,
+        ),
+        sample(
+            "homelab_backup_timer_enabled",
+            flag(timer.get("UnitFileState") == Some(&"enabled")),
+            &labels,
+        ),
+        sample(
+            "homelab_backup_timer_active",
+            flag(timer.get("ActiveState") == Some(&"active")),
+            &labels,
+        ),
+    ])
+}
+
+fn section(lines: &mut Vec<String>, name: &str, result: Result<Vec<String>>) {
+    let success = result.is_ok();
+    lines.extend(result.unwrap_or_default());
+    lines.push(sample(
+        "homelab_host_health_collector_success",
+        flag(success),
+        &[("collector", name)],
+    ));
+}
+
+async fn collect(host: &str, state: &mut State, now: f64) -> Result<String> {
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let (_, unit, task) = HOST_UNITS
+        .into_iter()
+        .find(|unit| unit.0 == host)
+        .ok_or("unexpected_host")?;
+    let mut lines = Vec::new();
+    let mut expected = vec![task];
+    let checks = unit_checks(unit, task, state, now, deadline).await;
+    section(&mut lines, "backup-unit", checks);
+    match host {
+        "pve" => {
+            expected.push("pve-guest-job");
+            let tasks = async {
+                let text = run(
+                    &[
+                        "pvesh",
+                        "get",
+                        "/nodes/pve/tasks",
+                        "--source",
+                        "all",
+                        "--typefilter",
+                        "vzdump",
+                        "--limit",
+                        "100",
+                        "--output-format",
+                        "json",
+                    ],
+                    deadline,
+                    5,
+                )
+                .await?;
+                pve_events(&text, state, now).map(|()| Vec::new())
+            }
+            .await;
+            section(&mut lines, "pve-tasks", tasks);
+            let pools = run(&["zpool", "list", "-H", "-o", "name,health"], deadline, 5)
+                .await
+                .and_then(|text| zfs_metrics(&text));
+            section(&mut lines, "zfs", pools);
+        }
+        "pbs" => {
+            expected.extend(PBS_BACKUPS.iter().map(|backup| backup.1));
+            expected.push("pbs-verification");
+            let tasks = async {
+                let text = run(
+                    &[
+                        "proxmox-backup-manager",
+                        "task",
+                        "list",
+                        "--all",
+                        "true",
+                        "--limit",
+                        "1000",
+                        "--output-format",
+                        "json",
+                    ],
+                    deadline,
+                    5,
+                )
+                .await?;
+                pbs_events(&text, state, now).map(|()| Vec::new())
+            }
+            .await;
+            section(&mut lines, "pbs-tasks", tasks);
+        }
+        _ => {
+            let ups = run(&["upsc", "apc@127.0.0.1"], deadline, 5)
+                .await
+                .and_then(|text| ups_metrics(&text));
+            section(&mut lines, "ups", ups);
+        }
+    }
+    if host != "sentinel" {
+        for family in ["ipv4", "ipv6"] {
+            let ready = auth_ready(host, family, deadline).await.unwrap_or(false);
+            lines.push(sample(
+                "homelab_proxmox_auth_ready",
+                flag(ready),
+                &[("family", family), ("service", "proxmox-auth")],
+            ));
+        }
+    }
+    lines.extend(task_metrics(state, &expected));
+    lines.push(sample(
+        "homelab_host_health_last_run_timestamp_seconds",
+        now,
+        &[],
+    ));
+    Ok(lines.join("\n") + "\n")
+}
+
+pub(super) async fn run_verb(options: &[String]) -> Result<()> {
+    let stdout = match options {
+        [] => false,
+        [option] if option == "--stdout" => true,
+        _ => return Err("invalid_host_health_option".into()),
+    };
+    let host = monitoring::short_hostname()?;
+    if !HOST_UNITS.iter().any(|unit| unit.0 == host) || unsafe { libc::geteuid() } != 0 {
+        return Err("host_health_requires_root_on_pve_pbs_or_sentinel".into());
+    }
+    let now = monitoring::unix_time()?;
+    let loaded = load_state(now);
+    let cache_valid = loaded.is_ok();
+    let mut state = loaded.unwrap_or_default();
+    let previous = state.clone();
+    let mut output = collect(&host, &mut state, now).await?;
+    output.push_str(&sample(
+        "homelab_host_health_collector_success",
+        flag(cache_valid),
+        &[("collector", "state-cache")],
+    ));
+    output.push('\n');
+    if stdout {
+        print!("{output}");
+        return Ok(());
+    }
+    let directory = |prefix, mode| Output {
+        prefix,
+        mode,
+        root_directory: true,
+        forbidden: 0o022,
+    };
+    // The state is not rewritten every minute when no task completed, which spares the
+    // SD card on Sentinel. A corrupt or untrusted state file is never overwritten: its
+    // failure is published while the checks of this run stay available.
+    if cache_valid && (!Path::new(STATE).exists() || state != previous) {
+        monitoring::publish(
+            Path::new(STATE),
+            state_text(&state).as_bytes(),
+            &directory(".host-health.", 0o600),
+        )?;
+    }
+    monitoring::publish(
+        Path::new(TEXTFILE),
+        output.as_bytes(),
+        &directory(".host-health.", 0o644),
+    )
+}

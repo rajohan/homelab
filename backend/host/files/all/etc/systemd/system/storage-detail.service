@@ -3,7 +3,7 @@ Description=Read-only disk self-test, ZFS and kernel health details
 After=local-fs.target
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -B /opt/homelab-monitoring/storage-detail.py
+ExecStart=/usr/local/libexec/homelab-host storage-detail
 TimeoutStartSec=55
 NoNewPrivileges=yes
 ProtectSystem=strict
