@@ -11,6 +11,7 @@ use crate::{
     },
 };
 use chrono::{DateTime, Utc};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -21,6 +22,7 @@ const INSPECT: &str = "configuration.inspect";
 const APPLY: &str = "configuration.apply.";
 const UNREACHABLE: &str = "The host did not answer the configuration check.";
 const PEER: &str = "A host that shares a critical service with this one did not answer its configuration check. Nothing was changed.";
+const MOVED: &str = "The host's configuration is no longer what was confirmed. Nothing was changed. Check it again and confirm what it lists now.";
 const EXPIRED: &str = "The confirmation expired in the queue. Nothing was changed.";
 
 /// One connection per host: the one its operating system updates use.
@@ -72,7 +74,8 @@ pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
             resource_class: "interactive".into(),
             capability: "updates:apply".into(),
             resource_keys: keys,
-            timeout_ms: 900_000,
+            // Peer checks, the check before the change, the change and the check after it.
+            timeout_ms: 1_080_000,
             attempt_limit: 1,
             retry_safe: false,
             interval_seconds: None,
@@ -98,9 +101,12 @@ async fn observe(target: &Target) -> Result<HostFiles, Error> {
     serde_json::from_value(data).map_err(|_| Error::precondition(UNREACHABLE))
 }
 
+/// Keeps what a check that began at `since` saw, unless a later check was saved
+/// meanwhile: an hourly check must not put back what a change has just replaced.
 async fn save(
     tx: &mut Transaction<'_, Postgres>,
     source: &str,
+    since: DateTime<Utc>,
     observed: &Result<HostFiles, Error>,
 ) -> Result<(), Error> {
     let stored = match observed {
@@ -109,9 +115,11 @@ async fn save(
     };
     sqlx::query("INSERT INTO operation_snapshots AS prior(key,value,captured_at) VALUES('configuration:'||$1,$2,clock_timestamp())
          ON CONFLICT(key) DO UPDATE SET captured_at=excluded.captured_at,value=CASE WHEN excluded.value->>'error' IS NULL
-           THEN excluded.value ELSE prior.value||jsonb_build_object('error',excluded.value->'error') END")
+           THEN excluded.value ELSE prior.value||jsonb_build_object('error',excluded.value->'error') END
+         WHERE prior.captured_at<$3")
         .bind(source)
         .bind(stored)
+        .bind(since)
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -180,6 +188,33 @@ struct Change {
     action: Action,
     #[serde(skip_serializing_if = "Option::is_none")]
     item: Option<String>,
+    /// For `apply`, which writes whatever differs: what the operator saw would change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reviewed: Vec<String>,
+}
+
+/// Everything an `apply` would do according to this report.
+fn pending(report: &HostFiles) -> Vec<String> {
+    let mut all = [&report.changed, &report.removed, &report.not_enabled]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect::<Vec<_>>();
+    all.sort();
+    all
+}
+
+/// Whether the report lists what the action would change.
+fn permits(report: &HostFiles, action: Action, item: Option<&str>) -> bool {
+    let listed =
+        |list: &[String]| item.is_some_and(|item| list.iter().any(|i| i == item));
+    match action {
+        Action::Apply => item.is_none() && !pending(report).is_empty(),
+        Action::ApplyGuarded => listed(&report.guarded),
+        Action::Restore => listed(&report.restorable),
+        Action::Restart => listed(&report.restart_required),
+        Action::RetireAccount => listed(&report.retired_accounts),
+    }
 }
 
 fn recheck() -> Error {
@@ -224,33 +259,16 @@ pub(super) async fn request(
         )) => report,
         _ => return Err(recheck()),
     };
-    let listed =
-        |list: &[String]| p.item.as_ref().is_some_and(|item| list.contains(item));
     let item = p.item.as_deref().unwrap_or_default();
-    let (valid, label) = match p.action {
-        Action::Apply => (
-            p.item.is_none()
-                && !(report.changed.is_empty()
-                    && report.removed.is_empty()
-                    && report.not_enabled.is_empty()),
-            format!("Apply configuration on {}", target.source),
-        ),
-        Action::ApplyGuarded => (
-            listed(&report.guarded),
-            format!("Install {item} on {}", target.source),
-        ),
-        Action::Restore => (
-            listed(&report.restorable),
-            format!("Restore {item} on {}", target.source),
-        ),
-        Action::Restart => (
-            listed(&report.restart_required),
-            format!("Restart {item} on {}", target.source),
-        ),
-        Action::RetireAccount => (
-            listed(&report.retired_accounts),
-            format!("Remove account {item} on {}", target.source),
-        ),
+    let valid = permits(&report, p.action, p.item.as_deref());
+    let label = match p.action {
+        Action::Apply => format!("Apply configuration on {}", target.source),
+        Action::ApplyGuarded => format!("Install {item} on {}", target.source),
+        Action::Restore => format!("Restore {item} on {}", target.source),
+        Action::Restart => format!("Restart {item} on {}", target.source),
+        Action::RetireAccount => {
+            format!("Remove account {item} on {}", target.source)
+        }
     };
     if !valid {
         return Err(Error::conflict(
@@ -279,6 +297,10 @@ pub(super) async fn request(
     let change = Change {
         action: p.action,
         item: p.item.clone(),
+        reviewed: match p.action {
+            Action::Apply => pending(&report),
+            _ => Vec::new(),
+        },
     };
     let key = format!("{actor}:configuration:{}", p.request_id);
     let id =
@@ -293,19 +315,32 @@ pub(super) async fn request(
 pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     empty(&claim.payload)?;
     let targets = config::load()?.targets;
+    claim.progress(pool, "Checking every host.").await?;
     let mut failed = Vec::new();
-    for target in hosts(&targets) {
-        claim
-            .progress(pool, &format!("Checking {}.", target.source))
-            .await?;
-        let observed = observe(target).await;
+    // A few at a time: a host that does not answer takes its whole time allowance.
+    async fn check(
+        target: &Target,
+    ) -> (&Target, DateTime<Utc>, Result<HostFiles, Error>) {
+        let since = Utc::now();
+        (target, since, observe(target).await)
+    }
+    let mut waiting = hosts(&targets);
+    let mut checks = FuturesUnordered::new();
+    for target in waiting.by_ref().take(4) {
+        checks.push(check(target));
+    }
+    while let Some((target, since, observed)) = checks.next().await {
+        if let Some(next) = waiting.next() {
+            checks.push(check(next));
+        }
         if observed.is_err() {
             failed.push(target.source.as_str());
         }
         let mut tx = claim.transaction(pool).await?;
-        save(&mut tx, &target.source, &observed).await?;
+        save(&mut tx, &target.source, since, &observed).await?;
         tx.commit().await?;
     }
+    failed.sort_unstable();
     let message = if failed.is_empty() {
         "Every host answered.".to_owned()
     } else {
@@ -343,14 +378,30 @@ pub(in crate::ops) async fn apply(
         claim
             .progress(pool, &format!("Checking {} first.", peer.source))
             .await?;
+        let since = Utc::now();
         let observed = observe(peer).await;
         let mut tx = claim.transaction(pool).await?;
-        save(&mut tx, &peer.source, &observed).await?;
+        save(&mut tx, &peer.source, since, &observed).await?;
         tx.commit().await?;
         if observed.is_err() {
             claim.progress(pool, PEER).await?;
             return Ok(Completion::Refused(PEER));
         }
+    }
+    // The host may have changed since the confirmation: another release of its tool,
+    // or a file someone edited. Only what was confirmed is done.
+    let since = Utc::now();
+    let observed = observe(target).await;
+    let mut tx = claim.transaction(pool).await?;
+    save(&mut tx, &target.source, since, &observed).await?;
+    tx.commit().await?;
+    let current = observed?;
+    if !permits(&current, change.action, change.item.as_deref())
+        || (matches!(change.action, Action::Apply)
+            && pending(&current) != change.reviewed)
+    {
+        claim.progress(pool, MOVED).await?;
+        return Ok(Completion::Refused(MOVED));
     }
     claim
         .progress(pool, "Changing the host's configuration.")
@@ -368,9 +419,10 @@ pub(in crate::ops) async fn apply(
     )
     .await;
     // Whatever the host answered, what it reports now replaces the reviewed report.
+    let since = Utc::now();
     let observed = observe(target).await;
     let mut tx = claim.transaction(pool).await?;
-    save(&mut tx, &target.source, &observed).await?;
+    save(&mut tx, &target.source, since, &observed).await?;
     tx.commit().await?;
     let receipt = receipt?;
     if let Some(code) = receipt["refused"].as_str() {
