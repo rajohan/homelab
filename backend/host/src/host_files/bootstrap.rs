@@ -137,6 +137,20 @@ async fn create_accounts(
     Ok(())
 }
 
+/// Whether everything that exists above `path` is a real directory. A link there would
+/// lead what is created below it to another place.
+fn grounded(path: &Path) -> Result<bool> {
+    for above in path.ancestors().skip(1) {
+        match fs::symlink_metadata(above) {
+            Ok(found) if !found.is_dir() => return Ok(false),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(true)
+}
+
 fn create_directories(
     host: &str,
     done: &mut Vec<String>,
@@ -165,6 +179,10 @@ fn create_directories(
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !grounded(path)? {
+                    differs.push(format!("directory {}", wanted.path));
+                    continue;
+                }
                 if let Some(parent) = path.parent() {
                     fs::create_dir_all(parent)?;
                 }
@@ -236,6 +254,10 @@ fn link(
         Ok(found) if found == Path::new(target) => {}
         Ok(_) => differs.push(format!("link {path}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !grounded(at)? {
+                differs.push(format!("link {path}"));
+                return Ok(());
+            }
             if let Some(parent) = at.parent() {
                 fs::create_dir_all(parent)?;
             }
