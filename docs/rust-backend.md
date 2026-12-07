@@ -106,7 +106,7 @@ Configuration under `/etc` is in the same tree, without tokens, keys or generate
 The SSH keys of services are guarded host files, so a release can change a forced command. `ssh-keygen -l` has to accept the file before it is written:
 
 - `/var/lib/homelab-updater/.ssh/authorized_keys` on every host, and `/var/lib/pve-recovery/.ssh/authorized_keys` and `/var/lib/pbs-recovery/.ssh/authorized_keys` on Sentinel. These accounts have no other keys, so the whole file is managed.
-- `/etc/ssh/homelab-authorized-keys.rajohan` on the hosts that receive certificates. It holds only the certificate distributor's key. The operator account's own `~/.ssh/authorized_keys` holds personal and per-host keys and is not a host file. The guarded sshd drop-ins set `AuthorizedKeysFile .ssh/authorized_keys .ssh/authorized_keys2 /etc/ssh/homelab-authorized-keys.%u`, so sshd reads both. sshd reads the file as the account, so it is `root:root` with mode 0644 in `/etc/ssh`.
+- `/etc/ssh/homelab-authorized-keys.rajohan` on the hosts that receive certificates. It holds only the certificate distributor's key. The operator account's own `~/.ssh/authorized_keys` holds personal and per-host keys and is not a host file. The guarded sshd drop-ins set `AuthorizedKeysFile /etc/ssh/homelab-authorized-keys.%u .ssh/authorized_keys .ssh/authorized_keys2`, so sshd reads both, the managed file first: a key that is still in the account's own file as well gets the options of the managed line. sshd reads the file as the account, so it is `root:root` with mode 0644 in `/etc/ssh`.
 
 A changed sshd drop-in takes effect after `systemctl reload ssh`; a changed key file takes effect at the next connection.
 
