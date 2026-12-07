@@ -1003,7 +1003,9 @@ impl Host {
                         }
                     }
                     // Signed out, revoked, or the operator lost terminal access.
-                    _ => session.end(CloseReason::SignedOut),
+                    _ => {
+                        session.end(CloseReason::SignedOut);
+                    }
                 }
             }
         }
