@@ -138,6 +138,13 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 /// Guarded files are only reported.
 pub(super) async fn sync(apply: bool) -> Result<Value> {
     let host = host()?;
+    // A host this release has no files for is a new or renamed one, not an up-to-date one.
+    if !table::FILES
+        .iter()
+        .any(|e| e.hosts.contains(&host.as_str()))
+    {
+        return Err("host_files_unknown_host".into());
+    }
     let _lock = if apply {
         let marker = Path::new(UNFINISHED);
         let state = marker.parent().ok_or("host_file_path")?;
@@ -188,7 +195,26 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     // A reload that failed last time is tried again, even when no file differs now.
     let mut units = if apply { pending()? } else { Vec::new() };
     if apply {
-        // Stage and validate every file before the first one is replaced.
+        // The retry timer is written and enabled before anything is validated, so a
+        // failure below is retried even on a host that gets these units for the first time.
+        let (retry, stale): (Vec<_>, Vec<_>) = stale
+            .into_iter()
+            .partition(|e| e.path.starts_with(RETRY_UNITS));
+        for entry in &retry {
+            let path = Path::new(entry.path);
+            let temp = stage(path, entry.body, entry.mode, group(entry.group)?, true)?;
+            persist(temp, path)?;
+        }
+        if table::FILES
+            .iter()
+            .any(|e| e.hosts.contains(&host.as_str()) && e.path.ends_with(RETRY))
+        {
+            if !retry.is_empty() {
+                software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+            }
+            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
+        }
+        // Stage and validate every other file before the first one is replaced.
         let mut staged = Vec::new();
         for entry in &stale {
             let temp = stage(
@@ -213,24 +239,6 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         if daemon {
             let marker = Path::new(DAEMON);
             persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
-        }
-        // The retry timer is written and enabled first, so a failure below is retried
-        // even on a host that gets these units for the first time.
-        let (retry, staged): (Vec<_>, Vec<_>) = staged
-            .into_iter()
-            .partition(|(_, path)| path.starts_with(RETRY_UNITS));
-        let new = !retry.is_empty();
-        for (temp, path) in retry {
-            persist(temp, Path::new(path))?;
-        }
-        if table::FILES
-            .iter()
-            .any(|e| e.hosts.contains(&host.as_str()) && e.path.ends_with(RETRY))
-        {
-            if new {
-                software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
-            }
-            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
         }
         for (temp, path) in staged {
             persist(temp, Path::new(path))?;
