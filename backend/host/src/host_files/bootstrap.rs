@@ -219,20 +219,31 @@ async fn divert(
             differs.push(format!("diversion {}", wanted.path));
             continue;
         }
-        let path = Path::new(wanted.path);
-        match fs::read_link(path) {
-            Ok(target) if target == Path::new(wanted.link) => {}
-            Ok(_) => differs.push(format!("link {}", wanted.path)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                std::os::unix::fs::symlink(wanted.link, path)?;
-                done.push(format!("link {}", wanted.path));
+        link(wanted.path, wanted.link, done, differs)?;
+    }
+    Ok(())
+}
+
+/// Creates a link that is missing. One that leads elsewhere is left and reported.
+fn link(
+    path: &str,
+    target: &str,
+    done: &mut Vec<String>,
+    differs: &mut Vec<String>,
+) -> Result<()> {
+    let at = Path::new(path);
+    match fs::read_link(at) {
+        Ok(found) if found == Path::new(target) => {}
+        Ok(_) => differs.push(format!("link {path}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(parent) = at.parent() {
+                fs::create_dir_all(parent)?;
             }
-            // Something that is not a link is in the way.
-            Err(_) => differs.push(format!("link {}", wanted.path)),
+            std::os::unix::fs::symlink(target, at)?;
+            done.push(format!("link {path}"));
         }
+        // Something that is not a link is in the way.
+        Err(_) => differs.push(format!("link {path}")),
     }
     Ok(())
 }
@@ -296,6 +307,11 @@ pub(super) async fn run() -> Result<Value> {
     let files = write::sync(true, true).await?;
     // After the files: the links point at scripts that are host files.
     divert(host, &mut done, &mut differs).await?;
+    for (path, target, hosts) in needs::LINKS {
+        if hosts.contains(&host) {
+            link(path, target, &mut done, &mut differs)?;
+        }
+    }
     let mut secrets = Vec::new();
     for (path, hosts) in needs::SECRETS {
         if hosts.contains(&host) && !Path::new(path).try_exists()? {

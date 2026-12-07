@@ -189,6 +189,7 @@ pub(super) const DIRECTORIES: &[Directory] = &[
         &["monitor"],
     ),
     dir("/var/lib/homelab-pg-dumps", "root", "root", 0o700, &["db"]),
+    dir("/etc/adguardhome-sync", "root", "root", 0o700, &["adguard"]),
     dir("/var/lib/pgadmin", "pgadmin", "pgadmin", 0o750, &["db"]),
     dir("/var/log/pgadmin", "pgadmin", "pgadmin", 0o750, &["db"]),
     dir(
@@ -249,6 +250,13 @@ pub(super) const DIRECTORIES: &[Directory] = &[
     ),
 ];
 
+/// Links from the path a service reads to a file that is made at run time.
+pub(super) const LINKS: &[(&str, &str, &[&str])] = &[(
+    "/etc/adguardhome-sync/config.yaml",
+    "/run/homelab-secrets/adguard-sync.yml",
+    &["adguard"],
+)];
+
 /// A file of a package that is moved aside so a link to a host file takes its place.
 pub(super) struct Diversion {
     pub(super) path: &'static str,
@@ -268,11 +276,12 @@ pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
 
 /// Programs that the host tool's scheduled verbs start themselves, so no unit names
 /// them: Doppler for the secrets and the update inventory, the backup client for
-/// `pve-backup`, Docker for the application checks. Not a full inventory either.
+/// `pve-backup`, Docker for the application checks, the GitHub CLI for the stack pins. Not a full inventory either.
 pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/bin/doppler", ALL),
     ("/usr/bin/proxmox-backup-client", &["pve"]),
     ("/usr/bin/docker", &["edge", "main"]),
+    ("/usr/local/bin/gh", &["main"]),
 ];
 
 /// Tokens, keys and host-specific lists that are never in a release. `bootstrap` only says which are absent;
@@ -280,6 +289,10 @@ pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
 /// not a full inventory of a host's secrets.
 pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/homelab-secrets/doppler.token", ALL),
+    // Host-specific settings that only an operator has.
+    ("/etc/homelab-database/backup.json", &["db"]),
+    ("/etc/homelab-updates/inventory.json", &["main"]),
+    ("/etc/code-server/config.yaml", &["main"]),
     ("/etc/homelab-edge/secrets/cloudflare-dns-token", &["edge"]),
     ("/var/lib/homelab-edge/acme.json", &["edge"]),
     // What the certificate distributor reads: its recipients, its key and their host keys.
