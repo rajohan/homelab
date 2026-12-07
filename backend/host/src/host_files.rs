@@ -6,6 +6,8 @@ use crate::{Result, software};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+const STATE: &str = "/var/lib/homelab-host-files";
+
 #[cfg_attr(not(unix), expect(dead_code))]
 pub(super) struct Entry {
     path: &'static str,
@@ -67,32 +69,38 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
             stale.push(entry);
         }
     }
-    let mut changed = Vec::new();
-    for entry in stale {
-        if apply {
-            write(entry)?;
-        }
-        changed.push(entry.path);
-    }
+    let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
     let mut removed = Vec::new();
     for (path, hosts) in table::RETIRED {
-        if !hosts.contains(&host) || !Path::new(path).try_exists()? {
-            continue;
+        if hosts.contains(&host) && Path::new(path).try_exists()? {
+            removed.push(*path);
         }
-        if apply {
+    }
+    if apply {
+        let marker = Path::new(STATE).join("daemon-reload");
+        let reload = marker.try_exists()?
+            || changed
+                .iter()
+                .chain(&removed)
+                .any(|path| path.starts_with("/etc/systemd/system/"));
+        if reload {
+            // Recorded before any unit changes, so a run that fails or is interrupted
+            // still reloads systemd the next time.
+            fs::create_dir_all(STATE)?;
+            fs::write(&marker, b"")?;
+        }
+        for entry in stale {
+            write(entry)?;
+        }
+        for path in &removed {
             fs::remove_file(path)?;
             // The drop-in directory goes too once it is empty.
             let _ = Path::new(path).parent().map(fs::remove_dir);
         }
-        removed.push(*path);
-    }
-    if apply
-        && changed
-            .iter()
-            .chain(&removed)
-            .any(|path| path.starts_with("/etc/systemd/system/"))
-    {
-        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+        if reload {
+            software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+            fs::remove_file(&marker)?;
+        }
     }
     Ok(json!({"host":host,"applied":apply,"changed":changed,"removed":removed}))
 }
