@@ -42,7 +42,7 @@ import {
     TextNode,
 } from "lexical";
 
-import { copiedMarkdown } from "./markdownClipboard";
+import { copiedMarkdown, copyMarker } from "./markdownClipboard";
 import { markdownCodeSurface } from "./markdownCodeSurface";
 import { codeHighlightClasses, markdownTokenizer } from "./markdownCodeTokens";
 import { markdownInlineExtension } from "./markdownInlineExtension";
@@ -69,9 +69,10 @@ export const markdownEditorExtension = defineExtension({
     name: "homelab/MarkdownField",
     dependencies: [
         // A copy keeps what its plain text cannot: an image with its address, size and
-        // link, and the formatting of the text. Its HTML carries the Markdown of the
-        // selection in an element that shows nothing, because HTML and plain text are the
-        // only flavours a page can read back for the "Paste" entry of the editor's menu.
+        // link, and the formatting of the text. The Markdown of the selection is remembered
+        // on this page, and the HTML of the copy names it in an element that shows nothing,
+        // because HTML and plain text are the only flavours a page can read back for the
+        // "Paste" entry of the editor's menu.
         configExtension(GetClipboardDataExtension, {
             $exportMimeType: {
                 "text/html": [
@@ -79,18 +80,18 @@ export const markdownEditorExtension = defineExtension({
                         const html = next();
                         const source = $convertSelectionToMarkdownString(selection);
                         if (html === null || !source) return html;
-                        const carrier = document.createElement("span");
-                        carrier.dataset.markdownFieldSource = source;
-                        carrier.dataset.markdownFieldText =
-                            $exportMimeTypeFromSelection("text/plain", selection) ?? "";
-                        return html + carrier.outerHTML;
+                        const text = $exportMimeTypeFromSelection(
+                            "text/plain",
+                            selection
+                        );
+                        return html + copyMarker(source, text ?? "");
                     },
                 ],
             },
         }),
         // Any page can put editor nodes on the clipboard, with styles and other state that
         // Markdown cannot hold, so nodes are never taken from it. What was copied from a
-        // Markdown field is pasted or dropped from the Markdown it carries.
+        // Markdown field on this page is pasted or dropped from its remembered Markdown.
         configExtension(ClipboardImportExtension, {
             $importMimeType: {
                 "application/x-lexical-editor": [() => false],
@@ -228,8 +229,8 @@ export const markdownEditorExtension = defineExtension({
                         !$isRangeSelection(selection)
                     )
                         return false;
-                    // A copy from one of these fields is pasted from the Markdown it
-                    // carries, by the import above; anything else is read as Markdown.
+                    // A copy made from one of these fields on this page is pasted from its
+                    // Markdown by the import above; anything else is read as Markdown.
                     const source = clipboard.getData("text/plain");
                     if (copiedMarkdown(clipboard.getData("text/html"), source) !== null)
                         return false;

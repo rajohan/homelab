@@ -278,9 +278,12 @@ function $refreshReferences() {
 }
 // A copy can leave the definition behind, and where it is pasted the same label may be
 // defined differently, so a copied reference is written with its destination instead.
-function $inline(url: string) {
+// A reference without a definition has no destination to write and is copied as it is; a
+// definition may give an empty destination, which is one.
+function $inline(label: string) {
     return (
-        Boolean(url) && $getRenderContextValue(RenderContextMarkdownSelection) !== null
+        $getRenderContextValue(RenderContextMarkdownSelection) !== null &&
+        $definitions().has(normalize(label))
     );
 }
 function normalize(label: string) {
@@ -378,7 +381,7 @@ export const markdownReferences = defineExtension({
                     type: LinkNode,
                     $export: (n: LinkNode, ctx) => {
                         const r = $getState(n, reference);
-                        return r && !$inline(n.getURL())
+                        return r && !$inline(r.label)
                             ? {
                                   type: "linkReference",
                                   identifier: normalize(r.label),
@@ -393,7 +396,7 @@ export const markdownReferences = defineExtension({
                     type: MarkdownImageNode,
                     $export: (n: MarkdownImageNode, ctx) => {
                         const r = $getState(n, reference);
-                        return r && !$inline($getState(n, imageState).url)
+                        return r && !$inline(r.label)
                             ? withImageSize(
                                   {
                                       type: "imageReference",

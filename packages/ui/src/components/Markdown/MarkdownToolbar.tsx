@@ -335,8 +335,8 @@ export function MarkdownToolbar({
     }
     async function pasteClipboard() {
         try {
-            // Reading every flavour finds the Markdown a copy from a Markdown field put in
-            // its HTML; where the browser offers only text, that is pasted as before.
+            // Reading every flavour finds the HTML that names a copy from a Markdown field
+            // on this page; where the browser offers only text, that is pasted as before.
             const flavours = { "text/html": "", "text/plain": "" };
             try {
                 for (const item of await navigator.clipboard.read())
