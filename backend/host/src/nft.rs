@@ -23,8 +23,15 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
     if !path.starts_with("/etc") {
         return Err("invalid_nft_rules_path".into());
     }
-    crate::files::owned_file(path)?;
-    let rules = std::fs::read_to_string(path)?;
+    // Only root may be able to change the file or any directory above it, and the rules
+    // are read through the descriptor whose ownership was checked.
+    crate::files::trusted_ancestors(path)?;
+    let rules = String::from_utf8(crate::files::read(path, 262_144)?)?;
+    // nft joins a line that ends in a backslash with the next one, which would hide a
+    // directive from the line-by-line check below.
+    if rules.contains('\\') {
+        return Err("invalid_nft_rules".into());
+    }
     // The file may only define the table this call replaces. Anything else at the top level
     // is a command, and a command can reach another table.
     let heading = format!("table {family} {table} {{");
@@ -70,7 +77,7 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
             }
         }
     }
-    if rules.len() > 262_144 || tables != 1 || depth != 0 {
+    if tables != 1 || depth != 0 {
         return Err("invalid_nft_rules".into());
     }
     let exists = nft(&["list", "table", family, table], None).await?;
