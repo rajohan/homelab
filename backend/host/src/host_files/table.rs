@@ -756,7 +756,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-native-resources.service",
         mode: 0o644,
         group: "root",
-        hosts: &["db", "main", "nas", "nextcloud", "pve", "sentinel"],
+        hosts: &["db", "nas", "nextcloud", "pve", "sentinel"],
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-native-resources.service"
         ),
@@ -776,7 +776,7 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/systemd/system/homelab-native-resources.timer",
         mode: 0o644,
         group: "root",
-        hosts: &["db", "main", "nas", "nextcloud", "pve", "sentinel"],
+        hosts: &["db", "nas", "nextcloud", "pve", "sentinel"],
         body: include_bytes!(
             "../../files/all/etc/systemd/system/homelab-native-resources.timer"
         ),
@@ -1843,14 +1843,6 @@ pub(super) const FILES: &[Entry] = &[
         path: "/etc/homelab-native-resources.json",
         mode: 0o644,
         group: "root",
-        hosts: &["main"],
-        body: include_bytes!("../../files/main/etc/homelab-native-resources.json"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/homelab-native-resources.json",
-        mode: 0o644,
-        group: "root",
         hosts: &["pve", "sentinel"],
         body: include_bytes!(
             "../../files/pve+sentinel/etc/homelab-native-resources.json"
@@ -2533,6 +2525,15 @@ pub(super) const FILES: &[Entry] = &[
 
 // Files a release no longer uses: drop-ins folded into their unit and scripts the host tool replaced.
 pub(super) const RETIRED: &[(&str, &[&str])] = &[
+    ("/etc/homelab-native-resources.json", &["main"]),
+    (
+        "/etc/systemd/system/homelab-native-resources.service",
+        &["main"],
+    ),
+    (
+        "/etc/systemd/system/homelab-native-resources.timer",
+        &["main"],
+    ),
     (
         "/etc/systemd/system/homelab-app-health.service.d/exec.conf",
         &["db", "edge", "main", "nas", "nextcloud"],
