@@ -3454,5 +3454,93 @@
             },
             "health": ["/usr/local/libexec/homelab-host", "--version"]
         }
+    },
+    {
+        "id": "monitor-vmctl",
+        "label": "vmctl on monitor",
+        "source": "monitor",
+        "host": "10.77.20.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/monitor",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:vmctl",
+            "release": "victoriametrics",
+            "recipe": {
+                "application": "victoriametrics",
+                "component": "vmctl",
+                "binary": "/usr/local/bin/vmctl"
+            },
+            "health": ["/usr/local/bin/vmctl", "-version"]
+        }
+    },
+    {
+        "id": "monitor-vmrestore",
+        "label": "vmrestore on monitor",
+        "source": "monitor",
+        "host": "10.77.20.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/monitor",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:vmrestore",
+            "release": "victoriametrics",
+            "recipe": {
+                "application": "victoriametrics",
+                "component": "vmrestore",
+                "binary": "/usr/local/bin/vmrestore"
+            },
+            "health": ["/usr/local/bin/vmrestore", "-version"]
+        }
+    },
+    {
+        "id": "monitor-amtool",
+        "label": "amtool on monitor",
+        "source": "monitor",
+        "host": "10.77.20.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/monitor",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:amtool",
+            "release": "alertmanager",
+            "recipe": {
+                "application": "alertmanager",
+                "component": "amtool",
+                "binary": "/usr/local/bin/amtool"
+            },
+            "health": ["/usr/local/bin/amtool", "--version"]
+        }
+    },
+    {
+        "id": "monitor-promtool",
+        "label": "promtool on monitor",
+        "source": "monitor",
+        "host": "10.77.20.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/monitor",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:promtool",
+            "release": "prometheus",
+            "recipe": {
+                "application": "prometheus",
+                "component": "promtool",
+                "binary": "/usr/local/bin/promtool"
+            },
+            "health": ["/usr/local/bin/promtool", "--version"]
+        }
     }
 ]

@@ -24,6 +24,7 @@ pub(in crate::ops) enum Upstream {
     NodeExporter,
     Openclaw,
     Pgadmin,
+    Prometheus,
     PveExporter,
     SmartctlExporter,
     Traefik,
@@ -57,6 +58,9 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
         }
         Upstream::BlackboxExporter => {
             "https://api.github.com/repos/prometheus/blackbox_exporter/releases/latest"
+        }
+        Upstream::Prometheus => {
+            "https://api.github.com/repos/prometheus/prometheus/releases/latest"
         }
         Upstream::Alertmanager => {
             "https://api.github.com/repos/prometheus/alertmanager/releases/latest"

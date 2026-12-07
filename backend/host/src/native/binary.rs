@@ -82,6 +82,35 @@ fn spec(s: &str) -> Option<Spec> {
             "-version",
             None,
         ),
+        // Operator tools shipped in the same archives as the services above.
+        "vmctl" => (
+            "VictoriaMetrics/VictoriaMetrics",
+            "vmutils-linux-{arch}-v{v}.tar.gz",
+            "vmctl-prod",
+            "-version",
+            None,
+        ),
+        "vmrestore" => (
+            "VictoriaMetrics/VictoriaMetrics",
+            "vmutils-linux-{arch}-v{v}.tar.gz",
+            "vmrestore-prod",
+            "-version",
+            None,
+        ),
+        "amtool" => (
+            "prometheus/alertmanager",
+            "alertmanager-{v}.linux-{arch}.tar.gz",
+            "alertmanager-{v}.linux-{arch}/amtool",
+            "--version",
+            Some("sha256sums.txt"),
+        ),
+        "promtool" => (
+            "prometheus/prometheus",
+            "prometheus-{v}.linux-{arch}.tar.gz",
+            "prometheus-{v}.linux-{arch}/promtool",
+            "--version",
+            Some("sha256sums.txt"),
+        ),
         "alloy" => (
             "grafana/alloy",
             "alloy-linux-{arch}.zip",
@@ -129,12 +158,13 @@ async fn version(path: &Path, argument: &str, component: &str) -> Result<String>
         return version_output(&text);
     }
     let pattern = match component {
-        "victoriametrics" | "vmalert" | "vmbackup" => format!(
+        "victoriametrics" | "vmalert" | "vmbackup" | "vmctl" | "vmrestore" => format!(
             r"(?m)^{}-[0-9]{{8}}-[0-9]{{6}}-tags-v([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+-g[0-9a-f]+\r?$",
-            if component == "victoriametrics" {
-                "victoria-metrics"
-            } else {
-                component
+            match component {
+                "victoriametrics" => "victoria-metrics",
+                // vmctl prefixes its build line.
+                "vmctl" => "vmctl version vmctl",
+                _ => component,
             }
         ),
         "traefik" => r"(?m)^Version:[ \t]+([0-9]+\.[0-9]+\.[0-9]+)[ \t]*\r?$".into(),
