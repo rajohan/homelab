@@ -22,8 +22,14 @@ os.chmod(ROOT, 0o700)
 lock = (ROOT / 'lock').open('a')
 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+# Set for the length of a preparation: every step then gets at most the time left of it.
+deadline = None
+
 def run(args, **kwargs):
-    result = subprocess.run(args, capture_output=True, timeout=kwargs.pop('timeout', 60), **kwargs)
+    limit = kwargs.pop('timeout', 60)
+    if deadline is not None:
+        limit = min(limit, max(deadline - time.monotonic(), 1))
+    result = subprocess.run(args, capture_output=True, timeout=limit, **kwargs)
     if result.returncode:
         raise RuntimeError('Nextcloud backup operation failed; inspect the named local service')
     return result.stdout
@@ -59,6 +65,8 @@ if mode == 'resume':
     sys.exit(0)
 assert mode == 'prepare' and not STATE.exists(), 'Existing backup preparation requires review'
 assert shutil.disk_usage(ROOT).free > 1024**3, 'Insufficient free space for backup preparation'
+# The vzdump hook on the Proxmox host waits 240 seconds for the whole preparation.
+deadline = time.monotonic() + 200
 status = json.loads(run(OCC + ['status', '--output=json']))
 assert status['installed'] and not status['maintenance'] and not status['needsDbUpgrade']
 active = [u for u in UNITS if subprocess.run(['systemctl', 'is-active', '--quiet', u]).returncode == 0]
@@ -84,12 +92,10 @@ try:
         import resource
         resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024**3, 2 * 1024**3))
     os.umask(0o077)
-    # The dump and its verification share one budget, so the hook's 240 seconds on the Proxmox host still cover both.
-    deadline = time.monotonic() + 200
     run(['/usr/bin/pg_dump', '-h', host, '-p', '6432', '-U', db['dbuser'],
          '-d', db['dbname'], '--format=custom', '--file=' + str(temporary)], env=environment, timeout=180, preexec_fn=limit)
     # Reads every data block, not only the table of contents, so a truncated or damaged dump fails here.
-    run(['/usr/bin/pg_restore', '--file=/dev/null', str(temporary)], timeout=max(deadline - time.monotonic(), 1))
+    run(['/usr/bin/pg_restore', '--file=/dev/null', str(temporary)], timeout=180)
     with temporary.open('rb') as handle:
         checksum = hashlib.file_digest(handle, 'sha256').hexdigest()
     os.replace(temporary, ROOT / 'nextcloud.dump')
@@ -99,5 +105,7 @@ try:
     print('Nextcloud quiesced; verified database dump included in the upcoming PBS VM snapshot.')
 except Exception:
     temporary.unlink(missing_ok=True)
+    # Resuming Nextcloud must not be cut short by a budget the preparation has already spent.
+    deadline = None
     resume()
     raise
