@@ -1,5 +1,6 @@
 mod app_health;
 mod apt;
+mod backup;
 #[cfg(unix)]
 mod certificate_distribute;
 #[cfg(unix)]
@@ -94,6 +95,9 @@ async fn run() -> Result<()> {
                 _ => return Err("invalid_cleanup_arguments".into()),
             };
             return docker::retention::run(host,apply).await.map_err(|_| "Image cleanup stopped. Check Docker and the configured project files.".into());
+        }
+        [verb, options @ ..] if backup::VERBS.contains(&verb.as_str()) => {
+            return backup::run(verb, options).await;
         }
         [verb, options @ ..] if verb == "native-metrics" => {
             return metrics::collect(options).await;

@@ -80,6 +80,14 @@ The database host uses these verbs, all as root:
 
 `homelab-host code-server-password` on main reads `{"password": "..."}` from standard input, replaces `hashed-password` in `/etc/code-server/config.yaml` with an Argon2id hash, removes a plain `password`, restarts code-server if it is running and deletes `/etc/code-server/initial-password`. Run it as root with the JSON on a pipe, never as an argument.
 
+The backup and recovery jobs are verbs of the same tool:
+
+- `homelab-host pve-backup` (`pve-backup.service` on pve) refreshes the recovery data under `/root/pve-recovery`, sends the recovery archive to Sentinel and backs the host up to the backup server. A failed transfer does not stop the backup, but the job then ends as failed.
+- `homelab-host pbs-recovery` (`pbs-recovery.service` on pbs) sends an archive of the backup server's configuration, at most 32 MiB, to Sentinel.
+- `homelab-host receive-pve-recovery` and `homelab-host receive-pbs-recovery` are the receivers on Sentinel. Each runs as the forced command of its own account, takes `check` or `receive SHA256` from `SSH_ORIGINAL_COMMAND`, never extracts an archive and keeps the three newest. The `authorized_keys` files of the two accounts are not host files; their forced commands are `/usr/local/libexec/homelab-host receive-pve-recovery` and `/usr/local/libexec/homelab-host receive-pbs-recovery`.
+- `homelab-host nextcloud-backup prepare|resume|recover` runs in the Nextcloud virtual machine. `prepare` turns maintenance mode on, stops the Nextcloud timers and PHP-FPM, and writes a verified database dump to `/var/lib/nextcloud-backup` within 200 seconds; `resume` undoes what `state.json` there records. `nextcloud-backup-recover.service` runs `recover`, which resumes only a pause that is older than 15 minutes or from before the last restart.
+- `homelab-host vzdump-hook PHASE MODE GUEST` is the vzdump hook on pve. It acts for guest 109 only: it runs `prepare` in the guest before the backup and `resume` after it, and fails the backup if the guest refuses. vzdump accepts only the path of a script, so `/usr/local/libexec/homelab-vzdump-hook` remains as a wrapper that passes the arguments on.
+
 Configuration under `/etc` is in the same tree, without tokens, keys or generated state. Each row of the table says how the file is rolled out:
 
 - `Plain` files are written by every `--apply`.
