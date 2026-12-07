@@ -276,4 +276,5 @@ pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/proxmox-backup/pve-token", &["pve"]),
     ("/root/.ssh/id_ed25519_pve_recovery", &["pve"]),
     ("/root/.ssh/id_ed25519_pbs_recovery", &["pbs"]),
+    ("/root/.ssh/known_hosts_pbs_recovery", &["pbs"]),
 ];

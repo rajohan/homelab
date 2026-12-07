@@ -185,10 +185,12 @@ async fn divert(
     differs: &mut Vec<String>,
 ) -> Result<()> {
     for wanted in needs::DIVERSIONS.iter().filter(|d| d.hosts.contains(&host)) {
-        let (_, listed) =
-            command::capture("/usr/bin/dpkg-divert", ["--list", wanted.path], false)
+        // Prints where the package's file is kept: the path itself when nothing diverts it.
+        let (_, kept) =
+            command::capture("/usr/bin/dpkg-divert", ["--truename", wanted.path], false)
                 .await?;
-        if listed.trim().is_empty() {
+        let kept = kept.trim();
+        if kept == wanted.path {
             // With `--rename`, a file the package already installed moves aside now;
             // one it installs later goes there directly.
             software::run(
@@ -205,7 +207,7 @@ async fn divert(
             )
             .await?;
             done.push(format!("diversion {}", wanted.path));
-        } else if !listed.contains(wanted.aside) {
+        } else if kept != wanted.aside {
             differs.push(format!("diversion {}", wanted.path));
             continue;
         }
@@ -239,6 +241,8 @@ fn programs(host: &str) -> Result<Vec<String>> {
         }
         Ok(())
     };
+    // The host tool starts this one itself, for the secrets and the update inventory.
+    note("/usr/bin/doppler")?;
     for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
         if let Rollout::Checked { check, .. } | Rollout::Guarded { check } = entry.rollout
             && let Some(program) = check.first()
