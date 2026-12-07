@@ -126,9 +126,7 @@ fn counters(stats: &Value, row: &Value) -> Result<BTreeMap<&'static str, f64>> {
 
 #[cfg(unix)]
 fn docker_client() -> Result<Client> {
-    // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     Ok(Client::builder()
         .unix_socket("/var/run/docker.sock")
         .no_proxy()

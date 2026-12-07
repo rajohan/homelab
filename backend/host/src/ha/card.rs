@@ -101,9 +101,7 @@ struct Release {
     url: String,
 }
 async fn release() -> Result<Release> {
-    // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let client = reqwest_mcp::Client::builder()
         .timeout(Duration::from_secs(8))
         .redirect(reqwest_mcp::redirect::Policy::none())

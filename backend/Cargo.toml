@@ -29,10 +29,11 @@ imagesize.workspace = true
 indexmap.workspace = true
 jose-rs.workspace = true
 lopdf.workspace = true
-openidconnect = { workspace = true, default-features = true }
+openidconnect = { workspace = true, features = ["reqwest"] }
 percent-encoding.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["json", "multipart"] }
+rustls.workspace = true
 rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
 schemars.workspace = true
 semver.workspace = true

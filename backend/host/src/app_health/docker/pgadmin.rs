@@ -13,9 +13,7 @@ use tokio::time::Instant;
 const PROPERTIES: &str = "--property=LoadState,ActiveState,SubState,MainPID,NRestarts,ActiveEnterTimestampMonotonic";
 
 async fn ping(address: SocketAddr) -> Result<bool> {
-    // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let timeout = Duration::from_secs(3);
     let mut response = Client::builder()
         .no_proxy()

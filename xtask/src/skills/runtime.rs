@@ -249,6 +249,8 @@ async fn install_skills(output: &Path, packages: &[Package]) -> Result<()> {
 }
 
 async fn download(url: &str) -> Result<Vec<u8>> {
+    // reqwest has no built-in crypto provider here and panics unless one is installed.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let client = reqwest::Client::builder()
         .https_only(true)
         .timeout(Duration::from_secs(60))
