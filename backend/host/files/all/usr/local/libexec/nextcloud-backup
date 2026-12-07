@@ -84,10 +84,12 @@ try:
         import resource
         resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024**3, 2 * 1024**3))
     os.umask(0o077)
+    # The dump and its verification share one budget, so the hook's 240 seconds on the Proxmox host still cover both.
+    deadline = time.monotonic() + 200
     run(['/usr/bin/pg_dump', '-h', host, '-p', '6432', '-U', db['dbuser'],
          '-d', db['dbname'], '--format=custom', '--file=' + str(temporary)], env=environment, timeout=180, preexec_fn=limit)
     # Reads every data block, not only the table of contents, so a truncated or damaged dump fails here.
-    run(['/usr/bin/pg_restore', '--file=/dev/null', str(temporary)], timeout=180)
+    run(['/usr/bin/pg_restore', '--file=/dev/null', str(temporary)], timeout=max(deadline - time.monotonic(), 1))
     with temporary.open('rb') as handle:
         checksum = hashlib.file_digest(handle, 'sha256').hexdigest()
     os.replace(temporary, ROOT / 'nextcloud.dump')
