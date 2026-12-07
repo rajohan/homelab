@@ -7,7 +7,7 @@ ConditionPathExists=/var/run/docker.sock
 [Service]
 Type=oneshot
 User=root
-ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/homelab-services-network-guard.py --repair
+ExecStart=/usr/local/libexec/homelab-host services-network-guard --repair
 TimeoutStartSec=170
 StateDirectory=homelab-services-network-guard
 StateDirectoryMode=0700

@@ -63,6 +63,10 @@ The small helpers that units and keepalived call are verbs of the same binary, s
 - `homelab-host docker-access-health` writes the state of the Docker proxy on Main and the expiry of its certificates to `homelab-docker-access.prom`.
 - `homelab-host publish SOURCE` runs `publish` under the Doppler configuration of that update source. `homelab-update-inventory@SOURCE.service` starts it.
 
+`homelab-host services-network-guard` on Main reports the Homelab Services containers that no longer share the Gluetun network namespace, as one JSON line, and exits with status 1 unless every running consumer matches. With `--repair`, which `homelab-services-network-guard.service` uses, it restarts those containers, at most three rounds in 30 minutes and never while Gluetun is unhealthy or younger than 30 seconds.
+
+`homelab-host edge-ddns` on Edge prints the Cloudflare A records for `rajohan.no` and `proxy.rajohan.no` it would change, without writing anything. With `--apply`, which `homelab-edge-ddns.service` uses, it creates or updates only the records whose comment and saved ID show that this updater owns them, and stops on anything else. It never deletes a record. AAAA records are included once `/etc/homelab-edge-ddns.json` approves them. A failure prints a fixed category on standard error and no API detail.
+
 Configuration under `/etc` is in the same tree, without tokens, keys or generated state. Each row of the table says how the file is rolled out:
 
 - `Plain` files are written by every `--apply`.

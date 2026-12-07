@@ -1419,32 +1419,12 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/libexec/homelab-edge-cloudflare-ddns.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["edge"],
-        body: include_bytes!(
-            "../../files/all/usr/local/libexec/homelab-edge-cloudflare-ddns.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/libexec/homelab-logging/log-delivery.py",
         mode: 0o755,
         group: "root",
         hosts: &["monitor"],
         body: include_bytes!(
             "../../files/all/usr/local/libexec/homelab-logging/log-delivery.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/libexec/homelab-services-network-guard.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!(
-            "../../files/all/usr/local/libexec/homelab-services-network-guard.py"
         ),
         rollout: Rollout::Plain,
     },
@@ -2947,5 +2927,13 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     (
         "/usr/local/sbin/check-adguard-doh",
         &["adguard", "sentinel"],
+    ),
+    (
+        "/usr/local/libexec/homelab-edge-cloudflare-ddns.py",
+        &["edge"],
+    ),
+    (
+        "/usr/local/libexec/homelab-services-network-guard.py",
+        &["main"],
     ),
 ];
