@@ -1,11 +1,12 @@
 import { imageSize, withImageSize } from "@homelab/markdown/imageLayout";
 import { parseMarkdown } from "@homelab/markdown/syntax";
-import { domOverride, DOMRenderExtension } from "@lexical/html";
+import { $getRenderContextValue, domOverride, DOMRenderExtension } from "@lexical/html";
 import { $createLinkNode, LinkNode } from "@lexical/link";
 import {
     $generateNodesFromMdast,
     MdastExtension,
     type MdastImportContext,
+    RenderContextMarkdownSelection,
 } from "@lexical/mdast";
 import {
     $createParagraphNode,
@@ -275,6 +276,16 @@ function $refreshReferences() {
         }
     }
 }
+// A copy can leave the definition behind, and where it is pasted the same label may be
+// defined differently, so a copied reference is written with its destination instead.
+// A reference without a definition has no destination to write and is copied as it is; a
+// definition may give an empty destination, which is one.
+function $inline(label: string) {
+    return (
+        $getRenderContextValue(RenderContextMarkdownSelection) !== null &&
+        $definitions().has(normalize(label))
+    );
+}
 function normalize(label: string) {
     return label.trim().replaceAll(/\s+/g, " ").toUpperCase().toLowerCase();
 }
@@ -370,7 +381,7 @@ export const markdownReferences = defineExtension({
                     type: LinkNode,
                     $export: (n: LinkNode, ctx) => {
                         const r = $getState(n, reference);
-                        return r
+                        return r && !$inline(r.label)
                             ? {
                                   type: "linkReference",
                                   identifier: normalize(r.label),
@@ -385,7 +396,7 @@ export const markdownReferences = defineExtension({
                     type: MarkdownImageNode,
                     $export: (n: MarkdownImageNode, ctx) => {
                         const r = $getState(n, reference);
-                        return r
+                        return r && !$inline(r.label)
                             ? withImageSize(
                                   {
                                       type: "imageReference",

@@ -76,6 +76,7 @@ import { DropdownMenu } from "../DropdownMenu/DropdownMenu";
 import { Input } from "../Input/Input";
 import { Popover } from "../Popover/Popover";
 import { Select } from "../Select/Select";
+import { copiedMarkdown } from "./markdownClipboard";
 import { MarkdownContextMenu } from "./MarkdownContextMenu";
 import { $makeMarkdownImage } from "./MarkdownImageNode";
 import { MarkdownInsertImage } from "./MarkdownInsertImage";
@@ -334,10 +335,26 @@ export function MarkdownToolbar({
     }
     async function pasteClipboard() {
         try {
-            const value = await navigator.clipboard.readText();
-            if (!value) return;
+            // Reading every flavour finds the HTML that names a copy from a Markdown field
+            // on this page; where the browser offers only text, that is pasted as before.
+            const flavours = { "text/html": "", "text/plain": "" };
+            try {
+                for (const item of await navigator.clipboard.read())
+                    for (const type of ["text/html", "text/plain"] as const)
+                        if (item.types.includes(type)) {
+                            const blob = await item.getType(type);
+                            flavours[type] = await blob.text();
+                        }
+            } catch {
+                // Not offered or not allowed here: the text below is asked for instead.
+            }
+            const value =
+                flavours["text/plain"] || (await navigator.clipboard.readText());
+            const copied = copiedMarkdown(flavours["text/html"], value) !== null;
+            if (!value && !copied) return;
             const data = new DataTransfer();
             data.setData("text/plain", value);
+            if (copied) data.setData("text/html", flavours["text/html"]);
             apply((s) => {
                 if (
                     !editor.dispatchCommand(

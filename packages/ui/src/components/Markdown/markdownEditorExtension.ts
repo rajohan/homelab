@@ -1,9 +1,15 @@
+import {
+    $exportMimeTypeFromSelection,
+    ClipboardImportExtension,
+    GetClipboardDataExtension,
+} from "@lexical/clipboard";
 import { CodeIndentExtension, CodeNode } from "@lexical/code-core";
 import { CodePrismExtension } from "@lexical/code-prism";
 import { HistoryExtension } from "@lexical/history";
 import { LinkExtension } from "@lexical/link";
 import { CheckListExtension, ListExtension } from "@lexical/list";
 import {
+    $convertSelectionToMarkdownString,
     $generateNodesFromMarkdownString,
     MdastAutolinkLiteralExtension,
     MdastCommonMarkExtension,
@@ -23,6 +29,7 @@ import {
     $isParagraphNode,
     $isRangeSelection,
     $isTextNode,
+    type BaseSelection,
     COMMAND_PRIORITY_HIGH,
     configExtension,
     defineExtension,
@@ -35,6 +42,7 @@ import {
     TextNode,
 } from "lexical";
 
+import { copiedMarkdown, copyMarker } from "./markdownClipboard";
 import { markdownCodeSurface } from "./markdownCodeSurface";
 import { codeHighlightClasses, markdownTokenizer } from "./markdownCodeTokens";
 import { markdownInlineExtension } from "./markdownInlineExtension";
@@ -44,9 +52,63 @@ import { registerTypedUnderline } from "./markdownTypedUnderline";
 
 const endOnEnter = { enter: true };
 
+function $inCode(selection: BaseSelection) {
+    return (
+        $isRangeSelection(selection) &&
+        selection.anchor.getNode().getTopLevelElement()?.getType() === "code"
+    );
+}
+// Every paste and drop of Markdown goes through here. The tag makes it one step to undo
+// and keeps what completes typed syntax from reading the inserted text as typing.
+function $pasteMarkdown(selection: BaseSelection, source: string) {
+    $addUpdateTag(PASTE_TAG);
+    selection.insertNodes($generateNodesFromMarkdownString(source));
+}
+
 export const markdownEditorExtension = defineExtension({
     name: "homelab/MarkdownField",
     dependencies: [
+        // A copy keeps what its plain text cannot: an image with its address, size and
+        // link, and the formatting of the text. The Markdown of the selection is remembered
+        // on this page, and the HTML of the copy names it in an element that shows nothing,
+        // because HTML and plain text are the only flavours a page can read back for the
+        // "Paste" entry of the editor's menu.
+        configExtension(GetClipboardDataExtension, {
+            $exportMimeType: {
+                "text/html": [
+                    (selection, next) => {
+                        const html = next();
+                        const source = $convertSelectionToMarkdownString(selection);
+                        if (html === null || !source) return html;
+                        const text = $exportMimeTypeFromSelection(
+                            "text/plain",
+                            selection
+                        );
+                        return html + copyMarker(source, text ?? "");
+                    },
+                ],
+            },
+        }),
+        // Any page can put editor nodes on the clipboard, with styles and other state that
+        // Markdown cannot hold, so nodes are never taken from it. What was copied from a
+        // Markdown field on this page is pasted or dropped from its remembered Markdown.
+        configExtension(ClipboardImportExtension, {
+            $importMimeType: {
+                "application/x-lexical-editor": [() => false],
+                "text/html": [
+                    (html, selection, next, clipboard) => {
+                        const source = copiedMarkdown(
+                            html,
+                            clipboard.getData("text/plain")
+                        );
+                        if (source === null) return next();
+                        if ($inCode(selection)) return false;
+                        $pasteMarkdown(selection, source);
+                        return true;
+                    },
+                ],
+            },
+        }),
         configExtension(RichTextExtension, {
             escapeFormatTriggers: {
                 bold: endOnEnter,
@@ -167,16 +229,14 @@ export const markdownEditorExtension = defineExtension({
                         !$isRangeSelection(selection)
                     )
                         return false;
+                    // A copy made from one of these fields on this page is pasted from its
+                    // Markdown by the import above; anything else is read as Markdown.
                     const source = clipboard.getData("text/plain");
-                    if (
-                        !source ||
-                        selection.anchor.getNode().getTopLevelElement()?.getType() ===
-                            "code"
-                    )
+                    if (copiedMarkdown(clipboard.getData("text/html"), source) !== null)
                         return false;
+                    if (!source || $inCode(selection)) return false;
                     event.preventDefault();
-                    $addUpdateTag(PASTE_TAG);
-                    selection.insertNodes($generateNodesFromMarkdownString(source));
+                    $pasteMarkdown(selection, source);
                     return true;
                 },
                 COMMAND_PRIORITY_HIGH
