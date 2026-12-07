@@ -1,3 +1,10 @@
+// The clipboard of some systems hands plain text back with other line ends than were written.
+function lines(value: string) {
+    return value.replaceAll("
+", "
+");
+}
+
 /** Read the Markdown that a copy from a Markdown field put in its HTML.
  * A page can put anything on the clipboard, so a copy carries Markdown and never editor
  * nodes: what is pasted is read exactly like Markdown that was typed.
@@ -14,7 +21,6 @@ export function copiedMarkdown(html: string, text: string) {
         .parseFromString(html, "text/html")
         .querySelectorAll<HTMLElement>("[data-markdown-field-source]");
     const copy = carriers.length === 1 ? carriers[0]?.dataset : undefined;
-    const lines = (value: string) => value.replaceAll("\r\n", "\n");
     return copy?.markdownFieldSource &&
         copy.markdownFieldText !== undefined &&
         lines(copy.markdownFieldText) === lines(text)
