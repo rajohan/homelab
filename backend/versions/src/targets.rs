@@ -105,11 +105,6 @@ pub enum Recipe {
         #[serde(skip_serializing_if = "Option::is_none")]
         service: Option<String>,
     },
-    OpenClaw {
-        application: String,
-        command: Vec<String>,
-        service: String,
-    },
     Codex {
         application: String,
         prefix: String,

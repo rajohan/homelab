@@ -73,8 +73,8 @@ checks the token's source binding, item count and report structure before storin
 The installed `/usr/local/libexec/homelab-host inventory` command reads its host's entry in
 [`host-inventory.json`](../apps/dashboard/config/host-inventory.json), which is built into the
 tool, and the installed runtimes from `/etc/homelab-updates/inventory.json` where that file
-exists. It observes APT versions, those runtimes, the listed native applications,
-an OpenClaw package manifest and allowlisted Docker projects.
+exists. It observes APT versions, those runtimes, the listed native applications
+and allowlisted Docker projects.
 For Debian/Ubuntu/PVE/PBS use the host's normal repository refresh mechanism.
 Reports older than 26 hours, incomplete reports and APT indexes older than 48 hours
 are stale. Candidate versions reflect configured repositories, including package
@@ -109,8 +109,7 @@ nonsecret paths only:
 
 A host with runtimes keeps `{"executables": {"bun": "/srv/runtimes/bun/VERSION/bun"}}` in
 `/etc/homelab-updates/inventory.json` (root-owned, not writable by others); a runtime
-update rewrites it. Executable names are `bun`, `node`, `github-cli`; OpenClaw uses
-`openclawManifest` rather than loading identity state. Docker inventory requires
+update rewrites it. Executable names are `bun`, `node`, `github-cli`. Docker inventory requires
 local daemon access, which is security-sensitive even for read-only commands.
 Do not grant it merely to enable this collector; qualify host access separately.
 Non-APT appliances require a publisher implementing the same validated report

@@ -27,7 +27,6 @@ struct Config {
     apt: Option<bool>,
     #[serde(skip)]
     executables: HashMap<String, String>,
-    openclaw_manifest: Option<String>,
     native_applications: Vec<Native>,
     docker_projects: Vec<String>,
     image_tracking_tags: HashMap<String, String>,
@@ -209,22 +208,6 @@ async fn runtimes(cfg: &Config) -> Result<Vec<Value>> {
             name,
         ));
     }
-    if let Some(path) = &cfg.openclaw_manifest {
-        let d: Value = serde_json::from_str(&read(Path::new(path))?)?;
-        if d["name"] != "openclaw" {
-            return Err("Unexpected OpenClaw manifest".into());
-        }
-        items.push(unknown(
-            "application:openclaw".into(),
-            "OpenClaw",
-            "application",
-            d["version"]
-                .as_str()
-                .ok_or("Invalid OpenClaw version")?
-                .to_owned(),
-            "openclaw",
-        ));
-    }
     Ok(items)
 }
 async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
@@ -348,7 +331,7 @@ async fn observe(cfg: &Config, with_os: bool) -> Result<Value> {
     if !cfg.executables.is_empty() {
         kinds.push("runtime");
     }
-    if cfg.openclaw_manifest.is_some() || !cfg.native_applications.is_empty() {
+    if !cfg.native_applications.is_empty() {
         kinds.push("application");
     }
     match runtimes(cfg).await {

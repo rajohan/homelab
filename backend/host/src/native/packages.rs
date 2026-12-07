@@ -2,49 +2,6 @@ use super::*;
 use serde_json::Value;
 use std::io::{Read, Write};
 
-pub(super) async fn openclaw(r: &Value, old: &str, new: &str) -> Result<Active> {
-    let cmd: Vec<String> = serde_json::from_value(r["command"].clone())?;
-    let unit = text(r, "service")?;
-    if version_output(&invoke(&cmd, &["--version"], 30).await?)? != old {
-        return Err("native_version_changed".into());
-    }
-    let was = active(Some(unit)).await?;
-    if was == Active::Running {
-        software::run("/usr/bin/systemctl", &["stop", unit], 120)
-            .await
-            .map_err(|_| "openclaw_stop_failed")?;
-    }
-    if active(Some(unit))
-        .await
-        .map_err(|_| "openclaw_stop_failed")?
-        != Active::Stopped
-    {
-        return Err("openclaw_stop_failed".into());
-    }
-    invoke(
-        &cmd,
-        &["update", "--tag", new, "--yes", "--no-restart"],
-        1200,
-    )
-    .await
-    .map_err(|_| "openclaw_update_failed")?;
-    if invoke(&cmd, &["--version"], 30)
-        .await
-        .and_then(|out| version_output(&out))
-        .as_deref()
-        .ok()
-        != Some(new)
-    {
-        return Err("openclaw_update_failed".into());
-    }
-    if was == Active::Running {
-        software::run("/usr/bin/systemctl", &["start", unit], 120).await?;
-    }
-    if active(Some(unit)).await? != was {
-        return Err("openclaw_activation_failed".into());
-    }
-    Ok(was)
-}
 fn small(path: &Path, size: usize) -> Result<String> {
     let mut value = String::new();
     File::open(path)?

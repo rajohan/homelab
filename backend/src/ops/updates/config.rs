@@ -114,16 +114,6 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
                     _ => false,
                 }
         }
-        Recipe::OpenClaw {
-            application,
-            command: args,
-            service: unit,
-        } => {
-            application == provider
-                && provider == "openclaw"
-                && command(args)
-                && service(unit)
-        }
         Recipe::Codex {
             application,
             prefix,
