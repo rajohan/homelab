@@ -115,7 +115,7 @@ A changed sshd drop-in takes effect after `systemctl reload ssh`; a changed key 
 
 ### Rebuilding a host
 
-`homelab-host bootstrap` prepares a host that has only its operating system and the host tool. It runs as root, can be repeated, and changes nothing that already exists:
+`homelab-host bootstrap` prepares a host that has only its operating system and the host tool. It runs as root and can be repeated. Accounts, groups, directories, links and diversions that already exist are left as they are; the host files are written as `host-files --apply` writes them, so a managed file with other content is replaced:
 
 1. Install the operating system with the host's name, the operator account and SSH access, and the packages the host's role needs (for example NUT on Sentinel and pve, Grafana on monitor, PostgreSQL on db).
 2. Place the released `homelab-host` for the host's architecture at `/usr/local/libexec/homelab-host`, owned by root with mode 0755.

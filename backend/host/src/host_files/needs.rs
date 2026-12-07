@@ -276,11 +276,12 @@ pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
 
 /// Programs that the host tool's scheduled verbs start themselves, so no unit names
 /// them: Doppler for the secrets and the update inventory, the backup client for
-/// `pve-backup`, Docker for the application checks, the GitHub CLI for the stack pins. Not a full inventory either.
+/// `pve-backup`, Docker for the application checks, the GitHub CLI for the stack pins.
+/// Not a full inventory either.
 pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
     ("/usr/bin/doppler", ALL),
     ("/usr/bin/proxmox-backup-client", &["pve"]),
-    ("/usr/bin/docker", &["edge", "main"]),
+    ("/usr/bin/docker", &["db", "edge", "main"]),
     ("/usr/local/bin/gh", &["main"]),
 ];
 
@@ -293,12 +294,19 @@ pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/homelab-database/backup.json", &["db"]),
     ("/etc/homelab-updates/inventory.json", &["main"]),
     ("/etc/code-server/config.yaml", &["main"]),
+    // The account's home is application data, restored from a backup with its content.
+    ("/srv/appdata/code-server", &["main"]),
     ("/etc/homelab-edge/secrets/cloudflare-dns-token", &["edge"]),
     ("/var/lib/homelab-edge/acme.json", &["edge"]),
     // What the certificate distributor reads: its recipients, its key and their host keys.
     ("/etc/homelab-certificates/targets.json", &["edge"]),
     ("/etc/homelab-certificates/id_ed25519", &["edge"]),
     ("/etc/homelab-certificates/known_hosts", &["edge"]),
+    // What a certificate recipient reads: where its copy goes and what to reload.
+    (
+        "/etc/homelab-certificates/receiver.json",
+        &["adguard", "db", "main", "monitor", "pbs", "pve", "sentinel"],
+    ),
     ("/etc/proxmox-backup/pve-token", &["pve"]),
     ("/root/.ssh/id_ed25519_pve_recovery", &["pve"]),
     // The recovery export checks Sentinel's host key against root's own file.
