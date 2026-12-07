@@ -53,10 +53,10 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
             }
             tables += 1;
         }
-        if code
-            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}'))
-            .any(|word| word == "include")
-        {
+        // nft ends a word at any punctuation, a quote included. `include` reads another
+        // file, and a table with the owner flag disappears when nft exits.
+        let mut words = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        if words.any(|word| matches!(word, "include" | "owner")) {
             return Err("invalid_nft_rules".into());
         }
         let mut quoted = false;
@@ -89,7 +89,9 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
     if !nft(&["--check", "-f", "-"], Some(script.as_bytes())).await? {
         return Err("nft_rules_rejected".into());
     }
-    if !nft(&["-f", "-"], Some(script.as_bytes())).await? {
+    if !nft(&["-f", "-"], Some(script.as_bytes())).await?
+        || !nft(&["list", "table", family, table], None).await?
+    {
         return Err("nft_rules_failed".into());
     }
     Ok(json!({"table":table,"family":family,"replaced":exists}))
