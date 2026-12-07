@@ -351,6 +351,24 @@
     height: auto;
     cursor: ew-resize;
 }
+/* A finger needs more than a pointer: the corner is as large as the handle it replaced and
+   the edges are twice as thick, half of it outside the image. The options stay on top. */
+@media (pointer: coarse) {
+    .markdown-image-handle {
+        right: -0.75rem;
+        bottom: -0.75rem;
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+    .markdown-image-handle[data-zone="s"] {
+        bottom: -0.5rem;
+        height: 1rem;
+    }
+    .markdown-image-handle[data-zone="e"] {
+        right: -0.5rem;
+        width: 1rem;
+    }
+}
 .markdown-editable-image:not(:has(img)) .markdown-image-handle {
     display: none;
 }
