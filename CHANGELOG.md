@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/rajohan/homelab/compare/v1.2.0...v1.2.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **backend:** start through PgBouncer again and keep the lock timeout ([#403](https://github.com/rajohan/homelab/issues/403)) ([85cca75](https://github.com/rajohan/homelab/commit/85cca75116cb73dd6c04a3ce681bca4b4e140b7c))
+
 ## [1.2.0](https://github.com/rajohan/homelab/compare/v1.1.2...v1.2.0) (2026-12-07)
 
 
