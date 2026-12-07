@@ -1,33 +1,72 @@
 import type { ImageSize } from "@homelab/markdown/imageLayout";
 import { AlignLeft, RectangleHorizontal, RotateCcw, WrapText } from "lucide-react";
-import { type PointerEvent, useContext, useRef, useState } from "react";
+import { type PointerEvent, useContext, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
+import { Button } from "../Button/Button";
 import { DropdownMenu } from "../DropdownMenu/DropdownMenu";
 import { MarkdownExternalImagesContext } from "./MarkdownContexts";
 import { MarkdownImage } from "./MarkdownImage";
+import { markdownImageHost } from "./markdownImageHost";
+import { markdownImageUrl } from "./markdownImageUrl";
+import { useShownExternalImage } from "./useShownExternalImage";
 
 const placements = [
     { id: "auto", label: "Automatic placement", icon: WrapText },
     { id: "inline", label: "Inline with text", icon: AlignLeft },
     { id: "block", label: "On its own line", icon: RectangleHorizontal },
 ] as const;
-const corners = ["nw", "ne", "sw", "se"] as const;
+// The image is placed by its top left corner, so only these edges follow the pointer.
+// The corner comes last, so that it lies over the ends of the edges.
+const zones = { s: "bottom", e: "right", se: "bottom right" } as const;
 
 function constrain(width: number, max: number) {
     return Math.max(Math.min(24, max), Math.min(Math.round(width), Math.floor(max)));
 }
+function anchored() {
+    return typeof CSS !== "undefined" && CSS.supports("anchor-name: --image");
+}
 /** Resize a Markdown image proportionally using pointer capture or the keyboard.
- * @returns Editable image, corner handles and placement actions.
+ * Its right edge, bottom edge and bottom right corner are invisible zones that resize it
+ * like a window.
+ * The controls of an image inside a link are drawn in the field's layer outside the editable
+ * text and laid over the image, because a link must not contain buttons: they would be
+ * announced as part of the link, and pressing one could follow it.
+ * @returns Editable image, resize zones and placement actions.
  */
 export function MarkdownEditableImage({
     onChange,
     image,
+    linked = false,
 }: {
     onChange: (size: ImageSize) => void;
     image: ImageSize & { url: string; alt: string; title: string };
+    linked?: boolean;
 }) {
     const external = useContext(MarkdownExternalImagesContext);
     const frame = useRef<HTMLSpanElement>(null);
+    const [layer, setLayer] = useState<Element | null>(null);
+    // Kept stable by the React Compiler, so the layer is looked up once per mount.
+    function attach(element: HTMLSpanElement | null) {
+        frame.current = element;
+        setLayer(
+            element
+                ?.closest(".markdown-field-frame")
+                ?.querySelector("[data-markdown-image-layer]") ?? null
+        );
+    }
+    const anchor = `--markdown-image-${useId().replaceAll(/[^\dA-Za-z]/g, "")}`;
+    const [shown, show] = useShownExternalImage(image.url);
+    const [unavailable, setUnavailable] = useState("");
+    const [pointed, setPointed] = useState(false);
+    const [engaged, setEngaged] = useState(false);
+    const [focused, setFocused] = useState(false);
+    const outside = linked && layer !== null && anchored();
+    const host = external === "ask" ? markdownImageHost(image.url) : undefined;
+    // A source that cannot be displayed is shown as unavailable, never as withheld.
+    const displayable = markdownImageUrl(image.url);
+    const withheld = displayable && Boolean(host) && !shown;
+    const drawn = displayable && unavailable !== image.url && !withheld;
     const drag = useRef<{
         id: number;
         x: number;
@@ -53,7 +92,7 @@ export function MarkdownEditableImage({
             )
         );
     }
-    function begin(event: PointerEvent<HTMLButtonElement>, corner: string) {
+    function begin(event: PointerEvent<HTMLButtonElement>, zone: string) {
         if (!event.isPrimary || event.button !== 0 || drag.current) return;
         const rect = frame.current?.querySelector("img")?.getBoundingClientRect();
         if (!rect?.width || !rect.height) return;
@@ -67,8 +106,8 @@ export function MarkdownEditableImage({
             width: rect.width,
             height: rect.height,
             max: bounds(),
-            dx: corner.endsWith("e") ? 1 : -1,
-            dy: corner.startsWith("s") ? 1 : -1,
+            dx: Number(zone.endsWith("e")),
+            dy: Number(zone.startsWith("s")),
         };
     }
     function widthAt(event: PointerEvent<HTMLButtonElement>) {
@@ -78,28 +117,16 @@ export function MarkdownEditableImage({
         const delta =
             ((event.clientX - start.x) * start.dx +
                 (event.clientY - start.y) * start.dy * ratio) /
-            (1 + ratio * ratio);
+            (start.dx * start.dx + start.dy * start.dy * ratio * ratio);
         return constrain(start.width + delta, start.max);
     }
     function cancel() {
         drag.current = null;
         setPreview(null);
     }
-    return (
-        <span
-            ref={frame}
-            className="markdown-editable-image"
-            data-image-layout={image.layout}
-            data-resizing={preview !== null || undefined}
-            contentEditable={false}
-        >
-            <MarkdownImage
-                src={image.url}
-                alt={image.alt}
-                title={image.title || undefined}
-                width={preview ?? image.width}
-                external={external}
-            />
+    const active = pointed || engaged || focused || preview !== null;
+    const controls = (
+        <>
             <span className="markdown-image-settings">
                 <DropdownMenu
                     label="Image options"
@@ -121,19 +148,16 @@ export function MarkdownEditableImage({
                     ]}
                 />
             </span>
-            {corners.map((corner, index) => (
+            {Object.entries(zones).map(([zone, side]) => (
                 <button
-                    key={corner}
+                    key={zone}
                     type="button"
                     className="markdown-image-handle"
-                    data-corner={corner}
-                    aria-label={
-                        "Resize image from " +
-                        ["top left", "top right", "bottom left", "bottom right"][index]
-                    }
+                    data-zone={zone}
+                    aria-label={`Resize image from ${side}`}
                     title="Drag to resize · Arrow keys to adjust"
-                    tabIndex={index === 3 ? 0 : -1}
-                    onPointerDown={(e) => begin(e, corner)}
+                    tabIndex={zone === "se" ? 0 : -1}
+                    onPointerDown={(e) => begin(e, zone)}
                     onPointerMove={(e) => {
                         const w = widthAt(e);
                         if (w !== null) setPreview(w);
@@ -177,6 +201,67 @@ export function MarkdownEditableImage({
                     }}
                 />
             ))}
+        </>
+    );
+    return (
+        <span
+            ref={attach}
+            className="markdown-editable-image"
+            style={outside ? { anchorName: anchor } : undefined}
+            data-image-layout={image.layout}
+            data-resizing={preview !== null || undefined}
+            data-active={(outside && active) || undefined}
+            contentEditable={false}
+            onPointerEnter={outside ? () => setPointed(true) : undefined}
+            onPointerLeave={outside ? () => setPointed(false) : undefined}
+        >
+            <MarkdownImage
+                src={image.url}
+                alt={image.alt}
+                title={image.title || undefined}
+                width={preview ?? image.width}
+                external={external}
+                // The frame places the image; a withheld one only has to know to be compact.
+                layout={withheld && image.layout === "inline" ? "inline" : "auto"}
+                actionAnchor={outside ? `${anchor}-show` : undefined}
+                onUnavailable={() => setUnavailable(image.url)}
+            />
+            {outside
+                ? createPortal(
+                      <>
+                          {withheld && (
+                              <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="markdown-image-show"
+                                  style={{ positionAnchor: `${anchor}-show` }}
+                                  aria-label={`Show image from ${host}`}
+                                  onClick={show}
+                              >
+                                  Show image
+                              </Button>
+                          )}
+                          <span
+                              className="markdown-image-overlay"
+                              style={{ positionAnchor: anchor }}
+                              data-active={active || undefined}
+                              data-has-image={drawn || undefined}
+                              data-withheld={withheld || undefined}
+                              onPointerEnter={() => setEngaged(true)}
+                              onPointerLeave={() => setEngaged(false)}
+                              onFocus={() => setFocused(true)}
+                              onBlur={(event) =>
+                                  setFocused(
+                                      event.currentTarget.contains(event.relatedTarget)
+                                  )
+                              }
+                          >
+                              {controls}
+                          </span>
+                      </>,
+                      layer
+                  )
+                : controls}
         </span>
     );
 }

@@ -39,7 +39,7 @@ export function Fieldset({
             disabled={disabled}
             aria-describedby={describedBy || undefined}
             aria-invalid={error !== undefined || undefined}
-            className={cn("m-0 min-w-0 border-0 p-0", className)}
+            className={cn("min-w-0 border-0 p-0", className)}
         >
             <Legend className={hideLegend ? "sr-only" : fieldLabelStyles}>
                 {legend}

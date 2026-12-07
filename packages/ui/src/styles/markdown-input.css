@@ -278,7 +278,17 @@
     display: inline-block;
     max-width: 100%;
     vertical-align: middle;
-    margin: 0;
+    margin-inline: 0;
+}
+/* One gap above and below every image and every placeholder of a withheld one, so that
+   those on neighbouring lines do not touch. In the editor the frame around them has it,
+   which keeps its controls on the edges of the image. */
+.markdown-content :is(.markdown-image, .markdown-image-placeholder),
+.markdown-editable-image {
+    margin-block: 0.35em;
+}
+.markdown-editable-image :is(.markdown-image, .markdown-image-placeholder) {
+    margin-block: 0;
 }
 .markdown-content .markdown-image:not([width]) {
     max-height: 18rem;
@@ -289,7 +299,6 @@
 .markdown-content [data-image-layout="block"] {
     display: block;
     max-width: 100%;
-    margin-block: 0.35em;
 }
 .markdown-editable-image[data-image-layout="block"] {
     width: fit-content;
@@ -297,9 +306,13 @@
 .markdown-editable-image:has(img) {
     line-height: 0;
 }
+/* The options sit in the top corner at one inset for every image, right-aligned to it even
+   when the image is narrower than the button, and centred on an image lower than the button
+   so that they never reach past the line into the edge of the field. */
 .markdown-image-settings {
     position: absolute;
-    inset-block-start: 0.25rem;
+    z-index: 2;
+    inset-block-start: min(0.25rem, 50% - 1rem);
     inset-inline-end: 0.25rem;
     line-height: normal;
 }
@@ -310,42 +323,51 @@
     min-height: 2rem;
     border: 1px solid var(--color-primary-600);
 }
+/* The image is resized like a window: by invisible zones along its right and bottom edges
+   and on the corner between them, each with the cursor of its direction. The rest of the
+   image is left alone. */
 .markdown-image-handle {
     position: absolute;
-    width: 1.5rem;
-    height: 1.5rem;
+    right: -0.25rem;
+    bottom: -0.25rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    cursor: nwse-resize;
     touch-action: none;
     user-select: none;
     z-index: 1;
-    display: grid;
-    place-items: center;
 }
-.markdown-image-handle::after {
-    content: "";
-    width: 0.65rem;
-    height: 0.65rem;
-    background: var(--color-accent-300);
-    border: 2px solid var(--color-primary-950);
-    border-radius: 3px;
-    box-shadow: 0 0 0 1px var(--color-accent-300);
+.markdown-image-handle[data-zone="s"] {
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 0.5rem;
+    cursor: ns-resize;
 }
-.markdown-image-handle[data-corner^="n"] {
-    top: -0.3rem;
+.markdown-image-handle[data-zone="e"] {
+    top: 0;
+    bottom: 0;
+    width: 0.5rem;
+    height: auto;
+    cursor: ew-resize;
 }
-.markdown-image-handle[data-corner^="s"] {
-    bottom: -0.3rem;
-}
-.markdown-image-handle[data-corner$="w"] {
-    left: -0.3rem;
-}
-.markdown-image-handle[data-corner$="e"] {
-    right: -0.3rem;
-}
-.markdown-image-handle:is([data-corner="se"], [data-corner="nw"]) {
-    cursor: nwse-resize;
-}
-.markdown-image-handle:is([data-corner="sw"], [data-corner="ne"]) {
-    cursor: nesw-resize;
+/* A finger needs more than a pointer: the corner is as large as the handle it replaced and
+   the edges are twice as thick, half of it outside the image. The options stay on top. */
+@media (pointer: coarse) {
+    .markdown-image-handle {
+        right: -0.75rem;
+        bottom: -0.75rem;
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+    .markdown-image-handle[data-zone="s"] {
+        bottom: -0.5rem;
+        height: 1rem;
+    }
+    .markdown-image-handle[data-zone="e"] {
+        right: -0.5rem;
+        width: 1rem;
+    }
 }
 .markdown-editable-image:not(:has(img)) .markdown-image-handle {
     display: none;
@@ -353,14 +375,56 @@
 .markdown-editable-image:is(:hover, :focus-within, [data-resizing]):has(img) {
     outline: 1px solid var(--color-accent-300);
 }
-.markdown-image-settings {
-    inset-inline-end: 1.15rem;
-}
 @media (hover: hover) {
     .markdown-editable-image:not(:hover, :focus-within, [data-resizing])
-        :is(.markdown-image-settings, .markdown-image-handle) {
+        .markdown-image-settings {
         opacity: 0;
     }
+}
+/* Controls of an image inside a link live outside the editable text, laid over the image.
+   An anchor must be inside the containing block of what it positions, so the layer has no box
+   of its own and the field frame, which also holds the text, contains and clips the controls. */
+.markdown-field-frame {
+    overflow: clip;
+}
+.markdown-image-layer {
+    display: contents;
+}
+.markdown-image-overlay,
+.markdown-image-show {
+    position: absolute;
+    top: anchor(top);
+    left: anchor(left);
+    position-visibility: anchors-visible;
+}
+.markdown-image-overlay {
+    width: anchor-size(width);
+    height: anchor-size(height);
+    pointer-events: none;
+}
+.markdown-image-overlay > * {
+    pointer-events: auto;
+}
+.markdown-image-overlay:not([data-has-image]) .markdown-image-handle {
+    display: none;
+}
+.markdown-editable-image[data-active]:has(img) {
+    outline: 1px solid var(--color-accent-300);
+}
+@media (hover: hover) {
+    .markdown-image-overlay:not([data-active]) .markdown-image-settings {
+        opacity: 0;
+    }
+}
+/* A withheld image keeps room for its options beside "Show image" instead of under them. */
+.markdown-editable-image .markdown-image-placeholder {
+    padding-inline-end: 2.75rem;
+}
+.markdown-editable-image:has(.markdown-image-placeholder) .markdown-image-settings,
+.markdown-image-overlay[data-withheld] .markdown-image-settings {
+    inset-block-start: 50%;
+    inset-inline-end: 0.35rem;
+    translate: 0 -50%;
 }
 .markdown-input ::highlight(dashboard-reference) {
     color: var(--homelab-link);
