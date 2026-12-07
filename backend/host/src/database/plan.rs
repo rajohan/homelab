@@ -553,8 +553,8 @@ pub(super) fn scram_verifier(password: &Value, salt: &[u8]) -> Checked<String> {
         .ok_or_else(|| {
             Stop::value("Use 24-256 printable non-space ASCII password characters")
         })?;
-    let mut salted = [0u8; 32];
-    pbkdf2::pbkdf2_hmac::<Sha256>(password.as_bytes(), salt, 4096, &mut salted);
+    let salted: [u8; 32] =
+        pbkdf2::pbkdf2_hmac_array::<Sha256, 32>(password.as_bytes(), salt, 4096);
     let client = hmac(&salted, b"Client Key")?;
     let server = hmac(&salted, b"Server Key")?;
     Ok(format!(
