@@ -7,7 +7,7 @@ use std::{fs, path::Path, time::Duration};
 const SYSTEMD: &str = "/etc/systemd/system/";
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
 /// Units that ran while their files changed: one `UNIT STARTED` line each, where
-/// STARTED is when the unit was started and so tells a later restart apart.
+/// STARTED is the id of that run of the unit and so tells a later restart apart.
 const STALE: &str = "/var/lib/homelab-host-files/stale-units";
 /// Leads STARTED until systemd has read the new files, followed by the id of the
 /// boot: a restart before that still runs the old definition, a reboot does not.
@@ -146,33 +146,24 @@ pub(super) async fn stop(unit: &str) -> Result<()> {
     Ok(())
 }
 
-/// Tells one run of a unit from the next: when it last left the inactive state, which
-/// a unit that is still starting has too, and for a service how often systemd has
-/// restarted it by itself, which does not pass through that state.
+/// Tells one run of a unit from the next: the id systemd gives each invocation,
+/// which a unit that is still starting has too and which nothing but a new start changes.
 async fn started(unit: &str) -> Result<String> {
     let (status, printed) = command::capture_with_timeout(
         SYSTEMCTL,
-        [
-            "show",
-            "--property",
-            "InactiveExitTimestampMonotonic",
-            "--property",
-            "NRestarts",
-            "--value",
-            unit,
-        ],
+        ["show", "--property", "InvocationID", "--value", unit],
         false,
         Duration::from_secs(30),
     )
     .await?;
-    let stamp = printed.split_whitespace().collect::<Vec<_>>().join(":");
+    let stamp = printed.trim();
     if !status.success()
         || stamp.is_empty()
-        || !stamp.bytes().all(|b| b.is_ascii_digit() || b == b':')
+        || !stamp.bytes().all(|b| b.is_ascii_hexdigit())
     {
         return Err("host_systemd_unavailable".into());
     }
-    Ok(stamp)
+    Ok(stamp.to_owned())
 }
 
 /// Whether a unit file names a staged unit as something to start along with it.

@@ -226,6 +226,17 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         let (retry, stale): (Vec<_>, Vec<_>) = stale
             .into_iter()
             .partition(|e| e.path.starts_with(RETRY_UNITS));
+        if !retry.is_empty() {
+            // Before these are replaced too: a run that stops right after still has
+            // their timer recorded, and the next one re-arms it.
+            let mut units = Vec::new();
+            for entry in &retry {
+                units.extend(units::units_of(entry.path).await?);
+            }
+            units::note(&units).await?;
+            let marker = Path::new(DAEMON);
+            persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+        }
         for entry in &retry {
             let path = Path::new(entry.path);
             let temp = stage(path, entry.body, entry.mode, group(entry.group)?, true)?;
