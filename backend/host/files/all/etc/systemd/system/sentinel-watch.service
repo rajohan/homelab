@@ -1,0 +1,33 @@
+[Unit]
+Description=Independent Sentinel homelab watcher
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -B /usr/local/lib/homelab-monitoring/sentinel_watch.py
+TimeoutStartSec=30s
+TimeoutStopSec=3s
+StateDirectory=sentinel-watch
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=96M
+CPUQuota=20%
+TasksMax=24
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+InaccessiblePaths=-/etc/nut -/run/nut -/run/systemd/private -/run/dbus/system_bus_socket
+ReadWritePaths=/var/lib/sentinel-watch /var/lib/node_exporter/textfile_collector

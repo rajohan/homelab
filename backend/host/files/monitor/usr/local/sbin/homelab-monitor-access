@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+import subprocess
+table = 'homelab_monitor_access'
+exists = subprocess.run(['nft', 'list', 'table', 'inet', table], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+rules = ('delete table inet ' + table + '\n' if exists else '') + 'table inet homelab_monitor_access {\n chain input {\n  type filter hook input priority 10; policy accept;\n  iifname "lo" tcp dport 9100 accept\n  ip saddr 10.77.20.3 tcp dport 9100 accept\n  ip6 saddr fde7:3c56:e387:20::3 tcp dport 9100 accept\n  tcp dport 9100 drop\n  iifname "lo" tcp dport { 80, 443 } accept\n  ip saddr { 10.77.10.10, 10.77.10.11, 10.77.10.12, 10.77.10.13, 10.77.20.2, 10.77.20.3, 10.77.20.4, 10.77.40.2, 10.77.50.2, 10.77.50.3, 10.77.60.2, 10.77.60.3, 10.77.30.0/24 } tcp dport 443 accept comment "Homelab VLAN clients IPv4"\n  ip6 saddr { fde7:3c56:e387:10::10, fde7:3c56:e387:10::11, fde7:3c56:e387:10::12, fde7:3c56:e387:10::13, fde7:3c56:e387:20::2, fde7:3c56:e387:20::3, fde7:3c56:e387:20::4, fde7:3c56:e387:40:77:40ff:fe02:1, fde7:3c56:e387:50::2, fde7:3c56:e387:50::3, fde7:3c56:e387:60::2, fde7:3c56:e387:60::3, fde7:3c56:e387:30::/64 } tcp dport 443 accept comment "Homelab VLAN clients IPv6"\n  tcp dport { 80, 443 } drop\n }\n}\n'
+subprocess.run(['nft', '--check', '-f', '-'], input=rules, text=True, check=True)
+subprocess.run(['nft', '-f', '-'], input=rules, text=True, check=True)

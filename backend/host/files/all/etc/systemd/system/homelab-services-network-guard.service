@@ -1,0 +1,30 @@
+[Unit]
+Description=Repair detached Homelab Services VPN network consumers
+After=docker.service homelab-services.service
+Requisite=docker.service
+ConditionPathExists=/var/run/docker.sock
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/homelab-services-network-guard.py --repair
+TimeoutStartSec=170
+StateDirectory=homelab-services-network-guard
+StateDirectoryMode=0700
+RuntimeDirectory=homelab-services-network-guard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/run/homelab-services
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+UMask=0077

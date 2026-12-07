@@ -1,0 +1,41 @@
+[Unit]
+Description=Homelab selected journal log collector
+Documentation=https://grafana.com/docs/alloy/
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=alloy
+Group=alloy
+SupplementaryGroups=adm systemd-journal
+Environment=GOMEMLIMIT=192MiB
+ExecStart=/usr/local/libexec/homelab-logging/alloy-1.19.2 run --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/alloy --disable-reporting /etc/alloy/config.alloy
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=45s
+StateDirectory=alloy
+StateDirectoryMode=0750
+UMask=0027
+MemoryHigh=224M
+MemoryMax=320M
+CPUQuota=25%
+TasksMax=128
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/alloy
+
+[Install]
+WantedBy=multi-user.target

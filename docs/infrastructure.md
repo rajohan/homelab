@@ -116,7 +116,7 @@ If the historical monitor is unavailable, saved daily observations remain readab
   directory exposes that numeric output without granting write access to other
   monitoring files. It exports
   `homelab_native_*` numeric metrics through the same node-exporter textfile endpoint.
-  The Rust collector runs as `homelab-host native-metrics`. Its configuration and systemd units are in `deploy/monitoring`.
+  The Rust collector runs as `homelab-host native-metrics`. Its configuration is in `deploy/monitoring` and its systemd units are among the [host files](rust-backend.md#host-files).
   No process command lines, environments, application credentials or log content
   are read. Network and I/O accounting are enabled only on the selected units;
   resource limits and firewall policy are unchanged.
@@ -248,12 +248,9 @@ service profiles directly. Before switching, run the new executable as the servi
 with `app-health --stdout` and compare the metric names, labels and health values with
 the installed collector. Repeat with `--resources-only --stdout` on Main and Edge.
 
-After qualification, put `deploy/monitoring/homelab-app-health.conf` in
-`/etc/systemd/system/homelab-app-health.service.d/` as `exec.conf`. On Main and Edge
-also install `homelab-container-resources.conf` in the corresponding resource service's
-drop-in directory. Run `systemctl daemon-reload` and check both the timer result and
-the timestamps in node_exporter. Removing these drop-ins and reloading restores the
-previous collector while the old executable is still installed.
+The health and resource units are [host files](rust-backend.md#host-files) and start the
+Rust collector directly. After a change, check both the timer result and the timestamps
+in node_exporter.
 
 `homelab-native-resources.timer` collects the native allowlist every five seconds.
 The existing fast scrape includes these metrics and the slower scrape excludes
@@ -262,12 +259,12 @@ current values and history; an accounting failure never changes app health.
 Native history begins at deployment, without copying host history into app graphs.
 
 On PVE and Sentinel the same unprivileged resource collector also supplies application
-inventory and readiness. Install `native-resources.json` as `/etc/homelab-native-resources.json`
-and the native resource service and timer in `/etc/systemd/system/`. Install
-`homelab-native-unit-health.conf` as `homelab-native-resources.service.d/health.conf`
-on these two hosts only. Earlier host packages keep collecting resources with this
-configuration. Unit health starts with the first collection after the host binary
-is upgraded. After reloading systemd, enable and start the timer. Expose
+inventory and readiness. Install `native-resources.json` as `/etc/homelab-native-resources.json`.
+The native resource service and timer, and on these two hosts only the drop-in
+`homelab-native-resources.service.d/health.conf`, are [host files](rust-backend.md#host-files):
+write them with `homelab-host host-files --apply` as root. Earlier host packages keep
+collecting resources with this configuration. Unit health starts with the first
+collection after the host binary is upgraded. Then enable and start the timer. Expose
 `/var/lib/homelab-native-resources/native-resources.prom` via a symlink of the same
 filename in the node exporter's textfile directory. Check both the local exporter
 and VictoriaMetrics for `homelab_app_expected` and `homelab_native_app_info`.

@@ -1,0 +1,23 @@
+[Unit]
+Description=Validate and distribute the internal wildcard certificate from Edge
+Wants=network-online.target
+After=network-online.target traefik-edge.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -B /usr/local/lib/homelab-certificates/distribute.py
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/homelab-certificates /var/lib/node_exporter/textfile_collector
+MemoryMax=128M
+CPUQuota=25%
+

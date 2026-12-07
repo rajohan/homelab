@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect approved Docker resource counters every five seconds
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=5s
+AccuracySec=100ms
+Unit=homelab-container-resources.service
+
+[Install]
+WantedBy=timers.target

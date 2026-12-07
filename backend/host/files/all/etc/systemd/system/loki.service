@@ -1,0 +1,39 @@
+[Unit]
+Description=Homelab local log storage
+Documentation=https://grafana.com/docs/loki/
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=loki
+Group=loki
+Environment=GOMEMLIMIT=768MiB
+ExecStart=/usr/local/libexec/homelab-logging/loki-3.7.7 -config.file=/etc/loki/config.yaml
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=90s
+StateDirectory=loki
+StateDirectoryMode=0750
+UMask=0027
+MemoryHigh=896M
+MemoryMax=1280M
+CPUQuota=100%
+TasksMax=128
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/loki
+
+[Install]
+WantedBy=multi-user.target

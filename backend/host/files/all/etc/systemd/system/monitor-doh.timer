@@ -1,0 +1,8 @@
+[Unit]
+Description=Run semantic DNS-over-HTTPS checks every minute
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

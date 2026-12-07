@@ -1,0 +1,29 @@
+[Unit]
+Description=Homelab application PostgreSQL connection pool
+After=network-online.target postgresql@19-main.service
+Wants=network-online.target
+Wants=postgresql@19-main.service
+
+[Service]
+Type=simple
+User=homelab-pgbouncer
+Group=homelab-pgbouncer
+ExecStart=/usr/sbin/pgbouncer /etc/homelab-database/pgbouncer.ini
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

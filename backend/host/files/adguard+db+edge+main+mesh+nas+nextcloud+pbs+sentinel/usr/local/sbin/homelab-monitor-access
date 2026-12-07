@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+import subprocess
+table = 'homelab_monitor_access'
+exists = subprocess.run(['nft', 'list', 'table', 'inet', table], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+rules = ('delete table inet ' + table + '\n' if exists else '') + 'table inet homelab_monitor_access {\n chain input {\n  type filter hook input priority 10; policy accept;\n  iifname "lo" tcp dport 9100 accept\n  ip saddr 10.77.20.3 tcp dport 9100 accept\n  ip6 saddr fde7:3c56:e387:20::3 tcp dport 9100 accept\n  tcp dport 9100 drop\n }\n}\n'
+subprocess.run(['nft', '--check', '-f', '-'], input=rules, text=True, check=True)
+subprocess.run(['nft', '-f', '-'], input=rules, text=True, check=True)

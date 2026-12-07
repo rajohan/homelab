@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Homelab update observation (%i)
+
+[Timer]
+OnCalendar=*-*-* 06:15:00
+RandomizedDelaySec=30m
+Persistent=true
+Unit=homelab-update-inventory@%i.service
+
+[Install]
+WantedBy=timers.target

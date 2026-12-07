@@ -1,0 +1,35 @@
+[Unit]
+Description=Native pgAdmin with external PostgreSQL configuration and Authelia SSO
+Wants=network-online.target
+After=network-online.target homelab-pgbouncer.service
+Wants=homelab-pgbouncer.service
+
+[Service]
+Type=simple
+User=pgadmin
+Group=pgadmin
+UMask=0077
+RuntimeDirectory=homelab-pgadmin
+RuntimeDirectoryMode=0750
+WorkingDirectory=/usr/pgadmin4/web
+Environment=HOME=/var/lib/pgadmin TZ=Europe/Oslo PYTHONDONTWRITEBYTECODE=1
+Environment=PGSERVICEFILE=/etc/pgadmin/pg_service.conf
+ExecStartPre=+/usr/sbin/nft -f /etc/homelab-pgadmin/backend.nft
+ExecStartPre=+/usr/bin/python3 -B /usr/local/lib/homelab-pgadmin/doppler_reader.py
+ExecStart=/usr/pgadmin4/venv/bin/python3 -B /usr/local/lib/homelab-pgadmin/run_wsgi.py
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=90
+TimeoutStopSec=40
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pgadmin /var/log/pgadmin /run/homelab-pgadmin
+RestrictSUIDSGID=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

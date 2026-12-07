@@ -1,0 +1,10 @@
+[Unit]
+Description=Check wildcard certificate distribution every hour
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

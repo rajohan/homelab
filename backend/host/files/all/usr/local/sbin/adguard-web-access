@@ -1,0 +1,74 @@
+#!/bin/bash
+# Install as /usr/local/sbin/adguard-web-access. Do not flush unrelated tables.
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+
+readonly rules=/etc/adguard-web/web-access.nft
+readonly runtime=/run/adguard-web-access
+readonly nft=/usr/sbin/nft
+batch=
+
+fail() {
+    printf 'AdGuard web firewall: %s\n' "$*" >&2
+    exit 1
+}
+
+cleanup() {
+    if [[ -n "$batch" ]]; then
+        rm -f -- "$batch"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+[[ $EUID == 0 && $# == 0 ]] || fail 'run as root without arguments'
+[[ -x "$nft" ]] || fail 'nft executable not found'
+
+for directory in /etc/adguard-web "$runtime"; do
+    [[ -d "$directory" && ! -L "$directory" ]] || fail "unsafe directory: $directory"
+    [[ $(realpath -e -- "$directory") == "$directory" ]] || fail "noncanonical directory: $directory"
+    [[ $(stat -c %u -- "$directory") == 0 ]] || fail "directory is not root-owned: $directory"
+    mode=$(stat -c %a -- "$directory")
+    (( (8#$mode & 0022) == 0 )) || fail "directory is writable by another user: $directory"
+done
+[[ $(stat -c %a -- "$runtime") == 700 ]] || fail 'runtime directory must have mode 0700'
+
+[[ -f "$rules" && ! -L "$rules" ]] || fail 'missing or unsafe rules file'
+[[ $(realpath -e -- "$rules") == "$rules" ]] || fail 'noncanonical rules file'
+[[ $(stat -c %u -- "$rules") == 0 && $(stat -c %h -- "$rules") == 1 ]] || fail 'rules must be root-owned with one hard link'
+mode=$(stat -c %a -- "$rules")
+(( (8#$mode & 0022) == 0 )) || fail 'rules are writable by another user'
+size=$(stat -c %s -- "$rules")
+(( size > 0 && size <= 16384 )) || fail 'unexpected rules file size'
+
+if [[ -e "$runtime/load.lock" || -L "$runtime/load.lock" ]]; then
+    [[ -f "$runtime/load.lock" && ! -L "$runtime/load.lock" ]] || fail 'unsafe lock file'
+    [[ $(stat -c %u -- "$runtime/load.lock") == 0 && $(stat -c %h -- "$runtime/load.lock") == 1 ]] || fail 'unsafe lock ownership or links'
+fi
+exec 9>"$runtime/load.lock"
+flock -x -w 10 9 || fail 'another firewall update is running'
+
+# A single immutable batch is checked and committed. destroy is idempotent, and
+# nft applies the destroy/create operations as one transaction, with no open gap.
+batch=$(mktemp "$runtime/load.XXXXXXXX.nft")
+printf 'destroy table inet adguard_web\n' > "$batch"
+cat -- "$rules" >> "$batch"
+
+# Catch an unrendered/wrong node and accidental additions of top-level commands.
+# Root owns this configuration; it is not a general-purpose untrusted nft parser.
+[[ $(grep -Ec '^define node_ipv4 = 10[.]77[.]10[.](12|13)$' "$batch") == 1 ]] || fail 'node address is missing or invalid'
+[[ $(grep -Ec '^table inet adguard_web [{]$' "$batch") == 1 ]] || fail 'expected exactly one owned table'
+if tail -n +2 -- "$batch" | grep -Eq '(^|[;{}])[[:space:]]*(include|flush|delete|destroy|add|create|insert|replace|rename|reset)([[:space:]]|$)'; then
+    fail 'unexpected command in the owned table source'
+fi
+if grep -E '^[[:space:]]*table[[:space:]]' "$batch" | grep -Fvx 'table inet adguard_web {' >/dev/null; then
+    fail 'another table was included'
+fi
+
+"$nft" --check --file "$batch"
+"$nft" --file "$batch"
+"$nft" list table inet adguard_web >/dev/null
+printf 'AdGuard web firewall loaded; unrelated tables unchanged.\n'

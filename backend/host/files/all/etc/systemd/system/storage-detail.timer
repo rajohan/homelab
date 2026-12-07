@@ -1,0 +1,8 @@
+[Unit]
+Description=Read-only storage health details every five minutes
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=5m
+AccuracySec=10s
+[Install]
+WantedBy=timers.target

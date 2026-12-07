@@ -1,0 +1,11 @@
+[Unit]
+Description=Homelab NAS/Nextcloud private service access
+Before=nginx.service smbd.service
+After=network-pre.target
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/homelab-storage.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/homelab-storage.nft
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

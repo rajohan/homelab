@@ -310,6 +310,12 @@ pub(super) async fn install(
     #[cfg(not(target_os = "linux"))]
     let _ = original;
     stage.sync_all()?;
+    if component == "homelab-host" {
+        // The new release carries this host's scripts and units. It first has to be able
+        // to compare them all, so a host it cannot handle keeps its tool and stays pending.
+        let tool = staged.to_str().ok_or("invalid_native_path")?;
+        crate::software::run(tool, &["host-files"], 300).await?;
+    }
     std::fs::rename(&staged, path)?;
     File::open(parent)?.sync_all()?;
     if let Some(service) = service.filter(|_| was == Active::Running) {
@@ -317,6 +323,17 @@ pub(super) async fn install(
     }
     if version(path, arg, component).await? != new || active(service).await? != was {
         return Err("native_activation_failed".into());
+    }
+    if component == "homelab-host" {
+        // Written by the installed tool, because the new units call verbs only it has.
+        // A run that fails leaves a marker, and the host's retry timer finishes it.
+        let tool = path.to_str().ok_or("invalid_native_path")?;
+        if crate::software::run(tool, &["host-files", "--apply"], 300)
+            .await
+            .is_err()
+        {
+            return Err("host_files_not_applied".into());
+        }
     }
     Ok(was)
 }

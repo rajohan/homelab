@@ -1,0 +1,10 @@
+[Unit]
+Description=Homelab monitoring port restrictions (owned nft table only)
+After=network-pre.target nftables.service nordvpnd.service
+Before=node-exporter.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-monitor-access
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run independent Sentinel watcher every minute
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=60s
+AccuracySec=1s
+Unit=sentinel-watch.service
+
+[Install]
+WantedBy=timers.target

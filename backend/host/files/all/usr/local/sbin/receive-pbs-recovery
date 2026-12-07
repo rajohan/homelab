@@ -1,0 +1,79 @@
+#!/bin/bash
+# Restricted, unprivileged PBS recovery receiver. Archives are never extracted.
+set -euo pipefail
+umask 077
+export PATH=/usr/bin:/bin
+export LC_ALL=C
+
+readonly home_dir=/var/lib/pbs-recovery
+readonly storage="$home_dir/archives"
+readonly max_bytes=33554432
+readonly keep=3
+command=${SSH_ORIGINAL_COMMAND:-}
+
+fail() { printf 'PBS recovery receiver: %s\n' "$*" >&2; exit 1; }
+[[ $(id -un) == pbs-recovery && $(id -u) != 0 ]] || fail 'the dedicated non-root account is required.'
+[[ -d "$home_dir" && ! -L "$home_dir" && $(readlink -f "$home_dir") == "$home_dir" ]] || fail 'unexpected receiver home.'
+[[ $(stat -c '%u:%g:%a' "$home_dir") == "0:$(id -g):750" ]] || fail 'receiver home must be protected by root.'
+[[ -d "$storage" && ! -L "$storage" && $(readlink -f "$storage") == "$storage" ]] || fail 'unexpected archive directory.'
+[[ $(stat -c '%u:%g:%a' "$storage") == "$(id -u):$(id -g):700" && -w "$storage" && -x "$storage" ]] || fail 'invalid archive directory ownership or permissions.'
+
+# This check is intentionally read-only; a real transfer is still required to test storage.
+if [[ "$command" == check ]]; then
+    printf 'PBS recovery receiver ready; maximum %s bytes; retain %s archives.\n' "$max_bytes" "$keep"
+    exit 0
+fi
+[[ "$command" =~ ^receive\ ([0-9a-f]{64})$ ]] || fail 'unsupported command.'
+expected=${BASH_REMATCH[1]}
+[[ ! -L "$storage/.receive.lock" ]] || fail 'invalid receive lock.'
+[[ ! -e "$storage/.receive.lock" || -f "$storage/.receive.lock" ]] || fail 'invalid receive lock type.'
+exec 9>"$storage/.receive.lock"
+flock -n 9 || fail 'another transfer is running.'
+
+incoming=$(mktemp "$storage/.incoming.XXXXXXXX")
+cleanup() { [[ -z "$incoming" ]] || rm -f -- "$incoming"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+timeout 120 head -c "$((max_bytes + 1))" > "$incoming" || fail 'transfer timed out or could not be read.'
+[[ -f "$incoming" && ! -L "$incoming" ]] || fail 'invalid incoming file.'
+size=$(stat -c %s "$incoming")
+(( size > 0 && size <= max_bytes )) || fail 'invalid archive size.'
+actual=$(sha256sum "$incoming")
+actual=${actual%% *}
+[[ "$actual" == "$expected" ]] || fail 'checksum mismatch.'
+timeout 30 tar -tzf "$incoming" >/dev/null 2>&1 || fail 'invalid gzip/tar archive.'
+
+name="pbs-$(date -u +%Y%m%dT%H%M%SZ)-${incoming##*.}.tar.gz"
+[[ "$name" =~ ^pbs-[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{8}\.tar\.gz$ ]] || fail 'unexpected archive name.'
+[[ ! -e "$storage/$name" && ! -L "$storage/$name" ]] || fail 'archive name collision.'
+mv -nT -- "$incoming" "$storage/$name"
+[[ ! -e "$incoming" ]] || fail 'archive commit did not complete.'
+incoming=''
+sync -f "$storage/$name"
+sync -f "$storage"
+
+# Retain this successful transfer and the two newest previous generated archives.
+# Null-delimited names and explicit regular-file checks avoid following symlinks.
+# Modification time avoids random-suffix ordering when several tests run in one second.
+records=()
+# Run mapfile in this non-interactive shell so pipefail catches find/sort errors.
+shopt -s lastpipe
+find "$storage" -maxdepth 1 -type f -name 'pbs-*.tar.gz' -printf '%T@ %f\0' |
+    sort -zrn |
+    mapfile -d '' -t records
+shopt -u lastpipe
+retained=1
+for record in "${records[@]}"; do
+    previous=${record#* }
+    [[ "$previous" != "$name" ]] || continue
+    [[ "$previous" =~ ^pbs-[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{8}\.tar\.gz$ ]] || continue
+    [[ -f "$storage/$previous" && ! -L "$storage/$previous" ]] || continue
+    if (( retained < keep )); then
+        retained=$((retained + 1))
+    else
+        rm -- "$storage/$previous"
+    fi
+done
+sync -f "$storage"
+printf 'PBS recovery archive stored: %s\nSHA256: %s\nRetained generated archives: %s\n' "$name" "$actual" "$retained"

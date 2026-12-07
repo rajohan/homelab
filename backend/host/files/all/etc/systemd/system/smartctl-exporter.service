@@ -1,0 +1,20 @@
+[Unit]
+Description=Physical disk SMART metrics
+Requires=homelab-monitor-access.service
+After=homelab-monitor-access.service network.target
+[Service]
+User=root
+ExecStart=/usr/local/libexec/smartctl_exporter-0.14.0 --web.listen-address=10.77.10.10:9633 --web.listen-address=[fde7:3c56:e387:10::10]:9633 --web.listen-address=127.0.0.1:9633 --smartctl.interval=5m "--smartctl.device=/dev/disk/by-id/ata-ST4000VN006-3CW104_WW6AR61D;sat" "--smartctl.device=/dev/disk/by-id/ata-ST4000VN006-3CW104_WW6AWS3J;sat" "--smartctl.device=/dev/disk/by-id/nvme-eui.e8238fa6bf530001001b444a45ee5024;nvme" "--smartctl.device=/dev/disk/by-id/nvme-eui.e8238fa6bf530001001b444a45ee5f6f;nvme"
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=160M
+CPUQuota=20%
+[Install]
+WantedBy=multi-user.target

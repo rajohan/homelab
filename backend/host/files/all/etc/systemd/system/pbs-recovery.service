@@ -1,0 +1,15 @@
+[Unit]
+Description=Transfer PBS configuration recovery archive to Sentinel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/sbin/pbs-recovery
+TimeoutStartSec=5min
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

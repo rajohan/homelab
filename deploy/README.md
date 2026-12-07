@@ -176,16 +176,17 @@ a fresh report does not itself refresh APT metadata. The dashboard considers OS 
 stale when their package-list timestamp is missing or more than 48 hours old.
 
 For an explicitly approved host whose normal `apt-daily` refresh is unavailable,
-`monitoring/homelab-update-inventory-refresh.conf` is an optional per-instance drop-in
-for `homelab-update-inventory@<source>.service`. Install it root-owned under that
-instance's `.service.d` directory and reload systemd. It runs only `apt-get update`
+`20-refresh-metadata.conf` is a per-instance drop-in for
+`homelab-update-inventory@<source>.service`. It is one of the [host files](../docs/rust-backend.md#host-files)
+and is listed there for each host that has it; `homelab-host host-files --apply` writes
+it and reloads systemd. It runs only `apt-get update`
 before the existing publisher, never `install`, `upgrade`, service restarts or reboots.
 APT must already maintain `/var/lib/apt/periodic/update-success-stamp` through its
 standard success hook. Any repository refresh failure prevents a new report.
 
-Install `monitoring/homelab-update-inventory-retry.conf` as
-`/etc/systemd/system/homelab-update-inventory@.service.d/30-retry.conf` on inventory
-publishers and reload systemd. A failed daily publication retries after 15 minutes,
+`/etc/systemd/system/homelab-update-inventory@.service.d/30-retry.conf` is a host file
+on inventory publishers, written by `homelab-host host-files --apply`. A failed daily
+publication retries after 15 minutes,
 up to four times within two hours. The daily timer remains the fallback. Only a
 newly collected and accepted report advances the inventory timestamp.
 

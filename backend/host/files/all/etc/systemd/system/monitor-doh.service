@@ -1,0 +1,14 @@
+[Unit]
+Description=Homelab certificate-verified semantic DoH checks
+After=network-online.target
+[Service]
+Type=oneshot
+User=node-exporter
+Group=node-exporter
+ExecStart=/usr/bin/python3 /usr/local/lib/homelab-monitoring/doh-textfile.py
+TimeoutStartSec=50
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/node_exporter/textfile_collector

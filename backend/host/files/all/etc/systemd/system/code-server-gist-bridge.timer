@@ -1,0 +1,11 @@
+[Unit]
+Description=Check portable Windows settings without writing GitHub
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=20s
+Unit=code-server-gist-bridge.service
+
+[Install]
+WantedBy=timers.target

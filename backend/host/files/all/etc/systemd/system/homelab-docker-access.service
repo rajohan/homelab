@@ -1,0 +1,32 @@
+[Unit]
+Description=Mutual-TLS Docker access for the Homelab worker
+Requires=docker.service homelab-secrets.service
+After=docker.service homelab-secrets.service
+
+[Service]
+Type=simple
+User=homelab-docker-access
+Group=homelab-docker-access
+SupplementaryGroups=docker
+UMask=0077
+RuntimeDirectory=homelab-docker-access
+RuntimeDirectoryMode=0700
+ExecStart=/usr/sbin/nginx -c /etc/homelab-docker-access/nginx.conf -g "daemon off;"
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+ReadWritePaths=/run/homelab-docker-access
+MemoryMax=96M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check indexed log delivery once per minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1m
+AccuracySec=5s
+Unit=homelab-log-delivery.service
+
+[Install]
+WantedBy=timers.target

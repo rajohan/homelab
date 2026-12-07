@@ -1,0 +1,12 @@
+[Unit]
+Description=Sentinel authorized Meshnet forwarding guard
+Before=NetworkManager.service nordvpnd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft --file /etc/homelab-mesh-forward.nft
+ExecReload=/usr/sbin/nft --file /etc/homelab-mesh-forward.nft
+
+[Install]
+WantedBy=multi-user.target

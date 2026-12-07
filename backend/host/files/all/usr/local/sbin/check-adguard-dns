@@ -1,0 +1,6 @@
+#!/bin/sh
+# Check ordinary DNS and this node's certified DoH service, never the remote VIP.
+set -eu
+/usr/bin/dig @127.0.0.1 pve.home.rajohan.no A +short +time=1 +tries=1 2>/dev/null |
+    /usr/bin/grep -Fxq '10.77.10.10'
+exec /usr/local/sbin/check-adguard-doh --expect 10.77.10.10

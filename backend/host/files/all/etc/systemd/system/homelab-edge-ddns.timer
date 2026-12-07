@@ -1,0 +1,12 @@
+[Unit]
+Description=Update approved Edge apex and media DNS records every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+Persistent=yes
+Unit=homelab-edge-ddns.service
+
+[Install]
+WantedBy=timers.target

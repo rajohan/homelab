@@ -1,0 +1,8 @@
+[Unit]
+Description=Bounded native NAS/Nextcloud health metadata
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/homelab-host app-health
+TimeoutStartSec=45
+Nice=10
