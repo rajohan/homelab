@@ -232,7 +232,7 @@ loki.write "monitor" {
     proxy_from_environment = false
     basic_auth {
       username = "alloy"
-      password_file = "/etc/alloy/ingest-password"
+      password_file = "/run/homelab-secrets/log-ingest-password"
     }
   }
 }
