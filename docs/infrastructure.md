@@ -259,12 +259,12 @@ current values and history; an accounting failure never changes app health.
 Native history begins at deployment, without copying host history into app graphs.
 
 On PVE and Sentinel the same unprivileged resource collector also supplies application
-inventory and readiness. Install `native-resources.json` as `/etc/homelab-native-resources.json`
-and the native resource service and timer in `/etc/systemd/system/`. Install
-`homelab-native-unit-health.conf` as `homelab-native-resources.service.d/health.conf`
-on these two hosts only. Earlier host packages keep collecting resources with this
-configuration. Unit health starts with the first collection after the host binary
-is upgraded. After reloading systemd, enable and start the timer. Expose
+inventory and readiness. Install `native-resources.json` as `/etc/homelab-native-resources.json`.
+The native resource service and timer, and on these two hosts only the drop-in
+`homelab-native-resources.service.d/health.conf`, are [host files](rust-backend.md#host-files):
+write them with `homelab-host host-files --apply` as root. Earlier host packages keep
+collecting resources with this configuration. Unit health starts with the first
+collection after the host binary is upgraded. Then enable and start the timer. Expose
 `/var/lib/homelab-native-resources/native-resources.prom` via a symlink of the same
 filename in the node exporter's textfile directory. Check both the local exporter
 and VictoriaMetrics for `homelab_app_expected` and `homelab_native_app_info`.

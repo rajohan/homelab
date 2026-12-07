@@ -265,7 +265,7 @@ missed run. `docker buildx prune --max-used-space 4GB --all --force` reduces the
 cache toward 4 GB when eligible records are available; actively used records can
 keep usage above that target. This is not a filesystem quota.
 
-Install both units in `/etc/systemd/system/`, run `systemctl daemon-reload`, then
+Write both units with `homelab-host host-files --apply` as root, then run
 `systemctl enable --now homelab-build-cache-cleanup.timer`. Inspect the next run
 with `systemctl list-timers homelab-build-cache-cleanup.timer` and the last outcome
 with `systemctl status homelab-build-cache-cleanup.service`. This requires the
@@ -284,7 +284,7 @@ Main and Edge use `homelab-host retain-docker-images` for their digest-pinned Co
 
 An image is eligible only when its repository is pinned in Compose and has a running container. Both its build and last tag must be at least seven days old. The cleaner keeps tagged images, container bindings including stopped containers, the immediate predecessor of the oldest running build, Compose and environment pins, and Mira's runtime, browser and code image bindings. It also protects the last successful deployment's rollback pins and journals with an unresolved outcome. Changed or unfamiliar configuration can stop cleanup. Docker removes selected images by ID without force or parent pruning.
 
-Install the native host executable and run `sudo /usr/local/libexec/homelab-host retain-docker-images main` or use `edge` on the Auth host. After reviewing its output, install the matching `homelab-docker-image-cleanup.service` and `.timer` in `/etc/systemd/system/`, run `systemctl daemon-reload`, then `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
+Install the native host executable and run `sudo /usr/local/libexec/homelab-host retain-docker-images main` or use `edge` on the Auth host. After reviewing its output, write the `homelab-docker-image-cleanup.service` and `.timer` [host files](rust-backend.md#host-files) with `homelab-host host-files --apply` as root, then run `systemctl enable --now homelab-docker-image-cleanup.timer`. The timer uses the hostname to select the project directories and runs at 05:15 with up to fifteen minutes of jitter. Check its counts and the Docker removal outcome with `journalctl -u homelab-docker-image-cleanup.service`.
 
 For Debian and Ubuntu hosts using APT periodic maintenance, `APT::Periodic::CleanInterval "7";` expires downloaded package archives weekly. On the Main development host, use `bun pm cache rm` to clear a regenerable package cache when needed.
 
