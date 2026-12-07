@@ -217,6 +217,17 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/traefik-edge.service.d/identity.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/etc/systemd/system/traefik-edge.service.d/identity.conf"
+        ),
+        // Switches which identity configuration the ingress reads.
+        rollout: Rollout::Guarded { check: &[] },
+    },
+    Entry {
         path: "/etc/systemd/system/traefik-edge.service.d/private.conf",
         mode: 0o644,
         group: "root",

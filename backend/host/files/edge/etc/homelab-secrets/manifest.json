@@ -92,7 +92,7 @@
               "loadBalancer": {
                 "servers": [
                   {
-                    "url": "http://10.77.20.2:3110"
+                    "url": "http://main.home.rajohan.no:3110"
                   }
                 ],
                 "passHostHeader": true
