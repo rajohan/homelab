@@ -5,11 +5,12 @@ KEYS=('HOMELAB_PGADMIN_CONFIG_DB_PASSWORD','HOMELAB_PGADMIN_MAINT_DB_PASSWORD')
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise RuntimeError('Doppler redirect refused')
 def fetch():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('homelab_secret_runtime', '/usr/local/lib/homelab-secrets/runtime.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    values = module.fetch()
+    import subprocess
+    # The host tool validates the manifest and token and asks Doppler; only these keys come back.
+    child = subprocess.run(['/usr/local/libexec/homelab-host', 'secrets', 'values', *KEYS],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=40)
+    if child.returncode:raise RuntimeError('Secret retrieval failed; details withheld')
+    values = json.loads(child.stdout)
     out={key:values[key] for key in KEYS}
     for value in out.values():
         if not isinstance(value,str) or len(value)<32 or any(c in value for c in '\r\n\x00'):

@@ -1,0 +1,454 @@
+//! Restricted TLS receiver: fixed local destinations, validated material, no shell API.
+//!
+//! Edge sends `{certificate, private_key}` on standard input over SSH. The pair is staged
+//! privately, validated, installed, and put back if the service does not present it.
+//! Neither the material nor a command's output reaches a log: a failure is a [`Fault`].
+use crate::{
+    command,
+    local::{self, Fault},
+    python_json::quoted,
+};
+use serde::Deserialize;
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::Read,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+const ROOT: &str = "/etc/homelab-certificates";
+const OPENSSL: &str = "/usr/bin/openssl";
+const SYSTEMCTL: &str = "/usr/bin/systemctl";
+const NGINX: &str = "/usr/sbin/nginx";
+const PVENODE: &str = "/usr/bin/pvenode";
+const REFUSED: Fault = Fault("ValueError");
+const FAILED: Fault = Fault("RuntimeError");
+
+type Outcome<T> = Result<T, Fault>;
+
+#[derive(Deserialize)]
+struct Config {
+    role: String,
+    service: Option<String>,
+    certificate: PathBuf,
+    private_key: PathBuf,
+    group: Option<String>,
+    endpoints: Vec<Endpoint>,
+}
+
+#[derive(Deserialize)]
+struct Endpoint {
+    address: String,
+    port: u16,
+    name: String,
+    #[serde(default)]
+    postgres: bool,
+}
+
+/// What a target held before it was replaced: content, mode, group and, for a symbolic
+/// link, where it pointed.
+type Saved = (String, u32, u32, Option<String>);
+
+#[derive(Deserialize)]
+struct Journal {
+    old: Vec<Saved>,
+}
+
+/// `homelab-host certificate-receive`: one JSON line, exit code 1 when refused.
+pub(crate) async fn run() {
+    match receive().await {
+        Ok(line) => println!("{line}"),
+        Err(fault) => {
+            println!(
+                "{{\"ok\": false, \"error\": {}, \"message\": \"TLS deployment rejected or \
+                 rolled back; inspect local service status.\"}}",
+                quoted(fault.0)
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn tool(path: &str, args: &[&str], seconds: u64) -> Outcome<String> {
+    let run =
+        command::capture_with_timeout(path, args, false, Duration::from_secs(seconds));
+    match run.await {
+        Ok((status, output)) if status.success() => Ok(output),
+        Ok(_) => Err(FAILED),
+        Err(error) if error.to_string() == "Host command timed out" => {
+            Err(Fault("TimeoutExpired"))
+        }
+        Err(_) => Err(Fault("OSError")),
+    }
+}
+
+fn text(path: &Path) -> Outcome<&str> {
+    path.to_str().ok_or(REFUSED)
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// When the first certificate of the file expires, in seconds since the epoch.
+async fn not_after(certificate: &Path) -> Outcome<i64> {
+    let args = ["x509", "-in", text(certificate)?, "-noout", "-enddate"];
+    let output = tool(OPENSSL, &args, 35).await?;
+    let date = output.trim().strip_prefix("notAfter=").ok_or(REFUSED)?;
+    let date = date.split_whitespace().collect::<Vec<_>>().join(" ");
+    chrono::NaiveDateTime::parse_from_str(&date, "%b %d %H:%M:%S %Y GMT")
+        .map(|time| time.and_utc().timestamp())
+        .map_err(|_| REFUSED)
+}
+
+/// Stage and validate the received pair. Returns the leaf as DER and its expiry.
+async fn material(payload: &[u8], directory: &Path) -> Outcome<(Vec<u8>, i64)> {
+    let serde_json::Value::Object(payload) = serde_json::from_slice(payload)? else {
+        return Err(REFUSED);
+    };
+    let (Some(certificate), Some(private_key), 2) = (
+        payload.get("certificate"),
+        payload.get("private_key"),
+        payload.len(),
+    ) else {
+        return Err(REFUSED);
+    };
+    let field = |value: &serde_json::Value| match value.as_str() {
+        Some(value) if value.chars().count() > 20_000 => Err(REFUSED),
+        Some(value) if value.is_ascii() => Ok(value.as_bytes().to_vec()),
+        Some(_) => Err(Fault("UnicodeEncodeError")),
+        None => Err(REFUSED),
+    };
+    let (certificate, private_key) = (field(certificate)?, field(private_key)?);
+    let cert = directory.join("fullchain.pem");
+    let key = directory.join("privkey.pem");
+    local::write(&cert, ".tls-", &certificate, 0o600, Some(0))?;
+    local::write(&key, ".tls-", &private_key, 0o600, Some(0))?;
+    // The key belongs to the certificate when both yield the same public key.
+    let mismatch = |_| Fault("SSLError");
+    let public = tool(
+        OPENSSL,
+        &["x509", "-in", text(&cert)?, "-noout", "-pubkey"],
+        35,
+    )
+    .await
+    .map_err(mismatch)?;
+    let derived = tool(
+        OPENSSL,
+        &["pkey", "-in", text(&key)?, "-pubout", "-passin", "pass:"],
+        35,
+    )
+    .await
+    .map_err(mismatch)?;
+    if public.trim().is_empty() || public.trim() != derived.trim() {
+        return Err(Fault("SSLError"));
+    }
+    let names = tool(
+        OPENSSL,
+        &[
+            "x509",
+            "-in",
+            text(&cert)?,
+            "-noout",
+            "-ext",
+            "subjectAltName",
+        ],
+        35,
+    )
+    .await?;
+    let names = names
+        .lines()
+        .skip(1)
+        .flat_map(|line| line.split(','))
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect::<BTreeSet<_>>();
+    if names != BTreeSet::from(["DNS:home.rajohan.no", "DNS:*.home.rajohan.no"]) {
+        return Err(REFUSED);
+    }
+    let expires = not_after(&cert).await?;
+    if expires < now() + 14 * 86_400 {
+        return Err(REFUSED);
+    }
+    let blocks = local::certificates(&certificate);
+    if blocks.len() < 2 {
+        return Err(REFUSED);
+    }
+    let leaf = directory.join("leaf.pem");
+    let chain = directory.join("chain.pem");
+    local::write(&leaf, ".tls-", &[blocks[0], b"\n"].concat(), 0o600, Some(0))?;
+    local::write(
+        &chain,
+        ".tls-",
+        &[blocks[1..].join(&b"\n"[..]).as_slice(), b"\n"].concat(),
+        0o600,
+        Some(0),
+    )?;
+    tool(
+        OPENSSL,
+        &[
+            "verify",
+            "-purpose",
+            "sslserver",
+            "-verify_hostname",
+            "dns.home.rajohan.no",
+            "-CApath",
+            "/etc/ssl/certs",
+            "-untrusted",
+            text(&chain)?,
+            text(&leaf)?,
+        ],
+        35,
+    )
+    .await?;
+    Ok((local::leaf_der(&certificate).ok_or(REFUSED)?, expires))
+}
+
+/// Every endpoint must present exactly the expected leaf, on a connection that the
+/// system trust store and the endpoint's name accept.
+async fn verify(config: &Config, expected: &[u8]) -> Outcome<()> {
+    for endpoint in &config.endpoints {
+        let connect = if endpoint.address.contains(':') {
+            format!("[{}]:{}", endpoint.address, endpoint.port)
+        } else {
+            format!("{}:{}", endpoint.address, endpoint.port)
+        };
+        let mut args = vec![
+            "s_client",
+            "-connect",
+            &connect,
+            "-servername",
+            &endpoint.name,
+            "-verify_hostname",
+            &endpoint.name,
+            "-verify_return_error",
+        ];
+        if endpoint.postgres {
+            args.extend(["-starttls", "postgres"]);
+        }
+        // Standard input is closed, so the client leaves once the handshake is done.
+        let output = tool(OPENSSL, &args, 6).await.map_err(|fault| {
+            if fault == FAILED {
+                Fault("OSError")
+            } else {
+                fault
+            }
+        })?;
+        if local::leaf_der(output.as_bytes()).as_deref() != Some(expected) {
+            return Err(FAILED);
+        }
+    }
+    Ok(())
+}
+
+async fn reload_service(config: &Config) -> Outcome<()> {
+    if config.role == "adguard" {
+        let args = [
+            "kill",
+            "--kill-whom=main",
+            "--signal=HUP",
+            "AdGuardHome.service",
+        ];
+        tool(SYSTEMCTL, &args, 35).await?;
+        return Ok(());
+    }
+    if config.role == "nginx" {
+        tool(NGINX, &["-t"], 35).await?;
+    }
+    let service = config.service.as_deref().ok_or(Fault("KeyError"))?;
+    tool(SYSTEMCTL, &["reload", service], 35).await?;
+    Ok(())
+}
+
+async fn wait_verified(config: &Config, expected: &[u8]) -> Outcome<()> {
+    for attempt in 0..15 {
+        match verify(config, expected).await {
+            Ok(()) => return Ok(()),
+            Err(fault) if attempt == 14 => return Err(fault),
+            Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
+        }
+    }
+    Ok(())
+}
+
+async fn install_pve(certificate: &Path, key: &Path) -> Outcome<()> {
+    let args = [
+        "cert",
+        "set",
+        text(certificate)?,
+        text(key)?,
+        "--force",
+        "1",
+    ];
+    tool(PVENODE, &args, 35).await?;
+    Ok(())
+}
+
+/// Put back what the targets held and wait until the service presents it again.
+async fn restore(config: &Config, targets: &[PathBuf; 2], old: &[Saved]) -> Outcome<()> {
+    let [first, second] = old else {
+        return Err(REFUSED);
+    };
+    if config.role == "pve" {
+        let staging = tempfile::Builder::new()
+            .prefix(".restore-")
+            .tempdir_in(ROOT)?;
+        let pair = [
+            staging.path().join("cert.pem"),
+            staging.path().join("key.pem"),
+        ];
+        local::write(&pair[0], ".tls-", first.0.as_bytes(), 0o600, Some(0))?;
+        local::write(&pair[1], ".tls-", second.0.as_bytes(), 0o600, Some(0))?;
+        install_pve(&pair[0], &pair[1]).await?;
+    } else {
+        for (target, (data, mode, gid, link)) in targets.iter().zip([first, second]) {
+            if let Some(link) = link {
+                let name = target.file_name().ok_or(REFUSED)?.to_string_lossy();
+                let temporary = target.with_file_name(format!(".{name}.restore"));
+                std::os::unix::fs::symlink(link, &temporary)?;
+                fs::rename(&temporary, target)?;
+            } else {
+                local::write(target, ".tls-", data.as_bytes(), *mode, Some(*gid))?;
+            }
+        }
+    }
+    reload_service(config).await?;
+    let leaf = local::leaf_der(first.0.as_bytes()).ok_or(REFUSED)?;
+    wait_verified(config, &leaf).await
+}
+
+async fn receive() -> Outcome<String> {
+    local::private_umask();
+    if !local::root()
+        || std::env::var_os("SSH_ORIGINAL_COMMAND")
+            .is_some_and(|command| !command.is_empty())
+    {
+        return Err(REFUSED);
+    }
+    let root = Path::new(ROOT);
+    let config_path = root.join("receiver.json");
+    let info = fs::metadata(&config_path)?;
+    if fs::symlink_metadata(&config_path)?.is_symlink()
+        || info.uid() != 0
+        || info.mode() & 0o022 != 0
+    {
+        return Err(REFUSED);
+    }
+    let config: Config = serde_json::from_slice(&fs::read(&config_path)?)?;
+    let lock = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(root.join("receiver.lock"))?;
+    lock.try_lock().map_err(|_| Fault("BlockingIOError"))?;
+    let targets = [config.certificate.clone(), config.private_key.clone()];
+    let journal = root.join("pending.json");
+    if journal.exists() {
+        // A run that was killed between the journal and its removal: undo it first.
+        let saved: Journal = serde_json::from_slice(&fs::read(&journal)?)?;
+        restore(&config, &targets, &saved.old).await?;
+        fs::remove_file(&journal)?;
+    }
+    let mut payload = Vec::new();
+    std::io::stdin().take(45_001).read_to_end(&mut payload)?;
+    if payload.len() > 45_000 {
+        return Err(REFUSED);
+    }
+    // Private staging is removed even when validation fails; no secrets enter logs.
+    let staging = tempfile::Builder::new()
+        .prefix(".candidate-")
+        .tempdir_in(root)?;
+    let candidate = staging.path();
+    let (expected, expires) = material(&payload, candidate).await?;
+    let fingerprint = {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(&expected))
+    };
+    let mut old = Vec::new();
+    for target in &targets {
+        let data = fs::read(target)?;
+        let info = fs::metadata(target)?;
+        let link = match fs::symlink_metadata(target)?.is_symlink() {
+            true => Some(text(&fs::read_link(target)?)?.to_owned()),
+            false => None,
+        };
+        old.push((data, info.mode() & 0o777, info.gid(), link));
+    }
+    if expires < not_after(&targets[0]).await? {
+        return Err(REFUSED);
+    }
+    let pair = [
+        candidate.join("fullchain.pem"),
+        candidate.join("privkey.pem"),
+    ];
+    let mut changed = false;
+    for (saved, staged) in old.iter().zip(&pair) {
+        changed |= saved.0 != fs::read(staged)?;
+    }
+    if !changed {
+        if verify(&config, &expected).await.is_err() {
+            reload_service(&config).await?;
+            wait_verified(&config, &expected).await?;
+        }
+    } else {
+        // Persist recovery material before replacing the two service files.
+        // A killed process is recovered before accepting the next request.
+        let mut saved = Vec::new();
+        for (data, mode, gid, link) in old {
+            if !data.is_ascii() {
+                return Err(Fault("UnicodeDecodeError"));
+            }
+            saved.push((String::from_utf8(data)?, mode, gid, link));
+        }
+        // Written the way the Python receiver wrote it, so either can recover the other's.
+        let rows = saved
+            .iter()
+            .map(|(data, mode, gid, link)| {
+                let link = link.as_deref().map_or("null".to_owned(), quoted);
+                format!("[{}, {mode}, {gid}, {link}]", quoted(data))
+            })
+            .collect::<Vec<_>>();
+        let record = format!("{{\"old\": [{}]}}", rows.join(", "));
+        local::write(&journal, ".tls-", record.as_bytes(), 0o600, Some(0))?;
+        let installed = async {
+            if config.role == "pve" {
+                install_pve(&pair[0], &pair[1]).await?;
+            } else {
+                let group = config.group.as_deref().ok_or(Fault("KeyError"))?;
+                let gid = local::gid(group).ok_or(Fault("KeyError"))?;
+                for (target, source) in targets.iter().zip(&pair) {
+                    local::write(target, ".tls-", &fs::read(source)?, 0o640, Some(gid))?;
+                }
+            }
+            reload_service(&config).await?;
+            wait_verified(&config, &expected).await
+        }
+        .await;
+        if let Err(fault) = installed {
+            restore(&config, &targets, &saved).await?;
+            fs::remove_file(&journal)?;
+            return Err(fault);
+        }
+        fs::remove_file(&journal)?;
+    }
+    let status = format!(
+        "{{\"fingerprint\": {}, \"expires\": {expires}, \"last_verified\": {}, \
+         \"changed\": {changed}}}",
+        quoted(&fingerprint),
+        now()
+    );
+    local::write(
+        &root.join("status.json"),
+        ".tls-",
+        status.as_bytes(),
+        0o600,
+        Some(0),
+    )?;
+    Ok(format!(
+        "{{\"ok\": true, \"changed\": {changed}, \"fingerprint\": {}, \"expires\": {expires}}}",
+        quoted(&fingerprint)
+    ))
+}
