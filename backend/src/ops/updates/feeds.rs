@@ -145,6 +145,23 @@ pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Er
         }
         "pve-exporter" | "pgadmin" => data["info"]["version"].as_str(),
         "openclaw" => data["version"].as_str(),
+        "homelab-host" => {
+            // A release exists before its packages are uploaded. Offer it once both archives are there.
+            let tag = data["tag_name"].as_str().ok_or_else(failed)?;
+            let number = tag.strip_prefix('v').unwrap_or(tag);
+            let published = ["amd64", "arm64"].iter().all(|arch| {
+                let name = format!("homelab-host-{number}-linux-{arch}.tar.gz");
+                data["assets"].as_array().is_some_and(|assets| {
+                    assets
+                        .iter()
+                        .any(|a| a["name"] == name.as_str() && a["state"] == "uploaded")
+                })
+            });
+            if !published {
+                return Ok(installed.to_owned());
+            }
+            Some(tag)
+        }
         _ => data["tag_name"].as_str(),
     }
     .ok_or_else(failed)?;
