@@ -114,7 +114,8 @@ pub(in crate::ops) enum Recipe {
     Binary {
         application: String,
         binary: String,
-        service: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        service: Option<String>,
     },
     OpenClaw {
         application: String,
@@ -215,20 +216,19 @@ impl Recipe {
                 service: unit,
             } => {
                 application == provider
-                    && matches!(
-                        provider,
-                        "adguard-home"
-                            | "adguardhome-sync"
-                            | "node-exporter"
-                            | "smartctl-exporter"
-                            | "blackbox-exporter"
-                            | "alertmanager"
-                            | "alloy"
-                            | "loki"
-                            | "traefik"
-                    )
                     && path(binary)
-                    && service(unit)
+                    && match provider {
+                        // The host tool is a command, not a service.
+                        "homelab-host" => {
+                            binary == "/usr/local/libexec/homelab-host" && unit.is_none()
+                        }
+                        "adguard-home" | "adguardhome-sync" | "node-exporter"
+                        | "smartctl-exporter" | "blackbox-exporter" | "alertmanager"
+                        | "alloy" | "loki" | "traefik" => {
+                            unit.as_deref().is_some_and(service)
+                        }
+                        _ => false,
+                    }
             }
             Self::OpenClaw {
                 application,

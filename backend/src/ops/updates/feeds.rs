@@ -17,6 +17,7 @@ pub(in crate::ops) enum Upstream {
     CodeServer,
     Codex,
     GithubCli,
+    HomelabHost,
     Loki,
     Nextcloud,
     Node,
@@ -39,6 +40,9 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
         Upstream::Node => "https://nodejs.org/dist/index.json",
         Upstream::Openclaw => "https://registry.npmjs.org/openclaw/latest",
         Upstream::GithubCli => "https://api.github.com/repos/cli/cli/releases/latest",
+        Upstream::HomelabHost => {
+            "https://api.github.com/repos/rajohan/homelab/releases/latest"
+        }
         Upstream::AdguardHome => {
             "https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest"
         }
@@ -141,6 +145,32 @@ pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Er
         }
         "pve-exporter" | "pgadmin" => data["info"]["version"].as_str(),
         "openclaw" => data["version"].as_str(),
+        "homelab-host" => {
+            // A release exists before its packages are uploaded. Offer it once both archives are
+            // there with the digest the installer verifies them against.
+            let tag = data["tag_name"].as_str().ok_or_else(failed)?;
+            let number = tag.strip_prefix('v').unwrap_or(tag);
+            let published = ["amd64", "arm64"].iter().all(|arch| {
+                let name = format!("homelab-host-{number}-linux-{arch}.tar.gz");
+                data["assets"].as_array().is_some_and(|assets| {
+                    assets.iter().any(|a| {
+                        a["name"] == name.as_str()
+                            && a["state"] == "uploaded"
+                            && a["digest"]
+                                .as_str()
+                                .and_then(|d| d.strip_prefix("sha256:"))
+                                .is_some_and(|d| {
+                                    d.len() == 64
+                                        && d.bytes().all(|b| b.is_ascii_hexdigit())
+                                })
+                    })
+                })
+            });
+            if !published {
+                return Ok(installed.to_owned());
+            }
+            Some(tag)
+        }
         _ => data["tag_name"].as_str(),
     }
     .ok_or_else(failed)?;
