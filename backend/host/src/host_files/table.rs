@@ -3,6 +3,38 @@ use super::Entry;
 
 pub(super) const FILES: &[Entry] = &[
     Entry {
+        path: "/etc/homelab-monitoring/monitor-access.nft",
+        mode: 0o644,
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/adguard+db+edge+main+mesh+nas+nextcloud+pbs+sentinel/etc/homelab-monitoring/monitor-access.nft"
+        ),
+    },
+    Entry {
+        path: "/etc/homelab-monitoring/monitor-access.nft",
+        mode: 0o644,
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/monitor/etc/homelab-monitoring/monitor-access.nft"
+        ),
+    },
+    Entry {
+        path: "/etc/homelab-monitoring/monitor-access.nft",
+        mode: 0o644,
+        hosts: &["pve"],
+        body: include_bytes!("../../files/pve/etc/homelab-monitoring/monitor-access.nft"),
+    },
+    Entry {
         path: "/etc/systemd/system/AdGuardHome.service.d/web-access.conf",
         mode: 0o644,
         hosts: &["adguard", "sentinel"],
@@ -1145,48 +1177,6 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/usr/local/sbin/check-adguard-doh"),
     },
     Entry {
-        path: "/usr/local/sbin/homelab-container-routing",
-        mode: 0o755,
-        hosts: &["main"],
-        body: include_bytes!("../../files/main/usr/local/sbin/homelab-container-routing"),
-    },
-    Entry {
-        path: "/usr/local/sbin/homelab-container-routing",
-        mode: 0o755,
-        hosts: &["edge"],
-        body: include_bytes!("../../files/edge/usr/local/sbin/homelab-container-routing"),
-    },
-    Entry {
-        path: "/usr/local/sbin/homelab-monitor-access",
-        mode: 0o755,
-        hosts: &["pve"],
-        body: include_bytes!("../../files/pve/usr/local/sbin/homelab-monitor-access"),
-    },
-    Entry {
-        path: "/usr/local/sbin/homelab-monitor-access",
-        mode: 0o755,
-        hosts: &["monitor"],
-        body: include_bytes!("../../files/monitor/usr/local/sbin/homelab-monitor-access"),
-    },
-    Entry {
-        path: "/usr/local/sbin/homelab-monitor-access",
-        mode: 0o755,
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "sentinel",
-        ],
-        body: include_bytes!(
-            "../../files/adguard+db+edge+main+mesh+nas+nextcloud+pbs+sentinel/usr/local/sbin/homelab-monitor-access"
-        ),
-    },
-    Entry {
         path: "/usr/local/sbin/nut-shutdown-local",
         mode: 0o755,
         hosts: &["sentinel"],
@@ -1230,7 +1220,7 @@ pub(super) const FILES: &[Entry] = &[
     },
 ];
 
-// Drop-ins whose ExecStart now lives in the unit itself.
+// Files a release no longer uses: drop-ins folded into their unit and scripts the host tool replaced.
 pub(super) const RETIRED: &[(&str, &[&str])] = &[
     (
         "/etc/systemd/system/homelab-app-health.service.d/exec.conf",
@@ -1251,5 +1241,25 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     (
         "/etc/systemd/system/homelab-stack-pins.service.d/70-rust-backend-1.conf",
         &["main"],
+    ),
+    (
+        "/usr/local/sbin/homelab-container-routing",
+        &["edge", "main"],
+    ),
+    (
+        "/usr/local/sbin/homelab-monitor-access",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
     ),
 ];

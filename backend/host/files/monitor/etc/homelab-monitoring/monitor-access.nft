@@ -1,0 +1,13 @@
+table inet homelab_monitor_access {
+ chain input {
+  type filter hook input priority 10; policy accept;
+  iifname "lo" tcp dport 9100 accept
+  ip saddr 10.77.20.3 tcp dport 9100 accept
+  ip6 saddr fde7:3c56:e387:20::3 tcp dport 9100 accept
+  tcp dport 9100 drop
+  iifname "lo" tcp dport { 80, 443 } accept
+  ip saddr { 10.77.10.10, 10.77.10.11, 10.77.10.12, 10.77.10.13, 10.77.20.2, 10.77.20.3, 10.77.20.4, 10.77.40.2, 10.77.50.2, 10.77.50.3, 10.77.60.2, 10.77.60.3, 10.77.30.0/24 } tcp dport 443 accept comment "Homelab VLAN clients IPv4"
+  ip6 saddr { fde7:3c56:e387:10::10, fde7:3c56:e387:10::11, fde7:3c56:e387:10::12, fde7:3c56:e387:10::13, fde7:3c56:e387:20::2, fde7:3c56:e387:20::3, fde7:3c56:e387:20::4, fde7:3c56:e387:40:77:40ff:fe02:1, fde7:3c56:e387:50::2, fde7:3c56:e387:50::3, fde7:3c56:e387:60::2, fde7:3c56:e387:60::3, fde7:3c56:e387:30::/64 } tcp dport 443 accept comment "Homelab VLAN clients IPv6"
+  tcp dport { 80, 443 } drop
+ }
+}

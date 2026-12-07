@@ -1,0 +1,9 @@
+table inet homelab_monitor_access {
+ chain input {
+  type filter hook input priority 10; policy accept;
+  iifname "lo" tcp dport 9100 accept
+  ip saddr 10.77.20.3 tcp dport 9100 accept
+  ip6 saddr fde7:3c56:e387:20::3 tcp dport 9100 accept
+  tcp dport 9100 drop
+ }
+}

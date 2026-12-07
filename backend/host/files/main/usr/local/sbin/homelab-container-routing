@@ -1,7 +1,0 @@
-#!/usr/bin/python3
-import pathlib,subprocess
-p=pathlib.Path('/etc/homelab-dashboard/container-routing.nft')
-e=subprocess.run(['nft','list','table','ip6','homelab_container_routing'],capture_output=True).returncode==0
-s=('delete table ip6 homelab_container_routing\n' if e else '')+p.read_text()
-subprocess.run(['nft','-c','-f','-'],input=s,text=True,check=True)
-subprocess.run(['nft','-f','-'],input=s,text=True,check=True)
