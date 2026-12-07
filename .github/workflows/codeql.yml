@@ -80,7 +80,7 @@ jobs:
                               backend/windows/src/installation.rs|backend/src/ops/source_pin.rs|backend/src/mira/skill_source.rs|backend/src/ops/dependencies/webview2/url.rs) linux=true; windows=true ;;
                               backend/windows/src/*.rs) windows=true ;;
                               # No Windows build includes these crates. homelab-release is absent: the Windows package job runs it.
-                              backend/src/*.rs|backend/auth/src/*.rs|backend/host/src/*.rs|backend/database/src/*.rs|backend/mcp-client/src/*.rs|backend/proxy/src/*.rs|backend/versions/src/*.rs|backend/workspace/src/*.rs)
+                              backend/src/*.rs|backend/auth/src/*.rs|backend/host/src/*.rs|backend/logging/src/*.rs|backend/database/src/*.rs|backend/mcp-client/src/*.rs|backend/proxy/src/*.rs|backend/versions/src/*.rs|backend/workspace/src/*.rs)
                                   linux=true
                                   # A cfg that names Windows or negates a platform can hold code that only the Windows scan resolves.
                                   # Both revisions count: a change can remove the last such branch.

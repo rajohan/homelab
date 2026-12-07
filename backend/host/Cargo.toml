@@ -10,6 +10,7 @@ base64.workspace = true
 chrono = { workspace = true, default-features = true, features = ["serde"] }
 flate2.workspace = true
 getrandom.workspace = true
+homelab-logging.workspace = true
 homelab-mcp-client.workspace = true
 homelab-versions.workspace = true
 lzma-rust2.workspace = true
@@ -25,6 +26,7 @@ serde-saphyr = { workspace = true, features = ["deserialize"] }
 sha2.workspace = true
 tar.workspace = true
 tempfile.workspace = true
+tracing.workspace = true
 tokio = { workspace = true, features = ["io-util", "process", "rt", "time"] }
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }

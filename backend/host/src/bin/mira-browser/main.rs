@@ -31,7 +31,9 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Browser display: {error}");
+            // Started only on failure: most operations answer on standard output and end.
+            homelab_logging::init("mira-browser", env!("CARGO_CRATE_NAME"));
+            tracing::error!(error = %error, "Browser display stopped with an error");
             std::process::ExitCode::FAILURE
         }
     }

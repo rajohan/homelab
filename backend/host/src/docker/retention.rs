@@ -192,8 +192,8 @@ pub(crate) async fn run(host: &str, apply: bool) -> Result<()> {
     let mut locks = Vec::new();
     for p in projects {
         let Some(lock) = lock_project(Path::new(p))? else {
-            println!(
-                "A deployment or update holds a project lock. Skipping image cleanup."
+            tracing::info!(
+                "Image cleanup skipped while a deployment or update holds a project lock"
             );
             return Ok(());
         };

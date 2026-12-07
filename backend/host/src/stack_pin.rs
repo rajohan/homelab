@@ -139,9 +139,10 @@ pub(crate) async fn publish() -> Result<()> {
                 .unwrap_or_default()
                 > Duration::from_secs(1800)
             {
-                eprintln!(
-                    "Unverified pin for {}/{} requires inspection.",
-                    receipt.repository, receipt.service
+                tracing::error!(
+                    repository = %receipt.repository,
+                    service = %receipt.service,
+                    "Unverified stack pin requires inspection"
                 );
                 failure = true;
             }
@@ -155,14 +156,19 @@ pub(crate) async fn publish() -> Result<()> {
             identified = true;
         }
         if let Err(error) = github::publish(&receipt).await {
-            eprintln!("Retained {}/{} for retry: {error}", key.0, key.1);
+            tracing::warn!(
+                repository = %key.0,
+                service = %key.1,
+                error = %error,
+                "Stack pin retained for retry"
+            );
             blocked.insert(key);
             failure = true;
             continue;
         }
         fs::remove_file(&path)?;
         dir.sync_all()?;
-        println!("Published {}/{}", key.0, key.1);
+        tracing::info!(repository = %key.0, service = %key.1, "Stack pin published");
     }
     if failure {
         return Err("unpublished_stack_pins".into());

@@ -6,7 +6,7 @@ COPY backend/ backend/
 COPY xtask/ xtask/
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
-    cargo clean --release -p mira-egress && cargo build --release --locked -p mira-egress && install -m 0755 target/release/mira-egress /mira-egress
+    cargo clean --release -p homelab-logging -p mira-egress && cargo build --release --locked -p mira-egress && install -m 0755 target/release/mira-egress /mira-egress
 
 FROM scratch AS release-binaries
 COPY --from=build /mira-egress /mira-egress

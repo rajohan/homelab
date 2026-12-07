@@ -12,6 +12,7 @@ base64.workspace = true
 chrono = { workspace = true, default-features = true, features = ["serde"] }
 getrandom.workspace = true
 hex.workspace = true
+homelab-logging = { workspace = true, features = ["http"] }
 jose-rs.workspace = true
 openidconnect.workspace = true
 percent-encoding.workspace = true
@@ -32,7 +33,6 @@ tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 totp-rs.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 url = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v7"] }
 webauthn-rs.workspace = true

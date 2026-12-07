@@ -6,6 +6,8 @@ publish.workspace = true
 
 [dependencies]
 hickory-resolver.workspace = true
+homelab-logging.workspace = true
 ipnet.workspace = true
 tempfile.workspace = true
+tracing.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
