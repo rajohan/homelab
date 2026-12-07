@@ -125,6 +125,14 @@ pub(in crate::mira) async fn current_task_event(
         .await?)
 }
 
+/// Whether mail tools would accept a read for this owner now: the same receiver and
+/// account conditions as the read permission, as the executor last reported them.
+const MAIL_CURRENT: &str = "SELECT EXISTS(SELECT 1 FROM mira_switches s
+    JOIN mira_integration_receivers h ON h.key='agentmail' AND h.binding_hash=s.binding_hash AND h.heartbeat_at>clock_timestamp()-interval '45 seconds'
+    JOIN mira_runtime_status r ON r.id=1
+    WHERE s.owner=$1 AND s.key='integration:agentmail' AND s.enabled
+    AND r.integrations @> jsonb_build_array(jsonb_build_object('owner',$1::text,'key','agentmail','bindingHash',s.binding_hash)))";
+
 pub(super) async fn dispatch(
     tx: &mut Tx<'_>,
     now: DateTime<Utc>,
@@ -162,8 +170,15 @@ pub(super) async fn dispatch(
         let mut state = "skipped";
         let mut run = None;
         if valid && p.get::<DateTime<Utc>, _>("created_at") >= now - Duration::days(1) {
+            // The run could read no mail while the receiver is away or the account differs,
+            // so the delivery waits instead of being used up.
+            let offline = trigger == "agentmail"
+                && !sqlx::query_scalar::<_, bool>(MAIL_CURRENT)
+                    .bind(&owner)
+                    .fetch_one(&mut **tx)
+                    .await?;
             let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND (automation_id=$2 OR task_id=$3) AND state IN('queued','running'))").bind(&owner).bind(automation).bind(task).fetch_one(&mut **tx).await?;
-            if busy || !turns::queue_space(tx, &owner, false).await? {
+            if offline || busy || !turns::queue_space(tx, &owner, false).await? {
                 sqlx::query("UPDATE mira_event_deliveries SET next_attempt_at=$3+interval '30 seconds' WHERE event_id=$1 AND automation_id=$2").bind(event).bind(automation).bind(now).execute(&mut **tx).await?;
                 continue;
             }
