@@ -350,7 +350,7 @@ export function MarkdownToolbar({
             }
             const value =
                 flavours["text/plain"] || (await navigator.clipboard.readText());
-            const copied = copiedMarkdown(flavours["text/html"]) !== null;
+            const copied = copiedMarkdown(flavours["text/html"], value) !== null;
             if (!value && !copied) return;
             const data = new DataTransfer();
             data.setData("text/plain", value);

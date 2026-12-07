@@ -1,4 +1,8 @@
-import { ClipboardImportExtension, GetClipboardDataExtension } from "@lexical/clipboard";
+import {
+    $exportMimeTypeFromSelection,
+    ClipboardImportExtension,
+    GetClipboardDataExtension,
+} from "@lexical/clipboard";
 import { CodeIndentExtension, CodeNode } from "@lexical/code-core";
 import { CodePrismExtension } from "@lexical/code-prism";
 import { HistoryExtension } from "@lexical/history";
@@ -77,6 +81,8 @@ export const markdownEditorExtension = defineExtension({
                         if (html === null || !source) return html;
                         const carrier = document.createElement("span");
                         carrier.dataset.markdownFieldSource = source;
+                        carrier.dataset.markdownFieldText =
+                            $exportMimeTypeFromSelection("text/plain", selection) ?? "";
                         return html + carrier.outerHTML;
                     },
                 ],
@@ -89,10 +95,13 @@ export const markdownEditorExtension = defineExtension({
             $importMimeType: {
                 "application/x-lexical-editor": [() => false],
                 "text/html": [
-                    (html, selection, next) => {
-                        const source = copiedMarkdown(html);
+                    (html, selection, next, clipboard) => {
+                        const source = copiedMarkdown(
+                            html,
+                            clipboard.getData("text/plain")
+                        );
                         if (source === null) return next();
-                        if (!source || $inCode(selection)) return false;
+                        if ($inCode(selection)) return false;
                         $pasteMarkdown(selection, source);
                         return true;
                     },
@@ -221,9 +230,9 @@ export const markdownEditorExtension = defineExtension({
                         return false;
                     // A copy from one of these fields is pasted from the Markdown it
                     // carries, by the import above; anything else is read as Markdown.
-                    if (copiedMarkdown(clipboard.getData("text/html")) !== null)
-                        return false;
                     const source = clipboard.getData("text/plain");
+                    if (copiedMarkdown(clipboard.getData("text/html"), source) !== null)
+                        return false;
                     if (!source || $inCode(selection)) return false;
                     event.preventDefault();
                     $pasteMarkdown(selection, source);
