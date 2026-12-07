@@ -294,6 +294,7 @@ pub(super) fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
     if absent(path).try_exists()? {
         remove(Path::new(entry.path))?;
+        remove(&absent(path))?;
         return Ok(json!({"path":path,"restored":true,"removed":true}));
     }
     let kept = previous(path);
