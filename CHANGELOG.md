@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.4.0](https://github.com/rajohan/homelab/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+
+### Features
+
+* **host:** keep host configuration in the host files ([#416](https://github.com/rajohan/homelab/issues/416)) ([c66ff96](https://github.com/rajohan/homelab/commit/c66ff961babc4df72de63d1a543b9707ef82b8b0))
+* **host:** load the Homelab nft tables with the host tool ([#414](https://github.com/rajohan/homelab/issues/414)) ([28fead6](https://github.com/rajohan/homelab/commit/28fead639e713e20e3131f3b3d949a48a60d173e))
+* **host:** ship each host's scripts and units with the host tool ([#413](https://github.com/rajohan/homelab/issues/413)) ([6341b99](https://github.com/rajohan/homelab/commit/6341b998268ca2e06e83a6eb89045dbf9f579bb7))
+* **updates:** update the host tool through the Updates page ([#411](https://github.com/rajohan/homelab/issues/411)) ([0fdaf65](https://github.com/rajohan/homelab/commit/0fdaf65e27b4261807557379588f9f12c6f55c2b))
+* **updates:** update the operator tools on monitor ([#412](https://github.com/rajohan/homelab/issues/412)) ([a1ec873](https://github.com/rajohan/homelab/commit/a1ec873707c53582b09da4eeedfd605017f1d47f))
+
+
+### Bug Fixes
+
+* **host:** prune dropped secret files and verify the whole Nextcloud dump ([#419](https://github.com/rajohan/homelab/issues/419)) ([f5c7856](https://github.com/rajohan/homelab/commit/f5c7856f309d47360a6c30b3261de8f28784df0b))
+* **mira:** keep mail deliveries pending while mail is offline and log shells ended at shutdown ([#417](https://github.com/rajohan/homelab/issues/417)) ([7573e51](https://github.com/rajohan/homelab/commit/7573e51c1d58fa43556938a897cd5d15d8b21e49))
+
 ## [1.3.0](https://github.com/rajohan/homelab/compare/v1.2.1...v1.3.0) (2026-12-07)
 
 
