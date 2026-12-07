@@ -479,6 +479,8 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
             found.gid(),
             false,
         )?;
+        // The copy keeps the owner too: an account reads its own `authorized_keys`.
+        std::os::unix::fs::fchown(copy.as_file(), Some(found.uid()), None)?;
         persist(copy, &previous(path))?;
         remove(&absent(path))?;
     } else {
@@ -503,7 +505,13 @@ pub(super) async fn restore(path: &str) -> Result<Value> {
     }
     let kept = previous(path);
     let found = fs::symlink_metadata(&kept)?;
-    if !found.is_file() || found.uid() != 0 {
+    // The copy carries the owner the file had, so only the directory vouches for it.
+    let vault = fs::symlink_metadata(PREVIOUS)?;
+    if !found.is_file()
+        || !vault.is_dir()
+        || vault.uid() != 0
+        || vault.permissions().mode() & 0o077 != 0
+    {
         return Err("host_file_previous_invalid".into());
     }
     let temp = stage(
@@ -513,6 +521,7 @@ pub(super) async fn restore(path: &str) -> Result<Value> {
         found.gid(),
         false,
     )?;
+    std::os::unix::fs::fchown(temp.as_file(), Some(found.uid()), None)?;
     stale_unit(path).await?;
     persist(temp, Path::new(entry.path))?;
     // The copy is used up: a later restore without a new apply has nothing to put back.
