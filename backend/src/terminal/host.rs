@@ -234,10 +234,12 @@ impl Session {
         self.changes.send_replace(());
     }
 
-    fn end(&self, reason: CloseReason) {
-        {
+    /// Whether this call ended a shell that was still running.
+    fn end(&self, reason: CloseReason) -> bool {
+        let ended = {
             let mut state = self.state();
-            if state.closed.is_none() && state.exit.is_none() {
+            let running = state.closed.is_none() && state.exit.is_none();
+            if running {
                 let (action, reason) = match reason {
                     CloseReason::SignedOut => (
                         "terminal.revoked",
@@ -255,9 +257,11 @@ impl Session {
                 self.journal.record(self, action, reason);
             }
             state.closed.get_or_insert(reason);
-        }
+            running
+        };
         self.stop.send_replace(true);
         self.changes.send_replace(());
+        ended
     }
 
     /// The operator used the shell through the view that holds it.
@@ -999,7 +1003,9 @@ impl Host {
                         }
                     }
                     // Signed out, revoked, or the operator lost terminal access.
-                    _ => session.end(CloseReason::SignedOut),
+                    _ => {
+                        session.end(CloseReason::SignedOut);
+                    }
                 }
             }
         }
@@ -1155,7 +1161,15 @@ pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
     supervisor.abort();
     let sessions: Vec<_> = host.sessions().values().cloned().collect();
     for session in &sessions {
-        session.end(CloseReason::Stopped);
+        // Nothing collects the journal after this point, so the host's log keeps the record.
+        if session.end(CloseReason::Stopped) {
+            tracing::info!(
+                session = %session.id,
+                target = %session.target.id,
+                owner = %session.owner,
+                "Terminal session ended because the terminal host stopped"
+            );
+        }
     }
     // Let views report the stop before the SSH clients are killed on exit.
     let _ = timeout(Duration::from_secs(2), async {
