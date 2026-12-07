@@ -18,6 +18,19 @@ pub async fn send(report: Value) -> Result<()> {
     Ok(())
 }
 
+/// The Doppler configuration that holds a source's publisher credential.
+fn config(source: &str) -> String {
+    match source {
+        "nas" | "nextcloud" => format!("apps_updates_{source}"),
+        _ => format!("updates_core_{source}"),
+    }
+}
+
+/// Where the token for that configuration is kept on the source's host.
+pub(crate) fn token(source: &str) -> String {
+    format!("/etc/doppler/rajohan-{}.token", config(source))
+}
+
 /// Runs `publish` for one registered source under that source's Doppler configuration,
 /// which holds the dashboard origin and the publisher credential. Doppler keeps an
 /// encrypted copy in the state directory for a start without network.
@@ -38,14 +51,8 @@ pub(crate) fn under_doppler(source: &str) -> Result<()> {
     if !SOURCES.contains(&source) {
         return Err("invalid_update_source".into());
     }
-    let config = match source {
-        "nas" | "nextcloud" => format!("apps_updates_{source}"),
-        _ => format!("updates_core_{source}"),
-    };
-    let token = crate::files::read(
-        std::path::Path::new(&format!("/etc/doppler/rajohan-{config}.token")),
-        4096,
-    )?;
+    let config = config(source);
+    let token = crate::files::read(std::path::Path::new(&token(source)), 4096)?;
     let token = String::from_utf8(token)?;
     let mut doppler = std::process::Command::new("/usr/bin/doppler");
     doppler

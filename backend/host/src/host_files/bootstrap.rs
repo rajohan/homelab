@@ -284,8 +284,13 @@ pub(super) async fn run() -> Result<Value> {
     let mut secrets = Vec::new();
     for (path, hosts) in needs::SECRETS {
         if hosts.contains(&host) && !Path::new(path).try_exists()? {
-            secrets.push(*path);
+            secrets.push((*path).to_owned());
         }
+    }
+    // The host's update inventory is published with a token named after the host.
+    let publisher = crate::publish::token(host);
+    if !Path::new(&publisher).try_exists()? {
+        secrets.push(publisher);
     }
     Ok(json!({
         "host": host,
