@@ -24,10 +24,11 @@ type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    homelab_logging::init("host", env!("CARGO_CRATE_NAME"));
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Host operation failed: {e}");
+            tracing::error!(error = %e, "Host operation failed");
             std::process::ExitCode::FAILURE
         }
     }

@@ -8,8 +8,7 @@ mod email;
 mod factor;
 mod forward;
 mod http;
-#[path = "../../src/logging.rs"]
-mod logging;
+use homelab_logging as logging;
 mod maintenance;
 mod oidc;
 mod rotation;
@@ -44,7 +43,7 @@ async fn main() -> std::process::ExitCode {
 }
 
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-    logging::init("auth");
+    logging::init("auth", env!("CARGO_CRATE_NAME"));
     let config = config::Configuration::load()?;
     let database = sqlx::postgres::PgPoolOptions::new()
         .max_connections(7)

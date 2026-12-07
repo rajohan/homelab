@@ -75,7 +75,7 @@ CMD ["--stdio"]
 FROM rust-build AS maintenance-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
-    cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-host && \
+    cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-logging -p homelab-host && \
     cargo build --release --locked --package homelab-host --bin homelab-host --bin mira-browser && \
     install -Dt /output target/release/homelab-host target/release/mira-browser
 

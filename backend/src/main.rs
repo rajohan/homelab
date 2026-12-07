@@ -5,7 +5,7 @@ mod browser;
 mod calendar;
 mod companion;
 mod events;
-mod logging;
+use homelab_logging as logging;
 mod mail;
 mod mcp;
 mod mira;
@@ -501,16 +501,17 @@ async fn run() -> Result<(), Box<dyn StdError>> {
     // The terminal host holds SSH identities but no database or dashboard credentials.
     #[cfg(target_os = "linux")]
     if args.len() == 1 && args[0] == "terminal-host" {
-        logging::init("terminal-host");
+        logging::init("terminal-host", env!("CARGO_CRATE_NAME"));
         return reported(terminal::serve().await);
     }
-    logging::init(match args.first().map(String::as_str) {
+    let name = match args.first().map(String::as_str) {
         Some("worker") => "dashboard-worker",
         Some("mira") => "mira",
         Some("browser-host") => "mira-browser-host",
         Some("code-host") => "mira-code-host",
         _ => "dashboard",
-    });
+    };
+    logging::init(name, env!("CARGO_CRATE_NAME"));
     reported(service(args).await)
 }
 

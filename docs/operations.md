@@ -299,7 +299,7 @@ dashboard `/health/ready` failure. Logs contain job ID, action and classified ou
 not payloads or raw upstream errors. Keep the worker endpoint off the public proxy.
 
 The dashboard, its worker, the Mira executor and hosts, the terminal host and Auth log to
-standard error.
+standard error through the shared `homelab-logging` crate.
 Away from a terminal each event is one JSON object with `timestamp`, `level`, `service`
 and `message`, plus `request_id` for an HTTP request, `job_id` and `action` for a job,
 `run_id` for a Mira run, and `error` or `sqlstate` for a failure. On a terminal the same
@@ -307,6 +307,21 @@ events are readable lines. Every HTTP response returns its identifier in `x-requ
 Only the services' own events are written, with fixed messages and identifiers. Do not
 add secrets, tokens, terminal or message content, request paths or personal data to an
 event.
+
+The other programs use the same events only for diagnostics a collector receives:
+
+- `homelab-host` runs one operation per start, from a systemd timer or over SSH. Its
+  failure, the stack pin outcomes and a skipped image cleanup are events on standard
+  error under service `host`. The result on standard output is unchanged: the dashboard
+  parses it, and an operator reads the image cleanup list.
+- `mira-browser` and the browser proxy (`mira-egress`) write one error event when they
+  stop with a failure. The browser's replies on standard output and the proxy health
+  check keep their format.
+- `homelab-workspace`, `homelab-check`, `mira-computer`, `homelab-core-restart`,
+  `homelab-release`, `xtask` and the Windows app with its helpers keep plain output. They
+  are commands or desktop programs whose output is a protocol another program reads, a
+  job result, or text for the person who ran them; none of it is a collected service
+  log.
 
 `homelab_worker_paused` distinguishes intentional pauses from failures without suppressing
 real process/database faults. `homelab_schedule_enabled{action}` reports schedule intent;

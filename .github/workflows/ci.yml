@@ -106,7 +106,7 @@ jobs:
                           ':(exclude).github/ISSUE_TEMPLATE' ':(exclude).github/dependabot.yml' \
                           ':(exclude)apps/auth/src' ':(exclude)apps/mira/src/server' \
                           ':(exclude)backend/src' ':(exclude)backend/sql' \
-                          ':(exclude)backend/auth/src' \
+                          ':(exclude)backend/auth/src' ':(exclude)backend/logging/src' \
                           ':(exclude)backend/database/src' ':(exclude)backend/host/src' \
                           ':(exclude)backend/mcp-client/src' ':(exclude)backend/proxy/src' \
                           ':(exclude)backend/release/src' ':(exclude)backend/versions/src' \

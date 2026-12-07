@@ -1588,6 +1588,7 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "hex",
+ "homelab-logging",
  "jose-rs",
  "openidconnect",
  "percent-encoding",
@@ -1608,7 +1609,6 @@ dependencies = [
  "totp-rs",
  "tower-http 0.7.1",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
  "webauthn-rs",
@@ -1629,6 +1629,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "homelab-browser",
+ "homelab-logging",
  "homelab-mcp-client",
  "homelab-versions",
  "homelab-workspace",
@@ -1662,7 +1663,6 @@ dependencies = [
  "tokio",
  "tower-http 0.7.1",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
 ]
@@ -1719,6 +1719,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "homelab-browser",
+ "homelab-logging",
  "homelab-mcp-client",
  "homelab-versions",
  "imagesize",
@@ -1737,9 +1738,22 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "tracing",
  "url",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "homelab-logging"
+version = "1.1.2"
+dependencies = [
+ "axum",
+ "chrono",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
@@ -2723,9 +2737,11 @@ name = "mira-egress"
 version = "1.1.2"
 dependencies = [
  "hickory-resolver",
+ "homelab-logging",
  "ipnet",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -101,13 +101,15 @@ fn start(args: &[String]) -> io::Result<()> {
     }
     Err(err)
 }
+/// The health check runs under this name and answers Docker with plain text.
+fn probe(program: &str) -> bool {
+    Path::new(program).file_name().and_then(|f| f.to_str()) == Some("mira-egress-health")
+}
 fn run() -> io::Result<()> {
     let mut args = env::args();
     let program = args.next().ok_or_else(invalid)?;
     let args: Vec<_> = args.collect();
-    if Path::new(&program).file_name().and_then(|f| f.to_str())
-        == Some("mira-egress-health")
-    {
+    if probe(&program) {
         return if args.is_empty() {
             health()
         } else {
@@ -132,7 +134,12 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Browser proxy: {e}");
+            if env::args().next().is_some_and(|p| probe(&p)) {
+                eprintln!("Browser proxy: {e}");
+            } else {
+                homelab_logging::init("mira-browser-proxy", env!("CARGO_CRATE_NAME"));
+                tracing::error!(error = %e, "Browser proxy stopped with an error");
+            }
             ExitCode::FAILURE
         }
     }

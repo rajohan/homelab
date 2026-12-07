@@ -6,6 +6,7 @@ members = [
     "backend/computer",
     "backend/database",
     "backend/host",
+    "backend/logging",
     "backend/mcp-client",
     "backend/proxy",
     "backend/release",
@@ -35,6 +36,7 @@ getrandom = "0.4"
 hex = "0.4"
 hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"] }
 homelab-browser = { path = "backend/browser" }
+homelab-logging = { path = "backend/logging" }
 homelab-mcp-client = { path = "backend/mcp-client" }
 homelab-versions = { path = "backend/versions" }
 homelab-workspace = { path = "backend/workspace" }

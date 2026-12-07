@@ -1,0 +1,17 @@
+[package]
+name = "homelab-logging"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# The request middleware, for services that answer HTTP with axum.
+http = ["dep:axum", "dep:uuid"]
+
+[dependencies]
+axum = { workspace = true, optional = true }
+chrono = { workspace = true, features = ["clock"] }
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid = { workspace = true, features = ["v7"], optional = true }

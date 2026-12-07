@@ -1,15 +1,18 @@
-//! Process logging for the dashboard backend and Auth, which includes this file.
+//! Process logging shared by the Homelab services.
 //!
 //! Events carry fixed messages and identifiers only. Never record secrets, tokens,
 //! terminal or message content, request paths or personal data.
 
+#[cfg(feature = "http")]
 use axum::{extract::Request, middleware::Next, response::Response};
 use serde_json::{Map, Value};
 use std::{
     fmt,
     io::{IsTerminal, stderr},
 };
-use tracing::{Event, Instrument, Level, Subscriber, field};
+#[cfg(feature = "http")]
+use tracing::Instrument;
+use tracing::{Event, Level, Subscriber, field};
 use tracing_subscriber::{
     filter::Targets,
     fmt::{
@@ -22,10 +25,13 @@ use tracing_subscriber::{
 };
 
 /// Start logging to standard error: one JSON object per line, or readable lines on a
-/// terminal. Call once, before the service starts. Only this crate's events are written,
-/// because a dependency may put a URL or statement into its own.
-pub fn init(service: &'static str) {
-    let own = Targets::new().with_target(env!("CARGO_CRATE_NAME"), Level::INFO);
+/// terminal. Call once, before the service starts, with `env!("CARGO_CRATE_NAME")` as
+/// `own`. Only the calling crate's events and this crate's request span and failure event
+/// are written, because a dependency may put a URL or statement into its own.
+pub fn init(service: &'static str, own: &'static str) {
+    let own = Targets::new()
+        .with_target(own, Level::INFO)
+        .with_target(env!("CARGO_CRATE_NAME"), Level::INFO);
     let registry = tracing_subscriber::registry().with(own);
     if stderr().is_terminal() {
         registry
@@ -45,6 +51,7 @@ pub fn init(service: &'static str) {
 
 /// Give each HTTP request an identifier. Every event logged while the request is handled
 /// carries it, and the response returns it in `x-request-id`.
+#[cfg(feature = "http")]
 pub async fn request(request: Request, next: Next) -> Response {
     let id = uuid::Uuid::now_v7();
     let method = request.method().clone();
