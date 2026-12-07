@@ -355,6 +355,17 @@ async fn observe(cfg: &Config, with_os: bool) -> Result<Value> {
         }
         return Err("No inventory sources are configured".into());
     }
+    // A host with an inventory also reports the host tool itself, so it can be updated.
+    if !kinds.contains(&"application") {
+        kinds.push("application");
+    }
+    items.push(unknown(
+        "application:homelab-host".into(),
+        "Homelab host tool",
+        "application",
+        env!("CARGO_PKG_VERSION").into(),
+        "homelab-host",
+    ));
     if items.len() > 5000 {
         return Err("Inventory exceeds its item limit".into());
     }

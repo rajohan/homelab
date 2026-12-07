@@ -3223,5 +3223,236 @@
             },
             "health": ["/usr/local/bin/gh", "--version"]
         }
+    },
+    {
+        "id": "main-homelab-host",
+        "label": "Homelab host tool on main",
+        "source": "main",
+        "host": "10.77.20.2",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/main",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "pve-homelab-host",
+        "label": "Homelab host tool on pve",
+        "source": "pve",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "sentinel-homelab-host",
+        "label": "Homelab host tool on sentinel",
+        "source": "sentinel",
+        "host": "10.77.10.12",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/sentinel",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "adguard-homelab-host",
+        "label": "Homelab host tool on adguard",
+        "source": "adguard",
+        "host": "10.77.10.13",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/adguard",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "pbs-homelab-host",
+        "label": "Homelab host tool on pbs",
+        "source": "pbs",
+        "host": "10.77.10.11",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pbs",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "mesh-homelab-host",
+        "label": "Homelab host tool on mesh",
+        "source": "mesh",
+        "host": "10.77.50.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/mesh",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "monitor-homelab-host",
+        "label": "Homelab host tool on monitor",
+        "source": "monitor",
+        "host": "10.77.20.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/monitor",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "db-homelab-host",
+        "label": "Homelab host tool on db",
+        "source": "db",
+        "host": "10.77.60.2",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/db",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "edge-homelab-host",
+        "label": "Homelab host tool on edge",
+        "source": "edge",
+        "host": "10.77.50.2",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/edge",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "nas-homelab-host",
+        "label": "Homelab host tool on nas",
+        "source": "nas",
+        "host": "10.77.60.3",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/nas",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
+    },
+    {
+        "id": "nextcloud-homelab-host",
+        "label": "Homelab host tool on nextcloud",
+        "source": "nextcloud",
+        "host": "10.77.20.4",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/nextcloud",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:homelab-host",
+            "release": "homelab-host",
+            "recipe": {
+                "application": "homelab-host",
+                "binary": "/usr/local/libexec/homelab-host"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "--version"]
+        }
     }
 ]

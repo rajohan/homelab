@@ -103,6 +103,14 @@ fn spec(s: &str) -> Option<Spec> {
             "version",
             Some("traefik_v{v}_checksums.txt"),
         ),
+        // The host tool replaces its own executable. The running process keeps the old file.
+        "homelab-host" => (
+            "rajohan/homelab",
+            "homelab-host-{v}-linux-{arch}.tar.gz",
+            "homelab-host",
+            "--version",
+            None,
+        ),
         _ => return None,
     })
 }
@@ -117,7 +125,7 @@ async fn version(path: &Path, argument: &str, component: &str) -> Result<String>
     if !status.success() {
         return Err("native_version_unavailable".into());
     }
-    if component == "adguard-home" {
+    if matches!(component, "adguard-home" | "homelab-host") {
         return version_output(&text);
     }
     let pattern = match component {

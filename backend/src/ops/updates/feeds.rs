@@ -17,6 +17,7 @@ pub(in crate::ops) enum Upstream {
     CodeServer,
     Codex,
     GithubCli,
+    HomelabHost,
     Loki,
     Nextcloud,
     Node,
@@ -39,6 +40,9 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
         Upstream::Node => "https://nodejs.org/dist/index.json",
         Upstream::Openclaw => "https://registry.npmjs.org/openclaw/latest",
         Upstream::GithubCli => "https://api.github.com/repos/cli/cli/releases/latest",
+        Upstream::HomelabHost => {
+            "https://api.github.com/repos/rajohan/homelab/releases/latest"
+        }
         Upstream::AdguardHome => {
             "https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest"
         }
