@@ -1,0 +1,21 @@
+[Unit]
+Description=Forward HTTPS to the native Proxmox Backup web service
+Requires=homelab-https.socket proxmox-backup-proxy.service
+After=homelab-https.socket proxmox-backup-proxy.service
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:8007
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+Restart=on-failure
+RestartSec=2s

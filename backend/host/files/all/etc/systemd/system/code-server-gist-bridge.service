@@ -1,0 +1,25 @@
+[Unit]
+Description=Read-only Windows-master portable Gist settings bridge
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/srv/appdata/code-server/.local/state/gist-settings-bridge/state.json
+
+[Service]
+Type=oneshot
+User=code-server
+Group=code-server
+Environment=HOME=/srv/appdata/code-server
+ExecStart=/usr/bin/flock --nonblock /srv/appdata/code-server/.local/state/gist-settings-bridge/run.lock /usr/lib/code-server/lib/node /usr/local/lib/code-server-gist-bridge/gist-bridge/bridge.cjs apply
+TimeoutStartSec=330
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/appdata/code-server/.local/share/code-server /srv/appdata/code-server/.local/state/gist-settings-bridge /srv/appdata/code-server/.cache
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=

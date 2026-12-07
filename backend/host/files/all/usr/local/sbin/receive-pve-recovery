@@ -1,0 +1,66 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export PATH=/usr/bin:/bin
+export LC_ALL=C
+
+storage=/var/lib/pve-recovery/archives
+command=${SSH_ORIGINAL_COMMAND:-}
+
+if [[ "$command" == "check" ]]; then
+    echo "PVE recovery receiver ready"
+    exit 0
+fi
+
+if [[ ! "$command" =~ ^receive\ ([0-9a-f]{64})$ ]]; then
+    echo "Unsupported command" >&2
+    exit 1
+fi
+expected=${BASH_REMATCH[1]}
+
+exec 9>"$storage/.receive.lock"
+flock -n 9 || {
+    echo "Another transfer is running" >&2
+    exit 1
+}
+
+incoming=$(mktemp "$storage/.incoming.XXXXXX")
+trap 'rm -f -- "$incoming"' EXIT
+
+# Read at most 32 MiB plus one byte to detect oversized uploads.
+timeout 120 head -c 33554433 > "$incoming"
+
+size=$(stat -c %s "$incoming")
+if (( size == 0 || size > 33554432 )); then
+    echo "Invalid archive size" >&2
+    exit 1
+fi
+
+actual=$(sha256sum "$incoming")
+actual=${actual%% *}
+
+if [[ "$actual" != "$expected" ]]; then
+    echo "Checksum mismatch" >&2
+    exit 1
+fi
+
+# Validate without extracting any files.
+timeout 30 tar -tzf "$incoming" >/dev/null
+
+name="pve-$(date -u +%Y%m%dT%H%M%SZ)-${incoming##*.}.tar.gz"
+mv -- "$incoming" "$storage/$name"
+sync -f "$storage/$name"
+
+# Remove older archives only after the new archive is validated and saved.
+mapfile -t archives < <(
+    find "$storage" -maxdepth 1 -type f \
+        -name 'pve-*.tar.gz' -printf '%f\n' |
+    sort -r
+)
+
+for ((i=3; i<${#archives[@]}; i++)); do
+    rm -- "$storage/${archives[i]}"
+done
+
+echo "Recovery archive stored: $name"
+echo "SHA256: $actual"

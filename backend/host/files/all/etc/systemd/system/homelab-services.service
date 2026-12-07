@@ -1,0 +1,31 @@
+[Unit]
+Description=Homelab Services modular Compose with fresh Doppler inputs
+Requires=docker.service homelab-services-backends.service
+PartOf=docker.service
+After=network-online.target docker.service homelab-services-backends.service
+Wants=network-online.target
+RequiresMountsFor=/srv/workspaces/homelab-services
+AssertPathExists=/srv/workspaces/homelab-services/compose.yaml
+AssertPathExists=/etc/doppler/rajohan-apps_homelab_services.token
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=rajohan
+Group=rajohan
+SupplementaryGroups=docker
+RuntimeDirectory=homelab-services
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Environment=HOME=/run/homelab-services
+WorkingDirectory=/srv/workspaces/homelab-services
+UMask=0077
+ExecStart=/usr/bin/python3 -I -B /srv/workspaces/homelab-services/bin/compose.py up
+TimeoutStartSec=600
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+# No ExecStop=down: stopping this bookkeeping unit does not delete containers.
+
+[Install]
+WantedBy=multi-user.target docker.service

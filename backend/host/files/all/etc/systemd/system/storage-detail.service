@@ -1,0 +1,15 @@
+[Unit]
+Description=Read-only disk self-test, ZFS and kernel health details
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/homelab-monitoring/storage-detail.py
+TimeoutStartSec=55
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ReadWritePaths=/var/lib/node_exporter/textfile_collector
+Nice=10

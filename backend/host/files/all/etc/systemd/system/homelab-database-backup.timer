@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily selected PostgreSQL logical backup
+
+[Timer]
+OnCalendar=*-*-* 01:00:00
+RandomizedDelaySec=5min
+Persistent=true
+Unit=homelab-database-backup.service
+
+[Install]
+WantedBy=timers.target

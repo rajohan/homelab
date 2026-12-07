@@ -1,0 +1,28 @@
+[Unit]
+Description=Emit one fixed non-secret journal message to verify log delivery
+After=alloy.service
+
+[Service]
+Type=oneshot
+User=nobody
+Group=nogroup
+ExecStart=/usr/bin/echo homelab log delivery canary v1
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=homelab-log-canary
+SyslogLevel=info
+TimeoutStartSec=10s
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=16M
+TasksMax=8

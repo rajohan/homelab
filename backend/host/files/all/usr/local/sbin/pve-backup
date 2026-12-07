@@ -1,0 +1,102 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+# Prevent overlapping runs.
+exec 9>/run/lock/pve-backup.lock
+flock -n 9 || {
+    echo "Another PVE backup is already running." >&2
+    exit 1
+}
+
+# Verify the separate configuration and local storage mounts.
+mountpoint -q /etc/pve
+mountpoint -q /var/lib/vz
+
+recovery=/root/pve-recovery
+install -d -o root -g root -m 700 "$recovery"
+
+# Create and validate a consistent configuration database copy.
+sqlite3 -readonly /var/lib/pve-cluster/config.db \
+    ".backup '$recovery/pmxcfs-config.next.db'"
+
+result=$(sqlite3 -readonly "$recovery/pmxcfs-config.next.db" \
+    'PRAGMA integrity_check;')
+
+if [[ "$result" != "ok" ]]; then
+    echo "Configuration database integrity check failed: $result" >&2
+    exit 1
+fi
+
+mv -f "$recovery/pmxcfs-config.next.db" \
+    "$recovery/pmxcfs-config.db"
+
+# Refresh recovery metadata before every backup.
+pveversion -v > "$recovery/pve-version.txt"
+proxmox-boot-tool status > "$recovery/boot-status.txt" 2>&1
+lsblk -o NAME,SIZE,MODEL,FSTYPE,UUID,PARTUUID,MOUNTPOINTS \
+    > "$recovery/disks.txt"
+zpool status -P > "$recovery/zpool-status.txt"
+zfs get -r all rpool vault > "$recovery/zfs-properties.txt"
+dpkg --get-selections > "$recovery/package-selections.txt"
+date --iso-8601=seconds > "$recovery/generated-at.txt"
+
+# Build a fresh recovery archive for Sentinel.
+export_dir=/var/lib/pve-recovery-export
+install -d -o root -g root -m 700 "$export_dir"
+archive="$export_dir/pve-recovery.tar.gz"
+
+tar -czf "$archive" \
+    -C / \
+    etc \
+    root/pve-recovery \
+    usr/local/sbin \
+    usr/local/lib/homelab-secrets \
+    var/lib/homelab-secrets \
+    var/lib/vz/snippets
+
+tar -tzf "$archive" >/dev/null
+
+checksum=$(sha256sum "$archive")
+checksum=${checksum%% *}
+
+# Transfer independently of PBS availability.
+# Continue with the PBS backup if the transfer fails,
+# but report the overall job as failed afterwards.
+transfer_failed=0
+
+if ssh -T \
+    -i /root/.ssh/id_ed25519_pve_recovery \
+    -o IdentitiesOnly=yes \
+    -o BatchMode=yes \
+    -o StrictHostKeyChecking=yes \
+    -o HostKeyAlgorithms=ssh-ed25519 \
+    -o ConnectTimeout=10 \
+    -o ServerAliveInterval=15 \
+    -o ServerAliveCountMax=3 \
+    pve-recovery@10.77.10.12 "receive $checksum" < "$archive"; then
+    echo "PVE recovery transfer completed successfully."
+else
+    echo "PVE recovery transfer failed; continuing with PBS backup." >&2
+    transfer_failed=1
+fi
+
+export PBS_REPOSITORY='pve@pbs!backup@pbs.home.rajohan.no:pve-backups'
+export PBS_PASSWORD_FILE='/etc/proxmox-backup/pve-token'
+
+proxmox-backup-client backup \
+    root.pxar:/ \
+    pve.pxar:/etc/pve \
+    local.pxar:/var/lib/vz \
+    --backup-type host \
+    --backup-id pve \
+    --exclude '/var/lib/pve-cluster/config.db*' \
+    --exclude /var/tmp \
+    --crypt-mode none
+
+if (( transfer_failed != 0 )); then
+    echo "PBS backup succeeded, but the recovery transfer failed." >&2
+    exit 1
+fi
+
+echo "PVE backup and recovery transfer completed successfully."

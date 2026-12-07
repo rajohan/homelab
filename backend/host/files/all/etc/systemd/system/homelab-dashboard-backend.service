@@ -1,0 +1,12 @@
+[Unit]
+Description=Restrict the Homelab Dashboard backend to Edge and Monitor
+Before=homelab-dashboard.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/homelab-dashboard/backend.nft
+
+[Install]
+WantedBy=multi-user.target

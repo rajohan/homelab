@@ -1,0 +1,26 @@
+[Unit]
+Description=Homelab mira-code-proxy - verified release service
+Requires=docker.service homelab-secrets.service
+After=docker.service network-online.target homelab-secrets.service
+Wants=network-online.target
+PartOf=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+RuntimeDirectory=homelab-dashboard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/etc/homelab-dashboard/run.sh up --no-build --no-deps --abort-on-container-exit --exit-code-from mira-code-proxy mira-code-proxy
+ExecStopPost=/etc/homelab-dashboard/run.sh stop --timeout 35 mira-code-proxy
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+TimeoutStopSec=60
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+[Unit]
+Description=Homelab auth - digest-pinned production service
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+RuntimeDirectory=homelab-auth
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/etc/homelab-auth/run.sh up --no-build --no-deps --abort-on-container-exit --exit-code-from auth auth
+ExecStopPost=/etc/homelab-auth/run.sh stop --timeout 30 auth
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+TimeoutStopSec=60
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

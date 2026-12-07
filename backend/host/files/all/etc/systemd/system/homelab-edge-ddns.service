@@ -1,0 +1,27 @@
+[Unit]
+Description=Update owned Cloudflare A and AAAA records for Edge apex and media
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=homelab-edge-ddns
+StateDirectoryMode=0700
+LoadCredential=cloudflare-dns-token:/etc/homelab-edge/secrets/cloudflare-dns-token
+ExecStart=/usr/bin/python3 -B /usr/local/libexec/homelab-edge-cloudflare-ddns.py --apply
+TimeoutStartSec=240
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+

@@ -1,0 +1,16 @@
+[Unit]
+Description=Private LAN-only web ingress for native homelab Edge
+After=nftables.service
+Before=traefik-edge.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft --check --file /etc/homelab-edge/private-ingress.nft
+ExecStart=/usr/sbin/nft --file /etc/homelab-edge/private-ingress.nft
+ExecReload=/usr/sbin/nft --check --file /etc/homelab-edge/private-ingress.nft
+ExecReload=/usr/sbin/nft --file /etc/homelab-edge/private-ingress.nft
+# Intentionally no ExecStop: stopping the service must not expose HTTP(S).
+
+[Install]
+WantedBy=multi-user.target

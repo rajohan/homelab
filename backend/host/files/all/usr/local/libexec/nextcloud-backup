@@ -1,0 +1,100 @@
+#!/usr/bin/python3
+"""Prepare/resume Nextcloud around its ordinary PBS VM backup, not a new archive job."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path('/var/lib/nextcloud-backup')
+STATE = ROOT / 'state.json'
+UNITS = ['nextcloud-cron.timer', 'nextcloud-shared-scan.timer',
+         'nextcloud-cron.service', 'nextcloud-shared-scan.service', 'php8.4-fpm.service']
+OCC = ['runuser', '-u', 'www-data', '--', 'php', '/srv/workspaces/nextcloud/occ']
+assert os.geteuid() == 0 and os.uname().nodename == 'nextcloud'
+ROOT.mkdir(mode=0o700, exist_ok=True)
+os.chmod(ROOT, 0o700)
+lock = (ROOT / 'lock').open('a')
+fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+def run(args, **kwargs):
+    result = subprocess.run(args, capture_output=True, timeout=kwargs.pop('timeout', 60), **kwargs)
+    if result.returncode:
+        raise RuntimeError('Nextcloud backup operation failed; inspect the named local service')
+    return result.stdout
+
+def atomic(path, value):
+    fd, name = tempfile.mkstemp(prefix='.backup-', dir=ROOT)
+    with os.fdopen(fd, 'w') as handle:
+        handle.write(json.dumps(value, indent=2) + '\n')
+        os.fchmod(handle.fileno(), 0o600)
+    os.replace(name, path)
+
+def resume():
+    if not STATE.exists():
+        return
+    state = json.loads(STATE.read_text())
+    # Never clear maintenance which was already enabled before our preparation.
+    if state['owns_maintenance']:
+        run(OCC + ['maintenance:mode', '--off'])
+    for unit in state['restart']:
+        run(['systemctl', 'start', unit])
+    STATE.unlink()
+    print('Nextcloud resumed after PBS preparation/backup.')
+
+mode = sys.argv[1]
+if mode == 'recover':
+    if STATE.exists():
+        state = json.loads(STATE.read_text())
+        if state['boot_id'] != Path('/proc/sys/kernel/random/boot_id').read_text().strip() or time.time() - state['started'] > 900:
+            resume()
+    sys.exit(0)
+if mode == 'resume':
+    resume()
+    sys.exit(0)
+assert mode == 'prepare' and not STATE.exists(), 'Existing backup preparation requires review'
+assert shutil.disk_usage(ROOT).free > 1024**3, 'Insufficient free space for backup preparation'
+status = json.loads(run(OCC + ['status', '--output=json']))
+assert status['installed'] and not status['maintenance'] and not status['needsDbUpgrade']
+active = [u for u in UNITS if subprocess.run(['systemctl', 'is-active', '--quiet', u]).returncode == 0]
+# Restart timers/FPM, not completed oneshot scans. The timers schedule them normally.
+state = {'started': time.time(), 'boot_id': Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+         'owns_maintenance': True, 'restart': [u for u in active if u.endswith('.timer') or u == 'php8.4-fpm.service']}
+atomic(STATE, state)
+temporary = ROOT / '.nextcloud.dump.pending'
+try:
+    run(OCC + ['maintenance:mode', '--on'])
+    run(['systemctl', 'stop', *UNITS], timeout=120)
+    php = "require '/srv/workspaces/nextcloud/config/config.php'; $base = $CONFIG; require '/srv/workspaces/nextcloud/config/doppler.config.php'; $CONFIG = array_replace($base, $CONFIG); echo json_encode(array_intersect_key($CONFIG,array_flip(['dbhost','dbport','dbname','dbuser','dbpassword'])));"
+    db = json.loads(run(['php', '-r', php]))
+    assert db['dbname'] == 'nextcloud' and db['dbuser'] == 'nextcloud_app'
+    host, separator, embedded_port = db['dbhost'].rpartition(':')
+    if not separator:
+        host = db['dbhost']
+    port = int(db.get('dbport') or embedded_port or 5432)
+    assert host == 'db.home.rajohan.no' and port == 6432
+    environment = {**os.environ, 'PGPASSWORD': db['dbpassword'], 'PGSSLMODE': 'verify-full',
+        'PGSSLROOTCERT': '/etc/ssl/certs/ca-certificates.crt', 'PGCONNECT_TIMEOUT': '10'}
+    def limit():
+        import resource
+        resource.setrlimit(resource.RLIMIT_FSIZE, (2 * 1024**3, 2 * 1024**3))
+    os.umask(0o077)
+    run(['/usr/bin/pg_dump', '-h', host, '-p', '6432', '-U', db['dbuser'],
+         '-d', db['dbname'], '--format=custom', '--file=' + str(temporary)], env=environment, timeout=180, preexec_fn=limit)
+    run(['/usr/bin/pg_restore', '--list', str(temporary)])
+    with temporary.open('rb') as handle:
+        checksum = hashlib.file_digest(handle, 'sha256').hexdigest()
+    os.replace(temporary, ROOT / 'nextcloud.dump')
+    atomic(ROOT / 'manifest.json', {'created': time.time(), 'database': 'nextcloud',
+        'file': 'nextcloud.dump', 'sha256': checksum, 'bytes': (ROOT / 'nextcloud.dump').stat().st_size,
+        'nextcloud_version': status['versionstring'], 'external_files_backup': 'PBS vm/108'})
+    print('Nextcloud quiesced; verified database dump included in the upcoming PBS VM snapshot.')
+except Exception:
+    temporary.unlink(missing_ok=True)
+    resume()
+    raise

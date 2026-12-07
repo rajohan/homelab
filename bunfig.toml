@@ -21,6 +21,8 @@ ignorePatterns = [
     "**/*.min.css",
     "**/*.min.js",
     "packages/contracts/src/generated/httpValidators.js",
+    # Installed on the hosts exactly as written here.
+    "backend/host/files/**",
 ]
 printWidth = 90
 semi = true
@@ -55,6 +57,8 @@ ignorePatterns = [
     "**/*.log",
     "**/*.tsbuildinfo",
     "packages/contracts/src/generated/httpValidators.js",
+    # Installed on the hosts exactly as written here.
+    "backend/host/files/**",
     ".git/**",
     ".vscode/**",
 ]

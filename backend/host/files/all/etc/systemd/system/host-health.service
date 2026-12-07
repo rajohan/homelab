@@ -1,0 +1,14 @@
+[Unit]
+Description=Read-only native backup, storage and UPS health collection
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/homelab-monitoring/host-health.py
+TimeoutStartSec=35
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/homelab-monitoring /var/lib/node_exporter/textfile_collector

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PVE backup and recovery transfer
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Europe/Oslo
+RandomizedDelaySec=5m
+Persistent=true
+Unit=pve-backup.service
+
+[Install]
+WantedBy=timers.target

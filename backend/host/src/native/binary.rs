@@ -318,5 +318,10 @@ pub(super) async fn install(
     if version(path, arg, component).await? != new || active(service).await? != was {
         return Err("native_activation_failed".into());
     }
+    if component == "homelab-host" {
+        // The new release carries this host's scripts and units. Write them out with it.
+        let tool = path.to_str().ok_or("invalid_native_path")?;
+        crate::software::run(tool, &["host-files", "--apply"], 300).await?;
+    }
     Ok(was)
 }

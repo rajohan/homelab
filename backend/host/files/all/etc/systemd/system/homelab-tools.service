@@ -1,0 +1,29 @@
+[Unit]
+Description=Homelab utilities with fresh Doppler credentials
+Requires=docker.service homelab-tools-backends.service
+Wants=network-online.target
+After=docker.service homelab-tools-backends.service network-online.target
+StartLimitIntervalSec=0
+RequiresMountsFor=/srv/workspaces/homelab-tools
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=rajohan
+Group=rajohan
+SupplementaryGroups=docker
+WorkingDirectory=/srv/workspaces/homelab-tools
+RuntimeDirectory=homelab-tools
+RuntimeDirectoryPreserve=yes
+Environment=HOME=/run/homelab-tools
+ExecStart=/usr/bin/python3 -B /srv/workspaces/homelab-tools/bin/compose.py up
+TimeoutStartSec=360
+Restart=on-failure
+RestartSec=60
+UMask=0077
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

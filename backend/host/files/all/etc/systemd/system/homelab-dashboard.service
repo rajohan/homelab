@@ -1,0 +1,26 @@
+[Unit]
+Description=Homelab dashboard - digest-pinned production service
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+RuntimeDirectory=homelab-dashboard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/etc/homelab-dashboard/run.sh up --no-build --no-deps --abort-on-container-exit --exit-code-from dashboard dashboard
+ExecStopPost=/etc/homelab-dashboard/run.sh stop --timeout 30 dashboard
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+TimeoutStopSec=60
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

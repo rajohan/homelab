@@ -1,0 +1,15 @@
+[Unit]
+Description=Read-only selected database backup health metrics
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /usr/local/lib/homelab-database-backup/health.py
+TimeoutStartSec=25
+Nice=10
+MemoryMax=64M
+CPUQuota=10%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/node_exporter/textfile_collector

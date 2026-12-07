@@ -116,7 +116,7 @@ If the historical monitor is unavailable, saved daily observations remain readab
   directory exposes that numeric output without granting write access to other
   monitoring files. It exports
   `homelab_native_*` numeric metrics through the same node-exporter textfile endpoint.
-  The Rust collector runs as `homelab-host native-metrics`. Its configuration and systemd units are in `deploy/monitoring`.
+  The Rust collector runs as `homelab-host native-metrics`. Its configuration is in `deploy/monitoring` and its systemd units are among the [host files](rust-backend.md#host-files).
   No process command lines, environments, application credentials or log content
   are read. Network and I/O accounting are enabled only on the selected units;
   resource limits and firewall policy are unchanged.
@@ -248,12 +248,9 @@ service profiles directly. Before switching, run the new executable as the servi
 with `app-health --stdout` and compare the metric names, labels and health values with
 the installed collector. Repeat with `--resources-only --stdout` on Main and Edge.
 
-After qualification, put `deploy/monitoring/homelab-app-health.conf` in
-`/etc/systemd/system/homelab-app-health.service.d/` as `exec.conf`. On Main and Edge
-also install `homelab-container-resources.conf` in the corresponding resource service's
-drop-in directory. Run `systemctl daemon-reload` and check both the timer result and
-the timestamps in node_exporter. Removing these drop-ins and reloading restores the
-previous collector while the old executable is still installed.
+The health and resource units are [host files](rust-backend.md#host-files) and start the
+Rust collector directly. After a change, check both the timer result and the timestamps
+in node_exporter.
 
 `homelab-native-resources.timer` collects the native allowlist every five seconds.
 The existing fast scrape includes these metrics and the slower scrape excludes

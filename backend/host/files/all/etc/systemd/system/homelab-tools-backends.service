@@ -1,0 +1,14 @@
+[Unit]
+Description=Restrict utility backends to Edge and Monitor
+Before=docker.service homelab-tools.service
+After=network-pre.target
+RequiresMountsFor=/srv/workspaces/homelab-tools
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /srv/workspaces/homelab-tools/infrastructure/homelab-tools-backends.nft
+ExecReload=/usr/sbin/nft -f /srv/workspaces/homelab-tools/infrastructure/homelab-tools-backends.nft
+
+[Install]
+WantedBy=multi-user.target

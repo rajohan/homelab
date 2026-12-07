@@ -1,0 +1,7 @@
+[Unit]
+Description=Recover an interrupted Nextcloud backup pause
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+[Install]
+WantedBy=timers.target

@@ -259,8 +259,7 @@ procedure for Auth/dashboard/worker and their infrastructure dependencies.
 
 ## Build cache retention
 
-Main uses the checked-in `deploy/maintenance/homelab-build-cache-cleanup.service`
-and `.timer` to prune unused records in Docker's default builder at 04:30, with
+Main uses the `homelab-build-cache-cleanup.service` and `.timer` [host files](rust-backend.md#host-files) to prune unused records in Docker's default builder at 04:30, with
 up to fifteen minutes of random delay. Persistent scheduling catches up after a
 missed run. `docker buildx prune --max-used-space 4GB --all --force` reduces the
 cache toward 4 GB when eligible records are available; actively used records can

@@ -1,0 +1,13 @@
+[Unit]
+Description=Private source restrictions for Homelab Services Docker backends
+Before=docker.service homelab-services.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/homelab-services/main-backends.nft
+ExecReload=/usr/sbin/nft -f /etc/homelab-services/main-backends.nft
+
+[Install]
+WantedBy=multi-user.target

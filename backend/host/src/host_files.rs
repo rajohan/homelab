@@ -1,0 +1,94 @@
+//! The scripts and systemd units that belong to a host ship inside this binary,
+//! so a host tool update also brings them up to date.
+mod table;
+
+use crate::{Result, software};
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+
+#[cfg_attr(not(unix), expect(dead_code))]
+pub(super) struct Entry {
+    path: &'static str,
+    mode: u32,
+    hosts: &'static [&'static str],
+    body: &'static [u8],
+}
+
+#[cfg(unix)]
+fn matches(entry: &Entry) -> Result<bool> {
+    use std::os::unix::fs::PermissionsExt;
+    match fs::symlink_metadata(entry.path) {
+        Ok(found) if found.is_file() => Ok(found.permissions().mode() & 0o7777
+            == entry.mode
+            && fs::read(entry.path)? == entry.body),
+        Ok(_) => Err("host_file_not_regular".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(unix)]
+fn write(entry: &Entry) -> Result<()> {
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    let path = Path::new(entry.path);
+    let parent = path.parent().ok_or("host_file_path")?;
+    fs::create_dir_all(parent)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(".host-file-")
+        .tempfile_in(parent)?;
+    temp.write_all(entry.body)?;
+    temp.as_file()
+        .set_permissions(fs::Permissions::from_mode(entry.mode))?;
+    temp.as_file().sync_all()?;
+    temp.persist(path)?;
+    fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn matches(_: &Entry) -> Result<bool> {
+    Err("host_files_require_linux".into())
+}
+
+#[cfg(not(unix))]
+fn write(_: &Entry) -> Result<()> {
+    Err("host_files_require_linux".into())
+}
+
+/// Reports the files that differ from this release, and with `apply` replaces them.
+/// A running service keeps its old script until it next starts.
+pub(crate) async fn sync(apply: bool) -> Result<Value> {
+    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
+    let host = name.trim().split('.').next().unwrap_or_default();
+    let mut changed = Vec::new();
+    for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
+        if matches(entry)? {
+            continue;
+        }
+        if apply {
+            write(entry)?;
+        }
+        changed.push(entry.path);
+    }
+    let mut removed = Vec::new();
+    for (path, hosts) in table::RETIRED {
+        if !hosts.contains(&host) || !Path::new(path).try_exists()? {
+            continue;
+        }
+        if apply {
+            fs::remove_file(path)?;
+            // The drop-in directory goes too once it is empty.
+            let _ = Path::new(path).parent().map(fs::remove_dir);
+        }
+        removed.push(*path);
+    }
+    if apply
+        && changed
+            .iter()
+            .chain(&removed)
+            .any(|path| path.starts_with("/etc/systemd/system/"))
+    {
+        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+    }
+    Ok(json!({"host":host,"applied":apply,"changed":changed,"removed":removed}))
+}

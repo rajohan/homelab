@@ -1,0 +1,13 @@
+[Unit]
+Description=Stable internal IPv6 source for dashboard containers
+After=network-online.target docker.service
+Wants=network-online.target
+Before=homelab-dashboard.service homelab-dashboard-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/homelab-container-routing
+
+[Install]
+WantedBy=multi-user.target

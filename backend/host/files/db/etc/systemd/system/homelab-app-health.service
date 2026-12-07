@@ -1,0 +1,24 @@
+[Unit]
+Description=Homelab native application health (local read only)
+After=homelab-pgadmin.service node-exporter.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/libexec/homelab-host app-health
+TimeoutStartSec=25
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/node_exporter/textfile_collector
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=10.77.60.2/32
+RestrictNamespaces=true
+LockPersonality=true
+UMask=0022

@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Scope the native vzdump hook to Nextcloud VM109; every other guest is untouched."""
+import json
+import subprocess
+import sys
+
+phase = sys.argv[1]
+if len(sys.argv) < 4 or sys.argv[3] != '109' or phase not in ('backup-start', 'backup-end', 'backup-abort'):
+    sys.exit(0)
+action = 'prepare' if phase == 'backup-start' else 'resume'
+result = subprocess.run(['/usr/sbin/qm', 'guest', 'exec', '109', '--timeout', '240', '--',
+    '/usr/local/libexec/nextcloud-backup', action], capture_output=True, text=True, timeout=260)
+if result.returncode:
+    raise SystemExit('Nextcloud PBS preparation/resume failed; inspect VM109. Backup must not be accepted without preparation.')
+response = json.loads(result.stdout)
+if response.get('exitcode') != 0:
+    raise SystemExit('Nextcloud backup helper rejected the operation. No private output displayed.')
+print('Nextcloud PBS hook: ' + action + ' successful.')

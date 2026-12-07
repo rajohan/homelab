@@ -1,0 +1,33 @@
+[Unit]
+Description=Restrict AdGuard web and DoH listeners to trusted local access
+# Order after an existing global rules loader, but do not start/enable it.
+# A later global flush/reload still removes this table; stop AdGuard before that.
+After=nftables.service
+Before=AdGuardHome.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+UMask=0077
+RuntimeDirectory=adguard-web-access
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/sbin/adguard-web-access
+ExecReload=/usr/local/sbin/adguard-web-access
+# Intentionally no ExecStop: stopping this unit must not expose AdGuard.
+TimeoutStartSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

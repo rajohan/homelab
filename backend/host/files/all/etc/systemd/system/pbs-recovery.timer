@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PBS configuration recovery transfer
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Europe/Oslo
+RandomizedDelaySec=5min
+Persistent=true
+Unit=pbs-recovery.service
+
+[Install]
+WantedBy=timers.target

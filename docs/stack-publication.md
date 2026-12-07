@@ -24,15 +24,13 @@ The publisher uses its Rust YAML parser to locate the image scalar
 at `services.<service>.image` regardless of indentation. Each public service
 file must contain one service with a literal image pin.
 
-Install the matching Linux executable from the [release archive](rust-backend.md#qualification-before-cutover) on Main. To build it from the checked-out release instead, use the source build below. Install the service and timer as root.
+Install the matching Linux executable from the [release archive](rust-backend.md#qualification-before-cutover) on Main. To build it from the checked-out release instead, use the source build below. The service and timer are [host files](rust-backend.md#host-files); write them with `homelab-host host-files --apply` as root.
 
 ```sh
 docker buildx build --platform linux/amd64 -f deploy/Dockerfile --target native-host --output type=local,dest=dist/host .
 install -D -o root -g root -m 0755 dist/host/usr/local/libexec/homelab-host /usr/local/libexec/homelab-host
 install -d -o rajohan -g rajohan -m 0750 /var/spool/homelab-stack-pins
-install -m 0644 deploy/maintenance/homelab-stack-pins.service \
-  deploy/maintenance/homelab-stack-pins.timer /etc/systemd/system/
-systemctl daemon-reload
+/usr/local/libexec/homelab-host host-files --apply
 systemctl enable --now homelab-stack-pins.timer
 ```
 

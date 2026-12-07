@@ -1,0 +1,31 @@
+#!/bin/sh
+# Run the package-provided shutdown script, then apply a local delay.
+# The original script is relocated outside system-shutdown using dpkg-divert.
+
+POST_UPS_DELAY=5
+if [ -r /etc/nut/local-shutdown.conf ]; then
+    . /etc/nut/local-shutdown.conf
+fi
+
+# Only allow integer values between 0 and 30 seconds.
+case "$POST_UPS_DELAY" in
+    [0-9]|[12][0-9]|30) ;;
+    *) POST_UPS_DELAY=5 ;;
+esac
+
+need_pause=no
+if [ "${1:-}" = poweroff ]; then
+    if /usr/sbin/upsmon -K >/dev/null 2>&1; then
+        need_pause=yes
+    fi
+fi
+
+/bin/sh /usr/lib/nut/nutshutdown.distrib "$@"
+original_status=$?
+
+if [ "$need_pause" = yes ]; then
+    echo "NUT: local post-command pause: ${POST_UPS_DELAY}s" >&2
+    /bin/sleep "$POST_UPS_DELAY"
+fi
+
+exit "$original_status"

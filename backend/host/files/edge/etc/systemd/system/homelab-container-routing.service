@@ -1,0 +1,13 @@
+[Unit]
+Description=Stable internal IPv6 source for auth containers
+After=network-online.target docker.service
+Wants=network-online.target
+Before=homelab-auth.service 
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/homelab-container-routing
+
+[Install]
+WantedBy=multi-user.target

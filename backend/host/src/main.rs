@@ -6,6 +6,7 @@ mod digest;
 mod docker;
 mod files;
 mod ha;
+mod host_files;
 mod inventory;
 mod maintenance;
 mod metrics;
@@ -159,6 +160,14 @@ async fn run() -> Result<()> {
         }
         [verb] if verb == "apt-plan" => {
             serde_json::to_value(apt::plan::inspect(read_input()?).await?)?
+        }
+        [verb, flags @ ..] if verb == "host-files" => {
+            let apply = match flags {
+                [] => false,
+                [flag] if flag == "--apply" => true,
+                _ => return Err("invalid_host_files_arguments".into()),
+            };
+            host_files::sync(apply).await?
         }
         [verb] if verb == "apt-inventory" => serde_json::to_value(apt::observe().await?)?,
         [verb] if verb == "inventory" => inventory::collect(true).await?,
