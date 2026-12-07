@@ -25,18 +25,52 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
     }
     crate::files::owned_file(path)?;
     let rules = std::fs::read_to_string(path)?;
-    // The file may only define the table this call replaces: no other table, however it is
-    // written, no ruleset command and no included file.
+    // The file may only define the table this call replaces. Anything else at the top level
+    // is a command, and a command can reach another table.
     let heading = format!("table {family} {table} {{");
-    let foreign = |line: &str| {
-        line.split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}'))
-            .any(|word| matches!(word, "table" | "ruleset" | "include"))
-            && line.trim() != heading
-    };
-    if rules.len() > 262_144
-        || rules.lines().any(foreign)
-        || rules.lines().filter(|line| line.trim() == heading).count() != 1
-    {
+    let mut depth = 0usize;
+    let mut tables = 0;
+    for line in rules.lines() {
+        let mut quoted = false;
+        let code = line
+            .chars()
+            .take_while(|c| {
+                quoted ^= *c == '"';
+                quoted || *c != '#'
+            })
+            .collect::<String>();
+        let code = code.trim();
+        if depth == 0 && !code.is_empty() {
+            if code != heading {
+                return Err("invalid_nft_rules".into());
+            }
+            tables += 1;
+        }
+        if code
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}'))
+            .any(|word| word == "include")
+        {
+            return Err("invalid_nft_rules".into());
+        }
+        let mut quoted = false;
+        let mut closed = false;
+        for c in code.chars() {
+            // Nothing may follow the brace that closes the table.
+            if closed && !c.is_whitespace() {
+                return Err("invalid_nft_rules".into());
+            }
+            match c {
+                '"' => quoted = !quoted,
+                '{' if !quoted => depth += 1,
+                '}' if !quoted => {
+                    depth = depth.checked_sub(1).ok_or("invalid_nft_rules")?;
+                    closed = depth == 0;
+                }
+                _ => {}
+            }
+        }
+    }
+    if rules.len() > 262_144 || tables != 1 || depth != 0 {
         return Err("invalid_nft_rules".into());
     }
     let exists = nft(&["list", "table", family, table], None).await?;
