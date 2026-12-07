@@ -53,6 +53,15 @@ fn set_pending(units: &[&str]) -> Result<()> {
     persist(stage(path, body.as_bytes(), 0o600, 0, true)?, path)
 }
 
+/// One writer at a time: an apply, a guarded apply or a restore.
+fn lock() -> Result<fs::File> {
+    let state = Path::new(UNFINISHED).parent().ok_or("host_file_path")?;
+    fs::create_dir_all(state)?;
+    let lock = fs::File::open(state)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 fn host() -> Result<String> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
     Ok(name.trim().split('.').next().unwrap_or_default().to_owned())
@@ -146,12 +155,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         return Err("host_files_unknown_host".into());
     }
     let _lock = if apply {
+        // A run that finishes must not clear the marker of one still going.
+        let lock = lock()?;
         let marker = Path::new(UNFINISHED);
-        let state = marker.parent().ok_or("host_file_path")?;
-        fs::create_dir_all(state)?;
-        // One run at a time, so a run that finishes cannot clear the marker of one still going.
-        let lock = fs::File::open(state)?;
-        lock.lock()?;
         persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
         Some(lock)
     } else {
@@ -322,6 +328,9 @@ fn remove(path: &Path) -> Result<()> {
 /// decides when the service reads the new file.
 pub(super) async fn guarded(path: &str) -> Result<Value> {
     let (entry, check) = guarded_entry(path)?;
+    // Held from the comparison on, so a second apply cannot replace the kept copy
+    // with the release's own content.
+    let _lock = lock()?;
     if matches(entry)? {
         return Ok(json!({"path":path,"changed":false}));
     }
@@ -357,6 +366,7 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
 /// Puts back the content a guarded file had before it was last applied.
 pub(super) fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
+    let _lock = lock()?;
     if absent(path).try_exists()? {
         remove(Path::new(entry.path))?;
         remove(&absent(path))?;

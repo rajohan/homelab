@@ -61,6 +61,26 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/adguardhome-sync.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["adguard"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/adguardhome-sync.service.d/homelab-secrets.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/alertmanager.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/alertmanager.service.d/homelab-secrets.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/alloy.service",
         mode: 0o644,
         group: "root",
@@ -99,6 +119,16 @@ pub(super) const FILES: &[Entry] = &[
         ],
         body: include_bytes!(
             "../../files/all/etc/systemd/system/alloy.service.d/homelab-secrets.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/grafana-server.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/grafana-server.service.d/homelab-secrets.conf"
         ),
         rollout: Rollout::Plain,
     },
@@ -168,6 +198,36 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["monitor"],
         body: include_bytes!("../../files/all/etc/systemd/system/loki.service"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nextcloud-cron.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/nextcloud-cron.service.d/homelab-secrets.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nextcloud-shared-scan.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/nextcloud-shared-scan.service.d/homelab-secrets.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/php8.4-fpm.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/php8.4-fpm.service.d/homelab-secrets.conf"
+        ),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -1153,6 +1213,16 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["pve", "sentinel"],
         body: include_bytes!("../../files/all/etc/systemd/system/storage-detail.timer"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/victoriametrics.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/victoriametrics.service.d/homelab-secrets.conf"
+        ),
         rollout: Rollout::Plain,
     },
     Entry {
