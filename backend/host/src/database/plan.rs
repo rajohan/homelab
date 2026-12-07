@@ -2,6 +2,7 @@
 //! changes the host.
 use super::{Checked, Stop};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
@@ -535,23 +536,11 @@ WantedBy=multi-user.target
     )
 }
 
-fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
-    // RFC 2104 with SHA-256, whose block is 64 bytes.
-    let mut block = [0u8; 64];
-    if key.len() > 64 {
-        block[..32].copy_from_slice(&Sha256::digest(key));
-    } else {
-        block[..key.len()].copy_from_slice(key);
-    }
-    let inner = Sha256::new()
-        .chain_update(block.map(|b| b ^ 0x36))
-        .chain_update(message)
-        .finalize();
-    Sha256::new()
-        .chain_update(block.map(|b| b ^ 0x5c))
-        .chain_update(inner)
-        .finalize()
-        .into()
+fn hmac(key: &[u8], message: &[u8]) -> Checked<[u8; 32]> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)
+        .map_err(|_| Stop::value("Invalid SCRAM key"))?;
+    mac.update(message);
+    Ok(mac.finalize().into_bytes().into())
 }
 
 /// The verifier PostgreSQL stores for a SCRAM-SHA-256 password (RFC 5803 layout).
@@ -564,17 +553,10 @@ pub(super) fn scram_verifier(password: &Value, salt: &[u8]) -> Checked<String> {
         .ok_or_else(|| {
             Stop::value("Use 24-256 printable non-space ASCII password characters")
         })?;
-    // PBKDF2 with one output block: the salt is followed by the block number 1.
-    let mut round = hmac(password.as_bytes(), &[salt, &[0, 0, 0, 1]].concat());
-    let mut salted = round;
-    for _ in 1..4096 {
-        round = hmac(password.as_bytes(), &round);
-        for (total, byte) in salted.iter_mut().zip(round) {
-            *total ^= byte;
-        }
-    }
-    let client = hmac(&salted, b"Client Key");
-    let server = hmac(&salted, b"Server Key");
+    let mut salted = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<Sha256>(password.as_bytes(), salt, 4096, &mut salted);
+    let client = hmac(&salted, b"Client Key")?;
+    let server = hmac(&salted, b"Server Key")?;
     Ok(format!(
         "SCRAM-SHA-256$4096:{}${}:{}",
         STANDARD.encode(salt),
