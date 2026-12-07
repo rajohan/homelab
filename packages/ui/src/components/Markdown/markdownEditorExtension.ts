@@ -1,3 +1,7 @@
+import {
+    $exportMimeTypeFromSelection,
+    GetClipboardDataExtension,
+} from "@lexical/clipboard";
 import { CodeIndentExtension, CodeNode } from "@lexical/code-core";
 import { CodePrismExtension } from "@lexical/code-prism";
 import { HistoryExtension } from "@lexical/history";
@@ -63,6 +67,26 @@ export const markdownEditorExtension = defineExtension({
     // Shared by every field, so that what is copied in one can be pasted as nodes in another.
     namespace: "homelab/MarkdownField",
     dependencies: [
+        // A page can read HTML and plain text from the clipboard, but not the flavour that
+        // holds the copied nodes. The HTML of a copy carries them as well, in an element
+        // that shows nothing, for the "Paste" entry of the editor's menu.
+        configExtension(GetClipboardDataExtension, {
+            $exportMimeType: {
+                "text/html": [
+                    (selection, next) => {
+                        const html = next();
+                        const nodes = $exportMimeTypeFromSelection(
+                            "application/x-lexical-editor",
+                            selection
+                        );
+                        if (html === null || !nodes) return html;
+                        const carrier = document.createElement("span");
+                        carrier.dataset.markdownFieldNodes = nodes;
+                        return html + carrier.outerHTML;
+                    },
+                ],
+            },
+        }),
         configExtension(RichTextExtension, {
             escapeFormatTriggers: {
                 bold: endOnEnter,

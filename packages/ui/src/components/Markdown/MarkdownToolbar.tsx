@@ -334,10 +334,30 @@ export function MarkdownToolbar({
     }
     async function pasteClipboard() {
         try {
-            const value = await navigator.clipboard.readText();
-            if (!value) return;
+            // Reading every flavour finds the nodes a copy from a Markdown field put in its
+            // HTML; where the browser offers only text, that is pasted as before.
+            const flavours = { "text/html": "", "text/plain": "" };
+            try {
+                for (const item of await navigator.clipboard.read())
+                    for (const type of ["text/html", "text/plain"] as const)
+                        if (item.types.includes(type)) {
+                            const blob = await item.getType(type);
+                            flavours[type] = await blob.text();
+                        }
+            } catch {
+                // Not offered or not allowed here: the text below is asked for instead.
+            }
+            const value =
+                flavours["text/plain"] || (await navigator.clipboard.readText());
+            const nodes =
+                new DOMParser()
+                    .parseFromString(flavours["text/html"], "text/html")
+                    .querySelector<HTMLElement>("[data-markdown-field-nodes]")?.dataset
+                    .markdownFieldNodes ?? "";
+            if (!value && !nodes) return;
             const data = new DataTransfer();
             data.setData("text/plain", value);
+            if (nodes) data.setData("application/x-lexical-editor", nodes);
             apply((s) => {
                 if (
                     !editor.dispatchCommand(
