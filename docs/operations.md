@@ -181,11 +181,48 @@ WHERE r.assistant_message_id = '<message id>' AND r.conversation_id = '<conversa
 Add a further index as a migration as described above and record the production
 measurement in the pull request.
 
+## PgBouncer
+
+The dashboard database may be reached through PgBouncer in **session pooling**
+(`pool_mode = session`). Transaction pooling is not supported: the Mira executor, the
+browser host and the code host each hold a session advisory lock for as long as they run,
+so that a second instance cannot start, and Auth key rotation takes one on the Auth
+database. The lock would belong to whichever server connection happened to run the
+statement.
+
+In session pooling every connection a process keeps open holds one server connection, and
+steady use keeps a pool at the most it has reached. Each process can hold:
+
+| Process           | Pool | Session locks | Most connections |
+| ----------------- | ---- | ------------- | ---------------- |
+| dashboard         | 10   |               | 10               |
+| worker, each      | 10   |               | 10               |
+| mira              | 10   | 1             | 11               |
+| mira-browser-host | 8    | 2             | 10               |
+
+The browser host also runs Main code execution when that is configured, on the same pool;
+its second lock is the code host's. Without Main code it holds 9. Only the worker may run as
+several processes: a second Mira, or a second host for the same host identity, is refused by
+the lock. The `code-host` command on its own, which no Compose file starts, would hold 11.
+
+`homelab-db` during an update and an operator's own session come on top; allow four for
+them. Three limits must agree:
+
+- PgBouncer's `pool_size` for the database: at least 35 + 10 × workers, so 45 with one
+  worker and 55 with two. With too few, clients wait for `query_wait_timeout` and the
+  services report that a database operation failed.
+- The `CONNECTION LIMIT` of the PostgreSQL role the services use: at least `pool_size`, plus
+  every connection that role opens without PgBouncer, such as migrations and backups.
+- PostgreSQL's `max_connections`: room for that limit beside every other role and database.
+
+Every session sets `lock_timeout` to 60 seconds itself after connecting. From 1.2.1 nothing
+is sent in the startup options, so `ignore_startup_parameters` needs no entry for the
+dashboard beyond what the driver always sends (`extra_float_digits`).
+
 ## Queue behavior
 
 Only code-registered, validated job types can execute. Queue admission, claims, schedules
-and audit transitions are transactional. Short PostgreSQL transaction locks work through
-PgBouncer transaction pooling; no session locks or LISTEN connection are required.
+and audit transitions are transactional, and no LISTEN connection is required.
 
 - Workers with two or more slots reserve one existing slot for `light` and `network` control jobs. A three-slot worker has two general slots and one reserved slot; a one-slot worker remains general-purpose. Human-started checks use the same reserved capacity as scheduled checks. Long `interactive` updates cannot consume the reservation. Database admission enforces both total capacity and the non-control ceiling, including concurrent claims. Shared host/resource locks, intentional pauses and genuinely `exclusive` work still apply. A reserved slot can itself be busy with another bounded control job; it is not an immediate-execution guarantee.
 - Each run owns resource keys and a fenced 30-second lease renewed every five seconds.
