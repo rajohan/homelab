@@ -210,6 +210,8 @@ export function MarkdownFieldInput({
                         markdownContentStyles()
                     )}
                 />
+                {/* Controls of images inside a link are drawn here, outside the link. */}
+                <div data-markdown-image-layer className="markdown-image-layer" />
             </div>
             <MarkdownCodeLanguage />
             {!disabled && editorPlugin}

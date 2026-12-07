@@ -362,6 +362,42 @@
         opacity: 0;
     }
 }
+/* Controls of an image inside a link live outside the editable text, laid over the image.
+   An anchor must be inside the containing block of what it positions, so the layer has no box
+   of its own and the field frame, which also holds the text, contains and clips the controls. */
+.markdown-field-frame {
+    overflow: clip;
+}
+.markdown-image-layer {
+    display: contents;
+}
+.markdown-image-overlay,
+.markdown-image-show {
+    position: absolute;
+    top: anchor(top);
+    left: anchor(left);
+    position-visibility: anchors-visible;
+}
+.markdown-image-overlay {
+    width: anchor-size(width);
+    height: anchor-size(height);
+    pointer-events: none;
+}
+.markdown-image-overlay > * {
+    pointer-events: auto;
+}
+.markdown-image-overlay:not([data-has-image]) .markdown-image-handle {
+    display: none;
+}
+.markdown-editable-image[data-active]:has(img) {
+    outline: 1px solid var(--color-accent-300);
+}
+@media (hover: hover) {
+    .markdown-image-overlay:not([data-active])
+        :is(.markdown-image-settings, .markdown-image-handle) {
+        opacity: 0;
+    }
+}
 .markdown-input ::highlight(dashboard-reference) {
     color: var(--homelab-link);
     text-decoration: underline;

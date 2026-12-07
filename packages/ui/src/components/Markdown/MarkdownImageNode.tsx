@@ -1,4 +1,5 @@
 import { type ImageSize, imageSize } from "@homelab/markdown/imageLayout";
+import { $isLinkNode } from "@lexical/link";
 import {
     $getNodeByKey,
     $getState,
@@ -6,6 +7,7 @@ import {
     createState,
     DecoratorNode,
     type LexicalEditor,
+    SKIP_DOM_SELECTION_TAG,
 } from "lexical";
 import type { ReactNode } from "react";
 
@@ -67,15 +69,21 @@ export class MarkdownImageNode extends DecoratorNode<ReactNode> {
         return (
             <MarkdownEditableImage
                 image={$getState(this, imageState)}
+                linked={this.getParents().some((parent) => $isLinkNode(parent))}
                 onChange={(size) => {
-                    editor.update(() => {
-                        const node = $getNodeByKey(key);
-                        if (node instanceof MarkdownImageNode && editor.isEditable())
-                            $setState(node, imageState, (value) => ({
-                                ...value,
-                                ...size,
-                            }));
-                    });
+                    // Leave the caret and the focus alone: the change comes from a control
+                    // of the image, which must keep the focus for the next key press.
+                    editor.update(
+                        () => {
+                            const node = $getNodeByKey(key);
+                            if (node instanceof MarkdownImageNode && editor.isEditable())
+                                $setState(node, imageState, (value) => ({
+                                    ...value,
+                                    ...size,
+                                }));
+                        },
+                        { tag: SKIP_DOM_SELECTION_TAG }
+                    );
                 }}
             />
         );

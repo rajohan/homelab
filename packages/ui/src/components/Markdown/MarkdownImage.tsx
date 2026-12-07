@@ -3,6 +3,7 @@ import { Image } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../Button/Button";
+import { buttonStyles } from "../Button/buttonStyles";
 import { markdownImageHost } from "./markdownImageHost";
 import { markdownImageUrl } from "./markdownImageUrl";
 import { useShownExternalImage } from "./useShownExternalImage";
@@ -11,6 +12,8 @@ import { useShownExternalImage } from "./useShownExternalImage";
  * With `external="ask"` an image on another site is fetched only after the reader asks for it:
  * the request tells that site the text was read, and its address can carry data out, so text
  * written by an assistant that reads untrusted content must not trigger it by itself.
+ * With `actionAnchor` the placeholder only reserves the room of its button under that CSS anchor
+ * name, for a caller that draws the button elsewhere, such as outside a link around the image.
  * @returns The image with its alternative text and title, a placeholder, or a labelled fallback.
  */
 export function MarkdownImage({
@@ -20,7 +23,11 @@ export function MarkdownImage({
     width,
     layout = "auto",
     external = "show",
+    actionAnchor,
+    onUnavailable,
 }: {
+    readonly actionAnchor?: string | undefined;
+    readonly onUnavailable?: (() => void) | undefined;
     readonly external?: "ask" | "show";
     readonly src?: string | undefined;
     readonly alt?: string | undefined;
@@ -51,20 +58,36 @@ export function MarkdownImage({
                     </span>
                     <span className="truncate text-primary-400">{host}</span>
                 </span>
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    className="shrink-0"
-                    aria-label={`Show image from ${host}`}
-                    onClick={(event) => {
-                        // A linked image sits inside its link, which must not be followed here.
-                        event.preventDefault();
-                        event.stopPropagation();
-                        show();
-                    }}
-                >
-                    Show image
-                </Button>
+                {actionAnchor ? (
+                    <span
+                        aria-hidden="true"
+                        style={{ anchorName: actionAnchor }}
+                        className={buttonStyles({
+                            variant: "secondary",
+                            size: "sm",
+                            // Transparent, not hidden: nothing can be positioned by a hidden anchor.
+                            className:
+                                "pointer-events-none shrink-0 opacity-0 select-none",
+                        })}
+                    >
+                        Show image
+                    </span>
+                ) : (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        className="shrink-0"
+                        aria-label={`Show image from ${host}`}
+                        onClick={(event) => {
+                            // A linked image sits inside its link, which must not be followed here.
+                            event.preventDefault();
+                            event.stopPropagation();
+                            show();
+                        }}
+                    >
+                        Show image
+                    </Button>
+                )}
             </span>
         );
     return (
@@ -77,7 +100,10 @@ export function MarkdownImage({
             loading="lazy"
             referrerPolicy="no-referrer"
             className="markdown-image h-auto max-w-full rounded object-contain align-middle"
-            onError={() => setFailed(src)}
+            onError={() => {
+                setFailed(src);
+                onUnavailable?.();
+            }}
         />
     );
 }
