@@ -102,7 +102,10 @@ pub(super) fn keep(path: &Path, version: &str, scratch: &Path) -> Result<PathBuf
         }
     }
     if let Err(e) = point(path, &kept, scratch) {
-        let _ = fs::remove_file(&kept);
+        // The link may be in place already, and then the kept name is all it leads to.
+        if fs::symlink_metadata(path).is_ok_and(|found| found.is_file()) {
+            let _ = fs::remove_file(&kept);
+        }
         return Err(e);
     }
     Ok(kept)
