@@ -284,6 +284,10 @@ async fn run() -> Result<()> {
                 [flag, name] if flag == "--retire-account" => Action::RetireAccount(name),
                 _ => return Err("invalid_host_files_arguments".into()),
             };
+            if matches!(action, Action::Apply) {
+                // The units of this release start some programs by a stable path.
+                native::adopt()?;
+            }
             host_files::run(action).await?
         }
         [verb] if verb == "apt-inventory" => serde_json::to_value(apt::observe().await?)?,

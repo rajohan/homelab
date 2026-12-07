@@ -7,7 +7,7 @@ ConditionPathExists=/etc/homelab-edge/traefik.yml
 Type=simple
 User=traefik
 Group=traefik
-ExecStart=/usr/local/lib/homelab-edge/traefik-3.7.12 --configFile=/etc/homelab-edge/traefik.yml
+ExecStart=/usr/local/lib/homelab-edge/traefik --configFile=/etc/homelab-edge/traefik.yml
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=35

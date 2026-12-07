@@ -1,4 +1,4 @@
-use super::{Active, Fetch, Result, active, archive, lock, version_output};
+use super::{Active, Fetch, Result, active, archive, links, lock, version_output};
 use crate::command;
 use regex::Regex;
 #[cfg(unix)]
@@ -255,7 +255,10 @@ pub(super) async fn install(
     let _lock = lock(parent)?;
     let adguard = component == "adguard-home";
     let limit = if adguard { 100 << 20 } else { 1 << 30 };
-    let (original, identity, prior_hash) = signature(path, limit)?;
+    // A stable path links to the installed version. The new one is then added beside it.
+    let linked = links::current(path)?;
+    let installed = linked.as_deref().unwrap_or(path);
+    let (original, identity, prior_hash) = signature(installed, limit)?;
     if version(path, arg, component).await? != old {
         return Err("native_version_changed".into());
     }
@@ -300,7 +303,7 @@ pub(super) async fn install(
     {
         return Err("native_install_changed".into());
     }
-    let (_file, identity_now, hash_now) = signature(path, limit)?;
+    let (_file, identity_now, hash_now) = signature(installed, limit)?;
     if identity_now != identity || hash_now != prior_hash {
         return Err("native_binary_changed".into());
     }
@@ -316,13 +319,52 @@ pub(super) async fn install(
         let tool = staged.to_str().ok_or("invalid_native_path")?;
         crate::software::run(tool, &["host-files"], 300).await?;
     }
-    std::fs::rename(&staged, path)?;
+    let fresh = match &linked {
+        None => {
+            std::fs::rename(&staged, path)?;
+            None
+        }
+        Some(previous) => {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let name = name.ok_or("invalid_native_path")?;
+            let file = format!("{name}-{new}");
+            let fresh = parent.join(&file);
+            if !links::versioned(name, &file) || fresh == *previous {
+                return Err("native_version_changed".into());
+            }
+            std::fs::rename(&staged, &fresh)?;
+            links::point(path, &fresh, dir.path())?;
+            Some(fresh)
+        }
+    };
     File::open(parent)?.sync_all()?;
-    if let Some(service) = service.filter(|_| was == Active::Running) {
-        crate::software::run("/usr/bin/systemctl", &["restart", service], 120).await?;
-    }
-    if version(path, arg, component).await? != new || active(service).await? != was {
+    let restart = async || match service.filter(|_| was == Active::Running) {
+        Some(service) => {
+            crate::software::run("/usr/bin/systemctl", &["restart", service], 120)
+                .await
+                .map(drop)
+        }
+        None => Ok(()),
+    };
+    let started = restart().await;
+    let works = started.is_ok()
+        && version(path, arg, component)
+            .await
+            .is_ok_and(|found| found == new)
+        && active(service).await.is_ok_and(|state| state == was);
+    if !works {
+        if let (Some(previous), Some(fresh)) = (&linked, &fresh) {
+            // Back to the version that ran before, which is still in place.
+            links::point(path, previous, dir.path())?;
+            let _ = restart().await;
+            let _ = std::fs::remove_file(fresh);
+        }
+        started?;
         return Err("native_activation_failed".into());
+    }
+    if let (Some(previous), Some(fresh)) = (&linked, &fresh) {
+        // The replaced version stays for a manual return; older ones go.
+        links::prune(path, [previous, fresh])?;
     }
     if component == "homelab-host" {
         // Written by the installed tool, because the new units call verbs only it has.

@@ -377,6 +377,27 @@ binary, which already exceeds 512 MiB. Oversized executables are rejected before
 replacement with an actionable progress message; digest, ownership and exact-version
 checks remain mandatory.
 
+A recipe's `binary` is either a regular file, which an update replaces in place, or a
+stable path that links to the installed version beside it, such as
+`/usr/local/libexec/homelab-logging/alloy` -> `alloy-1.22.0`. Alloy, Loki, Traefik on
+edge and the smartctl exporter use a stable path, and their units and validators name
+only that path. For these the installer writes the new version next to the old one as
+`<name>-<version>`, switches the link in one step and restarts the service. If the new
+version does not report the expected version or the service does not come back, the
+link is switched back, the service is restarted on the old version and the new file is
+removed. After a successful update the replaced version stays in the directory and
+older ones are removed, so two versions are kept (more than 1 GiB for Alloy). To return
+to the kept version by hand, point the link at it and restart the service:
+`ln -sfn alloy-1.21.0 /usr/local/libexec/homelab-logging/alloy`.
+
+These four programs were first installed under file names that carried a version
+(`alloy-1.19.2`, `loki-3.7.7`, `traefik-3.7.12`, `smartctl_exporter-0.14.0`) and were
+updated in place since, so the names no longer match the content. `homelab-host
+host-files --apply` creates the stable path as a link to that file before it writes
+the units, on any host that has the file and not yet the link. The host's inventory
+and update target must then name the stable path; a target that still names the old
+file keeps replacing it in place.
+
 Fixed inspect/install/health commands must verify the exact version before and after
 the update. No generic tarball extraction or arbitrary installation-script execution
 is inferred from discovery. Qualify separate recipes for different installers, service
