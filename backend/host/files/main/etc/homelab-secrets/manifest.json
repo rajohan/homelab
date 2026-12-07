@@ -1,0 +1,45 @@
+{
+  "host": "main",
+  "config": "hosts_main",
+  "files": {
+    "log-ingest-password": {
+      "secret": "HOMELAB_LOG_INGEST_PASSWORD",
+      "group": "alloy",
+      "mode": "0640"
+    },
+    "github-token": {
+      "secret": "HOMELAB_GITHUB_TOKEN",
+      "group": "code-workspaces",
+      "mode": "0640",
+      "newline": false
+    },
+    "docker-main-ca": {
+      "secret": "HOMELAB_DASHBOARD_DOCKER_MAIN_CA",
+      "group": "homelab-docker-access",
+      "mode": "0640"
+    },
+    "docker-main-server-cert": {
+      "secret": "HOMELAB_DASHBOARD_DOCKER_MAIN_SERVER_CERT",
+      "group": "homelab-docker-access",
+      "mode": "0640"
+    },
+    "docker-main-server-key": {
+      "secret": "HOMELAB_DASHBOARD_DOCKER_MAIN_SERVER_KEY",
+      "group": "homelab-docker-access",
+      "mode": "0640"
+    },
+    "docker-main-client-cert": {
+      "secret": "HOMELAB_DASHBOARD_DOCKER_MAIN_CLIENT_CERT",
+      "group": "homelab-docker-access",
+      "mode": "0640"
+    }
+  },
+  "keys": [
+    "HOMELAB_GITHUB_TOKEN",
+    "HOMELAB_LOG_INGEST_PASSWORD",
+    "HOMELAB_DASHBOARD_DOCKER_MAIN_CA",
+    "HOMELAB_DASHBOARD_DOCKER_MAIN_SERVER_CERT",
+    "HOMELAB_DASHBOARD_DOCKER_MAIN_SERVER_KEY",
+    "HOMELAB_DASHBOARD_DOCKER_MAIN_CLIENT_CERT"
+  ]
+}

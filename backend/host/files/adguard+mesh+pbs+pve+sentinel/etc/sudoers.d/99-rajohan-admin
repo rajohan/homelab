@@ -1,0 +1,2 @@
+Defaults:rajohan verifypw=any
+rajohan ALL=(ALL:ALL) NOPASSWD: ALL

@@ -1,0 +1,11 @@
+destroy table inet homelab_edge_private
+table inet homelab_edge_private {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "lo" tcp dport { 80, 443 } accept
+    iifname "ens19" tcp dport 443 accept
+    iifname "br-*" ip saddr 172.20.0.0/16 ip daddr 10.77.50.2 tcp dport 443 accept
+    iifname "br-*" ip6 saddr fd55:d90d:e31e::/64 ip6 daddr fde7:3c56:e387:50::2 tcp dport 443 accept
+    tcp dport { 80, 443 } drop
+  }
+}

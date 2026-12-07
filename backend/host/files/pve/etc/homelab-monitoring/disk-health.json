@@ -1,0 +1,29 @@
+{
+  "host": "pve",
+  "devices": [
+    {
+      "path": "/dev/disk/by-id/ata-ST4000VN006-3CW104_WW6AR61D",
+      "label": "hdd-1",
+      "initial_long_deadline": 1790064000
+    },
+    {
+      "path": "/dev/disk/by-id/ata-ST4000VN006-3CW104_WW6AWS3J",
+      "label": "hdd-2",
+      "initial_long_deadline": 1790150400
+    },
+    {
+      "path": "/dev/disk/by-id/nvme-eui.e8238fa6bf530001001b444a45ee5024",
+      "label": "nvme-1",
+      "initial_long_deadline": 1790236800
+    },
+    {
+      "path": "/dev/disk/by-id/nvme-eui.e8238fa6bf530001001b444a45ee5f6f",
+      "label": "nvme-2",
+      "initial_long_deadline": 1790323200
+    }
+  ],
+  "zfs": [
+    "rpool",
+    "vault"
+  ]
+}

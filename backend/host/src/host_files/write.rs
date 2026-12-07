@@ -1,0 +1,391 @@
+use super::{Entry, Rollout, table};
+use crate::{Result, command, software};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tempfile::NamedTempFile;
+
+const PREVIOUS: &str = "/var/backups/homelab-host-files";
+/// Units whose configuration was replaced but whose reload has not succeeded yet.
+const PENDING: &str = "/var/lib/homelab-host-files/pending-reload";
+/// Present while systemd still has to re-read its units.
+const DAEMON: &str = "/var/lib/homelab-host-files/daemon-reload";
+/// Present from the start of an `--apply` until it has succeeded.
+const UNFINISHED: &str = "/var/lib/homelab-host-files/apply-pending";
+/// Retries `--apply` for as long as `UNFINISHED` exists.
+const RETRY: &str = "homelab-host-files.timer";
+/// The retry service and timer.
+const RETRY_UNITS: &str = "/etc/systemd/system/homelab-host-files.";
+
+fn pending() -> Result<Vec<&'static str>> {
+    let listed = match fs::read_to_string(PENDING) {
+        Ok(listed) => listed,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    // Only units this release reloads count, whatever the file says.
+    let mut units = Vec::new();
+    for entry in table::FILES {
+        if let Rollout::Checked { unit, .. } = entry.rollout
+            && listed.lines().any(|line| line == unit)
+            && !units.contains(&unit)
+        {
+            units.push(unit);
+        }
+    }
+    Ok(units)
+}
+
+fn set_pending(units: &[&str]) -> Result<()> {
+    let path = Path::new(PENDING);
+    if units.is_empty() {
+        return match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        };
+    }
+    let body = units.join("\n") + "\n";
+    persist(stage(path, body.as_bytes(), 0o600, 0, true)?, path)
+}
+
+/// One writer at a time: an apply, a guarded apply or a restore.
+fn lock() -> Result<fs::File> {
+    let state = Path::new(UNFINISHED).parent().ok_or("host_file_path")?;
+    fs::create_dir_all(state)?;
+    let lock = fs::File::open(state)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn host() -> Result<String> {
+    let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
+    Ok(name.trim().split('.').next().unwrap_or_default().to_owned())
+}
+
+fn group(name: &str) -> Result<u32> {
+    if name == "root" {
+        return Ok(0);
+    }
+    fs::read_to_string("/etc/group")?
+        .lines()
+        .find_map(|line| {
+            let mut fields = line.split(':');
+            (fields.next() == Some(name))
+                .then(|| fields.nth(1)?.parse().ok())
+                .flatten()
+        })
+        .ok_or_else(|| "host_file_group_missing".into())
+}
+
+fn matches(entry: &Entry) -> Result<bool> {
+    match fs::symlink_metadata(entry.path) {
+        Ok(found) if found.is_file() => Ok(found.permissions().mode() & 0o7777
+            == entry.mode
+            && found.uid() == 0
+            && found.gid() == group(entry.group)?
+            && fs::read(entry.path)? == entry.body),
+        Ok(_) => Err("host_file_not_regular".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Writes the content beside its destination, with the destination's extension so a
+/// validator that goes by file name accepts it.
+fn stage(
+    path: &Path,
+    body: &[u8],
+    mode: u32,
+    gid: u32,
+    create: bool,
+) -> Result<NamedTempFile> {
+    let parent = path.parent().ok_or("host_file_path")?;
+    if create {
+        fs::create_dir_all(parent)?;
+    }
+    let suffix = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{e}"))
+        .unwrap_or_default();
+    let mut temp = tempfile::Builder::new()
+        .prefix(".host-file-")
+        .suffix(&suffix)
+        .tempfile_in(parent)?;
+    temp.write_all(body)?;
+    std::os::unix::fs::fchown(temp.as_file(), Some(0), Some(gid))?;
+    temp.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
+    temp.as_file().sync_all()?;
+    Ok(temp)
+}
+
+fn persist(temp: NamedTempFile, path: &Path) -> Result<()> {
+    temp.persist(path)?;
+    fs::File::open(path.parent().ok_or("host_file_path")?)?.sync_all()?;
+    Ok(())
+}
+
+async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
+    let Some((program, args)) = check.split_first() else {
+        return Ok(true);
+    };
+    let staged = staged.to_str().ok_or("host_file_path")?;
+    let args = args.iter().map(|arg| arg.replace("{}", staged));
+    let (status, _) =
+        command::capture_with_timeout(program, args, true, Duration::from_secs(120))
+            .await?;
+    Ok(status.success())
+}
+
+/// Reports the files that differ from this release, and with `apply` replaces them.
+/// Guarded files are only reported.
+pub(super) async fn sync(apply: bool) -> Result<Value> {
+    let host = host()?;
+    // A host this release has no files for is a new or renamed one, not an up-to-date one.
+    if !table::FILES
+        .iter()
+        .any(|e| e.hosts.contains(&host.as_str()))
+    {
+        return Err("host_files_unknown_host".into());
+    }
+    let _lock = if apply {
+        // A run that finishes must not clear the marker of one still going.
+        let lock = lock()?;
+        let marker = Path::new(UNFINISHED);
+        persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+        Some(lock)
+    } else {
+        None
+    };
+    // Compare everything first, so an unexpected path stops the run before any file is written.
+    let mut stale = Vec::new();
+    let mut guarded = Vec::new();
+    for entry in table::FILES
+        .iter()
+        .filter(|e| e.hosts.contains(&host.as_str()))
+    {
+        if matches(entry)? {
+            continue;
+        }
+        match entry.rollout {
+            Rollout::Guarded { .. } => guarded.push(entry.path),
+            _ => stale.push(entry),
+        }
+    }
+    let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
+    let mut removed = Vec::new();
+    for (path, hosts) in table::RETIRED {
+        if !hosts.contains(&host.as_str()) {
+            continue;
+        }
+        match fs::symlink_metadata(path) {
+            // Only a file or link can be removed, and that is known before anything is written.
+            Ok(found) if found.is_dir() => return Err("host_file_not_regular".into()),
+            Ok(_) => removed.push(*path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let daemon = apply
+        && (Path::new(DAEMON).try_exists()?
+            || changed
+                .iter()
+                .chain(&removed)
+                .any(|path| path.starts_with("/etc/systemd/system/")));
+    // A reload that failed last time is tried again, even when no file differs now.
+    let mut units = if apply { pending()? } else { Vec::new() };
+    if apply {
+        // The retry timer is written and enabled before anything is validated, so a
+        // failure below is retried even on a host that gets these units for the first time.
+        let (retry, stale): (Vec<_>, Vec<_>) = stale
+            .into_iter()
+            .partition(|e| e.path.starts_with(RETRY_UNITS));
+        for entry in &retry {
+            let path = Path::new(entry.path);
+            let temp = stage(path, entry.body, entry.mode, group(entry.group)?, true)?;
+            persist(temp, path)?;
+        }
+        if table::FILES
+            .iter()
+            .any(|e| e.hosts.contains(&host.as_str()) && e.path.ends_with(RETRY))
+        {
+            if !retry.is_empty() {
+                software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+            }
+            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
+        }
+        // Stage and validate every other file before the first one is replaced.
+        let mut staged = Vec::new();
+        for entry in &stale {
+            let temp = stage(
+                Path::new(entry.path),
+                entry.body,
+                entry.mode,
+                group(entry.group)?,
+                true,
+            )?;
+            if let Rollout::Checked { check, unit } = entry.rollout {
+                if !accepted(check, temp.path()).await? {
+                    return Err(format!("host_file_rejected: {}", entry.path).into());
+                }
+                if !units.contains(&unit) {
+                    units.push(unit);
+                }
+            }
+            staged.push((temp, entry.path));
+        }
+        // Recorded before the files change, so an interrupted run still reloads next time.
+        set_pending(&units)?;
+        if daemon {
+            let marker = Path::new(DAEMON);
+            persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+        }
+        for (temp, path) in staged {
+            persist(temp, Path::new(path))?;
+        }
+    }
+    if apply {
+        for path in &removed {
+            fs::remove_file(path)?;
+            // A drop-in directory goes too once it is empty.
+            if let Some(parent) = Path::new(path).parent()
+                && parent.extension().is_some_and(|e| e == "d")
+            {
+                let _ = fs::remove_dir(parent);
+            }
+        }
+    }
+    if daemon {
+        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+        remove(Path::new(DAEMON))?;
+    }
+    // The secrets come first: the other units read what that service writes.
+    units.sort_by_key(|unit| *unit != "homelab-secrets.service");
+    // A unit that is not running is left alone and reads the new file when it starts.
+    let mut failed = Vec::new();
+    for &unit in &units {
+        if software::run("/usr/bin/systemctl", &["try-reload-or-restart", unit], 300)
+            .await
+            .is_err()
+        {
+            failed.push(unit);
+        }
+    }
+    if apply {
+        set_pending(&failed)?;
+    }
+    if !failed.is_empty() {
+        return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
+    }
+    if apply {
+        remove(Path::new(UNFINISHED))?;
+    }
+    Ok(
+        json!({"host":host,"applied":apply,"changed":changed,"removed":removed,"guarded":guarded,"reloaded":units}),
+    )
+}
+
+fn guarded_entry(path: &str) -> Result<(&'static Entry, &'static [&'static str])> {
+    let host = host()?;
+    table::FILES
+        .iter()
+        .find_map(|entry| match entry.rollout {
+            Rollout::Guarded { check }
+                if entry.path == path && entry.hosts.contains(&host.as_str()) =>
+            {
+                Some((entry, check))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| "host_file_not_guarded".into())
+}
+
+fn previous(path: &str) -> PathBuf {
+    Path::new(PREVIOUS).join(path.trim_start_matches('/').replace('/', "__"))
+}
+
+/// Marks that the file did not exist before it was applied.
+fn absent(path: &str) -> PathBuf {
+    let mut name = previous(path).into_os_string();
+    name.push(".absent");
+    name.into()
+}
+
+fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Replaces one guarded file and keeps what was there. Nothing is reloaded: the operator
+/// decides when the service reads the new file.
+pub(super) async fn guarded(path: &str) -> Result<Value> {
+    let (entry, check) = guarded_entry(path)?;
+    // Held from the comparison on, so a second apply cannot replace the kept copy
+    // with the release's own content.
+    let _lock = lock()?;
+    if matches(entry)? {
+        return Ok(json!({"path":path,"changed":false}));
+    }
+    let target = Path::new(entry.path);
+    // A rebuilt host may not have the directory yet.
+    let temp = stage(target, entry.body, entry.mode, group(entry.group)?, true)?;
+    if !accepted(check, temp.path()).await? {
+        return Err(format!("host_file_rejected: {path}").into());
+    }
+    let kept = target.try_exists()?;
+    fs::create_dir_all(PREVIOUS)?;
+    fs::set_permissions(PREVIOUS, fs::Permissions::from_mode(0o700))?;
+    if kept {
+        let found = fs::symlink_metadata(target)?;
+        let copy = stage(
+            &previous(path),
+            &fs::read(target)?,
+            found.permissions().mode() & 0o7777,
+            found.gid(),
+            false,
+        )?;
+        persist(copy, &previous(path))?;
+        remove(&absent(path))?;
+    } else {
+        // Restoring then means removing the file, not bringing back an older copy.
+        persist(stage(&absent(path), b"", 0o600, 0, false)?, &absent(path))?;
+        remove(&previous(path))?;
+    }
+    persist(temp, target)?;
+    Ok(json!({"path":path,"changed":true,"previousKept":kept}))
+}
+
+/// Puts back the content a guarded file had before it was last applied.
+pub(super) fn restore(path: &str) -> Result<Value> {
+    let (entry, _) = guarded_entry(path)?;
+    let _lock = lock()?;
+    if absent(path).try_exists()? {
+        remove(Path::new(entry.path))?;
+        remove(&absent(path))?;
+        return Ok(json!({"path":path,"restored":true,"removed":true}));
+    }
+    let kept = previous(path);
+    let found = fs::symlink_metadata(&kept)?;
+    if !found.is_file() || found.uid() != 0 {
+        return Err("host_file_previous_invalid".into());
+    }
+    let temp = stage(
+        Path::new(entry.path),
+        &fs::read(&kept)?,
+        found.permissions().mode() & 0o7777,
+        found.gid(),
+        false,
+    )?;
+    persist(temp, Path::new(entry.path))?;
+    // The copy is used up: a later restore without a new apply has nothing to put back.
+    remove(&kept)?;
+    Ok(json!({"path":path,"restored":true}))
+}

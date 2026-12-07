@@ -1,0 +1,290 @@
+modules:
+  dns_internal_udp4:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: pve.home.rajohan.no
+      query_type: A
+      valid_rcodes: &id001
+      - NOERROR
+      validate_answer_rrs: &id002
+        fail_if_none_matches_regexp:
+        - ^pve\.home\.rajohan\.no\.\s+[0-9]+\s+IN\s+A\s+10\.77\.10\.10$
+  dns_internal_tcp4:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      transport_protocol: tcp
+      query_name: pve.home.rajohan.no
+      query_type: A
+      valid_rcodes: *id001
+      validate_answer_rrs: *id002
+  dns_internal_udp6:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: pve.home.rajohan.no
+      query_type: A
+      valid_rcodes: *id001
+      validate_answer_rrs: *id002
+  dns_internal_tcp6:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      transport_protocol: tcp
+      query_name: pve.home.rajohan.no
+      query_type: A
+      valid_rcodes: *id001
+      validate_answer_rrs: *id002
+  dns_public_a:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: example.com
+      query_type: A
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^example\.com\.\s+[0-9]+\s+IN\s+A\s+[0-9.]+$
+        fail_if_matches_regexp:
+        - \s+A\s+(0\.0\.0\.0|127\.[0-9.]+|10\.[0-9.]+|192\.168\.[0-9.]+)$
+  dns_public_aaaa:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: example.com
+      query_type: AAAA
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^example\.com\.\s+[0-9]+\s+IN\s+AAAA\s+[0-9a-fA-F:]+$
+        fail_if_matches_regexp:
+        - \s+AAAA\s+(::|::1)$
+  dns_blocking:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: doubleclick.net
+      query_type: A
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^doubleclick\.net\.\s+[0-9]+\s+IN\s+A\s+0\.0\.0\.0$
+  https_valid4:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      valid_status_codes: &id003
+      - 200
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: true
+      tls_config: &id004
+        insecure_skip_verify: false
+        min_version: TLS12
+  https_valid6:
+    prober: http
+    timeout: 8s
+    http:
+      method: GET
+      valid_status_codes: *id003
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: true
+      tls_config: *id004
+  doh_valid4:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: &id005
+      - 200
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: false
+      headers: &id006
+        Host: dns.home.rajohan.no
+        Accept: application/dns-message
+      fail_if_header_not_matches: &id007
+      - header: Content-Type
+        regexp: ^application/dns-message(;.*)?$
+        allow_missing: false
+      tls_config: &id008
+        server_name: dns.home.rajohan.no
+        insecure_skip_verify: false
+        min_version: TLS12
+  doh_valid6:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      valid_status_codes: *id005
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      fail_if_not_ssl: true
+      follow_redirects: false
+      headers: *id006
+      fail_if_header_not_matches: *id007
+      tls_config: *id008
+  homelab_auth_ready:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      valid_status_codes:
+      - 200
+      follow_redirects: false
+      fail_if_not_ssl: true
+      fail_if_body_not_matches_regexp:
+      - '"service":"auth"'
+      - '"status":"ok"'
+  homelab_dashboard_ready:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      valid_status_codes:
+      - 200
+      follow_redirects: false
+      fail_if_not_ssl: true
+      fail_if_body_not_matches_regexp:
+      - '"service":"dashboard"'
+      - '"status":"ok"'
+  homelab_auth_ready_ipv6:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      valid_status_codes:
+      - 200
+      follow_redirects: false
+      fail_if_not_ssl: true
+      fail_if_body_not_matches_regexp:
+      - '"service":"auth"'
+      - '"status":"ok"'
+  homelab_dashboard_ready_ipv6:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      valid_status_codes:
+      - 200
+      follow_redirects: false
+      fail_if_not_ssl: true
+      fail_if_body_not_matches_regexp:
+      - '"service":"dashboard"'
+      - '"status":"ok"'
+  dns_internal_aaaa4:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: pve.home.rajohan.no
+      query_type: AAAA
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^pve\.home\.rajohan\.no\.\s+[0-9]+\s+IN\s+AAAA\s+fde7:3c56:e387:10::10$
+  dns_internal_aaaa6:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: pve.home.rajohan.no
+      query_type: AAAA
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^pve\.home\.rajohan\.no\.\s+[0-9]+\s+IN\s+AAAA\s+fde7:3c56:e387:10::10$
+  dns_public_a_ipv6:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: example.com
+      query_type: A
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^example\.com\.\s+[0-9]+\s+IN\s+A\s+[0-9.]+$
+        fail_if_matches_regexp:
+        - \s+A\s+(0\.0\.0\.0|127\.[0-9.]+|10\.[0-9.]+|192\.168\.[0-9.]+)$
+  dns_public_aaaa_ipv6:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: example.com
+      query_type: AAAA
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^example\.com\.\s+[0-9]+\s+IN\s+AAAA\s+[0-9a-fA-F:]+$
+        fail_if_matches_regexp:
+        - \s+AAAA\s+(::|::1)$
+  dns_blocking_ipv6:
+    prober: dns
+    timeout: 5s
+    dns:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false
+      transport_protocol: udp
+      query_name: doubleclick.net
+      query_type: A
+      valid_rcodes:
+      - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+        - ^doubleclick\.net\.\s+[0-9]+\s+IN\s+A\s+0\.0\.0\.0$
+  tcp_connect6:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip6
+      ip_protocol_fallback: false

@@ -1,0 +1,62 @@
+groups:
+- name: victoriametrics-storage-and-delivery
+  rules:
+  - alert: MetricsStorageSpaceLow
+    expr: vm_free_disk_space_bytes{job="victoriametrics"} < 25 * 1024^3
+    for: 10m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Metrics storage has less than 25 GiB free
+      description: Ingestion stops at 20 GiB free. Reclaim space or extend Monitor
+        storage before that guard is reached.
+  - alert: MetricsStorageReadOnly
+    expr: vm_storage_is_read_only{job="victoriametrics"} == 1
+    for: 1m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: VictoriaMetrics has stopped accepting data
+      description: Inspect available disk space and the storage logs. The 20 GiB safety
+        guard must not be disabled to hide this alert.
+  - alert: MetricsStorageBudgetExceeded
+    expr: sum by(host) (vm_data_size_bytes{job="victoriametrics"}) > 24 * 1024^3
+    for: 30m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Metrics data exceeds the original 24 GiB budget
+      description: VictoriaMetrics retention is time-based, not a hard size quota.
+        Review growth and the 90-day retention before extending storage.
+  - alert: MetricsRuleWriteFailed
+    expr: increase(vmalert_remotewrite_errors_total{job="vmalert"}[10m]) > 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: Rule results could not be stored
+      description: Check vmalert remote write and VictoriaMetrics health.
+  - alert: MetricsAlertDeliveryFailed
+    expr: increase(vmalert_alerts_send_errors_total{job="vmalert"}[10m]) > 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: vmalert could not deliver alerts
+      description: Inspect the vmalert to Alertmanager connection. Sentinel independently
+        monitors both services.

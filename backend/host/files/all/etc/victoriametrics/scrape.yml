@@ -1,0 +1,783 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+scrape_configs:
+- job_name: homeassistant
+  scheme: https
+  metrics_path: /api/prometheus
+  scrape_interval: 60s
+  scrape_timeout: 10s
+  sample_limit: 1000
+  label_limit: 20
+  follow_redirects: false
+  authorization:
+    type: Bearer
+    credentials_file: /run/homelab-secrets/homeassistant-token
+  static_configs:
+  - targets:
+    - ha.home.rajohan.no:443
+    labels:
+      host: homeassistant
+      kind: vm
+      platform: haos
+  metric_relabel_configs:
+  - source_labels:
+    - __name__
+    regex: homeassistant_(area|floor)_info
+    action: drop
+- job_name: alertmanager
+  static_configs:
+  - targets:
+    - 127.0.0.1:9093
+    labels:
+      host: monitor
+- job_name: blackbox-exporter
+  static_configs:
+  - targets:
+    - 127.0.0.1:9115
+    labels:
+      host: monitor
+- job_name: loki
+  static_configs:
+  - targets:
+    - 127.0.0.1:3100
+    labels:
+      host: monitor
+- job_name: alloy
+  static_configs:
+  - targets:
+    - 127.0.0.1:12345
+    labels:
+      host: monitor
+- job_name: node
+  static_configs:
+  - targets:
+    - 10.77.10.10:9100
+    labels:
+      host: pve
+      kind: physical
+  - targets:
+    - 10.77.10.12:9100
+    labels:
+      host: sentinel
+      kind: physical
+  - targets:
+    - 10.77.20.2:9100
+    labels:
+      host: main
+      kind: vm
+  - targets:
+    - 10.77.10.13:9100
+    labels:
+      host: adguard
+      kind: container
+  - targets:
+    - 10.77.10.11:9100
+    labels:
+      host: pbs
+      kind: vm
+  - targets:
+    - 10.77.50.3:9100
+    labels:
+      host: mesh
+      kind: vm
+  - targets:
+    - 127.0.0.1:9100
+    labels:
+      host: monitor
+      kind: vm
+  - targets:
+    - 10.77.60.2:9100
+    labels:
+      host: db
+      kind: vm
+  - targets:
+    - 10.77.50.2:9100
+    labels:
+      host: edge
+      kind: vm
+  - targets:
+    - 10.77.60.3:9100
+    labels:
+      host: nas
+      kind: vm
+  - targets:
+    - 10.77.20.4:9100
+    labels:
+      host: nextcloud
+      kind: vm
+  params:
+    exclude[]:
+    - filesystem
+  metric_relabel_configs:
+  - source_labels:
+    - __name__
+    regex: node_cpu_seconds_total|node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|node_load(1|5|15)|node_network_(receive|transmit)_(bytes|errs|drop)_total|node_disk_(read_bytes|written_bytes|reads_completed|writes_completed|io_time_seconds)_total|homelab_(container|native)_.*|node_filesystem_.*
+    action: drop
+- job_name: pve
+  scrape_interval: 60s
+  scrape_timeout: 25s
+  metrics_path: /pve
+  params:
+    module:
+    - default
+    cluster:
+    - '1'
+    node:
+    - '1'
+  static_configs:
+  - targets:
+    - pve.home.rajohan.no
+    labels:
+      host: pve
+  relabel_configs:
+  - source_labels:
+    - __address__
+    target_label: __param_target
+  - source_labels:
+    - __param_target
+    target_label: instance
+  - target_label: __address__
+    replacement: 127.0.0.1:9221
+  metric_relabel_configs:
+  - source_labels:
+    - __name__
+    regex: pve_(cpu_usage_ratio|memory_usage_bytes|uptime_seconds|up|network_(receive|transmit)_bytes_total|disk_(read|write)_bytes_total)
+    action: drop
+- job_name: probe
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  metrics_path: /probe
+  static_configs:
+  - targets:
+    - 10.77.10.14:53
+    labels:
+      check: dns-vip4-udp-internal
+      module: dns_internal_udp4
+      component: dns
+  - targets:
+    - 10.77.10.14:53
+    labels:
+      check: dns-vip4-tcp-internal
+      module: dns_internal_tcp4
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::14]:53'
+    labels:
+      check: dns-vip6-udp-internal
+      module: dns_internal_udp6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::14]:53'
+    labels:
+      check: dns-vip6-tcp-internal
+      module: dns_internal_tcp6
+      component: dns
+  - targets:
+    - 10.77.10.13:53
+    labels:
+      check: dns-primary-udp-internal
+      module: dns_internal_udp4
+      component: dns
+  - targets:
+    - 10.77.10.12:53
+    labels:
+      check: dns-reserve-udp-internal
+      module: dns_internal_udp4
+      component: dns
+  - targets:
+    - 10.77.10.14:53
+    labels:
+      check: dns-vip-public-a
+      module: dns_public_a
+      component: dns
+  - targets:
+    - 10.77.10.14:53
+    labels:
+      check: dns-vip-public-aaaa
+      module: dns_public_aaaa
+      component: dns
+  - targets:
+    - 10.77.10.14:53
+    labels:
+      check: dns-vip-blocking
+      module: dns_blocking
+      component: dns
+  - targets:
+    - https://pve.home.rajohan.no/
+    labels:
+      check: pve-https
+      module: https_valid4
+      component: management
+  - targets:
+    - https://pbs.home.rajohan.no/
+    labels:
+      check: pbs-https
+      module: https_valid4
+      component: management
+  - targets:
+    - https://adguard.home.rajohan.no/
+    labels:
+      check: adguard-https
+      module: https_valid4
+      component: management
+  - targets:
+    - https://sentinel.home.rajohan.no/
+    labels:
+      check: sentinel-https
+      module: https_valid4
+      component: management
+  - targets:
+    - https://router.home.rajohan.no/
+    labels:
+      check: router-https
+      module: https_valid4
+      component: management
+  - targets:
+    - https://code.home.rajohan.no/
+    labels:
+      check: code-server-https
+      module: https_valid4
+      component: development
+  - targets:
+    - https://ha.home.rajohan.no/
+    labels:
+      check: homeassistant-https
+      module: https_valid4
+      component: homeassistant
+  - targets:
+    - https://ha.home.rajohan.no/
+    labels:
+      check: homeassistant-https-ipv6
+      module: https_valid6
+      component: homeassistant
+  - targets:
+    - https://example.com/
+    labels:
+      check: internet-https-ipv4
+      module: https_valid4
+      component: internet
+  - targets:
+    - https://example.com/
+    labels:
+      check: internet-https-ipv6
+      module: https_valid6
+      component: internet
+  - targets:
+    - https://10.77.10.14/dns-query?dns=AAABAAABAAAAAAAAA3B2ZQRob21lB3Jham9oYW4Cbm8AAAEAAQ
+    labels:
+      check: doh-vip4-tls
+      module: doh_valid4
+      component: dns
+  - targets:
+    - https://10.77.10.13/dns-query?dns=AAABAAABAAAAAAAAA3B2ZQRob21lB3Jham9oYW4Cbm8AAAEAAQ
+    labels:
+      check: doh-primary-tls
+      module: doh_valid4
+      component: dns
+  - targets:
+    - https://10.77.10.12/dns-query?dns=AAABAAABAAAAAAAAA3B2ZQRob21lB3Jham9oYW4Cbm8AAAEAAQ
+    labels:
+      check: doh-reserve-tls
+      module: doh_valid4
+      component: dns
+  - targets:
+    - https://[fde7:3c56:e387:10::14]/dns-query?dns=AAABAAABAAAAAAAAA3B2ZQRob21lB3Jham9oYW4Cbm8AAAEAAQ
+    labels:
+      check: doh-vip6-tls
+      module: doh_valid6
+      component: dns
+  - targets:
+    - https://nextcloud.home.rajohan.no/status.php
+    labels:
+      check: nextcloud-https
+      module: https_valid4
+      component: nextcloud
+  - targets:
+    - https://auth.rajohan.no/health/ready
+    labels:
+      check: homelab-auth-ready
+      module: homelab_auth_ready
+      component: identity
+  - targets:
+    - https://dashboard.home.rajohan.no/health/ready
+    labels:
+      check: homelab-dashboard-ready
+      module: homelab_dashboard_ready
+      component: identity
+  - targets:
+    - https://pve.home.rajohan.no/
+    labels:
+      check: pve-https-ipv6
+      module: https_valid6
+      component: management
+  - targets:
+    - '[fde7:3c56:e387:10::13]:53'
+    labels:
+      check: dns-primary-ipv6-udp-internal
+      module: dns_internal_udp6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::12]:53'
+    labels:
+      check: dns-reserve-ipv6-udp-internal
+      module: dns_internal_udp6
+      component: dns
+  - targets:
+    - https://[fde7:3c56:e387:10::13]/dns-query?dns=AAABAAABAAAAAAAAA3B2ZQRob21lB3Jham9oYW4Cbm8AAAEAAQ
+    labels:
+      check: doh-primary-ipv6-tls
+      module: doh_valid6
+      component: dns
+  - targets:
+    - https://[fde7:3c56:e387:10::12]/dns-query?dns=AAABAAABAAAAAAAAA3B2ZQRob21lB3Jham9oYW4Cbm8AAAEAAQ
+    labels:
+      check: doh-reserve-ipv6-tls
+      module: doh_valid6
+      component: dns
+  - targets:
+    - https://pbs.home.rajohan.no/
+    labels:
+      check: pbs-https-ipv6
+      module: https_valid6
+      component: management
+  - targets:
+    - https://adguard.home.rajohan.no/
+    labels:
+      check: adguard-https-ipv6
+      module: https_valid6
+      component: management
+  - targets:
+    - https://sentinel.home.rajohan.no/
+    labels:
+      check: sentinel-https-ipv6
+      module: https_valid6
+      component: management
+  - targets:
+    - https://router.home.rajohan.no/
+    labels:
+      check: router-https-ipv6
+      module: https_valid6
+      component: management
+  - targets:
+    - https://code.home.rajohan.no/
+    labels:
+      check: code-server-https-ipv6
+      module: https_valid6
+      component: development
+  - targets:
+    - https://nextcloud.home.rajohan.no/status.php
+    labels:
+      check: nextcloud-https-ipv6
+      module: https_valid6
+      component: nextcloud
+  - targets:
+    - https://auth.rajohan.no/health/ready
+    labels:
+      check: homelab-auth-ready-ipv6
+      module: homelab_auth_ready_ipv6
+      component: identity
+  - targets:
+    - https://dashboard.home.rajohan.no/health/ready
+    labels:
+      check: homelab-dashboard-ready-ipv6
+      module: homelab_dashboard_ready_ipv6
+      component: identity
+  - targets:
+    - https://monitor.home.rajohan.no/
+    labels:
+      check: monitor-https-ipv4
+      module: https_valid4
+      component: monitoring
+  - targets:
+    - https://monitor.home.rajohan.no/
+    labels:
+      check: monitor-https-ipv6
+      module: https_valid6
+      component: monitoring
+  - targets:
+    - 10.77.10.14:53
+    labels:
+      check: dns-vip-ipv4-internal-aaaa
+      module: dns_internal_aaaa4
+      component: dns
+  - targets:
+    - 10.77.10.13:53
+    labels:
+      check: dns-primary-ipv4-tcp-internal
+      module: dns_internal_tcp4
+      component: dns
+  - targets:
+    - 10.77.10.13:53
+    labels:
+      check: dns-primary-ipv4-internal-aaaa
+      module: dns_internal_aaaa4
+      component: dns
+  - targets:
+    - 10.77.10.12:53
+    labels:
+      check: dns-reserve-ipv4-tcp-internal
+      module: dns_internal_tcp4
+      component: dns
+  - targets:
+    - 10.77.10.12:53
+    labels:
+      check: dns-reserve-ipv4-internal-aaaa
+      module: dns_internal_aaaa4
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::14]:53'
+    labels:
+      check: dns-vip-ipv6-internal-aaaa
+      module: dns_internal_aaaa6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::13]:53'
+    labels:
+      check: dns-primary-ipv6-tcp-internal
+      module: dns_internal_tcp6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::13]:53'
+    labels:
+      check: dns-primary-ipv6-internal-aaaa
+      module: dns_internal_aaaa6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::12]:53'
+    labels:
+      check: dns-reserve-ipv6-tcp-internal
+      module: dns_internal_tcp6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::12]:53'
+    labels:
+      check: dns-reserve-ipv6-internal-aaaa
+      module: dns_internal_aaaa6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::14]:53'
+    labels:
+      check: dns-vip6-public-a
+      module: dns_public_a_ipv6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::14]:53'
+    labels:
+      check: dns-vip6-public-aaaa
+      module: dns_public_aaaa_ipv6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::14]:53'
+    labels:
+      check: dns-vip6-blocking
+      module: dns_blocking_ipv6
+      component: dns
+  - targets:
+    - '[fde7:3c56:e387:10::10]:9100'
+    labels:
+      check: pve-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: pve
+  - targets:
+    - '[fde7:3c56:e387:10::12]:9100'
+    labels:
+      check: sentinel-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: sentinel
+  - targets:
+    - '[fde7:3c56:e387:20::2]:9100'
+    labels:
+      check: main-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: main
+  - targets:
+    - '[fde7:3c56:e387:10::13]:9100'
+    labels:
+      check: adguard-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: adguard
+  - targets:
+    - '[fde7:3c56:e387:10::11]:9100'
+    labels:
+      check: pbs-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: pbs
+  - targets:
+    - '[fde7:3c56:e387:50::3]:9100'
+    labels:
+      check: mesh-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: mesh
+  - targets:
+    - '[fde7:3c56:e387:60::2]:9100'
+    labels:
+      check: db-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: db
+  - targets:
+    - '[fde7:3c56:e387:50::2]:9100'
+    labels:
+      check: edge-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: edge
+  - targets:
+    - '[fde7:3c56:e387:60::3]:9100'
+    labels:
+      check: nas-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: nas
+  - targets:
+    - '[fde7:3c56:e387:20::4]:9100'
+    labels:
+      check: nextcloud-exporter-ipv6
+      module: tcp_connect6
+      component: host
+      host: nextcloud
+  relabel_configs:
+  - source_labels:
+    - __address__
+    target_label: __param_target
+  - source_labels:
+    - module
+    target_label: __param_module
+  - source_labels:
+    - check
+    target_label: instance
+  - target_label: __address__
+    replacement: 127.0.0.1:9115
+  - action: labeldrop
+    regex: module
+- job_name: victoriametrics
+  static_configs:
+  - targets:
+    - 127.0.0.1:8428
+    labels:
+      host: monitor
+- job_name: vmalert
+  static_configs:
+  - targets:
+    - 127.0.0.1:8880
+    labels:
+      host: monitor
+- job_name: smartctl
+  scrape_interval: 60s
+  scrape_timeout: 20s
+  static_configs:
+  - targets:
+    - 10.77.10.10:9633
+    labels:
+      host: pve
+      kind: physical
+  metric_relabel_configs:
+  - source_labels:
+    - device
+    regex: ata\-ST4000VN006\-3CW104_WW6AR61D
+    target_label: device
+    replacement: hdd-1
+  - source_labels:
+    - device
+    regex: ata\-ST4000VN006\-3CW104_WW6AWS3J
+    target_label: device
+    replacement: hdd-2
+  - source_labels:
+    - device
+    regex: nvme\-eui\.e8238fa6bf530001001b444a45ee5024
+    target_label: device
+    replacement: nvme-1
+  - source_labels:
+    - device
+    regex: nvme\-eui\.e8238fa6bf530001001b444a45ee5f6f
+    target_label: device
+    replacement: nvme-2
+- job_name: homelab-worker
+  static_configs:
+  - targets:
+    - 10.77.20.2:3112
+    labels:
+      host: main
+      component: dashboard-worker
+- job_name: node-resources
+  static_configs:
+  - targets:
+    - 10.77.10.10:9100
+    labels:
+      host: pve
+      kind: physical
+  - targets:
+    - 10.77.10.12:9100
+    labels:
+      host: sentinel
+      kind: physical
+  - targets:
+    - 10.77.20.2:9100
+    labels:
+      host: main
+      kind: vm
+  - targets:
+    - 10.77.10.13:9100
+    labels:
+      host: adguard
+      kind: container
+  - targets:
+    - 10.77.10.11:9100
+    labels:
+      host: pbs
+      kind: vm
+  - targets:
+    - 10.77.50.3:9100
+    labels:
+      host: mesh
+      kind: vm
+  - targets:
+    - 127.0.0.1:9100
+    labels:
+      host: monitor
+      kind: vm
+  - targets:
+    - 10.77.60.2:9100
+    labels:
+      host: db
+      kind: vm
+  - targets:
+    - 10.77.50.2:9100
+    labels:
+      host: edge
+      kind: vm
+  - targets:
+    - 10.77.60.3:9100
+    labels:
+      host: nas
+      kind: vm
+  - targets:
+    - 10.77.20.4:9100
+    labels:
+      host: nextcloud
+      kind: vm
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  params:
+    collect[]:
+    - cpu
+    - meminfo
+    - loadavg
+    - netdev
+    - diskstats
+    - textfile
+  metric_relabel_configs:
+  - source_labels:
+    - __name__
+    regex: node_cpu_seconds_total|node_memory_(MemTotal|MemAvailable|SwapTotal|SwapFree)_bytes|node_load(1|5|15)|node_network_(receive|transmit)_(bytes|errs|drop)_total|node_disk_(read_bytes|written_bytes|reads_completed|writes_completed|io_time_seconds)_total|homelab_(container|native)_.*
+    action: keep
+  - target_label: job
+    replacement: node
+- job_name: node-filesystems
+  static_configs:
+  - targets:
+    - 10.77.10.10:9100
+    labels:
+      host: pve
+      kind: physical
+  - targets:
+    - 10.77.10.12:9100
+    labels:
+      host: sentinel
+      kind: physical
+  - targets:
+    - 10.77.20.2:9100
+    labels:
+      host: main
+      kind: vm
+  - targets:
+    - 10.77.10.13:9100
+    labels:
+      host: adguard
+      kind: container
+  - targets:
+    - 10.77.10.11:9100
+    labels:
+      host: pbs
+      kind: vm
+  - targets:
+    - 10.77.50.3:9100
+    labels:
+      host: mesh
+      kind: vm
+  - targets:
+    - 127.0.0.1:9100
+    labels:
+      host: monitor
+      kind: vm
+  - targets:
+    - 10.77.60.2:9100
+    labels:
+      host: db
+      kind: vm
+  - targets:
+    - 10.77.50.2:9100
+    labels:
+      host: edge
+      kind: vm
+  - targets:
+    - 10.77.60.3:9100
+    labels:
+      host: nas
+      kind: vm
+  - targets:
+    - 10.77.20.4:9100
+    labels:
+      host: nextcloud
+      kind: vm
+  scrape_interval: 60s
+  scrape_timeout: 10s
+  params:
+    collect[]:
+    - filesystem
+  metric_relabel_configs:
+  - source_labels:
+    - __name__
+    regex: node_filesystem_.*
+    action: keep
+  - target_label: job
+    replacement: node
+- job_name: pve-resources
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  metrics_path: /pve
+  params:
+    module:
+    - default
+    cluster:
+    - '1'
+    node:
+    - '1'
+  static_configs:
+  - targets:
+    - pve.home.rajohan.no
+    labels:
+      host: pve
+  relabel_configs:
+  - source_labels:
+    - __address__
+    target_label: __param_target
+  - source_labels:
+    - __param_target
+    target_label: instance
+  - target_label: __address__
+    replacement: 127.0.0.1:9221
+  metric_relabel_configs:
+  - source_labels:
+    - __name__
+    regex: pve_(cpu_usage_ratio|memory_usage_bytes|uptime_seconds|up|network_(receive|transmit)_bytes_total|disk_(read|write)_bytes_total)
+    action: keep
+  - target_label: job
+    replacement: pve

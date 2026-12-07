@@ -1,0 +1,36 @@
+groups:
+  - name: homelab-services-network-recovery
+    rules:
+      - alert: HomelabServicesNetworkRecoveryFailed
+        expr: node_systemd_unit_state{job="node",host="main",name="homelab-services-network-guard.service",state="failed"} == 1
+        for: 2m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: application
+        annotations:
+          summary: Homelab services network recovery failed
+          description: Inspect homelab-services-network-guard.service on Main. The bounded repair could not restore a dependent container to the current Gluetun namespace. Application readiness remains separately monitored; do not disable the VPN firewall.
+      - alert: HomelabServicesNetworkRecoveryTimerMissingOrInactive
+        expr: (up{job="node",host="main"} == 1) unless on(host) (node_systemd_unit_state{job="node",host="main",name="homelab-services-network-guard.timer",state="active"} == 1)
+        for: 5m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: Homelab services network recovery scheduling unavailable
+          description: Check homelab-services-network-guard.timer on Main. The recovery timer should remain active; a successful oneshot service may be inactive between runs.
+      - alert: HomelabServicesNetworkRecoveryTimerStale
+        expr: ((time() - node_systemd_timer_last_trigger_seconds{job="node",host="main",name="homelab-services-network-guard.timer"} > 180) or ((up{job="node",host="main"} == 1) unless on(host) node_systemd_timer_last_trigger_seconds{job="node",host="main",name="homelab-services-network-guard.timer"})) and on(host) (time() - node_boot_time_seconds{job="node",host="main"} > 300)
+        for: 5m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: Homelab services network recovery timer is stale
+          description: The scheduled namespace check has not run recently or its trigger metric is missing. Inspect the timer and bounded recovery service on Main.

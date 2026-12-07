@@ -1,0 +1,244 @@
+groups:
+- name: physical-disk-health
+  interval: 1m
+  rules:
+  - alert: SMARTExporterUnavailable
+    expr: up{job="smartctl",host="pve"} == 0 or absent(up{job="smartctl",host="pve"})
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: Physical-disk SMART exporter is unavailable
+      description: Check smartctl-exporter and its Monitor-only firewall access. Missing
+        telemetry is not healthy.
+  - alert: StorageDetailStale
+    expr: (up{job="node",host=~"pve|sentinel"} == 1) unless on(host) (time() - homelab_storage_detail_last_run_timestamp_seconds
+      < 900)
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: Storage-detail measurements are missing or stale
+      description: Check storage-detail.timer/service on the indicated host.
+  - alert: StorageDetailReadFailed
+    expr: homelab_storage_detail_read_success == 0 or homelab_disk_native_read_success
+      == 0
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: A native storage-health read failed
+      description: Inspect the collector and device permissions; do not reset measurements
+        or mask the missing device.
+  - alert: PhysicalDiskInventoryIncomplete
+    expr: (count by(host) (smartctl_device_smart_status{job="smartctl"}) != 4) or
+      absent(smartctl_device_smart_status{job="smartctl",host="pve"})
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: Expected physical disk SMART inventory is incomplete
+      description: PVE currently has two SATA HDDs and two NVMe SSDs. Review the explicit
+        inventory when hardware is replaced.
+  - alert: DiskSMARTHealthFailed
+    expr: smartctl_device_smart_status{job="smartctl"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: Physical disk reports failed SMART health
+      description: Inspect the identified disk and verified backups. No automatic
+        replacement or repair is performed.
+  - alert: NVMeCriticalWarning
+    expr: smartctl_device_critical_warning{job="smartctl"} != 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: NVMe controller reports a critical warning
+      description: Read smartctl for the controller warning bits, spare capacity,
+        temperature and reliability.
+  - alert: HDDPendingOrUncorrectableSectors
+    expr: smartctl_device_attribute{job="smartctl",attribute_value_type="raw",attribute_id=~"197|198"}
+      > 0
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: HDD has pending or uncorrectable sectors
+      description: Inspect SMART details and ZFS status; ensure the ordinary backups
+        are healthy.
+  - alert: HDDReallocatedSectors
+    expr: smartctl_device_attribute{job="smartctl",attribute_value_type="raw",attribute_id="5"}
+      > 0
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: HDD reports reallocated sectors
+      description: Review the count and trend, test results and backups. Vendor-specific
+        raw read-error counters are deliberately not used.
+  - alert: HDDInterfaceErrorsIncreasing
+    expr: increase(smartctl_device_attribute{job="smartctl",attribute_value_type="raw",attribute_id="199"}[1h])
+      > 0
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: HDD interface error count increased
+      description: Inspect SATA cabling and connections; CRC errors do not by themselves
+        establish a damaged disk.
+  - alert: NVMeMediaErrors
+    expr: smartctl_device_media_errors{job="smartctl"} > 0
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: NVMe reports unrecovered media errors
+      description: Inspect controller health and verified backups.
+  - alert: NVMeSpareCapacityLow
+    expr: smartctl_device_available_spare{job="smartctl"} < on(host,device) smartctl_device_available_spare_threshold{job="smartctl"}
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: NVMe spare capacity is below its device threshold
+      description: Plan replacement and inspect backups.
+  - alert: NVMeEnduranceHigh
+    expr: smartctl_device_percentage_used{job="smartctl"} >= 80
+    for: 30m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: NVMe has consumed at least 80% of rated endurance
+      description: This is a manufacturer endurance estimate, not filesystem usage
+        or a prediction of exact failure time.
+  - alert: PhysicalDiskTemperatureHigh
+    expr: smartctl_device_temperature{job="smartctl",temperature_type="current",device=~"hdd-.*"}
+      >= 50 or smartctl_device_temperature{job="smartctl",temperature_type="current",device=~"nvme-.*"}
+      >= 75
+    for: 15m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: Physical disk temperature is persistently high
+      description: 'Inspect airflow and load. Thresholds: 50 C for these HDDs and
+        75 C for these NVMe SSDs.'
+  - alert: DiskSelfTestUnsuccessful
+    expr: (homelab_disk_test_latest_result{device=~"hdd-.*"} >= 3 <= 8) or (homelab_disk_test_latest_result{device=~"nvme-.*"}
+      >= 5 <= 7)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: A disk self-test reported an error
+      description: Inspect the native self-test log. Old tests interrupted by host
+        reset are not classified as media failures.
+  - alert: DiskSelfTestOverdue
+    expr: homelab_disk_test_success_age_hours{test_type="short"} > 240 or homelab_disk_test_success_age_hours{test_type="long"}
+      > 960 or (homelab_disk_test_success_seen{test_type="long"} == 0 and on(host,device)
+      (homelab_disk_initial_long_test_deadline_seconds < time())) or homelab_disk_test_success_seen{test_type="short"}
+      == 0
+    for: 30m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: A successful disk self-test is overdue
+      description: Short tests run weekly; long tests monthly on staggered dates.
+        Age is powered-on hours. New HDD long-test history has an explicit first-run
+        deadline.
+  - alert: ZFSRecordedErrors
+    expr: homelab_zfs_device_errors > 0 or homelab_zfs_data_errors > 0 or homelab_zfs_scan_errors
+      > 0
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: ZFS reports device, data or scan errors
+      description: Read zpool status and SMART data. Do not clear counters before
+        investigating.
+  - alert: ZFSScrubOverdue
+    expr: (time() - homelab_zfs_scrub_end_timestamp_seconds > 40*86400) and on(host,pool)
+      (homelab_zfs_scan_running == 0)
+    for: 1h
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: A completed ZFS scrub is missing or overdue
+      description: The existing second-Sunday monthly scrub remains in control. An
+        ongoing scan is not treated as a missed completed scan.
+  - alert: StorageKernelErrors
+    expr: homelab_storage_kernel_errors_recent > 0
+    for: 1m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: Kernel reported storage I/O errors in the last 30 minutes
+      description: Inspect storage-kernel logs and native disk health. This also covers
+        the Sentinel SD card; it does not support SMART.
+  - alert: SMARTDaemonUnavailable
+    expr: node_systemd_unit_state{job="node",host="pve",name="smartmontools.service",state="active"}
+      == 0 or absent(node_systemd_unit_state{job="node",host="pve",name="smartmontools.service",state="active"})
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: SMART monitoring and self-test scheduler are unavailable
+      description: Check smartmontools.service and /etc/smartd.conf.

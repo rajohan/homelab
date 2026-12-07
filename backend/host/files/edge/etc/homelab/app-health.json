@@ -1,0 +1,11 @@
+{
+    "host": "edge",
+    "projects": [
+        {
+            "project": "homelab-auth",
+            "services": [
+                "auth"
+            ]
+        }
+    ]
+}

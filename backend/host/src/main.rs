@@ -166,12 +166,15 @@ async fn run() -> Result<()> {
             nft::replace(family, table, file).await?
         }
         [verb, flags @ ..] if verb == "host-files" => {
-            let apply = match flags {
-                [] => false,
-                [flag] if flag == "--apply" => true,
+            use host_files::Action;
+            let action = match flags {
+                [] => Action::Report,
+                [flag] if flag == "--apply" => Action::Apply,
+                [flag, path] if flag == "--apply-guarded" => Action::ApplyGuarded(path),
+                [flag, path] if flag == "--restore" => Action::Restore(path),
                 _ => return Err("invalid_host_files_arguments".into()),
             };
-            host_files::sync(apply).await?
+            host_files::run(action).await?
         }
         [verb] if verb == "apt-inventory" => serde_json::to_value(apt::observe().await?)?,
         [verb] if verb == "inventory" => inventory::collect(true).await?,

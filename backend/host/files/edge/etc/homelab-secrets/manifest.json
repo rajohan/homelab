@@ -1,0 +1,141 @@
+{
+  "host": "edge",
+  "config": "hosts_edge",
+  "files": {
+    "log-ingest-password": {
+      "secret": "HOMELAB_LOG_INGEST_PASSWORD",
+      "group": "alloy",
+      "mode": "0640"
+    },
+    "cloudflare-dns-token": {
+      "secret": "HOMELAB_CLOUDFLARE_DNS_TOKEN",
+      "group": "root",
+      "mode": "0600"
+    },
+    "homelab-identity.yml": {
+      "object": {
+        "http": {
+          "middlewares": {
+            "homelab-clear-untrusted": {
+              "headers": {
+                "customRequestHeaders": {
+                  "Remote-User": "",
+                  "Remote-Name": "",
+                  "Remote-Email": "",
+                  "Remote-Groups": "",
+                  "X-Homelab-Proxy-Key": ""
+                }
+              }
+            },
+            "homelab-proxy-credential": {
+              "headers": {
+                "customRequestHeaders": {
+                  "X-Homelab-Proxy-Key": {
+                    "$secret": "HOMELAB_AUTH_PROXY_KEY"
+                  }
+                }
+              }
+            },
+            "homelab-forward-auth": {
+              "forwardAuth": {
+                "address": "http://127.0.0.1:3111/api/authz/forward-auth",
+                "trustForwardHeader": false,
+                "forwardBody": false,
+                "authRequestHeaders": [
+                  "Cookie",
+                  "Origin",
+                  "Sec-Fetch-Site",
+                  "X-Homelab-Proxy-Key"
+                ],
+                "authResponseHeaders": [
+                  "Remote-User",
+                  "Remote-Name",
+                  "Remote-Email",
+                  "Remote-Groups"
+                ],
+                "addAuthCookiesToResponse": [
+                  "__Host-homelab_sso",
+                  "__Host-homelab_sso_nonce"
+                ]
+              }
+            },
+            "homelab-strip-credential": {
+              "headers": {
+                "customRequestHeaders": {
+                  "X-Homelab-Proxy-Key": ""
+                }
+              }
+            },
+            "homelab-identity": {
+              "chain": {
+                "middlewares": [
+                  "homelab-clear-untrusted",
+                  "homelab-proxy-credential",
+                  "homelab-forward-auth",
+                  "homelab-strip-credential"
+                ]
+              }
+            }
+          },
+          "services": {
+            "homelab-auth": {
+              "loadBalancer": {
+                "servers": [
+                  {
+                    "url": "http://127.0.0.1:3111"
+                  }
+                ],
+                "passHostHeader": true
+              }
+            },
+            "homelab-dashboard": {
+              "loadBalancer": {
+                "servers": [
+                  {
+                    "url": "http://main.home.rajohan.no:3110"
+                  }
+                ],
+                "passHostHeader": true
+              }
+            }
+          },
+          "routers": {
+            "homelab-auth-readiness": {
+              "rule": "Host(`auth.rajohan.no`) && (Path(`/health/ready`) || Path(`/health/live`))",
+              "entryPoints": [
+                "websecure"
+              ],
+              "priority": 500,
+              "middlewares": [
+                "private-clients",
+                "homelab-clear-untrusted"
+              ],
+              "service": "homelab-auth",
+              "tls": {}
+            },
+            "homelab-dashboard-readiness": {
+              "rule": "Host(`dashboard.home.rajohan.no`) && (Path(`/health/ready`) || Path(`/health/live`))",
+              "entryPoints": [
+                "websecure"
+              ],
+              "priority": 500,
+              "middlewares": [
+                "private-clients",
+                "homelab-clear-untrusted"
+              ],
+              "service": "homelab-dashboard",
+              "tls": {}
+            }
+          }
+        }
+      },
+      "group": "traefik",
+      "mode": "0640"
+    }
+  },
+  "keys": [
+    "HOMELAB_CLOUDFLARE_DNS_TOKEN",
+    "HOMELAB_LOG_INGEST_PASSWORD",
+    "HOMELAB_AUTH_PROXY_KEY"
+  ]
+}

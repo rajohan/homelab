@@ -1,0 +1,35 @@
+apiVersion: 1
+prune: true
+datasources:
+- name: Homelab Loki
+  uid: homelab-loki
+  type: loki
+  access: proxy
+  url: http://127.0.0.1:3100
+  editable: false
+  jsonData:
+    maxLines: 1000
+    httpHeaderName1: X-Scope-OrgID
+  secureJsonData:
+    httpHeaderValue1: fake
+- name: Homelab VictoriaMetrics
+  uid: homelab-prometheus
+  type: prometheus
+  access: proxy
+  url: http://127.0.0.1:8428
+  isDefault: true
+  editable: false
+  jsonData:
+    httpMethod: POST
+    timeInterval: 30s
+    prometheusType: Prometheus
+    prometheusVersion: 2.24.0
+- name: Homelab Alertmanager
+  uid: homelab-alertmanager
+  type: alertmanager
+  access: proxy
+  url: http://127.0.0.1:9093
+  editable: false
+  jsonData:
+    implementation: prometheus
+    handleGrafanaManagedAlerts: false

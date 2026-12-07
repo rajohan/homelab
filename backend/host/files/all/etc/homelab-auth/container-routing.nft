@@ -1,0 +1,6 @@
+table ip6 homelab_container_routing {
+    chain postrouting {
+        type nat hook postrouting priority srcnat - 1; policy accept;
+        ip6 saddr fd55:d90d:e31e::/64 ip6 daddr fde7:3c56:e387::/48 oifname "ens19" snat to fde7:3c56:e387:50::2 comment "Auth uses Edge fixed ULA for internal services"
+    }
+}

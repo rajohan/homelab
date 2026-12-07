@@ -1,0 +1,41 @@
+groups:
+- name: homelab-log-delivery
+  rules:
+  - alert: LogDeliveryCollectorMissing
+    expr: (up{job="node",host="monitor"} == 1) unless on(instance) (time() - homelab_log_delivery_last_run_timestamp_seconds{job="node",host="monitor"}
+      < 180)
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: logging
+    annotations:
+      summary: Log delivery collector missing or stale
+      description: Check homelab-log-delivery.timer and its numeric node-exporter textfile on monitor. Old freshness values
+        do not prove current delivery.
+  - alert: LogDeliveryQueryFailed
+    expr: homelab_log_delivery_query_success{job="node",host="monitor"} == 0
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: logging
+    annotations:
+      summary: Cannot verify indexed logs from {{ $labels.source_host }}
+      description: The bounded loopback Loki query failed or returned an invalid response. Inspect Loki and the canary collector
+        on monitor.
+  - alert: LogDeliveryCanaryStale
+    expr: (time() - homelab_log_delivery_last_seen_timestamp_seconds{job="node",host="monitor"} > 900) and on(instance,source_host)
+      (homelab_log_delivery_query_success{job="node",host="monitor"} == 1)
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: logging
+    annotations:
+      summary: Indexed log delivery is missing or over fifteen minutes behind on {{ $labels.source_host }}
+      description: Check the fixed-message canary emitter, journal permissions, Alloy and authenticated HTTPS ingestion. Native
+        hosts use a timer; HAOS uses its protected logging app. An empty thirty-minute query remains a failure; process readiness
+        alone does not prove log delivery.

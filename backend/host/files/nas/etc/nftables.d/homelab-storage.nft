@@ -1,0 +1,18 @@
+# Only this guest's owned table is replaced, atomically.
+table inet homelab_storage {}
+flush table inet homelab_storage
+table inet homelab_storage {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    ip saddr { 10.77.30.0/24, 10.77.20.2, 10.77.50.3 } tcp dport 22 accept comment "Homelab VLAN administration"
+    ip6 saddr { fde7:3c56:e387:30::/64, fde7:3c56:e387:20::2, fde7:3c56:e387:50::3 } tcp dport 22 accept
+    ip saddr 10.77.20.3 tcp dport 9100 accept
+    ip6 saddr fde7:3c56:e387:20::3 tcp dport 9100 accept
+    ip saddr { 10.77.30.0/24, 10.77.20.4, 10.77.50.3 } tcp dport 445 accept
+    ip6 saddr { fde7:3c56:e387:30::/64, fde7:3c56:e387:20::4, fde7:3c56:e387:50::3 } tcp dport 445 accept
+    meta l4proto { icmp, ipv6-icmp } accept
+  }
+}

@@ -1,0 +1,96 @@
+# Managed by homelab monitoring/logging; intentionally one local Loki instance.
+auth_enabled: false
+
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3100
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /var/lib/loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /var/lib/loki/chunks
+      rules_directory: /var/lib/loki/rules
+
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /var/lib/loki/tsdb-index
+    cache_location: /var/lib/loki/tsdb-cache
+
+compactor:
+  working_directory: /var/lib/loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 2
+  delete_request_store: filesystem
+
+limits_config:
+  retention_period: 336h
+  allow_structured_metadata: true
+  reject_old_samples: true
+  reject_old_samples_max_age: 24h
+  max_line_size: 16KB
+  max_line_size_truncate: true
+  # Aggregate steady-state raw ingestion across all seven agents. This is a
+  # rate guard, not a filesystem quota; keep disk-space alerts independently.
+  ingestion_rate_mb: 0.02
+  ingestion_burst_size_mb: 1
+  max_global_streams_per_user: 1000
+  per_stream_rate_limit: 64KB
+  per_stream_rate_limit_burst: 128KB
+  max_entries_limit_per_query: 5000
+  max_query_length: 336h
+  max_query_parallelism: 2
+  split_queries_by_interval: 1h
+  query_timeout: 30s
+
+ingester:
+  chunk_idle_period: 10m
+  max_chunk_age: 1h
+  chunk_target_size: 1048576
+  chunk_encoding: snappy
+  wal:
+    enabled: true
+    dir: /var/lib/loki/wal
+    replay_memory_ceiling: 256MB
+    flush_on_shutdown: true
+
+querier:
+  max_concurrent: 2
+
+query_range:
+  cache_results: true
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 16
+
+frontend:
+  max_outstanding_per_tenant: 16
+  compress_responses: true
+
+pattern_ingester:
+  enabled: false
+
+analytics:
+  reporting_enabled: false

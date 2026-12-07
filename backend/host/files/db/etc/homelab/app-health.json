@@ -1,0 +1,14 @@
+{
+    "host": "db",
+    "projects": [
+        {
+            "project": "homelab-native",
+            "services": [
+                "pgadmin"
+            ],
+            "pgadmin": {
+                "address": "10.77.60.2:18080"
+            }
+        }
+    ]
+}

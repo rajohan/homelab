@@ -1,0 +1,14 @@
+groups:
+- name: homelab-alerting-heartbeat
+  rules:
+  - alert: Watchdog
+    expr: vector(1)
+    labels:
+      site: home
+      monitor: monitor
+      severity: none
+      component: monitoring
+      host: monitor
+    annotations:
+      summary: Monitoring pipeline heartbeat, not an incident
+      description: Routed only to Healthchecks. Stops if this rule or the alert delivery pipeline stops.

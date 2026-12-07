@@ -1,0 +1,27 @@
+groups:
+- name: homelab-proxmox-auth
+  rules:
+  - alert: ProxmoxAuthConnectivityFailed
+    expr: (homelab_proxmox_auth_ready{job="node"} == 0) and on(host) (up{job="node"} == 1) and on(host) (time() - homelab_host_health_last_run_timestamp_seconds{job="node"} < 180)
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: authentication
+    annotations:
+      summary: 'Proxmox Auth unavailable: {{ $labels.host }} / {{ $labels.family }}'
+      description: OIDC discovery from this Proxmox host failed over the indicated IP family, or IPv6 selected an unexpected source. Check DNS, TLS, routing and ifupdown2 DAD handling. The probe uses normal source selection and never bypasses certificate validation.
+  - alert: ProxmoxAuthChecksMissing
+    expr: (up{job="node",host=~"pve|pbs"} == 1) unless on(host) ((count by(host) (homelab_proxmox_auth_ready{job="node",family=~"ipv4|ipv6"}) == 2) and on(host) (time() - homelab_host_health_last_run_timestamp_seconds{job="node"} < 180))
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+      service: proxmox-auth
+    annotations:
+      summary: 'Proxmox Auth checks missing: {{ $labels.host }}'
+      description: Both IPv4 and IPv6 Auth observations must be present and fresh in host-health metrics. Check host-health.timer and the collector; missing data is not success.
+
