@@ -1,13 +1,11 @@
-import {
-    $exportMimeTypeFromSelection,
-    GetClipboardDataExtension,
-} from "@lexical/clipboard";
+import { ClipboardImportExtension, GetClipboardDataExtension } from "@lexical/clipboard";
 import { CodeIndentExtension, CodeNode } from "@lexical/code-core";
 import { CodePrismExtension } from "@lexical/code-prism";
 import { HistoryExtension } from "@lexical/history";
 import { LinkExtension } from "@lexical/link";
 import { CheckListExtension, ListExtension } from "@lexical/list";
 import {
+    $convertSelectionToMarkdownString,
     $generateNodesFromMarkdownString,
     MdastAutolinkLiteralExtension,
     MdastCommonMarkExtension,
@@ -27,12 +25,12 @@ import {
     $isParagraphNode,
     $isRangeSelection,
     $isTextNode,
+    type BaseSelection,
     COMMAND_PRIORITY_HIGH,
     configExtension,
     defineExtension,
     HISTORY_PUSH_TAG,
     IS_CODE,
-    type LexicalEditor,
     mergeRegister,
     PASTE_COMMAND,
     PASTE_TAG,
@@ -40,6 +38,7 @@ import {
     TextNode,
 } from "lexical";
 
+import { copiedMarkdown } from "./markdownClipboard";
 import { markdownCodeSurface } from "./markdownCodeSurface";
 import { codeHighlightClasses, markdownTokenizer } from "./markdownCodeTokens";
 import { markdownInlineExtension } from "./markdownInlineExtension";
@@ -49,40 +48,47 @@ import { registerTypedUnderline } from "./markdownTypedUnderline";
 
 const endOnEnter = { enter: true };
 
-// Whether a clipboard payload was copied from an editor with this configuration.
-function ownNodes(payload: string, editor: LexicalEditor) {
-    if (!payload) return false;
-    try {
-        const copied = JSON.parse(payload) as { namespace?: unknown; nodes?: unknown };
-        return (
-            copied.namespace === editor._config.namespace && Array.isArray(copied.nodes)
-        );
-    } catch {
-        return false;
-    }
+function $inCode(selection: BaseSelection) {
+    return (
+        $isRangeSelection(selection) &&
+        selection.anchor.getNode().getTopLevelElement()?.getType() === "code"
+    );
 }
 
 export const markdownEditorExtension = defineExtension({
     name: "homelab/MarkdownField",
-    // Shared by every field, so that what is copied in one can be pasted as nodes in another.
-    namespace: "homelab/MarkdownField",
     dependencies: [
-        // A page can read HTML and plain text from the clipboard, but not the flavour that
-        // holds the copied nodes. The HTML of a copy carries them as well, in an element
-        // that shows nothing, for the "Paste" entry of the editor's menu.
+        // A copy keeps what its plain text cannot: an image with its address, size and
+        // link, and the formatting of the text. Its HTML carries the Markdown of the
+        // selection in an element that shows nothing, because HTML and plain text are the
+        // only flavours a page can read back for the "Paste" entry of the editor's menu.
         configExtension(GetClipboardDataExtension, {
             $exportMimeType: {
                 "text/html": [
                     (selection, next) => {
                         const html = next();
-                        const nodes = $exportMimeTypeFromSelection(
-                            "application/x-lexical-editor",
-                            selection
-                        );
-                        if (html === null || !nodes) return html;
+                        const source = $convertSelectionToMarkdownString(selection);
+                        if (html === null || !source) return html;
                         const carrier = document.createElement("span");
-                        carrier.dataset.markdownFieldNodes = nodes;
+                        carrier.dataset.markdownFieldSource = source;
                         return html + carrier.outerHTML;
+                    },
+                ],
+            },
+        }),
+        // Any page can put editor nodes on the clipboard, with styles and other state that
+        // Markdown cannot hold, so nodes are never taken from it. What was copied from a
+        // Markdown field is pasted or dropped from the Markdown it carries.
+        configExtension(ClipboardImportExtension, {
+            $importMimeType: {
+                "application/x-lexical-editor": [() => false],
+                "text/html": [
+                    (html, selection, next) => {
+                        const source = copiedMarkdown(html);
+                        if (source === null) return next();
+                        if (!source || $inCode(selection)) return false;
+                        selection.insertNodes($generateNodesFromMarkdownString(source));
+                        return true;
                     },
                 ],
             },
@@ -197,7 +203,7 @@ export const markdownEditorExtension = defineExtension({
             }),
             editor.registerCommand(
                 PASTE_COMMAND,
-                (event, editor) => {
+                (event) => {
                     if (!event || !("clipboardData" in event)) return false;
                     const clipboard = event.clipboardData;
                     const selection = $getSelection();
@@ -207,23 +213,12 @@ export const markdownEditorExtension = defineExtension({
                         !$isRangeSelection(selection)
                     )
                         return false;
-                    // A copy from one of these fields carries its nodes. Pasting those keeps
-                    // what plain text cannot: an image with its address, size and link,
-                    // and the formatting of the text. Anything else is read as Markdown.
-                    if (
-                        ownNodes(
-                            clipboard.getData("application/x-lexical-editor"),
-                            editor
-                        )
-                    )
+                    // A copy from one of these fields is pasted from the Markdown it
+                    // carries, by the import above; anything else is read as Markdown.
+                    if (copiedMarkdown(clipboard.getData("text/html")) !== null)
                         return false;
                     const source = clipboard.getData("text/plain");
-                    if (
-                        !source ||
-                        selection.anchor.getNode().getTopLevelElement()?.getType() ===
-                            "code"
-                    )
-                        return false;
+                    if (!source || $inCode(selection)) return false;
                     event.preventDefault();
                     $addUpdateTag(PASTE_TAG);
                     selection.insertNodes($generateNodesFromMarkdownString(source));

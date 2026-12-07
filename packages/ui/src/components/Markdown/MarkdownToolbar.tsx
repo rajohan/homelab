@@ -76,6 +76,7 @@ import { DropdownMenu } from "../DropdownMenu/DropdownMenu";
 import { Input } from "../Input/Input";
 import { Popover } from "../Popover/Popover";
 import { Select } from "../Select/Select";
+import { copiedMarkdown } from "./markdownClipboard";
 import { MarkdownContextMenu } from "./MarkdownContextMenu";
 import { $makeMarkdownImage } from "./MarkdownImageNode";
 import { MarkdownInsertImage } from "./MarkdownInsertImage";
@@ -334,8 +335,8 @@ export function MarkdownToolbar({
     }
     async function pasteClipboard() {
         try {
-            // Reading every flavour finds the nodes a copy from a Markdown field put in its
-            // HTML; where the browser offers only text, that is pasted as before.
+            // Reading every flavour finds the Markdown a copy from a Markdown field put in
+            // its HTML; where the browser offers only text, that is pasted as before.
             const flavours = { "text/html": "", "text/plain": "" };
             try {
                 for (const item of await navigator.clipboard.read())
@@ -349,15 +350,11 @@ export function MarkdownToolbar({
             }
             const value =
                 flavours["text/plain"] || (await navigator.clipboard.readText());
-            const nodes =
-                new DOMParser()
-                    .parseFromString(flavours["text/html"], "text/html")
-                    .querySelector<HTMLElement>("[data-markdown-field-nodes]")?.dataset
-                    .markdownFieldNodes ?? "";
-            if (!value && !nodes) return;
+            const copied = copiedMarkdown(flavours["text/html"]) !== null;
+            if (!value && !copied) return;
             const data = new DataTransfer();
             data.setData("text/plain", value);
-            if (nodes) data.setData("application/x-lexical-editor", nodes);
+            if (copied) data.setData("text/html", flavours["text/html"]);
             apply((s) => {
                 if (
                     !editor.dispatchCommand(
