@@ -26,10 +26,12 @@ use tracing_subscriber::{
 
 /// Start logging to standard error: one JSON object per line, or readable lines on a
 /// terminal. Call once, before the service starts, with `env!("CARGO_CRATE_NAME")` as
-/// `own`. Only the calling crate's events are written, because a dependency may put a URL
-/// or statement into its own.
+/// `own`. Only the calling crate's events and this crate's request span and failure event
+/// are written, because a dependency may put a URL or statement into its own.
 pub fn init(service: &'static str, own: &'static str) {
-    let own = Targets::new().with_target(own, Level::INFO);
+    let own = Targets::new()
+        .with_target(own, Level::INFO)
+        .with_target(env!("CARGO_CRATE_NAME"), Level::INFO);
     let registry = tracing_subscriber::registry().with(own);
     if stderr().is_terminal() {
         registry
