@@ -44,8 +44,8 @@ receivers:
         token_file: /run/homelab-secrets/pushover-token
         send_resolved: true
         priority: '-1'
-        title: 'Homelab oppsettstest (stille): {{ .Status }}'
-        message: 'Kontroll av alarmkjeden, ikke en driftsfeil. {{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
+        title: 'Homelab setup test (silent): {{ .Status }}'
+        message: 'A check of the alert chain, not an incident. {{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
         url: https://monitor.home.rajohan.no/d/homelab-overview
 inhibit_rules:
   - source_matchers: ['alertname="HostMetricsUnavailable"']
