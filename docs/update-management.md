@@ -181,7 +181,9 @@ Select it explicitly with
 dashboard and worker. Remove the legacy inline `HOMELAB_DASHBOARD_UPDATE_TARGETS`
 setting rather than setting it to an empty value: specifying both fails startup.
 Other installations can select their own absolute, read-only mounted JSON file or
-continue using inline JSON. Missing files, symlinks, nonregular files, invalid UTF-8,
+continue using inline JSON, for APT and Home Assistant targets only: a host accepts a
+Docker or native target only when the registry built into its host tool has the same
+target, so those have to be in this repository's file. Missing files, symlinks, nonregular files, invalid UTF-8,
 files exceeding 1 MiB and invalid target schemas fail closed without an inline fallback.
 
 Shipping the file does not activate targets implicitly, provision access, enable
