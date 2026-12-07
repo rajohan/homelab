@@ -1,0 +1,109 @@
+groups:
+- name: homelab-compose-applications
+  rules:
+  - alert: ApplicationHealthCollectorMissing
+    expr: (up{job="node",host=~"main|edge|db|nas|nextcloud"} == 1) unless on(host) (time() - homelab_app_last_run_timestamp_seconds{job="node"}
+      < 180)
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: Application health collector missing on {{ $labels.host }}
+      description: Check homelab-app-health.timer and the bounded application-state collector. Stale samples are not current
+        health.
+  - alert: ApplicationHealthReadFailed
+    expr: homelab_app_collector_success{job="node"} == 0
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Application health read failed on {{ $labels.host }}
+      description: Application metadata or the native local probe could not be read or validated. No container repair or restart
+        is performed by monitoring.
+  - alert: RequiredApplicationUnhealthy
+    expr: (homelab_app_ready{job="node"} == 0) and on(host) (homelab_app_collector_success{job="node"} == 1) and on(host)
+      (time() - homelab_app_last_run_timestamp_seconds{job="node"} < 180)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: application
+    annotations:
+      summary: 'Application unhealthy: {{ $labels.host }} / {{ $labels.service }}'
+      description: The expected application is missing, duplicated, not running, or its Docker/local-native healthcheck is
+        absent/unhealthy, or a Homelab Services VPN consumer is detached from the current Gluetun network namespace. Inspect the specific application; this is not an end-to-end playback test.
+  - alert: ApplicationInventoryChanged
+    expr: homelab_app_inventory_unexpected{job="node"} > 0
+    for: 10m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Unreviewed Compose service inventory on {{ $labels.host }}
+      description: An additional non-oneoff container exists in the monitored Compose project. Review the fixed application
+        inventory before adding it; no environment or log content is exported.
+- name: homelab-edge-dynamic-dns
+  rules:
+  - alert: EdgeDynamicDnsUpdateFailed
+    expr: node_systemd_unit_state{job="node",host="edge",name="homelab-edge-ddns.service",state="failed"} == 1
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: dns
+    annotations:
+      summary: Dynamic DNS update failed on Edge
+      description: Inspect homelab-edge-ddns.service. The successful oneshot is normally inactive; only its failed state is
+        an error. Public addresses may become stale after a WAN change.
+  - alert: EdgeDynamicDnsTimerMissingOrInactive
+    expr: (up{job="node",host="edge"} == 1) unless on(host) ((node_systemd_unit_state{job="node",host="edge",name="homelab-edge-ddns.timer",state="active"}
+      == 1) and on(host) node_systemd_timer_last_trigger_seconds{job="node",host="edge",name="homelab-edge-ddns.timer"})
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: dns
+    annotations:
+      summary: Dynamic DNS scheduling unavailable on Edge
+      description: Edge is reachable but its DDNS timer is missing/inactive or its trigger metric is missing. Check the owned
+        timer; monitoring does not restart it or modify DNS.
+  - alert: EdgeDynamicDnsTimerStale
+    expr: (time() - node_systemd_timer_last_trigger_seconds{job="node",host="edge",name="homelab-edge-ddns.timer"} > 900)
+      and on(host) (time() - node_boot_time_seconds{job="node",host="edge"} > 900) and on(host) (up{job="node",host="edge"}
+      == 1)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: dns
+    annotations:
+      summary: Dynamic DNS timer is stale on Edge
+      description: After a 15-minute boot grace, the five-minute DDNS timer has not triggered for over 15 minutes. Check its
+        schedule and bounded updater; no automatic DNS repair is attempted.
+- name: homelab-storage-jobs
+  rules:
+  - alert: StorageBackgroundJobFailedOrStale
+    expr: (homelab_storage_job_success{job="node"} == 0) and on(host) (homelab_app_collector_success == 1) and on(host) (time()
+      - homelab_app_last_run_timestamp_seconds < 180)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: 'Storage background job failed or stale: {{ $labels.host }} / {{ $labels.task }}'
+      description: Inspect the Nextcloud cron/shared-scan timer and service. Monitoring does not restart services or delete
+        files.

@@ -1,0 +1,10 @@
+destroy table inet homelab_mesh_forward
+table inet homelab_mesh_forward {
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname "nordlynx" oifname "eth0.10" ip saddr { 100.88.95.211, 100.106.254.29 } counter accept comment "Existing authorized Meshnet peers"
+        iifname "eth0.10" oifname "nordlynx" ip daddr { 100.88.95.211, 100.106.254.29 } ct state established,related counter accept
+        iifname "eth0.10" counter drop comment "No other forwarding from Infrastructure VLAN"
+        oifname "eth0.10" counter drop comment "No other forwarding to Infrastructure VLAN"
+    }
+}

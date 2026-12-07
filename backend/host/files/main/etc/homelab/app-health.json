@@ -1,0 +1,55 @@
+{
+    "host": "main",
+    "projects": [
+        {
+            "project": "homelab-services",
+            "services": [
+                "aiometadata",
+                "aiostreams",
+                "bitmagnet",
+                "comet",
+                "crosswatch",
+                "flaresolverr",
+                "gluetun",
+                "gost",
+                "jackett",
+                "mediaflow",
+                "valkey-cache",
+                "valkey-submaker",
+                "submaker"
+            ],
+            "namespace": {
+                "provider": "gluetun",
+                "dependents": [
+                    "bitmagnet",
+                    "flaresolverr",
+                    "gost",
+                    "jackett"
+                ]
+            }
+        },
+        {
+            "project": "homelab-tools",
+            "services": [
+                "openspeedtest",
+                "it-tools",
+                "shlink",
+                "shlink-web",
+                "valkey-shlink"
+            ]
+        },
+        {
+            "project": "homelab-dashboard",
+            "services": [
+                "dashboard",
+                "worker",
+                "mira",
+                "mira-browser-host",
+                "mira-browser-proxy-a",
+                "mira-browser-proxy-b",
+                "mira-code-proxy",
+                "terminal-host"
+            ]
+        }
+    ]
+}

@@ -1,0 +1,10 @@
+# Send only the two known personal clients' Meshnet DNS traffic to AdGuard's VIP.
+add table ip meshnet_dns
+flush table ip meshnet_dns
+table ip meshnet_dns {
+    chain prerouting {
+        type nat hook prerouting priority dstnat; policy accept;
+        iifname "nordlynx" ip saddr { 100.88.95.211, 100.106.254.29 } ip daddr { 103.86.96.100, 103.86.99.100 } udp dport 53 counter dnat to 10.77.10.14:53
+        iifname "nordlynx" ip saddr { 100.88.95.211, 100.106.254.29 } ip daddr { 103.86.96.100, 103.86.99.100 } tcp dport 53 counter dnat to 10.77.10.14:53
+    }
+}

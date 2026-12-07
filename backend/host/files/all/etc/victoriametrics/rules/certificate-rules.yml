@@ -1,0 +1,47 @@
+groups:
+  - name: homelab-certificate-distribution
+    rules:
+      - alert: CertificateDistributionFailed
+        expr: homelab_certificate_distribution_ok{host="edge"} == 0
+        for: 15m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: certificates
+        annotations:
+          summary: "Wildcard certificate deployment failed on {{ $labels.target }}"
+          description: "Edge could not verify the current wildcard on this recipient. The previous valid certificate remains in service. Inspect homelab-certificates.service on Edge and the recipient's service status."
+      - alert: CertificateDistributorStale
+        expr: (time() - homelab_certificate_distributor_last_run_seconds{host="edge"} > 9000) or absent(homelab_certificate_distributor_last_run_seconds{host="edge"})
+        for: 15m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: certificates
+        annotations:
+          summary: "Central wildcard certificate distribution is overdue"
+          description: "The hourly Edge certificate job has not reported within 2.5 hours. Check its timer and Edge availability. Existing local certificates continue working until expiry."
+      - alert: CertificateSourceUnavailable
+        expr: homelab_certificate_source_ok{host="edge"} == 0
+        for: 15m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: certificates
+        annotations:
+          summary: "Edge cannot read the expected internal wildcard certificate"
+          description: "Inspect Traefik ACME state without printing private keys. Do not issue replacement certificates on individual hosts."
+      - alert: CertificateRecipientMissing
+        expr: count(homelab_certificate_distribution_ok{host="edge"}) != 8
+        for: 15m
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: certificates
+        annotations:
+          summary: "Certificate recipient inventory differs from eight managed servers"
+          description: "Expected PVE, PBS, Main, Monitor, DB, AdGuard, Sentinel and Home Assistant. UniFi intentionally retains its own built-in renewal."

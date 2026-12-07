@@ -1,0 +1,53 @@
+# Secret values stay in private files, not in maintained source or status output.
+global:
+  resolve_timeout: 5m
+route:
+  receiver: pushover
+  group_by: [alertname, host, component]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: healthchecks
+      matchers: ['alertname="Watchdog"']
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+    - receiver: pushover-silent-test
+      matchers: ['test="synthetic"']
+      group_wait: 0s
+      group_interval: 15s
+      repeat_interval: 4h
+receivers:
+  - name: healthchecks
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/healthchecks-url
+        send_resolved: false
+        timeout: 10s
+        max_alerts: 1
+  - name: pushover
+    pushover_configs:
+      - user_key_file: /etc/alertmanager/secrets/pushover-user
+        token_file: /etc/alertmanager/secrets/pushover-token
+        send_resolved: true
+        priority: '0'
+        title: 'Homelab: {{ .Status | toUpper }} — {{ .GroupLabels.alertname }}'
+        message: '{{ range .Alerts }}{{ .Annotations.summary }}
+
+          {{ .Annotations.description }}
+
+          {{ end }}'
+        url: https://monitor.home.rajohan.no/d/homelab-overview
+  - name: pushover-silent-test
+    pushover_configs:
+      - user_key_file: /etc/alertmanager/secrets/pushover-user
+        token_file: /etc/alertmanager/secrets/pushover-token
+        send_resolved: true
+        priority: '-1'
+        title: 'Homelab oppsettstest (stille): {{ .Status }}'
+        message: 'Kontroll av alarmkjeden, ikke en driftsfeil. {{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
+        url: https://monitor.home.rajohan.no/d/homelab-overview
+inhibit_rules:
+  - source_matchers: ['alertname="HostMetricsUnavailable"']
+    target_matchers: ['alertname=~"HostMemoryPressure|HostCPUHigh|FilesystemSpaceLow|FilesystemReadOnly|CriticalServiceInactive|HostHealthCollectorMissing"']
+    equal: [host]

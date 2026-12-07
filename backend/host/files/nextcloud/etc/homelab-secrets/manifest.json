@@ -1,0 +1,20 @@
+{
+  "host": "nextcloud",
+  "config": "hosts_nextcloud",
+  "files": {
+    "log-ingest-password": {
+      "secret": "HOMELAB_LOG_INGEST_PASSWORD",
+      "group": "alloy",
+      "mode": "0640"
+    },
+    "nextcloud-db-password": {
+      "secret": "HOMELAB_NEXTCLOUD_DB_PASSWORD",
+      "group": "www-data",
+      "mode": "0640"
+    }
+  },
+  "keys": [
+    "HOMELAB_LOG_INGEST_PASSWORD",
+    "HOMELAB_NEXTCLOUD_DB_PASSWORD"
+  ]
+}

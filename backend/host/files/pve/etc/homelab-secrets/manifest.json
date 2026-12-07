@@ -1,0 +1,32 @@
+{
+  "host": "pve",
+  "config": "hosts_pve",
+  "files": {
+    "log-ingest-password": {
+      "secret": "HOMELAB_LOG_INGEST_PASSWORD",
+      "group": "alloy",
+      "mode": "0640"
+    },
+    "notification-management.json": {
+      "object": {
+        "pushover_user": {
+          "$secret": "HOMELAB_PUSHOVER_USER_KEY"
+        },
+        "pushover_token": {
+          "$secret": "HOMELAB_PUSHOVER_API_TOKEN"
+        },
+        "healthchecks_key": {
+          "$secret": "HOMELAB_HEALTHCHECKS_API_KEY"
+        }
+      },
+      "group": "root",
+      "mode": "0600"
+    }
+  },
+  "keys": [
+    "HOMELAB_HEALTHCHECKS_API_KEY",
+    "HOMELAB_LOG_INGEST_PASSWORD",
+    "HOMELAB_PUSHOVER_API_TOKEN",
+    "HOMELAB_PUSHOVER_USER_KEY"
+  ]
+}

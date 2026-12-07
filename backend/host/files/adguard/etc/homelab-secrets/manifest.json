@@ -1,0 +1,66 @@
+{
+  "host": "adguard",
+  "config": "hosts_adguard",
+  "files": {
+    "log-ingest-password": {
+      "secret": "HOMELAB_LOG_INGEST_PASSWORD",
+      "group": "alloy",
+      "mode": "0640"
+    },
+    "adguard-sync.yml": {
+      "object": {
+        "origin": {
+          "url": "https://adguard.home.rajohan.no",
+          "username": "adguard-sync",
+          "password": {
+            "$secret": "HOMELAB_ADGUARD_SYNC_ORIGIN_PASSWORD"
+          }
+        },
+        "replicas": [
+          {
+            "url": "https://sentinel.home.rajohan.no",
+            "username": "adguard-sync",
+            "password": {
+              "$secret": "HOMELAB_ADGUARD_SYNC_REPLICAS_0_PASSWORD"
+            }
+          }
+        ],
+        "runOnStart": true,
+        "api": {
+          "port": 0
+        },
+        "features": {
+          "generalSettings": true,
+          "protectionStatus": true,
+          "queryLogConfig": true,
+          "statsConfig": true,
+          "clientSettings": true,
+          "services": true,
+          "theme": false,
+          "tlsConfig": false,
+          "dns": {
+            "accessLists": false,
+            "serverConfig": false,
+            "rewrites": true
+          },
+          "dhcp": {
+            "serverConfig": false,
+            "staticLeases": false
+          },
+          "filters": {
+            "blacklist": true,
+            "whitelist": true,
+            "userRules": true
+          }
+        }
+      },
+      "group": "root",
+      "mode": "0600"
+    }
+  },
+  "keys": [
+    "HOMELAB_ADGUARD_SYNC_ORIGIN_PASSWORD",
+    "HOMELAB_ADGUARD_SYNC_REPLICAS_0_PASSWORD",
+    "HOMELAB_LOG_INGEST_PASSWORD"
+  ]
+}

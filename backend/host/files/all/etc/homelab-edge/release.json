@@ -1,0 +1,11 @@
+{
+  "version": "3.7.12",
+  "platform": "linux_amd64",
+  "release_url": "https://github.com/traefik/traefik/releases/tag/v3.7.12",
+  "metadata_url": "https://api.github.com/repos/traefik/traefik/releases/tags/v3.7.12",
+  "asset_url": "https://github.com/traefik/traefik/releases/download/v3.7.12/traefik_v3.7.12_linux_amd64.tar.gz",
+  "size": 50718749,
+  "sha256": "c3b2634fc5421626641e2f4256108c08078a9b2662f649d770af78e5e5d729a2",
+  "verified_on": "2026-09-08",
+  "status": "official non-prerelease; digest from GitHub release asset metadata"
+}

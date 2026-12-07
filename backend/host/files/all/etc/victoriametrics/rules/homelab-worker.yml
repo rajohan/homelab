@@ -1,0 +1,30 @@
+groups:
+- name: homelab-worker
+  rules:
+  - alert: HomelabWorkerUnavailable
+    expr: (up{job="homelab-worker"} == 0) or (homelab_worker_ready == 0) or absent(up{job="homelab-worker"})
+    for: 5m
+    labels:
+      severity: warning
+      component: dashboard-worker
+    annotations:
+      summary: Homelab dashboard worker is unavailable
+      description: Check worker readiness and PostgreSQL connectivity on Main. An intentional queue pause does not cause this alert.
+  - alert: HomelabScheduleOverdue
+    expr: homelab_schedule_overdue == 1
+    for: 10m
+    labels:
+      severity: warning
+      component: dashboard-worker
+    annotations:
+      summary: An enabled Homelab job schedule is overdue
+      description: Inspect Jobs in the dashboard. Disabled schedules and intentionally paused workers are excluded.
+  - alert: HomelabWorkerJobFailed
+    expr: sum by (host) (increase(homelab_worker_jobs_total{outcome=~"failed|timed_out"}[15m])) > 0
+    for: 5m
+    labels:
+      severity: warning
+      component: dashboard-worker
+    annotations:
+      summary: A Homelab background job failed or timed out
+      description: Inspect the job run history in the dashboard; payloads and credentials are not included in this alert.

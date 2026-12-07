@@ -1,0 +1,30 @@
+groups:
+  - name: homelab-docker-access
+    rules:
+      - alert: HomelabDockerAccessUnavailable
+        expr: homelab_docker_access_up{host="main"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: dashboard-worker
+        annotations:
+          summary: Homelab application control is unavailable
+          description: The local mutually authenticated Docker proxy is not active on Main.
+      - alert: HomelabDockerCertificateExpiring
+        expr: homelab_docker_access_certificate_expires_timestamp_seconds{host="main"} - time() < 30 * 86400
+        for: 1h
+        labels:
+          severity: warning
+          component: dashboard-worker
+        annotations:
+          summary: Homelab Docker client or server certificate expires soon
+          description: Rotate the scoped Docker integration certificate in Doppler before expiry; do not disable TLS verification.
+      - alert: HomelabDockerAccessMetricsMissing
+        expr: up{job="node",host="main"} == 1 unless on(host) homelab_docker_access_up{host="main"}
+        for: 10m
+        labels:
+          severity: warning
+          component: dashboard-worker
+        annotations:
+          summary: Homelab Docker access health metrics are missing
+          description: Main is being scraped but its application-control health collector is missing.

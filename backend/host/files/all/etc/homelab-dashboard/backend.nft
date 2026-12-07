@@ -1,0 +1,27 @@
+# Restrict published backends to the existing Edge and Monitor clients.
+destroy table inet homelab_dashboard_backend
+table inet homelab_dashboard_backend {
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "lo" accept
+    ip daddr { 10.77.20.2 } tcp dport 3110 ip saddr { 10.77.20.3, 10.77.50.2 } accept
+    ip daddr { 10.77.20.2 } tcp dport 3110 drop
+    ip6 daddr fde7:3c56:e387:20::2 tcp dport 3110 ip6 saddr { fde7:3c56:e387:20::3, fde7:3c56:e387:50::2 } accept
+    ip6 daddr fde7:3c56:e387:20::2 tcp dport 3110 drop
+    ip daddr { 10.77.20.2 } tcp dport 3112 ip saddr { 10.77.20.3 } accept
+    ip daddr { 10.77.20.2 } tcp dport 3112 drop
+    ip6 daddr fde7:3c56:e387:20::2 tcp dport 3112 ip6 saddr { fde7:3c56:e387:20::3 } accept
+    ip6 daddr fde7:3c56:e387:20::2 tcp dport 3112 drop
+  }
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    ct direction original ct status dnat ct original ip daddr { 10.77.20.2 } ct original proto-dst 3110 ip saddr { 10.77.20.3, 10.77.50.2 } accept
+    ct direction original ct status dnat ct original ip daddr { 10.77.20.2 } ct original proto-dst 3110 drop
+    ct direction original ct status dnat ct original ip6 daddr fde7:3c56:e387:20::2 ct original proto-dst 3110 ip6 saddr { fde7:3c56:e387:20::3, fde7:3c56:e387:50::2 } accept
+    ct direction original ct status dnat ct original ip6 daddr fde7:3c56:e387:20::2 ct original proto-dst 3110 drop
+    ct direction original ct status dnat ct original ip daddr { 10.77.20.2 } ct original proto-dst 3112 ip saddr { 10.77.20.3 } accept
+    ct direction original ct status dnat ct original ip daddr { 10.77.20.2 } ct original proto-dst 3112 drop
+    ct direction original ct status dnat ct original ip6 daddr fde7:3c56:e387:20::2 ct original proto-dst 3112 ip6 saddr { fde7:3c56:e387:20::3 } accept
+    ct direction original ct status dnat ct original ip6 daddr fde7:3c56:e387:20::2 ct original proto-dst 3112 drop
+  }
+}

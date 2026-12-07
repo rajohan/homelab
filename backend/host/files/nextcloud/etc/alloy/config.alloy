@@ -1,0 +1,266 @@
+// Managed by homelab monitoring/logging. Contains no credential value.
+
+// Native journal reader; source relabeling drops non-allowlisted entries.
+
+logging {
+  level = "warn"
+  format = "logfmt"
+}
+
+loki.relabel "selected_journal" {
+  forward_to = []
+
+  // Retain a service identity for every already-allowlisted unit.
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "(.+)[.]service"
+    target_label = "service"
+    replacement = "$1"
+  }
+
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "homelab-secrets[.]service|alloy\\.service|chrony\\.service|homelab\\-log\\-canary\\.service|nextcloud\\-cron\\.service|nextcloud\\-shared\\-scan\\.service|nginx\\.service|node\\-exporter\\.service|php8\\.4\\-fpm\\.service|qemu\\-guest\\-agent\\.service|valkey\\-server\\.service|systemd\\-timesyncd\\.service"
+    action = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal__comm"]
+    regex = "sudo|su|sshd|login"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    regex = "sudo|su|sshd|login"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal_priority"]
+    regex = "7"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "alloy\\.service"
+    target_label = "service"
+    replacement = "alloy"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "chrony\\.service"
+    target_label = "service"
+    replacement = "time-sync"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "homelab\\-log\\-canary\\.service"
+    target_label = "service"
+    replacement = "log-canary"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nextcloud\\-cron\\.service"
+    target_label = "service"
+    replacement = "nextcloud-cron"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nextcloud\\-shared\\-scan\\.service"
+    target_label = "service"
+    replacement = "nextcloud-scan"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nginx\\.service"
+    target_label = "service"
+    replacement = "nginx"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "node\\-exporter\\.service"
+    target_label = "service"
+    replacement = "node-exporter"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "php8\\.4\\-fpm\\.service"
+    target_label = "service"
+    replacement = "nextcloud"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "qemu\\-guest\\-agent\\.service"
+    target_label = "service"
+    replacement = "guest-agent"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "valkey\\-server\\.service"
+    target_label = "service"
+    replacement = "valkey"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "systemd\\-timesyncd\\.service"
+    target_label = "service"
+    replacement = "time-sync"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label = "level"
+  }
+}
+
+loki.source.journal "system" {
+  forward_to = [loki.process.sanitized.receiver]
+  relabel_rules = loki.relabel.selected_journal.rules
+  max_age = "2h"
+  format_as_json = false
+  labels = {host = "nextcloud"}
+}
+
+loki.process "sanitized" {
+  forward_to = [loki.write.monitor.receiver]
+  stage.decolorize {}
+  stage.template {
+    source = "app_level"
+    template = "unknown"
+  }
+  stage.regex {
+    expression = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\s*\\|[^|A-Za-z]*(?P<app_level>[A-Z_]+)\\s*\\|"
+  }
+  stage.regex {
+    expression = "^(?:\\d{4}[-/]\\d{2}[-/]\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d{2}:\\d{2})?|\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}|\\[[0-9T:.+Z -]+\\])\\s+\\[?(?P<app_level>(?i:trace|debug|info|information|warn|warning|error|critical|fatal|notice|alert|emerg))\\b"
+  }
+  stage.regex {
+    expression = "^(?P<app_level>(?i:trace|debug|info|information|warn|warning|error|critical|fatal|notice|alert|emerg))\\s*:"
+  }
+  stage.regex {
+    expression = "^s6[^:]*:\\s*(?P<app_level>(?i:trace|debug|info|information|warn|warning|error|critical|fatal|notice|alert|emerg)):"
+  }
+  stage.regex {
+    expression = "^\\[[^\\]\\r\\n]+\\]\\s+(?P<app_icon>\u2139|\u2714|\u2713|\u26a0|\u2716|\u00d7)"
+  }
+  stage.regex {
+    expression = "\\b(?:level|lvl)=(?P<app_level>(?i:trace|debug|info|information|warn|warning|error|critical|fatal|notice|alert|emerg))\\b"
+  }
+  stage.regex {
+    expression = "\"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^\"\\r\\n]* HTTP/[0-9.]+\"\\s+(?P<http_status>[1-5][0-9]{2})\\b"
+  }
+  stage.match {
+    selector = "{service=~\".+\"} |~ \"^[[:space:]]*[{]\""
+    stage.json {
+      expressions = {json_level = "level || logLevel || severity", json_message = "msg || message"}
+    }
+  }
+  stage.template {
+    source = "journal_level"
+    template = "{{ .level }}"
+  }
+  stage.template {
+    source = "app_level"
+    template = "{{ $v := ToLower .Value }}{{ if .json_level }}{{ $v = ToLower .json_level }}{{ end }}{{ if .http_status }}{{ if regexMatch \"^5\" .http_status }}error{{ else if regexMatch \"^4\" .http_status }}warn{{ else }}info{{ end }}{{ else if eq .app_icon \"\u2139\" \"\u2714\" \"\u2713\" }}info{{ else if eq .app_icon \"\u26a0\" }}warn{{ else if eq .app_icon \"\u2716\" \"\u00d7\" }}error{{ else if eq $v \"warning\" \"warn\" }}warn{{ else if eq $v \"critical\" \"fatal\" \"alert\" \"emerg\" }}fatal{{ else if eq $v \"info\" \"information\" \"notice\" \"scraper\" \"cometnet\" \"api\" \"background_scraper\" \"dmm\" \"success\" }}info{{ else if eq $v \"error\" \"debug\" \"trace\" }}{{ $v }}{{ else if eq .journal_level \"warning\" \"warn\" }}warn{{ else if eq .journal_level \"error\" \"err\" }}error{{ else if eq .journal_level \"crit\" \"alert\" \"emerg\" }}fatal{{ else if eq .journal_level \"info\" \"notice\" }}info{{ else }}unknown{{ end }}"
+  }
+  stage.labels {
+    values = {level = "app_level"}
+  }
+  stage.template {
+    source = "diagnostic_message"
+    template = "{{ if .json_message }}{{ .json_message }}{{ else }}{{ .Entry }}{{ end }}"
+  }
+  stage.output {
+    source = "diagnostic_message"
+  }
+  // Keep operational text; redact credentials and omit document/SQL dumps.
+  stage.drop {
+    longer_than = "4KB"
+    drop_counter_reason = "oversized_diagnostic"
+  }
+  stage.drop {
+    expression = "(?i)<!doctype|<html\\b|</html>|Failed download (?:cookies|response)|\\b(?:authorization|proxy-authorization|set-cookie|cookie)[\"\\x27]?\\s*[:=]|-----BEGIN .*PRIVATE KEY-----|\\b(?:STATEMENT|QUERY|parameters)\\s*[:=]|\\b(?:SELECT\\s+.+\\s+FROM|INSERT\\s+INTO|UPDATE\\s+.+\\s+SET|COPY\\s+.+\\s+FROM)\\b"
+    drop_counter_reason = "private_payload_dump"
+  }
+  stage.replace {
+    expression = "(?i)\\b(?:bearer|basic)\\s+([A-Za-z0-9._~+/=-]+)"
+    replace = "[REDACTED]"
+  }
+  stage.replace {
+    expression = "(?i)\\b(?:[a-z][a-z0-9_]*[_-])?(?:password|passwd|passphrase|token|api[_-]?(?:key|token)|client[_-]?secret|secret|authorization|authkey|apikey|pveapitoken)[\"']?\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)"
+    replace = "[REDACTED]"
+  }
+  stage.replace {
+    expression = "(?i)\\b(?:https?|wss?|socks5h?|postgres(?:ql)?|redis|rediss)://([^\\s/@]+(?::[^\\s/@]*)?@)"
+    replace = "[REDACTED]@"
+  }
+  stage.replace {
+    expression = "(?i)\\b(?:https?|wss?|socks5h?|postgres(?:ql)?|redis|rediss)://[^\\s/\"'<>?#]+([/?#][^\\s\"'<>]*)"
+    replace = "/[PATH]"
+  }
+  stage.replace {
+    expression = "(?i)\\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\\s+([^\\s\"']+)"
+    replace = "[PATH]"
+  }
+  stage.replace {
+    expression = "(?i)\\b(?:path|url|uri|endpoint)\\s*[:=]\\s*(\"[^\"]*\"|'[^']*'|[^\\s,;]+)"
+    replace = "[PATH]"
+  }
+  stage.replace {
+    expression = "(?i)(magnet:\\?[^\\s<>]+)"
+    replace = "[MAGNET]"
+  }
+  stage.replace {
+    expression = "\\b([A-Za-z0-9.!#$%&*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})\\b"
+    replace = "[EMAIL]"
+  }
+  stage.replace {
+    expression = "\\b([A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12})\\b"
+    replace = "[ID]"
+  }
+  stage.replace {
+    expression = "([A-Za-z0-9_~+/=-]{32,})"
+    replace = "[OPAQUE]"
+  }
+  stage.limit {
+    rate = 20
+    burst = 100
+    drop = true
+  }
+  stage.label_keep {
+    values = ["host", "service", "level"]
+  }
+}
+
+loki.write "monitor" {
+  max_streams = 128
+  endpoint {
+    url = "https://monitor.home.rajohan.no/loki/api/v1/push"
+    name = "monitor"
+    batch_size = "64KiB"
+    batch_wait = "2s"
+    remote_timeout = "10s"
+    min_backoff_period = "1s"
+    max_backoff_period = "30s"
+    max_backoff_retries = 20
+    follow_redirects = false
+    proxy_from_environment = false
+    basic_auth {
+      username = "alloy"
+      password_file = "/etc/alloy/ingest-password"
+    }
+  }
+}

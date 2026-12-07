@@ -1,0 +1,67 @@
+{
+  "host": "monitor",
+  "config": "hosts_monitor",
+  "files": {
+    "log-ingest-password": {
+      "secret": "HOMELAB_LOG_INGEST_PASSWORD",
+      "group": "alloy",
+      "mode": "0640"
+    },
+    "pushover-user": {
+      "secret": "HOMELAB_PUSHOVER_USER_KEY",
+      "group": "alertmanager",
+      "mode": "0640",
+      "newline": false
+    },
+    "pushover-token": {
+      "secret": "HOMELAB_PUSHOVER_API_TOKEN",
+      "group": "alertmanager",
+      "mode": "0640",
+      "newline": false
+    },
+    "healthchecks-monitor-url": {
+      "secret": "HOMELAB_HEALTHCHECKS_MONITOR_URL",
+      "group": "alertmanager",
+      "mode": "0640"
+    },
+    "homeassistant-token": {
+      "secret": "HOMELAB_HA_MONITORING_TOKEN",
+      "group": "victoriametrics",
+      "mode": "0640"
+    },
+    "ha-log-ingest-password": {
+      "secret": "HOMELAB_HA_LOG_INGEST_PASSWORD",
+      "group": "root",
+      "mode": "0600"
+    },
+    "pve-exporter.yml": {
+      "object": {
+        "default": {
+          "user": "monitor@pve",
+          "token_name": "metrics",
+          "token_value": {
+            "$secret": "HOMELAB_PVE_EXPORTER_TOKEN"
+          },
+          "verify_ssl": true
+        }
+      },
+      "group": "prometheus",
+      "mode": "0640"
+    },
+    "grafana-bootstrap-password": {
+      "secret": "HOMELAB_GRAFANA_BOOTSTRAP_PASSWORD",
+      "mode": "0640",
+      "group": "grafana"
+    }
+  },
+  "keys": [
+    "HOMELAB_GRAFANA_BOOTSTRAP_PASSWORD",
+    "HOMELAB_HA_LOG_INGEST_PASSWORD",
+    "HOMELAB_HA_MONITORING_TOKEN",
+    "HOMELAB_HEALTHCHECKS_MONITOR_URL",
+    "HOMELAB_LOG_INGEST_PASSWORD",
+    "HOMELAB_PUSHOVER_API_TOKEN",
+    "HOMELAB_PUSHOVER_USER_KEY",
+    "HOMELAB_PVE_EXPORTER_TOKEN"
+  ]
+}

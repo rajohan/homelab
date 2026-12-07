@@ -1,0 +1,39 @@
+groups:
+- name: independent-watchdog-health
+  rules:
+  - alert: SentinelWatcherMissing
+    expr: (up{job="node",host="sentinel"} == 1) unless on(host) (time() - sentinel_watch_last_loop_timestamp_seconds{job="node"}
+      < 180)
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: The independent Sentinel watcher is missing or stale
+      description: Inspect sentinel-watch.timer/service. Its external Healthchecks heartbeat independently detects this too.
+  - alert: SentinelExternalHeartbeatStale
+    expr: time() - sentinel_watch_last_heartbeat_timestamp_seconds{job="node",host="sentinel"} > 300
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Sentinel cannot deliver its external heartbeat
+      description: Local checking may still work. Check outbound Internet and Healthchecks availability; do not replace this
+        with an unconditional ping.
+  - alert: SentinelPushDeliveryFailed
+    expr: increase(sentinel_watch_notification_failures_total{job="node",host="sentinel"}[10m]) > 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: Independent Sentinel notification delivery failed
+      description: Inspect the Pushover integration and connectivity. It retries the incident; this route provides a separate
+        delivery path while PVE is working.

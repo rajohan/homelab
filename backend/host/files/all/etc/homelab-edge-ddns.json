@@ -1,0 +1,10 @@
+{
+  "names": [
+    "rajohan.no",
+    "proxy.rajohan.no"
+  ],
+  "zone": "rajohan.no",
+  "owner": "homelab-edge-d048af6796f14c2b92eaa6e88999beee",
+  "publish_approved": true,
+  "wan_ipv6_approved": true
+}

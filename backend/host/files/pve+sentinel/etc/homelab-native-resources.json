@@ -1,0 +1,76 @@
+{
+    "db": [
+        {
+            "project": "homelab-native",
+            "service": "pgadmin",
+            "units": { "homelab-pgadmin.service": true }
+        }
+    ],
+    "nas": [
+        {
+            "project": "homelab-native",
+            "service": "samba",
+            "units": { "smbd.service": true }
+        }
+    ],
+    "nextcloud": [
+        {
+            "project": "homelab-native",
+            "service": "nextcloud",
+            "units": {
+                "nginx.service": true,
+                "php8.4-fpm.service": true,
+                "nextcloud-cron.service": false,
+                "nextcloud-shared-scan.service": false
+            }
+        },
+        {
+            "project": "homelab-native",
+            "service": "valkey",
+            "units": { "valkey-server.service": true }
+        }
+    ],
+    "pve": [
+        {
+            "project": "homelab-native",
+            "service": "proxmox-ve",
+            "units": {
+                "pve-cluster.service": true,
+                "pvedaemon.service": true,
+                "pveproxy.service": true,
+                "pvestatd.service": true
+            }
+        },
+        {
+            "project": "homelab-native",
+            "service": "ups-monitor",
+            "units": { "nut-monitor.service": true }
+        }
+    ],
+    "sentinel": [
+        {
+            "project": "homelab-native",
+            "service": "adguard-home",
+            "units": { "AdGuardHome.service": true }
+        },
+        {
+            "project": "homelab-native",
+            "service": "keepalived",
+            "units": { "keepalived.service": true }
+        },
+        {
+            "project": "homelab-native",
+            "service": "network-ups-tools",
+            "units": {
+                "nut-driver@apc.service": true,
+                "nut-monitor.service": true,
+                "nut-server.service": true
+            }
+        },
+        {
+            "project": "homelab-native",
+            "service": "nordvpn",
+            "units": { "nordvpnd.service": true }
+        }
+    ]
+}

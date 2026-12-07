@@ -1,0 +1,275 @@
+groups:
+- name: homelab-health
+  rules:
+  - alert: HostMetricsUnavailable
+    expr: up{job=~"node|homeassistant"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: host
+    annotations:
+      summary: Metrics unavailable on {{ $labels.host }}
+      description: The exporter cannot be scraped. Check host reachability, the exporter and its restricted firewall; this
+        alone does not prove the host is powered off.
+  - alert: MonitoringComponentUnavailable
+    expr: up{job=~"victoriametrics|vmalert|alertmanager|blackbox-exporter|pve"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: '{{ $labels.job }} scrape failed'
+      description: Check the local service, configuration and (for PVE) read-only API credentials/TLS.
+  - alert: HomeAssistantHostSensorsUnavailable
+    expr: "(up{job=\"homeassistant\"} == 1) unless on(instance) (\n  (count by(instance) (\n    (homeassistant_sensor_unit_percent{job=\"\
+      homeassistant\",entity=~\"sensor.system_monitor_(processor_use|memory_usage|disk_usage_config)\"} >= 0 <= 100)\n   \
+      \ and on(instance,entity) (homeassistant_entity_available{job=\"homeassistant\"} == 1)\n  ) == 3)\n  and on(instance)\
+      \ (\n    (homeassistant_sensor_data_size_gib{job=\"homeassistant\",entity=\"sensor.system_monitor_disk_free_config\"\
+      } >= 0)\n    and on(instance,entity) (homeassistant_entity_available{job=\"homeassistant\"} == 1)\n  )\n)\n"
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Home Assistant host resource sensor missing or unavailable
+      description: The native endpoint is reachable but required System Monitor CPU, available-memory or /config disk metrics
+        are missing, unavailable or invalid. Check the enabled sensor entities and Prometheus export; absent values must not
+        become healthy zero usage.
+  - alert: ServiceProbeFailed
+    expr: probe_success{job="probe"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+    annotations:
+      summary: 'Service check failed: {{ $labels.check }}'
+      description: The named end-to-end check failed for at least two minutes. Check other probes to distinguish one server,
+        shared DNS, TLS and upstream connectivity.
+  - alert: ServiceProbeScrapeFailed
+    expr: up{job="probe"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: 'No probe result: {{ $labels.check }}'
+      description: No usable result was scraped from blackbox exporter; the target must not be treated as healthy.
+  - alert: DoHSemanticCheckFailed
+    expr: homelab_doh_success{job="node",host="monitor"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: dns
+    annotations:
+      summary: 'DoH answer check failed: {{ $labels.endpoint }} / {{ $labels.test }}'
+      description: Certificate-verified DoH did not return the required internal, blocked or public answer. Ordinary DNS may
+        still work.
+  - alert: DoHChecksStale
+    expr: (time() - homelab_doh_last_run_timestamp_seconds{job="node",host="monitor"} > 180) or absent(homelab_doh_last_run_timestamp_seconds{job="node",host="monitor"})
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: DoH semantic checks are missing or stale
+      description: Inspect the monitor DoH textfile timer, script and node exporter textfile collector; old success values
+        are not current proof.
+  - alert: CertificateExpiresSoon
+    expr: (probe_ssl_earliest_cert_expiry{job="probe"} - time() < 14 * 86400) and on(instance) (probe_success{job="probe"}
+      == 1)
+    for: 30m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: certificate
+    annotations:
+      summary: 'Certificate expires within 14 days: {{ $labels.check }}'
+      description: Inspect the existing native ACME renewal job. Do not disable certificate validation.
+  - alert: RequiredGuestStopped
+    expr: (pve_up{job="pve",id=~"qemu/(100|101|103|104|105|106|107|108|109)|lxc/102"} == 0) * on(id) group_left(name) pve_guest_info{job="pve"}
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: guest
+    annotations:
+      summary: 'Required guest stopped: {{ $labels.name }} ({{ $labels.id }})'
+      description: PVE reports a normally running infrastructure guest stopped. Silence during planned maintenance. This does
+        not assess guest application health.
+  - alert: GuestMissingFromBackupSelection
+    expr: pve_not_backed_up_total{job="pve"} > 0
+    for: 30m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: backup
+    annotations:
+      summary: At least one PVE guest is outside backup job selection
+      description: Check backup job selection for every required guest. This metric reports coverage, not success, verification
+        or retention of completed backups.
+- name: homelab-hosts
+  rules:
+  - record: homelab:cpu_busy:ratio5m
+    expr: "(1 - avg by(host,kind) (\n  rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\",kind!=\"container\"}[5m])\n\
+      \  or rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\",host=\"adguard\",kind=\"container\"}[5m])\n))\nor avg by(host,kind)\
+      \ (\n  (avg_over_time(homeassistant_sensor_unit_percent{job=\"homeassistant\",entity=\"sensor.system_monitor_processor_use\"\
+      }[5m]) / 100)\n  and on(instance,entity) (homeassistant_entity_available{job=\"homeassistant\",entity=\"sensor.system_monitor_processor_use\"\
+      } == 1)\n  and on(instance) (up{job=\"homeassistant\"} == 1)\n)\n"
+  - record: homelab:memory_used:ratio
+    expr: "1 - (\n  node_memory_MemAvailable_bytes{job=\"node\",kind!=\"container\"}\n  or node_memory_MemAvailable_bytes{job=\"\
+      node\",host=\"adguard\",kind=\"container\"}\n) / (\n  node_memory_MemTotal_bytes{job=\"node\",kind!=\"container\"}\n\
+      \  or node_memory_MemTotal_bytes{job=\"node\",host=\"adguard\",kind=\"container\"}\n)\nor (\n  (homeassistant_sensor_unit_percent{job=\"\
+      homeassistant\",entity=\"sensor.system_monitor_memory_usage\"} / 100)\n  and on(instance,entity) (homeassistant_entity_available{job=\"\
+      homeassistant\",entity=\"sensor.system_monitor_memory_usage\"} == 1)\n  and on(instance) (up{job=\"homeassistant\"}\
+      \ == 1)\n)\n"
+  - alert: HostCPUHigh
+    expr: homelab:cpu_busy:ratio5m > 0.95
+    for: 20m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: host
+    annotations:
+      summary: Sustained high CPU on {{ $labels.host }}
+      description: CPU busy exceeded 95% for 20 minutes; short backup and update peaks are intentionally tolerated.
+  - alert: HostMemoryPressure
+    expr: homelab:memory_used:ratio > 0.95
+    for: 15m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: host
+    annotations:
+      summary: Low available memory on {{ $labels.host }}
+      description: Less than 5% memory is available for 15 minutes. Native exporters and HA System Monitor use available-memory
+        semantics. AdGuard is explicitly included only after verifying its LXCFS view matches its own allocation; other containers
+        require separate validation.
+  - alert: FilesystemSpaceLow
+    expr: "((node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|devtmpfs|overlay|squashfs|proc|sysfs|autofs|fuse.*\"\
+      ,mountpoint!~\"/run(/.*)?|/var/lib/docker(/.*)?\"} / node_filesystem_size_bytes < 0.10) and on(instance,device,mountpoint)\
+      \ (node_filesystem_readonly == 0))\nor label_replace(\n  ((1 - homeassistant_sensor_unit_percent{job=\"homeassistant\"\
+      ,entity=\"sensor.system_monitor_disk_usage_config\"} / 100) < 0.10)\n  and on(instance,entity) (homeassistant_entity_available{job=\"\
+      homeassistant\",entity=\"sensor.system_monitor_disk_usage_config\"} == 1)\n  and on(instance) (up{job=\"homeassistant\"\
+      } == 1),\n  \"mountpoint\", \"/config\", \"entity\", \".+\"\n)\n"
+    for: 15m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: storage
+    annotations:
+      summary: 'Filesystem below 10% available on {{ $labels.host }}: {{ $labels.mountpoint }}'
+      description: Inspect usage and configured retention before deleting anything. HA /config measures its persistent data
+        filesystem, not the read-only OS root. Thin ZFS guest allocations and PBS datastore capacity need their native metrics
+        too.
+  - alert: FilesystemReadOnly
+    expr: node_filesystem_readonly{job="node",mountpoint=~"/|/var/lib/victoriametrics|/var/lib/grafana|/srv/storage"} == 1
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: Important filesystem is read-only on {{ $labels.host }}
+      description: Inspect kernel/storage errors; do not automatically remount or reboot.
+  - record: homelab:critical_service_active
+    expr: 'node_systemd_unit_state{job="node",state="active",host="pve",name=~"(nut-monitor|pveproxy|pvedaemon|pve-cluster)\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="sentinel",name=~"(AdGuardHome|keepalived|nut-monitor|nut-server|nordvpnd)\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="adguard",name=~"(AdGuardHome|keepalived|adguardhome-sync)\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="pbs",name=~"(proxmox-backup|proxmox-backup-proxy)\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="main",name=~"(code-server|nginx)\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="mesh",name="nordvpnd.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="monitor",name=~"(victoriametrics|vmalert|alertmanager|blackbox-exporter|pve-exporter|grafana-server|nginx|loki)\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host=~"pve|sentinel|main|adguard|pbs|mesh|monitor",name="alloy.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="db",name=~"postgresql@19-main\\.service|homelab-pgbouncer\\.service|alloy\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="edge",name=~"traefik-edge\\.service|alloy\\.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="edge",name="homelab-auth.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="main",name="homelab-dashboard.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="main",name="homelab-services.service"}
+
+      or node_systemd_unit_state{job="node",state="active",host="db",name="homelab-pgadmin.service"}
+
+
+      or node_systemd_unit_state{job="node",state="active",host="nas",name=~"(smbd|alloy)\\.service"}
+
+
+      or node_systemd_unit_state{job="node",state="active",host="nextcloud",name=~"(nginx|php8\\.4-fpm|valkey-server|alloy)\\.service"}
+
+      '
+  - alert: CriticalServiceInactive
+    expr: homelab:critical_service_active == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: service
+    annotations:
+      summary: 'Service inactive on {{ $labels.host }}: {{ $labels.name }}'
+      description: Check journal and dependencies. Only services expected on this host are included; PVE is a NUT secondary
+        and does not require nut-server. Idle backup oneshot units are excluded.
+  - alert: TextfileCollectorError
+    expr: node_textfile_scrape_error{job="node"} != 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: Textfile metric could not be parsed on {{ $labels.host }}
+      description: Inspect node exporter logs and atomically published .prom files.
+  - alert: MetricsRuleEvaluationFailed
+    expr: increase(vmalert_execution_errors_total{job="vmalert"}[10m]) > 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: vmalert rule evaluation failed
+      description: Check rule errors; some alerts or recording rules may not be current.
+  - alert: AlertDeliveryFailed
+    expr: increase(alertmanager_notifications_failed_total[10m]) > 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: Alert notification delivery failed
+      description: Inspect receiver credentials, rate limits and connectivity. Independent Sentinel/external monitoring must
+        not depend on this Alertmanager.

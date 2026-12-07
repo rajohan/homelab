@@ -1,0 +1,107 @@
+groups:
+- name: homelab-native-backup-storage-ups
+  rules:
+  - alert: HostHealthCollectorMissing
+    expr: (up{job="node",host=~"pve|pbs|sentinel|db"} == 1) unless on(host) (time() - homelab_host_health_last_run_timestamp_seconds{job="node"}
+      < 180)
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: monitoring
+    annotations:
+      summary: Native host-health checks missing on {{ $labels.host }}
+      description: Check the host-health timer and its numeric textfile. Missing or stale data must not count as healthy.
+  - alert: HostHealthReadFailed
+    expr: homelab_host_health_collector_success{job="node"} == 0
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: monitoring
+    annotations:
+      summary: 'Native health read failed on {{ $labels.host }}: {{ $labels.collector }}'
+      description: Inspect the read-only command or state-file permissions/schema; do not reset history to hide the error.
+  - alert: BackupLatestAttemptFailed
+    expr: (homelab_backup_last_completed_success{job="node"} == 0 and on(instance,task) homelab_backup_history_known == 1)
+      or homelab_backup_current_failed{job="node"} == 1
+    for: 3m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: backup
+    annotations:
+      summary: 'Latest completed backup task failed on {{ $labels.host }}: {{ $labels.task }}'
+      description: Read the native job log. A later successful run of the same task clears this alert; another guest succeeding
+        does not.
+  - alert: BackupSuccessOverdue
+    expr: (time() - homelab_backup_last_success_timestamp_seconds{job="node"} > on(instance,task) homelab_backup_max_age_seconds)
+      and on(instance,task) (homelab_backup_last_success_timestamp_seconds > 0)
+    for: 15m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: backup
+    annotations:
+      summary: 'Successful backup/verification overdue: {{ $labels.host }} / {{ $labels.task }}'
+      description: Daily backups allow 32 hours; the scheduled complete verification job allows 9 days. Check schedule, storage
+        and native task results.
+  - alert: BackupHistoryNotEstablished
+    expr: homelab_backup_last_success_timestamp_seconds{job="node"} == 0
+    for: 30m
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: backup
+    annotations:
+      summary: 'No successful history yet: {{ $labels.host }} / {{ $labels.task }}'
+      description: The bounded native history/cache has no successful completion. New jobs/VM104 require an initial backup;
+        missing history is not success.
+  - alert: NativeBackupTimerDisabled
+    expr: (homelab_backup_timer_enabled{job="node"} == 0) or (homelab_backup_timer_active{job="node"} == 0)
+    for: 5m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: backup
+    annotations:
+      summary: 'Native backup timer not enabled/active: {{ $labels.host }} / {{ $labels.task }}'
+      description: Restore the intended timer after maintenance; the monitor never enables or starts backup jobs itself.
+  - alert: ZFSPoolUnhealthy
+    expr: homelab_zfs_pool_healthy{job="node"} == 0
+    for: 2m
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: storage
+    annotations:
+      summary: 'ZFS pool missing or not ONLINE: {{ $labels.host }} / {{ $labels.pool }}'
+      description: Read zpool status for the affected pool. No repair, scrub, clear or disk operation is automatically issued.
+  - alert: UPSOnBattery
+    expr: homelab_ups_on_battery{job="node"} == 1
+    for: 30s
+    labels:
+      site: home
+      monitor: monitor
+      severity: warning
+      component: ups
+    annotations:
+      summary: UPS is on battery
+      description: Sentinel upsc reports OB. Existing NUT shutdown policy remains authoritative and unchanged.
+  - alert: UPSLowBattery
+    expr: (homelab_ups_low_battery{job="node"} == 1) or (homelab_ups_forced_shutdown{job="node"} == 1)
+    labels:
+      site: home
+      monitor: monitor
+      severity: critical
+      component: ups
+    annotations:
+      summary: UPS low battery or forced-shutdown state
+      description: Existing NUT protection controls shutdown. Monitoring only reads status and never sends UPS commands.
