@@ -5,6 +5,8 @@ mod compose_file;
 mod digest;
 mod docker;
 mod doh;
+#[cfg(unix)]
+mod edge_ddns;
 mod files;
 mod ha;
 mod host_files;
@@ -12,6 +14,8 @@ mod inventory;
 mod maintenance;
 mod metrics;
 mod native;
+#[cfg(unix)]
+mod network_guard;
 mod nft;
 mod publish;
 mod release;
@@ -77,6 +81,14 @@ async fn run() -> Result<()> {
         [verb] if verb == "doh-metrics" => return doh::publish_metrics().await,
         [verb] if verb == "docker-access-health" => {
             return docker::access::publish().await;
+        }
+        #[cfg(unix)]
+        [verb, flags @ ..] if verb == "services-network-guard" => {
+            return network_guard::run(flags).await;
+        }
+        #[cfg(unix)]
+        [verb, flags @ ..] if verb == "edge-ddns" => {
+            return edge_ddns::run(flags).await;
         }
         [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
         [verb, hash, id, options @ ..] if verb == "release-recover" => {
