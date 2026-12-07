@@ -251,6 +251,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("host-files-action", "host_file_not_guarded" | "host_file_previous_invalid") => {
             "The host has no such guarded file or no earlier copy of it. Check the host's configuration again."
         }
+        ("host-files-action", "host_file_path_untrusted") => {
+            "A directory above this file is a link or can be changed by an account other than root. Nothing was changed. Correct its owner and mode on the host."
+        }
         ("host-files-action", "host_file_unit_failed") => {
             "The files were written. A unit did not start or reload afterwards. The host retries every 15 minutes; check the unit on the host if it keeps failing."
         }

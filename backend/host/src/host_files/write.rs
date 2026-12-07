@@ -464,6 +464,24 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
+/// A guarded file is written as root on request, so only root may be able to move
+/// what its path leads to: every directory above it that exists is a real directory,
+/// owned by root and writable by root alone.
+fn rooted(path: &Path) -> Result<()> {
+    for directory in path.ancestors().skip(1) {
+        match fs::symlink_metadata(directory) {
+            Ok(found)
+                if found.is_dir()
+                    && found.uid() == 0
+                    && found.permissions().mode() & 0o022 == 0 => {}
+            Ok(_) => return Err("host_file_path_untrusted".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
 /// Replaces one guarded file and keeps what was there. Nothing is reloaded: the operator
 /// decides when the service reads the new file.
 pub(super) async fn guarded(path: &str) -> Result<Value> {
@@ -471,6 +489,7 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
     // Held from the comparison on, so a second apply cannot replace the kept copy
     // with the release's own content.
     let _lock = lock()?;
+    rooted(Path::new(entry.path))?;
     if matches(entry)? {
         return Ok(json!({"path":path,"changed":false}));
     }
@@ -510,6 +529,7 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
 pub(super) async fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
     let _lock = lock()?;
+    rooted(Path::new(entry.path))?;
     if absent(path).try_exists()? {
         stale_unit(path).await?;
         remove(Path::new(entry.path))?;
