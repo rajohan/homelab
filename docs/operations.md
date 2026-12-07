@@ -190,24 +190,27 @@ so that a second instance cannot start, and Auth key rotation takes one on the A
 database. The lock would belong to whichever server connection happened to run the
 statement.
 
-In session pooling every connection a service keeps open holds one server connection, and
-steady use keeps a pool at the most it has reached. Size `pool_size` for the dashboard
-database for all services together:
+In session pooling every connection a process keeps open holds one server connection, and
+steady use keeps a pool at the most it has reached. Each process can hold:
 
-| Service           | Pool | Session lock | Most connections |
-| ----------------- | ---- | ------------ | ---------------- |
-| dashboard         | 10   |              | 10               |
-| worker            | 10   |              | 10               |
-| mira              | 10   | 1            | 11               |
-| mira-browser-host | 8    | 1            | 9                |
-| mira-code-host    | 10   | 1            | 11               |
+| Process           | Pool | Session locks | Most connections |
+| ----------------- | ---- | ------------- | ---------------- |
+| dashboard         | 10   |               | 10               |
+| worker, each      | 10   |               | 10               |
+| mira              | 10   | 1             | 11               |
+| mira-browser-host | 8    | 2             | 10               |
 
-That is 40 connections without the code host and 51 with it. `homelab-db` during an update
-and an operator's own session come on top. Three limits must agree:
+The browser host also runs Main code execution when that is configured, on the same pool;
+its second lock is the code host's. Without Main code it holds 9. Only the worker may run as
+several processes: a second Mira, or a second host for the same host identity, is refused by
+the lock. The `code-host` command on its own, which no Compose file starts, would hold 11.
 
-- PgBouncer's `pool_size` for the database: at least 44 without the code host and 55 with
-  it. With too few, clients wait for `query_wait_timeout` and the services report that a
-  database operation failed.
+`homelab-db` during an update and an operator's own session come on top; allow four for
+them. Three limits must agree:
+
+- PgBouncer's `pool_size` for the database: at least 35 + 10 × workers, so 45 with one
+  worker and 55 with two. With too few, clients wait for `query_wait_timeout` and the
+  services report that a database operation failed.
 - The `CONNECTION LIMIT` of the PostgreSQL role the services use: at least `pool_size`, plus
   every connection that role opens without PgBouncer, such as migrations and backups.
 - PostgreSQL's `max_connections`: room for that limit beside every other role and database.
