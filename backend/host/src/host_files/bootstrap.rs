@@ -162,9 +162,11 @@ fn create_directories(
         .filter(|d| d.hosts.contains(&host))
     {
         let (Some(owner), Some(group)) = (uid(wanted.owner)?, gid(wanted.group)?) else {
-            waiting.push(
-                json!({"path":wanted.path,"needs":format!("account {}", wanted.owner)}),
-            );
+            let needs = match uid(wanted.owner)? {
+                None => format!("account {}", wanted.owner),
+                Some(_) => format!("group {}", wanted.group),
+            };
+            waiting.push(json!({"path":wanted.path,"needs":needs}));
             continue;
         };
         let path = Path::new(wanted.path);
