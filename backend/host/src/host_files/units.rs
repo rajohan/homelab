@@ -7,8 +7,11 @@ use std::{fs, path::Path, time::Duration};
 const SYSTEMD: &str = "/etc/systemd/system/";
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
 /// Units that ran while their files changed: one `UNIT STARTED` line each, where
-/// STARTED is when the unit became active and so tells a later restart apart.
+/// STARTED is when the unit was started and so tells a later restart apart.
 const STALE: &str = "/var/lib/homelab-host-files/stale-units";
+/// In place of STARTED until systemd has read the new files: a restart before that
+/// still runs the old definition.
+const UNREAD: &str = "-";
 const ENABLEMENT: [&str; 14] = [
     "enabled",
     "enabled-runtime",
@@ -27,17 +30,65 @@ const ENABLEMENT: [&str; 14] = [
 ];
 const KINDS: [&str; 5] = [".service", ".timer", ".mount", ".socket", ".path"];
 
-/// The unit that a file under the systemd directory defines or, as a drop-in, changes.
-/// A template has no unit of its own.
-pub(super) fn unit_of(path: &str) -> Option<&str> {
+/// The unit or template that a file under the systemd directory defines or, as a
+/// drop-in, changes.
+fn name_of(path: &str) -> Option<&str> {
     let rest = path.strip_prefix(SYSTEMD)?;
     let name = match rest.split_once('/') {
         None => rest,
         Some((directory, file)) if !file.contains('/') => directory.strip_suffix(".d")?,
         Some(_) => return None,
     };
-    (KINDS.iter().any(|kind| name.ends_with(kind)) && !name.contains("@."))
+    KINDS
+        .iter()
+        .any(|kind| name.ends_with(kind))
         .then_some(name)
+}
+
+/// The unit that a file defines or changes. A template has no unit of its own.
+pub(super) fn unit_of(path: &str) -> Option<&str> {
+    name_of(path).filter(|name| !name.contains("@."))
+}
+
+/// Whether the path is a unit file or template, not a drop-in.
+pub(super) fn defines(path: &str) -> bool {
+    name_of(path).is_some_and(|name| path.ends_with(name))
+}
+
+/// The units that a file defines or changes: its unit or, for a template, the
+/// instances systemd has loaded.
+pub(super) async fn units_of(path: &str) -> Result<Vec<String>> {
+    let Some(name) = name_of(path) else {
+        return Ok(Vec::new());
+    };
+    let Some((prefix, kind)) = name.split_once("@.") else {
+        return Ok(vec![name.to_owned()]);
+    };
+    let pattern = format!("{prefix}@*.{kind}");
+    let (status, printed) = command::capture_with_timeout(
+        SYSTEMCTL,
+        ["list-units", "--all", "--plain", "--no-legend", &pattern],
+        false,
+        Duration::from_secs(30),
+    )
+    .await?;
+    if !status.success() {
+        return Err("host_systemd_unavailable".into());
+    }
+    let mut instances = Vec::new();
+    for line in printed.lines().filter(|line| !line.trim().is_empty()) {
+        // A failed unit has a mark in front of its name.
+        let unit = line
+            .split_whitespace()
+            .find(|word| {
+                word.strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with('@'))
+                    && word.ends_with(&format!(".{kind}"))
+            })
+            .ok_or("host_systemd_unavailable")?;
+        instances.push(unit.to_owned());
+    }
+    Ok(instances)
 }
 
 /// What a query printed. systemd answers these with one known word whatever the exit
@@ -70,12 +121,12 @@ async fn active(unit: &str) -> Result<bool> {
     Ok(activity(unit).await? == "active")
 }
 
-/// Whether the unit has a process that read its definition: active, or active and
-/// reloading its configuration just now.
+/// Whether the unit runs with the definition systemd had when it was started: active,
+/// reloading its configuration, or starting just now.
 async fn running(unit: &str) -> Result<bool> {
     Ok(matches!(
         activity(unit).await?.as_str(),
-        "active" | "reloading"
+        "active" | "reloading" | "activating"
     ))
 }
 
@@ -94,14 +145,18 @@ pub(super) async fn stop(unit: &str) -> Result<()> {
     Ok(())
 }
 
-/// When the unit last became active. A restart changes it.
+/// Tells one run of a unit from the next: when it last left the inactive state, which
+/// a unit that is still starting has too, and for a service how often systemd has
+/// restarted it by itself, which does not pass through that state.
 async fn started(unit: &str) -> Result<String> {
     let (status, printed) = command::capture_with_timeout(
         SYSTEMCTL,
         [
             "show",
             "--property",
-            "ActiveEnterTimestampMonotonic",
+            "InactiveExitTimestampMonotonic",
+            "--property",
+            "NRestarts",
             "--value",
             unit,
         ],
@@ -109,12 +164,14 @@ async fn started(unit: &str) -> Result<String> {
         Duration::from_secs(30),
     )
     .await?;
-    let stamp = printed.trim();
-    if !status.success() || stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit())
+    let stamp = printed.split_whitespace().collect::<Vec<_>>().join(":");
+    if !status.success()
+        || stamp.is_empty()
+        || !stamp.bytes().all(|b| b.is_ascii_digit() || b == b':')
     {
         return Err("host_systemd_unavailable".into());
     }
-    Ok(stamp.to_owned())
+    Ok(stamp)
 }
 
 /// The units of this release that are meant to start at boot, having an `[Install]`
@@ -181,13 +238,16 @@ fn recorded() -> Result<Vec<(String, String)>> {
 }
 
 /// The units that still run as they did before their files changed. One that was
-/// restarted or stopped since then, or that a reboot started, has the new definition.
+/// restarted or stopped after systemd read the new files, or that a reboot started,
+/// has the new definition.
 /// A unit this tool restarts stays listed while it is failed: its restart did not work.
 async fn stale() -> Result<Vec<(String, String)>> {
     let mut running = Vec::new();
     for (unit, stamp) in recorded()? {
         let keep = match activity(&unit).await?.as_str() {
-            "active" | "reloading" => started(&unit).await? == stamp,
+            "active" | "reloading" | "activating" => {
+                stamp == UNREAD || started(&unit).await? == stamp
+            }
             "failed" => automatic(&unit),
             _ => false,
         };
@@ -218,12 +278,28 @@ fn automatic(unit: &str) -> bool {
     unit.ends_with(".timer") || policy::RESTART.contains(&unit)
 }
 
-/// Remembers, before their files change, which of these units run and since when.
-pub(super) async fn note(units: &[&str]) -> Result<()> {
+/// Remembers, before their files change, which of these units run.
+pub(super) async fn note(units: &[String]) -> Result<()> {
     let mut running = stale().await?;
-    for &unit in units {
-        if !running.iter().any(|(name, _)| name == unit) && self::running(unit).await? {
-            running.push((unit.to_owned(), started(unit).await?));
+    for unit in units {
+        if !self::running(unit).await? {
+            continue;
+        }
+        match running.iter_mut().find(|(name, _)| name == unit) {
+            Some((_, stamp)) => UNREAD.clone_into(stamp),
+            None => running.push((unit.clone(), UNREAD.to_owned())),
+        }
+    }
+    record(&running)
+}
+
+/// Once systemd has read the new files: a recorded unit that still runs was started
+/// before that, and only a restart from now on gives it the new definition.
+pub(super) async fn read() -> Result<()> {
+    let mut running = stale().await?;
+    for (unit, stamp) in &mut running {
+        if stamp == UNREAD {
+            *stamp = started(unit).await?;
         }
     }
     record(&running)

@@ -204,7 +204,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             Ok(found) if found.is_dir() => return Err("host_file_not_regular".into()),
             Ok(_) => removed.push(*path),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                gone.extend(retired_unit(path));
+                if apply && units::defines(path) {
+                    gone.extend(units::units_of(path).await?);
+                }
             }
             Err(e) => return Err(e.into()),
         }
@@ -215,6 +217,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
                 .iter()
                 .chain(&removed)
                 .any(|path| path.starts_with("/etc/systemd/system/")));
+    let mut retiring = Vec::new();
     // A reload that failed last time is tried again, even when no file differs now.
     let mut units = if apply { pending()? } else { Vec::new() };
     if apply {
@@ -259,14 +262,18 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
         // Recorded before the files change, so an interrupted run still reloads next time.
         set_pending(&units)?;
-        // A retired unit file is handled below: its unit is stopped, not restarted.
+        // A retired unit file is handled below: its units are stopped, not restarted.
+        // Timers and other triggers come first, so none starts a unit already stopped.
+        for path in removed.iter().filter(|path| units::defines(path)) {
+            retiring.extend(units::units_of(path).await?);
+        }
+        retiring.sort_by_key(|unit| unit.ends_with(".service"));
         let mut touched = Vec::new();
         for path in changed.iter().chain(&removed) {
-            if let Some(unit) = units::unit_of(path)
-                && !touched.contains(&unit)
-                && !removed.iter().any(|gone| retired_unit(gone) == Some(unit))
-            {
-                touched.push(unit);
+            for unit in units::units_of(path).await? {
+                if !touched.contains(&unit) && !retiring.contains(&unit) {
+                    touched.push(unit);
+                }
             }
         }
         units::note(&touched).await?;
@@ -279,13 +286,14 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     if apply {
-        for unit in gone {
+        // The files stay until every unit they define is stopped.
+        for unit in &retiring {
+            units::disable(unit).await?;
+        }
+        for unit in &gone {
             units::stop(unit).await?;
         }
         for path in &removed {
-            if let Some(unit) = retired_unit(path) {
-                units::disable(unit).await?;
-            }
             fs::remove_file(path)?;
             // A drop-in directory goes too once it is empty.
             if let Some(parent) = Path::new(path).parent()
@@ -296,8 +304,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     if daemon {
-        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
-        remove(Path::new(DAEMON))?;
+        reload().await?;
     }
     let entries = || {
         table::FILES
@@ -342,6 +349,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     if !failed.is_empty() {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
     }
+    // Before the marker goes: a run that cannot report is one the timer repeats.
+    let waiting = units::waiting().await?;
+    let accounts = units::retired_accounts(&host)?;
     if apply {
         remove(Path::new(UNFINISHED))?;
     }
@@ -356,21 +366,24 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         "notEnabled": if apply { Vec::new() } else { disabled },
         "enabled": enabled,
         "restarted": restarted,
-        "restartRequired": units::waiting().await?,
-        "retiredAccounts": units::retired_accounts(&host)?,
+        "restartRequired": waiting,
+        "retiredAccounts": accounts,
     }))
 }
 
-/// The unit a retired path defined, when the path is a unit file and not a drop-in.
-fn retired_unit(path: &str) -> Option<&str> {
-    units::unit_of(path).filter(|unit| path.ends_with(unit))
+/// Has systemd read the unit files as they are now.
+async fn reload() -> Result<()> {
+    software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+    remove(Path::new(DAEMON))?;
+    units::read().await
 }
 
 /// Before a guarded drop-in changes: its unit, if it runs, then waits for a restart,
 /// and systemd reads the file before that restart or at the next `--apply`.
 async fn stale_unit(path: &str) -> Result<()> {
-    if let Some(unit) = units::unit_of(path) {
-        units::note(&[unit]).await?;
+    let units = units::units_of(path).await?;
+    if !units.is_empty() || units::defines(path) {
+        units::note(&units).await?;
         replace(Path::new(DAEMON), b"")?;
     }
     Ok(())
@@ -380,8 +393,7 @@ async fn stale_unit(path: &str) -> Result<()> {
 pub(super) async fn restart(unit: &str) -> Result<Value> {
     let _lock = lock()?;
     if Path::new(DAEMON).try_exists()? {
-        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
-        remove(Path::new(DAEMON))?;
+        reload().await?;
     }
     units::restart(unit).await?;
     Ok(json!({"unit":unit,"restarted":true}))
