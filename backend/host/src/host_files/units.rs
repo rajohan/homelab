@@ -122,10 +122,6 @@ async fn activity(unit: &str) -> Result<String> {
     state(&["is-active", unit], &KNOWN).await
 }
 
-async fn active(unit: &str) -> Result<bool> {
-    Ok(activity(unit).await? == "active")
-}
-
 /// Whether the unit runs with the definition systemd had when it was started: active,
 /// reloading its configuration, or starting just now.
 async fn running(unit: &str) -> Result<bool> {
@@ -190,6 +186,9 @@ pub(super) async fn not_enabled(
         let Some(unit) = unit_of(entry.path) else {
             continue;
         };
+        if policy::STAGED.contains(&unit) {
+            continue;
+        }
         let installs = entry
             .body
             .split(|byte| *byte == b'\n')
@@ -324,9 +323,12 @@ pub(super) async fn waiting() -> Result<Vec<String>> {
         .collect())
 }
 
-async fn restarted(unit: &str) -> Result<()> {
+/// Restarts a unit. One that is restarted without asking must run afterwards; one an
+/// operator restarts may also have finished, as a oneshot does.
+async fn restarted(unit: &str, lasting: bool) -> Result<()> {
     software::run(SYSTEMCTL, &["restart", unit], 300).await?;
-    if !active(unit).await? {
+    let state = activity(unit).await?;
+    if state == "failed" || (lasting && state != "active") {
         return Err("host_unit_not_active".into());
     }
     Ok(())
@@ -342,7 +344,7 @@ pub(super) async fn settle() -> Result<(Vec<String>, Vec<String>)> {
     for (unit, stamp) in stale().await? {
         if !automatic(&unit) {
             kept.push((unit, stamp));
-        } else if restarted(&unit).await.is_ok() {
+        } else if restarted(&unit, true).await.is_ok() {
             done.push(unit);
         } else {
             failed.push(unit.clone());
@@ -359,7 +361,7 @@ pub(super) async fn restart(unit: &str) -> Result<()> {
     let Some(index) = running.iter().position(|(name, _)| name == unit) else {
         return Err("host_unit_not_waiting".into());
     };
-    restarted(unit).await?;
+    restarted(unit, false).await?;
     running.remove(index);
     record(&running)
 }
