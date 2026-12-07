@@ -151,9 +151,10 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 }
 
 /// Reports the files that differ from this release, and with `apply` replaces them.
-/// Guarded files are only reported. `lenient` is for a host that is still being built:
-/// a file that waits for a group or for its validator is passed over and listed, a unit
-/// that cannot start yet is listed too, and the retry timer finishes the run later.
+/// Guarded files are only reported. A file that waits for a group or for its validator
+/// program is passed over; the run then ends as failed and the retry timer repeats it.
+/// `lenient` is for a host that is still being built: such files and the units that
+/// cannot start yet are listed instead, and the run succeeds with the marker left.
 pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     let host = host()?;
     // A host this release has no files for is a new or renamed one, not an up-to-date one.
@@ -183,7 +184,9 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         .iter()
         .filter(|e| e.hosts.contains(&host.as_str()))
     {
-        if lenient && let Some(needs) = bootstrap::deferred(entry)? {
+        // A file whose group or validator is not installed yet cannot be written. The
+        // rest is, so a host under construction gets each file as soon as it can.
+        if apply && let Some(needs) = bootstrap::deferred(entry)? {
             waiting.push(json!({"path":entry.path,"needs":needs}));
             continue;
         }
@@ -371,6 +374,13 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     }
     if !failed.is_empty() {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
+    }
+    if !lenient && !waiting.is_empty() {
+        let paths = waiting
+            .iter()
+            .filter_map(|w| w["path"].as_str())
+            .collect::<Vec<_>>();
+        return Err(format!("host_files_waiting: {}", paths.join(" ")).into());
     }
     // Before the marker goes: a run that cannot report is one the timer repeats.
     let manual = units::waiting().await?;
