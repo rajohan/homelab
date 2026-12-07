@@ -1,0 +1,21 @@
+[Unit]
+Description=Homelab VictoriaMetrics
+Wants=network-online.target
+After=network-online.target
+[Service]
+User=victoriametrics
+Group=victoriametrics
+ExecStart=/usr/local/bin/victoria-metrics -storageDataPath=/var/lib/victoriametrics -retentionPeriod=90d -storage.minFreeDiskSpaceBytes=20GiB -memory.allowedBytes=512MiB -httpListenAddr=127.0.0.1:8428 -promscrape.config=/etc/victoriametrics/scrape.yml -vmalert.proxyURL=http://127.0.0.1:8880 -enableTCP6
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ReadWritePaths=/var/lib/victoriametrics
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=AdGuard Home configuration synchronization
+Wants=network-online.target
+After=network-online.target AdGuardHome.service
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+ExecStart=/usr/local/bin/adguardhome-sync --config /etc/adguardhome-sync/config.yaml run --cron "* * * * *"
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Back up Sentinel to Proxmox Backup Server
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/boot/firmware
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+Environment="PBS_REPOSITORY=sentinel@pbs!backup@pbs.home.rajohan.no:pve-backups"
+Environment="PBS_PASSWORD_FILE=/etc/proxmox-backup/sentinel-token"
+ExecStartPre=/usr/bin/mountpoint -q /boot/firmware
+ExecStart=/usr/bin/proxmox-backup-client backup root.pxar:/ boot.pxar:/boot/firmware --backup-type host --backup-id sentinel --exclude /var/swap --exclude /var/tmp --crypt-mode none
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

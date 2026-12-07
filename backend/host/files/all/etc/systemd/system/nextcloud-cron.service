@@ -1,0 +1,11 @@
+[Unit]
+Description=Nextcloud background jobs
+After=network-online.target valkey-server.service
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/srv/workspaces/nextcloud
+ExecStart=/usr/bin/php -f /srv/workspaces/nextcloud/cron.php
+TimeoutStartSec=30min
+Nice=10
