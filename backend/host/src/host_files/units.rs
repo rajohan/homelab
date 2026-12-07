@@ -264,16 +264,16 @@ fn recorded() -> Result<Vec<(String, String)>> {
 async fn stale() -> Result<Vec<(String, String)>> {
     let mut running = Vec::new();
     for (unit, stamp) in recorded()? {
-        let keep = match activity(&unit).await?.as_str() {
-            "active" | "reloading" | "activating" => {
-                if stamp.starts_with(UNREAD) {
-                    stamp == unread()?
-                } else {
-                    started(&unit).await? == stamp
-                }
+        // Until systemd has read the new files, a unit that does not run yet can
+        // still start with the old ones, so it stays whatever its state.
+        let keep = if stamp.starts_with(UNREAD) {
+            stamp == unread()?
+        } else {
+            match activity(&unit).await?.as_str() {
+                "active" | "reloading" | "activating" => started(&unit).await? == stamp,
+                "failed" => automatic(&unit),
+                _ => false,
             }
-            "failed" => automatic(&unit),
-            _ => false,
         };
         if keep {
             running.push((unit, stamp));
@@ -302,13 +302,10 @@ fn automatic(unit: &str) -> bool {
     unit.ends_with(".timer") || policy::RESTART.contains(&unit)
 }
 
-/// Remembers, before their files change, which of these units run.
+/// Remembers, before their files change, the units they define or change.
 pub(super) async fn note(units: &[String]) -> Result<()> {
     let mut running = stale().await?;
     for unit in units {
-        if !self::running(unit).await? {
-            continue;
-        }
         match running.iter_mut().find(|(name, _)| name == unit) {
             Some((_, stamp)) => *stamp = unread()?,
             None => running.push((unit.clone(), unread()?)),
@@ -320,10 +317,13 @@ pub(super) async fn note(units: &[String]) -> Result<()> {
 /// Once systemd has read the new files: a recorded unit that still runs was started
 /// before that, and only a restart from now on gives it the new definition.
 pub(super) async fn read() -> Result<()> {
-    let mut running = stale().await?;
-    for (unit, stamp) in &mut running {
-        if stamp.starts_with(UNREAD) {
-            *stamp = started(unit).await?;
+    let mut running = Vec::new();
+    for (unit, stamp) in stale().await? {
+        if !stamp.starts_with(UNREAD) {
+            running.push((unit, stamp));
+        } else if self::running(&unit).await? {
+            let stamp = started(&unit).await?;
+            running.push((unit, stamp));
         }
     }
     record(&running)
@@ -331,12 +331,14 @@ pub(super) async fn read() -> Result<()> {
 
 /// The units that wait for an operator to restart them.
 pub(super) async fn waiting() -> Result<Vec<String>> {
-    Ok(stale()
-        .await?
-        .into_iter()
-        .map(|(unit, _)| unit)
-        .filter(|unit| !automatic(unit))
-        .collect())
+    let mut waiting = Vec::new();
+    for (unit, stamp) in stale().await? {
+        // One that systemd has not read the files of yet waits only if it runs.
+        if !automatic(&unit) && (!stamp.starts_with(UNREAD) || running(&unit).await?) {
+            waiting.push(unit);
+        }
+    }
+    Ok(waiting)
 }
 
 /// Restarts a unit. One that is restarted without asking must run afterwards; one an
@@ -373,12 +375,12 @@ pub(super) async fn settle() -> Result<(Vec<String>, Vec<String>)> {
 
 /// Restarts a unit that waits for an operator, and only such a unit.
 pub(super) async fn restart(unit: &str) -> Result<()> {
-    let mut running = stale().await?;
-    let Some(index) = running.iter().position(|(name, _)| name == unit) else {
+    if !waiting().await?.iter().any(|name| name == unit) {
         return Err("host_unit_not_waiting".into());
-    };
+    }
     restarted(unit, false).await?;
-    running.remove(index);
+    let mut running = stale().await?;
+    running.retain(|(name, _)| name != unit);
     record(&running)
 }
 

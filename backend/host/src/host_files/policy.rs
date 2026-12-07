@@ -25,7 +25,12 @@ pub(super) const RESTART: &[&str] = &[
 /// Units that their own workflow enables once its conditions hold, so `--apply` never
 /// enables them or a unit that starts them: PgBouncer starts only through the database
 /// activation.
-pub(super) const STAGED: &[&str] = &["homelab-pgbouncer.service"];
+pub(super) const STAGED: &[&str] = &[
+    "homelab-pgbouncer.service",
+    // Enabled by hand once an operator has reviewed what the first run would remove.
+    "homelab-build-cache-cleanup.timer",
+    "homelab-docker-image-cleanup.timer",
+];
 
 /// An account that no release uses any more.
 pub(super) struct Account {
