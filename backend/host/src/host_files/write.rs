@@ -19,6 +19,8 @@ const DAEMON: &str = "/var/lib/homelab-host-files/daemon-reload";
 const UNFINISHED: &str = "/var/lib/homelab-host-files/apply-pending";
 /// Retries `--apply` for as long as `UNFINISHED` exists.
 const RETRY: &str = "homelab-host-files.timer";
+/// The retry service and timer.
+const RETRY_UNITS: &str = "/etc/systemd/system/homelab-host-files.";
 
 fn pending() -> Result<Vec<&'static str>> {
     let listed = match fs::read_to_string(PENDING) {
@@ -136,10 +138,18 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 /// Guarded files are only reported.
 pub(super) async fn sync(apply: bool) -> Result<Value> {
     let host = host()?;
-    if apply {
+    let _lock = if apply {
         let marker = Path::new(UNFINISHED);
+        let state = marker.parent().ok_or("host_file_path")?;
+        fs::create_dir_all(state)?;
+        // One run at a time, so a run that finishes cannot clear the marker of one still going.
+        let lock = fs::File::open(state)?;
+        lock.lock()?;
         persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
-    }
+        Some(lock)
+    } else {
+        None
+    };
     // Compare everything first, so an unexpected path stops the run before any file is written.
     let mut stale = Vec::new();
     let mut guarded = Vec::new();
@@ -204,6 +214,24 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             let marker = Path::new(DAEMON);
             persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
         }
+        // The retry timer is written and enabled first, so a failure below is retried
+        // even on a host that gets these units for the first time.
+        let (retry, staged): (Vec<_>, Vec<_>) = staged
+            .into_iter()
+            .partition(|(_, path)| path.starts_with(RETRY_UNITS));
+        let new = !retry.is_empty();
+        for (temp, path) in retry {
+            persist(temp, Path::new(path))?;
+        }
+        if table::FILES
+            .iter()
+            .any(|e| e.hosts.contains(&host.as_str()) && e.path.ends_with(RETRY))
+        {
+            if new {
+                software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+            }
+            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
+        }
         for (temp, path) in staged {
             persist(temp, Path::new(path))?;
         }
@@ -242,12 +270,6 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
     }
     if apply {
-        if table::FILES
-            .iter()
-            .any(|e| e.hosts.contains(&host.as_str()) && e.path.ends_with(RETRY))
-        {
-            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
-        }
         remove(Path::new(UNFINISHED))?;
     }
     Ok(
