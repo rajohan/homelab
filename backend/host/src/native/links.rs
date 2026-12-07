@@ -81,19 +81,35 @@ pub(super) fn point(_: &Path, _: &Path, _: &Path) -> Result<()> {
 
 /// Turns the plain file at the stable `path` into a link to that same file under its
 /// versioned name, and returns that name. The path answers at every moment.
+#[cfg(unix)]
 pub(super) fn keep(path: &Path, version: &str, scratch: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
     let program = name(path)?;
     let file = format!("{program}-{version}");
     if !versioned(program, &file) {
         return Err("native_version_changed".into());
     }
     let kept = path.with_file_name(file);
-    fs::hard_link(path, &kept)?;
+    if let Err(e) = fs::hard_link(path, &kept) {
+        // A run that was interrupted here left the name behind. It is used again when
+        // it is this very file; anything else under that name stops the update.
+        let (ours, theirs) = (fs::symlink_metadata(path)?, fs::symlink_metadata(&kept)?);
+        if e.kind() != std::io::ErrorKind::AlreadyExists
+            || !theirs.is_file()
+            || (ours.dev(), ours.ino()) != (theirs.dev(), theirs.ino())
+        {
+            return Err("native_path_changed".into());
+        }
+    }
     if let Err(e) = point(path, &kept, scratch) {
         let _ = fs::remove_file(&kept);
         return Err(e);
     }
     Ok(kept)
+}
+#[cfg(not(unix))]
+pub(super) fn keep(_: &Path, _: &str, _: &Path) -> Result<PathBuf> {
+    Err("native_install_requires_linux".into())
 }
 
 /// Removes the versions of `link`'s program that are neither of the two given ones.
