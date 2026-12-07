@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { AccountActions } from "../components/AccountActions";
+import { SecuritySetupNotice } from "../components/SecuritySetupNotice";
 import { SignedInActions } from "../components/SignedInActions";
 import { SignInForm } from "../components/SignInForm";
 import { SignInRedirect } from "../components/SignInRedirect";
@@ -18,6 +19,11 @@ export function SignInPage({ client, address }: AuthPageProps) {
     const queryClient = useQueryClient();
     const session = useIdentitySession(client);
     const [completed, setCompleted] = useState(false);
+    // An application asked for a new sign-in while this browser is still signed in.
+    const [signInAgain, setSignInAgain] = useState(false);
+    // An application other than the dashboard refused an account without a security
+    // method.
+    const [setupRefused, setSetupRefused] = useState(false);
     const [emailVerified] = useState(() => {
         try {
             return sessionStorage.getItem("homelab.email-verified") === "true";
@@ -48,6 +54,50 @@ export function SignInPage({ client, address }: AuthPageProps) {
     async function finish(): Promise<void> {
         setCompleted(true);
         await refresh();
+        setSignInAgain(false);
+    }
+    // This comes before the setup below: a session that may only register its first
+    // method can be asked to sign in again too, and the handoff would wait forever.
+    if (
+        !session.isError &&
+        (session.data?.authenticated || session.data?.setupRequired) &&
+        signInAgain
+    ) {
+        return (
+            <AuthLayout
+                key={identityKey}
+                title="Sign in again"
+                description="This application asks you to sign in again. You stay signed in if you leave this page."
+            >
+                <SignInForm client={client} onComplete={finish} />
+            </AuthLayout>
+        );
+    }
+    // An account without a security method registers its first one in the dashboard's
+    // settings. A sign-in that the dashboard started continues there; any other one
+    // explains where to go.
+    if (!session.isError && session.data?.setupRequired) {
+        if (address.searchParams.has("interaction") && !setupRefused)
+            return (
+                <SignInRedirect
+                    key={identityKey + address.href}
+                    client={client}
+                    address={address}
+                    onSignedOut={refresh}
+                    onLoginRequired={() => setSignInAgain(true)}
+                    onRefused={() => setSetupRefused(true)}
+                />
+            );
+        return (
+            <SecuritySetupNotice
+                key={identityKey}
+                client={client}
+                onSignedOut={async () => {
+                    setSetupRefused(false);
+                    await refresh();
+                }}
+            />
+        );
     }
     if (!session.isError && session.data?.mfaRequired) {
         return (
@@ -66,13 +116,14 @@ export function SignInPage({ client, address }: AuthPageProps) {
             />
         );
     }
-    if (!session.isError && session.data?.authenticated && handoff) {
+    if (!session.isError && session.data?.authenticated && handoff && !signInAgain) {
         return (
             <SignInRedirect
                 key={identityKey + address.href}
                 client={client}
                 address={address}
                 onSignedOut={refresh}
+                onLoginRequired={() => setSignInAgain(true)}
             />
         );
     }

@@ -1,7 +1,7 @@
 //! Dashboard side: authenticate the browser and relay one terminal view to the host.
 use super::wire::{
     self, Catalog, ClientMessage, CloseReason, EndRequest, ErrorCode, HostReply,
-    HostRequest, MAX_FRAME, ServerMessage, frame,
+    HostRequest, MAX_FRAME, Record, ServerMessage, frame,
 };
 use crate::{Caller, Error};
 use axum::{
@@ -40,7 +40,21 @@ const HEARTBEAT: Duration = Duration::from_secs(20);
 /// example after sleep or a dropped network path without a TCP close.
 const SILENCE: Duration = Duration::from_secs(45);
 
+/// How often the dashboard collects audit records for shells without a view.
+const COLLECT: Duration = Duration::from_secs(15);
+
 pub(crate) fn router(pool: sqlx::PgPool) -> Router {
+    if socket().is_some() {
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(COLLECT);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                collect(&pool).await;
+            }
+        });
+    }
     // Browser routes require Origin, which browsers send on POST and WebSocket upgrades.
     Router::new()
         .route(super::TARGETS, post(catalog))
@@ -49,27 +63,61 @@ pub(crate) fn router(pool: sqlx::PgPool) -> Router {
         .layer(Extension(pool))
 }
 
-/// Keep who opened or lost a shell in the operations audit, which outlives container logs.
-/// The shell already runs when this is written, so a failed write is logged, not fatal.
-async fn audit(
-    pool: &sqlx::PgPool,
-    actor: &str,
-    action: &str,
-    target: &str,
-    session: &str,
-) {
-    let written = sqlx::query(
-        "INSERT INTO operation_audit(id,actor,action,target,message) VALUES($1,$2,$3,$4,$5)",
-    )
-    .bind(uuid::Uuid::now_v7())
-    .bind(actor)
-    .bind(action)
-    .bind(target)
-    .bind(session)
-    .execute(pool);
-    if !matches!(timeout(Duration::from_secs(5), written).await, Ok(Ok(_))) {
-        tracing::error!(action, session = %session, "Terminal audit could not be recorded");
+/// The terminal host's journal position that the operations audit already holds.
+static COLLECTED: Mutex<(Option<uuid::Uuid>, u64)> = Mutex::const_new((None, 0));
+
+/// Keep who opened, resumed, locked, ended or lost a shell in the operations audit, which
+/// outlives container logs. The terminal host records these events, including those of
+/// shells without a view, and the dashboard stores them here. A record carries the
+/// operator, the target, the time and the reason, and never input or output. The shell
+/// already runs when this is written, so a failed write is logged and tried again.
+async fn collect(pool: &sqlx::PgPool) {
+    let mut collected = COLLECTED.lock().await;
+    let request = HostRequest::Journal {
+        epoch: collected.0,
+        after: collected.1,
+    };
+    let Ok((_, _, HostReply::Journal { epoch, records })) = exchange(&request).await
+    else {
+        return;
+    };
+    if collected.0 != Some(epoch) {
+        *collected = (Some(epoch), 0);
     }
+    for record in records {
+        if !matches!(
+            timeout(Duration::from_secs(5), store(pool, &record)).await,
+            Ok(Ok(_))
+        ) {
+            tracing::error!(
+                action = %record.action,
+                session = %record.session,
+                "Terminal audit could not be recorded"
+            );
+            return;
+        }
+        collected.1 = record.sequence;
+    }
+}
+
+/// The record's own identifier is the row's key, so a record that is read again after a
+/// dashboard restart is stored once.
+async fn store(
+    pool: &sqlx::PgPool,
+    record: &Record,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    let message = format!("Session {}. {}", record.session, record.reason);
+    sqlx::query(
+        "INSERT INTO operation_audit(id,actor,action,target,message,created_at) VALUES($1,$2,$3,$4,left($5,500),to_timestamp($6)) ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(record.id)
+    .bind(&record.owner)
+    .bind(&record.action)
+    .bind(&record.target)
+    .bind(message)
+    .bind(record.at as f64)
+    .execute(pool)
+    .await
 }
 
 /// Only the deployment chooses the socket. The browser never supplies a path.
@@ -142,6 +190,7 @@ fn status(code: ErrorCode) -> StatusCode {
         ErrorCode::BadRequest => StatusCode::BAD_REQUEST,
         ErrorCode::Busy => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::InUse => StatusCode::CONFLICT,
+        ErrorCode::Locked => StatusCode::LOCKED,
         ErrorCode::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -182,6 +231,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
                 granted: false,
                 targets: Vec::new(),
                 sessions: Vec::new(),
+                idle_seconds: None,
             },
         );
     }
@@ -197,6 +247,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
                 granted,
                 targets,
                 sessions,
+                idle_seconds,
             },
         )) => reply(
             StatusCode::OK,
@@ -205,6 +256,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
                 granted,
                 targets,
                 sessions,
+                idle_seconds: Some(idle_seconds),
             },
         ),
         Ok((_, _, HostReply::Error { code, message })) => {
@@ -220,6 +272,7 @@ async fn catalog(Extension(caller): Extension<Caller>) -> Response {
 /// End a shell whose tab is not attached, such as one in the background.
 async fn end(
     Extension(caller): Extension<Caller>,
+    Extension(pool): Extension<sqlx::PgPool>,
     body: Result<Json<EndRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let Caller::Browser(who) = caller else {
@@ -239,7 +292,9 @@ async fn end(
         login: who.login_id(),
         session,
     };
-    match exchange(&request).await {
+    let ended = exchange(&request).await;
+    tokio::spawn(async move { collect(&pool).await });
+    match ended {
         Ok((_, _, HostReply::Ended)) => StatusCode::NO_CONTENT.into_response(),
         Ok((_, _, HostReply::Error { code, message })) => {
             reply(status(code), &serde_json::json!({"error":message}))
@@ -352,7 +407,6 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
             .await;
         }
     };
-    let opening = matches!(request, HostRequest::Open { .. });
     // Opening, switching host and resuming all use the dashboard's recent-MFA check.
     if let Err(error) = who.revalidate(true).await {
         return refuse(&mut sink, code(&error), error.1).await;
@@ -361,12 +415,13 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
         Ok(exchange) => exchange,
         Err((code, message)) => return refuse(&mut sink, code, message).await,
     };
-    let (shell, shell_target) = match &ready {
-        HostReply::Ready {
-            session, target, ..
-        } => (session.to_string(), target.clone()),
-        _ => Default::default(),
-    };
+    // The terminal host has recorded the opening or the resume, or why it refused. The
+    // view does not wait for the audit: a backlog or a slow database must not keep a
+    // shell on "Connecting".
+    tokio::spawn({
+        let pool = pool.clone();
+        async move { collect(&pool).await }
+    });
     let ready = match ready {
         HostReply::Ready {
             session,
@@ -374,22 +429,17 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
             label,
             offset,
             reset,
-        } => {
-            if opening {
-                audit(&pool, &who.owner, "terminal.opened", &shell_target, &shell).await;
-            }
-            ServerMessage::Ready {
-                session,
-                target,
-                label,
-                offset,
-                reset,
-            }
-        }
+        } => ServerMessage::Ready {
+            session,
+            target,
+            label,
+            offset,
+            reset,
+        },
         HostReply::Error { code, message } => {
             return refuse(&mut sink, code, message).await;
         }
-        HostReply::Catalog { .. } | HostReply::Ended => {
+        HostReply::Catalog { .. } | HostReply::Ended | HostReply::Journal { .. } => {
             let (code, message) = unavailable();
             return refuse(&mut sink, code, message).await;
         }
@@ -438,7 +488,6 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
                             wire::write_frame(&mut *host, frame::REVOKE, &[]).await
                         })
                         .await;
-                        audit(&pool, &who.owner, "terminal.revoked", &shell_target, &shell).await;
                         let closed = ServerMessage::Closed {
                             reason: CloseReason::SignedOut,
                             view: None,
@@ -510,6 +559,8 @@ async fn relay(ws: WebSocket, who: crate::web::Browser, pool: sqlx::PgPool) {
     }
     input.abort();
     reader.abort();
+    // Store how the view ended: a lock, an exit, a revocation or a closed shell.
+    collect(&pool).await;
 }
 
 async fn read_frames(
@@ -536,6 +587,9 @@ async fn forward_input(
                 Ok(ClientMessage::Resize { cols, rows }) if wire::size_ok(cols, rows) => {
                     (frame::RESIZE, wire::encode_size(cols, rows).to_vec())
                 }
+                // Only this says the operator is present. It is not `seen`, which
+                // also counts pongs.
+                Ok(ClientMessage::Activity) => (frame::ACTIVITY, Vec::new()),
                 _ => return Input::Invalid,
             },
             Message::Ping(_) | Message::Pong(_) => continue,

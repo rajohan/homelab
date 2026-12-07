@@ -174,7 +174,7 @@ export function Terminal() {
                                 <EmptyState
                                     icon={SquareTerminal}
                                     title="No shell is open"
-                                    description="Use + to open a shell on a host. If your last security verification is older than five minutes, you verify again first."
+                                    description="Use + to open a shell on a host. If your last security verification is not recent, you verify again first."
                                 />
                             </div>
                         </div>
@@ -211,6 +211,9 @@ export function Terminal() {
                                                 tab.key !== restoredKey
                                             }
                                             label={tab.label}
+                                            idleSeconds={
+                                                catalog.data?.idleSeconds ?? undefined
+                                            }
                                             onSwitched={(view) => reclaims(tab.key, view)}
                                             onReady={(ready) =>
                                                 setTabs((current) =>

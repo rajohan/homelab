@@ -176,7 +176,6 @@ mutations! {
     RESTART "authRestart" "sign-in/restart": Restart => Redirect,
     EMAIL "authChangeEmail" "account/email": Mailbox => Ack,
     PASSWORD "authChangePassword" "account/password": ChangePassword => Ack,
-    DISABLE_MFA "authDisableMfa" "account/mfa/disable": Password => Ack,
     PROOF_PASSWORD "authProvePassword" "account/proof/password": Password => Ack,
     PROOF_TOTP "authProveTotp" "account/proof/totp": Code => Ack,
     PROOF_RECOVERY "authProveRecovery" "account/proof/recovery": Code => Ack,

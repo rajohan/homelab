@@ -225,7 +225,11 @@ async fn session(
     }
     .await;
     match result {
-        Ok(p) => Ok(Json(p.summary())),
+        Ok(p) => {
+            let mut summary = p.summary();
+            summary.csrf_token = sessions::csrf(&headers, &a.config);
+            Ok(Json(summary))
+        }
         Err(e) if e.0 == 401 => Ok(Json(contracts::Session::default())),
         Err(e) => Err(e),
     }
@@ -250,6 +254,7 @@ async fn activity(
     let credential = sessions::credential(&headers, &a.config)?;
     let mut db = a.db.acquire().await?;
     let p = sessions::principal(&mut db, &credential, &a.config, false).await?;
+    p.require_enrolled()?;
     Ok(Json(crate::activity::page(&mut db, &p, params).await?))
 }
 
@@ -515,6 +520,7 @@ async fn mutation(
             "Request origin is not allowed.",
         ));
     }
+    sessions::require_same_site_fetch(&headers)?;
     if header("content-type")
         .and_then(|s| s.split(';').next())
         .map(str::trim)
@@ -581,11 +587,9 @@ async fn mutation(
         _ => (),
     }
     let token = sessions::credential(&headers, &a.config)?;
+    sessions::require_csrf(&headers, &a.config)?;
     let policy = &a.config.policy;
-    if matches!(
-        op.as_str(),
-        contracts::PROOF_PASSWORD | contracts::PASSWORD | contracts::DISABLE_MFA
-    ) {
+    if matches!(op.as_str(), contracts::PROOF_PASSWORD | contracts::PASSWORD) {
         return password_change(&a, &op, &token, &raw).await;
     }
     if matches!(
@@ -608,6 +612,17 @@ async fn mutation(
     let mut tx = a.db.begin().await?;
     let p = sessions::principal(&mut tx, &token, &a.config, true).await?;
     let origin = header("origin").ok_or(Failure::invalid())?;
+    // An account without a security method can only register its first one.
+    if !matches!(
+        op.as_str(),
+        contracts::KEY_BEGIN
+            | contracts::KEY_FINISH
+            | contracts::TOTP_BEGIN
+            | contracts::TOTP_FINISH
+            | contracts::LOGOUT
+    ) {
+        p.require_enrolled()?;
+    }
     let mut touch = false;
     let result = match op.as_str() {
         contracts::HANDOFF => {
@@ -665,7 +680,7 @@ async fn mutation(
         }
         contracts::KEY_BEGIN => {
             let _: Empty = body(&raw)?;
-            p.fresh(policy)?;
+            p.fresh_for_enrollment(policy)?;
             touch = true;
             Json(crate::webauthn::registration(&mut tx, &p, &a.config, origin).await?)
                 .into_response()
@@ -676,7 +691,7 @@ async fn mutation(
             if req.label.chars().any(char::is_control) {
                 return Err(Failure::invalid());
             }
-            p.fresh(policy)?;
+            p.fresh_for_enrollment(policy)?;
             Json(
                 crate::webauthn::enroll(
                     &mut tx,
@@ -721,13 +736,6 @@ async fn mutation(
         contracts::ACCESS => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
-            if p.methods.is_empty() {
-                return Err(Failure(
-                    403,
-                    "MFA_REQUIRED",
-                    "Register a second factor before managing automation access.",
-                ));
-            }
             Json(contracts::SessionId {
                 user_id: p.user,
                 session_id: p.session,
@@ -758,7 +766,7 @@ async fn mutation(
             if l.label.chars().any(char::is_control) {
                 return Err(Failure::invalid());
             }
-            p.fresh(policy)?;
+            p.fresh_for_enrollment(policy)?;
             touch = true;
             Json(
                 factor::begin_totp(&mut tx, &p, &a.config.encryption_key, l.label)
@@ -770,7 +778,7 @@ async fn mutation(
             let f: Finish = body(&raw)?;
             length(&f.token, 43, 43)?;
             length(&f.code, 6, 6)?;
-            p.fresh(policy)?;
+            p.fresh_for_enrollment(policy)?;
             Json(
                 factor::finish_totp(
                     &mut tx,
@@ -786,13 +794,6 @@ async fn mutation(
         contracts::ROTATE_CODES => {
             let _: Empty = body(&raw)?;
             p.fresh(policy)?;
-            if p.methods.is_empty() {
-                return Err(Failure(
-                    403,
-                    "MFA_ENROLLMENT_REQUIRED",
-                    "Register a security method first.",
-                ));
-            }
             let codes = factor::codes(&mut tx, p.user).await?;
             sessions::audit(&mut tx, p.user, "recovery_codes_rotated").await?;
             touch = true;
@@ -883,22 +884,13 @@ async fn password_change(
     length(&current, contracts::PASSWORD_MIN, contracts::PASSWORD_MAX)?;
     let mut db = a.db.acquire().await?;
     let p = sessions::principal(&mut db, token, &a.config, false).await?;
-    let disable_mfa = op == contracts::DISABLE_MFA;
-    if disable_mfa {
-        p.fresh(&a.config.policy)?;
-    }
     let hash: String =
         sqlx::query_scalar("SELECT password_hash FROM auth_users WHERE id=$1")
             .bind(p.user)
             .fetch_one(&mut *db)
             .await?;
     drop(db);
-    let (bucket, limit) = if disable_mfa {
-        ("disable-mfa", 5)
-    } else {
-        ("proof", 10)
-    };
-    sessions::rate(&a.db, &format!("{bucket}:{}", p.user), limit, 300).await?;
+    sessions::rate(&a.db, &format!("proof:{}", p.user), 10, 300).await?;
     let compare = hash.clone();
     let replacement = a
         .password_work(move || {
@@ -923,12 +915,6 @@ async fn password_change(
             .await?;
     if current != hash {
         return Err(Failure::proof());
-    }
-    if disable_mfa {
-        p.fresh(&a.config.policy)?;
-        crate::account::disable_mfa(&mut tx, &p).await?;
-        tx.commit().await?;
-        return Ok(ok());
     }
     if let Some(new_hash) = replacement {
         p.fresh(&a.config.policy)?;

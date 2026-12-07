@@ -16,12 +16,15 @@ address. No production users, password hashes, factors or approvals are imported
 
 Self-service account management intentionally lives only in dashboard Settings. Auth
 `/account` redirects there; there is no second account page to maintain on the auth origin.
-The auth service owns authentication, OIDC, ForwardAuth and account-security APIs, which
-remain operational without dashboard. During a dashboard outage, existing users can still
-sign in to other services, but browser enrollment and account changes are unavailable until
-dashboard returns. In particular, a new account cannot enroll its first factor during that
-outage. Operator recovery remains available through the auth CLI; this does not bypass a
-client's MFA requirement or automatically enroll a factor.
+That includes the first security method: after the password, the sign-in sends an account
+without one to the dashboard, which shows only the security key and authenticator app panels
+of Settings until one is registered. The auth service owns authentication, OIDC, ForwardAuth
+and account-security APIs, which remain operational without dashboard. During a dashboard
+outage, users with a security method can still sign in to other services, but an account
+without one cannot register it, and other account changes are unavailable, until dashboard
+returns.
+Operator recovery remains available through the auth CLI; this does not bypass the MFA
+requirement or automatically enroll a factor.
 
 ## Passwords and sessions
 
@@ -41,7 +44,29 @@ account mutations renew idle activity transactionally; failed actions and passiv
 Sensitive changes require proof within
 five minutes. At most 16 password-only sessions and 16 MFA-completed sessions are retained
 per account. Password-only logins cannot evict MFA-completed sessions or their OIDC grants;
-the completed-session cap is enforced only after a successful second factor. MFA-enrolled accounts cannot access settings or clients with password alone.
+the completed-session cap is enforced only after a successful second factor. No account can access settings, clients or protected resources with password alone.
+
+Every account needs a security method. A password-only session of an account without one
+is restricted to registering it: it can read its own session and account, register the first
+authenticator app or security key with a recent password, prove the password again and sign
+out. Auth refuses everything else with `MFA_ENROLLMENT_REQUIRED` and issues such a session
+an OIDC grant for the dashboard only, never for another client. The dashboard backend accepts
+a session only when Auth reports it as signed in, so with that grant every dashboard API, MCP,
+the terminal and Mira still answer `401`; only the account routes it forwards to Auth work,
+under the rule above. The dashboard shows such a session the security methods of Settings and
+nothing else. Registering the first method verifies the session, signs out the account's other
+sessions and revokes the grant the dashboard held, so the dashboard signs in again and gets
+new credentials for the verified session; the Auth session cookie itself stays the same.
+Password reset by email stays available for recovery. Machine tokens are unaffected.
+
+State-changing requests that are authenticated by the session cookie carry
+`X-Homelab-CSRF`. The token is a one-way derivation of the session cookie, so it is bound to
+that session and cannot be used to sign in. The session response returns it only to the auth
+origin, and the HttpOnly cookie stays unreadable to scripts. A request without the matching
+token is refused with `CSRF_REQUIRED` before anything changes. This adds to the existing
+`Origin` and JSON content-type checks; requests that another site started are also refused
+by their `Sec-Fetch-Site` header. The dashboard calls Auth from its backend with a Bearer
+token and no cookie, so it needs no token.
 
 The dashboard's HttpOnly JWE cookie carries its opaque account-scope token to its BFF, not to
 browser JavaScript. Every BFF request still checks central state. Removing a session deletes its
@@ -57,8 +82,8 @@ resetting MFA requires the additional `--reset-mfa` option.
 
 TOTP is six digits/30 seconds with a one-step clock window. Accepted counters cannot be reused,
 including concurrent requests. Ten recovery codes are generated, shown once, stored as hashes
-and consumed transactionally. First-factor enrollment revokes other sessions. Removing the
-last factor clears recovery codes and requires recent proof first.
+and consumed transactionally. First-factor enrollment revokes other sessions. The last
+factor cannot be removed; register its replacement first.
 
 The browser uses SimpleWebAuthn to talk to the authenticator. Homelab Auth uses
 `webauthn-rs` to verify registration and assertion signatures, the allowed origin, RP ID,
@@ -90,9 +115,9 @@ registration, implicit flow, wildcard callback or arbitrary OAuth origin is acce
 Client-secret-basic and client-secret-post are supported. Browser CORS to token endpoints is
 disabled; use a confidential server-side client.
 
-Only dashboard can request `account` scope. Other clients require MFA. A newly created account
-without a factor may enter dashboard Settings to enroll; it cannot enter a protected resource
-or another OIDC client before MFA. Every client, including dashboard, requires explicit
+Only dashboard can request `account` scope. Every client requires MFA. A newly created account
+without a factor registers one in dashboard Settings with a restricted session; it cannot use
+anything else in the dashboard, a protected resource or another OIDC client before that. Every client, including dashboard, requires explicit
 **Approve** or **Deny** when the provider requests consent. Registration never grants automatic
 approval. The shared-design auth page shows the server-validated app name, callback origin and
 requested scopes; the browser cannot choose additional scopes or a different client. Denial returns
@@ -123,6 +148,12 @@ restart endpoint accepts only a public client identifier, never a return URL;
 normal client, group, MFA and consent checks still apply to the new request.
 A per-tab retry guard prevents redirect loops, and explicit consent failures
 require an explicit restart instead of silently replaying Approve or Deny.
+
+When a client asks for a new sign-in (`prompt=login`, `select_account` or an exceeded
+`max_age`), the browser's current session stays valid while the sign-in page asks for the
+password and verification again. Leaving that page does not sign the browser out. Once the
+new session is verified, the session this browser held before is revoked with its grants;
+sessions on other devices stay.
 
 RP logout always uses the library's CSRF-validated POST before ending the central session.
 A validated ID-token hint matching both the current central account and the current

@@ -226,7 +226,7 @@ pub async fn enroll(
         "webauthn_enrolled"
     };
     sessions::audit(db, p.user, event).await?;
-    factor::after_enroll(db, p).await
+    factor::after_enroll(db, &cfg.encryption_key, p).await
 }
 
 #[derive(Default)]

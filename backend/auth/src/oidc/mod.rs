@@ -75,10 +75,12 @@ async fn jwks(State(a): State<Arc<Auth>>) -> Result<Json<Value>, Failure> {
 fn client<'a>(cfg: &'a Configuration, id: &str) -> Option<&'a Client> {
     cfg.clients.iter().find(|c| c.client_id == id)
 }
+/// Whether this session may use the application. An account without a security method
+/// reaches only the dashboard, where its Settings register the first one; the dashboard
+/// refuses everything else until the account has signed in with that method.
 fn permitted(cfg: &Configuration, p: &Principal, c: &Client) -> bool {
-    p.authenticated()
+    (p.authenticated() || (p.enrolling() && c.client_id == cfg.dashboard_client))
         && p.groups.iter().any(|g| c.groups.contains(g))
-        && (c.client_id == cfg.dashboard_client || p.mfa_at.is_some())
 }
 fn found(url: &Url) -> Response {
     (StatusCode::FOUND, [(header::LOCATION, url.as_str())]).into_response()

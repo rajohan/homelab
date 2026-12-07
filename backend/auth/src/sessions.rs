@@ -3,6 +3,7 @@ use crate::{config::SessionPolicy, crypto, http::Failure};
 use axum::http::HeaderMap;
 use chrono::{DateTime, Duration, Utc};
 use sqlx::{PgConnection, PgPool, Row};
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 pub struct Principal {
@@ -20,23 +21,43 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// Every account needs a registered factor and a proof with it. A password alone
+    /// never signs an account in.
     pub fn authenticated(&self) -> bool {
-        self.methods.is_empty() || self.mfa_at.is_some()
+        !self.methods.is_empty() && self.mfa_at.is_some()
+    }
+    /// The account has no factor yet. Its session may only register the first one.
+    pub fn enrolling(&self) -> bool {
+        self.methods.is_empty()
     }
     pub fn require_authenticated(&self) -> Result<(), Failure> {
         if self.authenticated() {
             Ok(())
+        } else if self.enrolling() {
+            Err(Failure(
+                403,
+                "MFA_ENROLLMENT_REQUIRED",
+                "Register a security method to continue.",
+            ))
         } else {
             Err(Failure::mfa())
         }
     }
-    pub fn fresh(&self, policy: &SessionPolicy) -> Result<(), Failure> {
-        self.require_authenticated()?;
-        let at = if self.methods.is_empty() {
-            Some(self.password_at)
+    /// Refuse an account without a security method. Its session reads its own state and
+    /// account, proves its password, registers the first method and signs out, nothing
+    /// else.
+    pub fn require_enrolled(&self) -> Result<(), Failure> {
+        if self.enrolling() {
+            Err(Failure(
+                403,
+                "MFA_ENROLLMENT_REQUIRED",
+                "Register a security method to continue.",
+            ))
         } else {
-            self.mfa_at
-        };
+            Ok(())
+        }
+    }
+    fn recent(at: Option<DateTime<Utc>>, policy: &SessionPolicy) -> Result<(), Failure> {
         if at.is_some_and(|at| at > Utc::now() - Duration::seconds(policy.step_up.into()))
         {
             Ok(())
@@ -48,10 +69,26 @@ impl Principal {
             ))
         }
     }
+    pub fn fresh(&self, policy: &SessionPolicy) -> Result<(), Failure> {
+        self.require_authenticated()?;
+        Self::recent(self.mfa_at, policy)
+    }
+    /// Registering a factor. An account without one proves a recent password instead,
+    /// which is the only thing such a session is allowed to do.
+    pub fn fresh_for_enrollment(&self, policy: &SessionPolicy) -> Result<(), Failure> {
+        if self.enrolling() {
+            Self::recent(Some(self.password_at), policy)
+        } else {
+            self.fresh(policy)
+        }
+    }
     pub fn summary(self) -> Session {
+        let enrolling = self.enrolling();
         Session {
             authenticated: self.authenticated(),
-            mfa_required: !self.authenticated(),
+            mfa_required: !enrolling && !self.authenticated(),
+            setup_required: enrolling,
+            csrf_token: None,
             recovery_available: Some(!self.methods.is_empty() && self.recovery),
             username: Some(self.username),
             user_id: Some(self.user),
@@ -89,6 +126,15 @@ pub fn credential(
             .ok_or(Failure::unauthorized())?;
         return Ok(Credential::Bearer(token.to_owned()));
     }
+    session_cookie(headers, cfg)?
+        .map(|value| Credential::Cookie(crypto::digest(value)))
+        .ok_or(Failure::unauthorized())
+}
+
+fn session_cookie<'a>(
+    headers: &'a HeaderMap,
+    cfg: &crate::config::Configuration,
+) -> Result<Option<&'a str>, Failure> {
     let mut found = None;
     for header in headers.get_all("cookie") {
         for item in header
@@ -103,11 +149,61 @@ pub fn credential(
                 if found.is_some() || !valid_token(value) {
                     return Err(Failure::unauthorized());
                 }
-                found = Some(crypto::digest(value));
+                found = Some(value);
             }
         }
     }
-    found.map(Credential::Cookie).ok_or(Failure::unauthorized())
+    Ok(found)
+}
+
+/// Header that carries [`csrf`] on state-changing requests.
+pub const CSRF_HEADER: &str = "x-homelab-csrf";
+
+/// The request-forgery token of a cookie session. It is derived one way from the
+/// session cookie, so it is bound to that session and cannot be used to sign in. Only
+/// the session's own origin can read it from the session response. Bearer callers
+/// carry no ambient credential and have none.
+pub fn csrf(headers: &HeaderMap, cfg: &crate::config::Configuration) -> Option<String> {
+    if headers.contains_key("authorization") {
+        return None;
+    }
+    session_cookie(headers, cfg)
+        .ok()
+        .flatten()
+        .map(|value| crypto::digest(&format!("csrf:{value}")))
+}
+
+/// Refuse a cookie-authenticated change that does not carry the session's token.
+pub fn require_csrf(
+    headers: &HeaderMap,
+    cfg: &crate::config::Configuration,
+) -> Result<(), Failure> {
+    let Some(expected) = csrf(headers, cfg) else {
+        return Ok(());
+    };
+    let sent = headers.get(CSRF_HEADER).and_then(|v| v.to_str().ok());
+    if sent.is_some_and(|sent| bool::from(sent.as_bytes().ct_eq(expected.as_bytes()))) {
+        Ok(())
+    } else {
+        Err(Failure(
+            403,
+            "CSRF_REQUIRED",
+            "Refresh the page and try again.",
+        ))
+    }
+}
+
+/// Refuse a browser request that another site started. Browsers set `Sec-Fetch-Site`
+/// themselves; server-side callers such as the dashboard do not send it.
+pub fn require_same_site_fetch(headers: &HeaderMap) -> Result<(), Failure> {
+    match headers.get("sec-fetch-site").map(|v| v.as_bytes()) {
+        None | Some(b"same-origin") => Ok(()),
+        Some(_) => Err(Failure(
+            403,
+            "INVALID_ORIGIN",
+            "Request origin is not allowed.",
+        )),
+    }
 }
 
 pub async fn principal(
@@ -252,6 +348,29 @@ pub async fn revoke(db: &mut PgConnection, sessions: &[Uuid]) -> Result<(), Fail
     Ok(())
 }
 
+/// Replace the session a browser held before a requested new sign-in; other devices keep
+/// theirs. Revoking needs the lock of the account that owns that session, which is
+/// another account's when the operator signed in as someone else. The caller already
+/// holds the new account's lock. If two browsers swap the same two accounts at the same
+/// moment, PostgreSQL ends one request, and signing in again succeeds.
+pub async fn replace(
+    db: &mut PgConnection,
+    user: Uuid,
+    previous: Uuid,
+) -> Result<(), Failure> {
+    let owner: Option<Uuid> = sqlx::query_scalar(
+        "SELECT u.id FROM auth_users u JOIN auth_sessions s ON s.user_id=u.id WHERE s.id=$1 FOR UPDATE OF u",
+    )
+    .bind(previous)
+    .fetch_optional(&mut *db)
+    .await?;
+    if owner.is_some() {
+        revoke(db, &[previous]).await?;
+        audit(db, user, "session_renewed").await?;
+    }
+    Ok(())
+}
+
 pub async fn revoke_grants(db: &mut PgConnection, ids: &[String]) -> Result<(), Failure> {
     sqlx::query(
         "WITH revoked AS (
@@ -281,7 +400,10 @@ pub async fn snapshot(
     p: &Principal,
     policy: &SessionPolicy,
 ) -> Result<AccountInfo, Failure> {
-    p.require_authenticated()?;
+    // An account without a security method reads its own account to register one.
+    if !p.enrolling() {
+        p.require_authenticated()?;
+    }
     let data:sqlx::types::Json<AccountInfo>=sqlx::query_scalar("SELECT jsonb_build_object(
        'user',jsonb_build_object('id',$1::uuid,'username',$7::text,'email',$8::text,'emailVerified',$9::bool),
        'applications', coalesce((SELECT jsonb_agg(jsonb_build_object('id',client_id,'name',client_name,'scopes',scopes,'approvedAt',approved_at) ORDER BY client_name) FROM auth_oidc_approvals WHERE user_id=$1),'[]'),

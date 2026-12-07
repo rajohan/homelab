@@ -37,6 +37,9 @@ type Endpoint<I, O> = { name: RouteName; checkOutput: Guard<O> } & (
 export class IdentityClient {
     readonly verification = new VerificationCoordinator();
     #identity: string | undefined;
+    // Bound to the cookie session and useless for signing in. The dashboard reaches Auth
+    // through its own backend without a cookie, so it has none.
+    #csrf: string | undefined;
     #actions = new AbortController();
 
     #assertActiveAction(signal: AbortSignal): void {
@@ -81,6 +84,38 @@ export class IdentityClient {
         input: NoInfer<I>,
         signal?: AbortSignal
     ): Promise<O> {
+        const identity = this.#identity;
+        try {
+            return await this.#send(operation, input, signal);
+        } catch (error) {
+            if (!(error instanceof IdentityError) || error.code !== "CSRF_REQUIRED")
+                throw error;
+            // The session changed since its token was read, for example after signing
+            // in. The server refused before doing anything, so one retry is safe, but
+            // only for the account and session the request was made for.
+            const session = await this.session();
+            const current =
+                (session.authenticated || session.mfaRequired || session.setupRequired) &&
+                session.userId
+                    ? `${session.userId}:${session.sessionId ?? "missing"}`
+                    : undefined;
+            if (identity && identity !== current) {
+                this.bindIdentity(current);
+                throw new IdentityError(
+                    "SESSION_CHANGED",
+                    409,
+                    "Your sign-in changed in this browser. Nothing was changed. Review the account and try again."
+                );
+            }
+            return this.#send(operation, input, signal);
+        }
+    }
+
+    async #send<I extends object, O>(
+        operation: Endpoint<I, O>,
+        input: I,
+        signal?: AbortSignal
+    ): Promise<O> {
         const { method, path } = httpOperations[operation.name];
         const check =
             "checkQuery" in operation ? operation.checkQuery : operation.checkInput;
@@ -98,7 +133,12 @@ export class IdentityClient {
                 query.size > 0 ? path + "?" + query.toString() : path,
                 {
                     method,
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                        "Content-Type": "application/json",
+                        ...(method === "POST" && this.#csrf
+                            ? { "X-Homelab-CSRF": this.#csrf }
+                            : {}),
+                    },
                     credentials: "same-origin",
                     cache: "no-store",
                     ...(method === "POST" ? { body: JSON.stringify(input) } : {}),
@@ -197,7 +237,9 @@ export class IdentityClient {
      * @returns The validated session and available verification methods.
      */
     async session() {
-        return this.request(authSession, {});
+        const session = await this.#send(authSession, {});
+        this.#csrf = session.csrfToken;
+        return session;
     }
 
     /**

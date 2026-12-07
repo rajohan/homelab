@@ -205,11 +205,15 @@ pub async fn finish_totp(
     )?;
     sqlx::query("INSERT INTO auth_factors(id,user_id,kind,label,encrypted_data,counter,created_at,last_used_at) VALUES($1,$2,'totp',$3,$4,$5,now(),now())").bind(id).bind(p.user).bind(enrollment.label).bind(record).bind(step).execute(&mut *db).await?;
     sessions::audit(db, p.user, "totp_enrolled").await?;
-    after_enroll(db, p).await
+    after_enroll(db, key, p).await
 }
+
+/// The session a zero-factor account's sign-in replaces once its first method exists.
+pub const REPLACES: &str = "session-replacement";
 
 pub async fn after_enroll(
     db: &mut PgConnection,
+    key: &[u8; 32],
     p: &Principal,
 ) -> Result<Recovery, Failure> {
     sessions::complete_mfa(db, p).await?;
@@ -222,6 +226,23 @@ pub async fn after_enroll(
         .fetch_all(&mut *db)
         .await?;
         sessions::revoke(db, &others).await?;
+        // A requested new sign-in that changed to this account kept the session this
+        // browser held before, in case the registration was abandoned. Replace it now.
+        let replaced: Vec<Uuid> =
+            crate::challenges::held(db, key, p.session, REPLACES).await?;
+        for previous in replaced {
+            sessions::replace(db, p.user, previous).await?;
+        }
+        // The session was only allowed to register this method. End what applications
+        // were issued for it, so the dashboard signs in again and gets new credentials
+        // for the session that is now verified.
+        let grants: Vec<String> = sqlx::query_scalar(
+            "SELECT grant_id FROM auth_grant_sessions WHERE session_id=$1",
+        )
+        .bind(p.session)
+        .fetch_all(&mut *db)
+        .await?;
+        sessions::revoke_grants(db, &grants).await?;
         codes(db, p.user).await?
     } else {
         Vec::new()

@@ -116,6 +116,13 @@ export class TerminalLink {
         this.#control({ type: "resize", cols, rows });
     }
 
+    /** Tell the terminal host that the operator used the shell, which keeps it from
+     * locking. Output and automatic terminal replies must not call this.
+     */
+    activity() {
+        this.#control({ type: "activity" });
+    }
+
     /** Leave the shell running for the reconnection window and drop this view. */
     detach() {
         this.#socket.close(1000);

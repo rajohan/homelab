@@ -18,7 +18,6 @@ export type ConfirmationAction =
           readonly current?: boolean;
       };
 export type AccountAction =
-    | "disable-mfa"
     | "password"
     | "email"
     | "totp"
@@ -30,7 +29,6 @@ export type AccountSection =
     | "keys"
     | "authenticators"
     | "recovery"
-    | "disable-mfa"
     | "sessions"
     | "applications";
 export interface AccountNotice {

@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 
 import { AuthorizationDeclined } from "./AuthorizationDeclined";
 import { IdentityClientContext } from "./IdentityClientContext";
+import { SecuritySetupPage } from "./SecuritySetupPage";
 /**
  * Render private dashboard content only while the current session is verified.
  * @returns The component's rendered content for its current state.
@@ -19,8 +20,14 @@ export function IdentityBoundary({
 }) {
     const [client] = useState(() => new IdentityClient());
     const session = useIdentitySession(client);
+    // An account without a security method gets only the security methods of account
+    // settings and can use nothing else. Registering ends this sign-in, so the setup
+    // stays on screen until the recovery codes, which are shown once, are saved.
+    const [settingUp, setSettingUp] = useState(false);
+    if (session.data?.setupRequired && !settingUp) setSettingUp(true);
     if (globalThis.location.pathname === "/auth/declined")
         return <AuthorizationDeclined />;
+    if (settingUp) return <SecuritySetupPage client={client} />;
     if (session.isPending)
         return (
             <main className="flex min-h-dvh items-center justify-center p-4">

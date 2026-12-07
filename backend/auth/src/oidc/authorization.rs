@@ -245,15 +245,9 @@ pub async fn begin(
             .parse()
             .map_err(|_| Failure::unavailable())?,
     );
-    if renew.is_some() {
-        response.headers_mut().append(
-            header::SET_COOKIE,
-            a.config
-                .cookie(false, "", 0)
-                .parse()
-                .map_err(|_| Failure::unavailable())?,
-        );
-    }
+    // A requested new sign-in keeps the current session until the new one is complete,
+    // so leaving the sign-in page does not sign this browser out. `complete` refuses the
+    // old session and revokes it once the new one is verified.
     Ok(response)
 }
 
@@ -359,6 +353,8 @@ pub(super) async fn complete(
     {
         return Err(denied());
     }
+    sessions::require_same_site_fetch(&headers)?;
+    sessions::require_csrf(&headers, &a.config)?;
     let body = match input {
         Ok(Json(body)) => body,
         Err(JsonRejection::JsonDataError(_)) => return Err(Failure::invalid()),
@@ -399,8 +395,40 @@ pub(super) async fn complete(
                 && c.redirect_uris.contains(&i.request.redirect_uri)
         })
         .ok_or_else(denied)?;
-    if i.require_new_session == Some(p.session) {
-        return Err(denied());
+    if let Some(previous) = i.require_new_session {
+        if previous == p.session {
+            // The application asked for a new sign-in. The sign-in page asks for the
+            // password again; the current session stays valid until that succeeds.
+            return Err(Failure(403, "LOGIN_REQUIRED", "Sign in again to continue."));
+        }
+        // The session this browser held before, and whatever that one was itself still
+        // waiting to replace: a second change of account before a first method exists
+        // must not lose the first.
+        let key = &a.config.encryption_key;
+        let mut replaced: Vec<Uuid> =
+            crate::challenges::held(&mut tx, key, previous, crate::factor::REPLACES)
+                .await?;
+        replaced.push(previous);
+        for previous in replaced {
+            if p.enrolling() {
+                // An account without a security method only gets to register one. The
+                // earlier session stays until that is done, so an abandoned registration
+                // costs nothing. The record lasts exactly as long as the new session.
+                crate::challenges::hold(
+                    &mut tx,
+                    key,
+                    p.user,
+                    p.session,
+                    crate::factor::REPLACES,
+                    &previous,
+                )
+                .await?;
+            } else {
+                // `permitted` has confirmed the new session's second factor. Replace
+                // the earlier session; other devices keep theirs.
+                sessions::replace(&mut tx, p.user, previous).await?;
+            }
+        }
     }
     if let Some(d) = &decision
         && (d.interaction_id != i.id

@@ -20,6 +20,8 @@ export type TerminalStatus =
     | { readonly phase: "live" }
     /** The shell may still be running; resuming asks for recent verification. */
     | { readonly phase: "paused"; readonly message: string }
+    /** The shell keeps running, hidden until the operator verifies again. */
+    | { readonly phase: "locked" }
     /** No shell is attached to this view any more. */
     | { readonly phase: "ended"; readonly message: string; readonly started: boolean };
 
@@ -30,6 +32,9 @@ const MAX_ROWS = 200;
 const RETRIES = 4;
 // A view that stayed attached this long resets the retry budget.
 const STABLE = 10_000;
+// The shell locks after a minute or more without use, so reporting use this often is
+// enough.
+const ACTIVITY = 20_000;
 
 const closedReasons = {
     signedOut: "The dashboard sign-in ended, so the shell was closed.",
@@ -73,6 +78,8 @@ export class TerminalController {
      * from another shell, so selecting this one makes it a chosen resume.
      */
     #retrying = false;
+    /** When the operator's use of the shell was last reported to the terminal host. */
+    #reported = -Infinity;
 
     /**
      * Mount a terminal and open or resume its shell on the next task.
@@ -127,6 +134,14 @@ export class TerminalController {
             this.#link?.input(Uint8Array.from(data, (char) => char.codePointAt(0) ?? 0))
         );
         this.#terminal.onResize(({ cols, rows }) => this.#link?.resize(cols, rows));
+        // Only the operator's own keys, pastes and pointer count as use. Terminal data
+        // does not, because programs make the terminal answer by itself.
+        for (const type of ["keydown", "paste", "pointerdown", "wheel"])
+            element.addEventListener(type, () => this.#used(), {
+                capture: true,
+                passive: true,
+                signal: this.#lifetime.signal,
+            });
         this.#observer = new ResizeObserver(() => this.#fitView());
         this.#observer.observe(element);
         this.#fitView();
@@ -206,6 +221,13 @@ export class TerminalController {
         const rows = Math.min(Math.max(size.rows, 1), MAX_ROWS);
         if (cols !== this.#terminal.cols || rows !== this.#terminal.rows)
             this.#terminal.resize(cols, rows);
+    }
+
+    #used() {
+        const now = performance.now();
+        if (!this.#link || now - this.#reported < ACTIVITY) return;
+        this.#reported = now;
+        this.#link.activity();
     }
 
     #key(event: KeyboardEvent): boolean {
@@ -297,6 +319,8 @@ export class TerminalController {
                 return;
             }
             this.#link = link;
+            // Attaching counts as use; the next key or click is reported again.
+            this.#reported = -Infinity;
             // The view may have been resized while the security prompt was open.
             link.resize(this.#terminal.cols, this.#terminal.rows);
         } catch (error) {
@@ -328,6 +352,16 @@ export class TerminalController {
         this.#switched = true;
     }
 
+    /** Hide what the shell showed until the operator verifies again. Resuming redraws
+     * it from the output the terminal host retains.
+     */
+    #lock() {
+        this.#retrying = false;
+        this.#terminal.reset();
+        this.#offset = 0;
+        this.#status({ phase: "locked" });
+    }
+
     #stop(message: string) {
         this.#retrying = false;
         const started = this.#session !== undefined || this.#offset > 0;
@@ -356,6 +390,7 @@ export class TerminalController {
                     else this.#yield("Another shell of this sign-in is in use.");
                 } else if (event.reason === "replaced")
                     this.#pause("This shell was opened in another view.");
+                else if (event.reason === "locked") this.#lock();
                 else this.#stop(closedReasons[event.reason]);
                 return;
             }
@@ -403,6 +438,11 @@ export class TerminalController {
             }
             case "IN_USE": {
                 this.#yield(error.message);
+                return;
+            }
+            case "LOCKED": {
+                // The shell locked while this view was away. Hide what it showed.
+                this.#lock();
                 return;
             }
             case "NOT_FOUND": {

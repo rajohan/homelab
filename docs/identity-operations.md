@@ -168,11 +168,12 @@ tracked in the acceptance environment's cleanup inventory, not installed by merg
 ## Removing the last security method
 
 Removing one factor while another remains preserves the current session's OIDC grants.
-Removing the last factor atomically clears recovery codes, revokes other sessions and
-revokes every OIDC grant bound to the current session, including the dashboard grant.
-Existing access and refresh tokens cannot be reused or revived by enrolling a new factor.
-The central auth cookie stays valid so the user can manage the account and enroll MFA
-again. Connected applications must sign in again; non-dashboard clients still require MFA.
+The last factor cannot be removed and MFA cannot be turned off: register the replacement
+first, then remove the old one. Only the operator CLI's `--reset-mfa` clears every factor.
+The account can then only sign in with its password and register a new factor in dashboard
+Settings: the sign-in sends it to the dashboard, which shows only the security methods until
+one is registered. This needs the dashboard to be running. Accounts that have a factor sign
+in to other services while the dashboard is down; an account without one waits for it.
 
 ## Browser request and WebAuthn boundaries
 

@@ -18,7 +18,5 @@ export function actionSection(action: AccountAction): AccountSection {
         (typeof action === "object" && action.kind === "session")
     )
         return "sessions";
-    if (typeof action === "object" && action.kind === "remove")
-        return action.factorKind === "webauthn" ? "keys" : "authenticators";
-    return "disable-mfa";
+    return action.factorKind === "webauthn" ? "keys" : "authenticators";
 }

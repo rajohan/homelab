@@ -1,5 +1,5 @@
-import { Button } from "@homelab/ui";
-import { RefreshCw } from "lucide-react";
+import { Button, EmptyState } from "@homelab/ui";
+import { Lock, LockOpen, RefreshCw } from "lucide-react";
 import {
     type Ref,
     useEffect,
@@ -27,6 +27,17 @@ export interface TerminalHandle {
     readonly view: () => string | undefined;
 }
 
+/** Say the idle time the terminal host reported, in minutes when it is whole minutes.
+ * @param seconds - The idle time in seconds, if the catalog has arrived.
+ * @returns The time as words for the lock screen.
+ */
+function idleTime(seconds: number | undefined) {
+    if (seconds === undefined) return "a while";
+    if (seconds % 60 !== 0) return `${seconds} seconds`;
+    const minutes = seconds / 60;
+    return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
 /** Show one shell in xterm.js and keep it attached across brief disconnects.
  * @returns The terminal with its connection status and recovery action.
  */
@@ -35,6 +46,7 @@ export function TerminalView({
     session,
     take,
     label,
+    idleSeconds,
     onReady,
     onSwitched,
     ref,
@@ -49,6 +61,8 @@ export function TerminalView({
      */
     readonly take: boolean;
     readonly label: string;
+    /** How long the terminal host waits without use before it locks a shell. */
+    readonly idleSeconds: number | undefined;
     readonly onReady: (ready: TerminalReady) => void;
     /** Another view of this sign-in took input from this shell. Return whether this
      * view takes it back.
@@ -115,6 +129,7 @@ export function TerminalView({
             action = status.started ? "Open new shell" : "Try again";
             break;
         }
+        case "locked":
         case "live": {
             message = "";
         }
@@ -123,8 +138,26 @@ export function TerminalView({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-lg border border-primary-700 bg-primary-900">
             <div className="relative min-h-0 flex-1">
                 <div ref={container} className="absolute inset-2" />
+                {status.phase === "locked" && (
+                    <div className="absolute inset-0 flex items-center justify-center overflow-auto bg-primary-900 p-4">
+                        <EmptyState
+                            icon={Lock}
+                            title="Terminal locked"
+                            description={`This shell was not used for ${idleTime(idleSeconds)}. It is still running. Verify your identity to continue.`}
+                            action={
+                                <Button
+                                    icon={LockOpen}
+                                    size="sm"
+                                    onClick={() => controller.current?.resume()}
+                                >
+                                    Unlock
+                                </Button>
+                            }
+                        />
+                    </div>
+                )}
             </div>
-            {status.phase !== "live" && (
+            {status.phase !== "live" && status.phase !== "locked" && (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-primary-700 bg-primary-800 px-3 py-2">
                     <output className="min-w-0 text-sm text-primary-200">
                         {message}

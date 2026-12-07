@@ -1,7 +1,7 @@
 import type { OidcConsent } from "@homelab/contracts";
 import { Button, ErrorNotice, LoadingState, Redirect } from "@homelab/ui";
 import { type IdentityClient, IdentityError } from "@homelab/ui/identity/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { AuthLayout } from "../layout/AuthLayout";
 import { restartSignIn } from "../navigation/restartSignIn";
@@ -18,16 +18,26 @@ export function SignInRedirect({
     client,
     address,
     onSignedOut,
+    onLoginRequired,
+    onRefused,
 }: {
     client: IdentityClient;
     address: URL;
     onSignedOut: () => Promise<void>;
+    onLoginRequired: () => void;
+    /** The application did not accept this session. Without it, the error is shown. */
+    onRefused?: () => void;
 }) {
     const pending = useRef<Promise<string | OidcConsent> | undefined>(undefined);
     const [attempt, setAttempt] = useState(0);
     const [destination, setDestination] = useState<string>();
     const [consent, setConsent] = useState<OidcConsent>();
     const [failure, setFailure] = useState<unknown>();
+    const loginRequired = useEffectEvent(onLoginRequired);
+    const refused = useEffectEvent(() => {
+        onRefused?.();
+        return onRefused !== undefined;
+    });
     useEffect(() => {
         // React may replay effects; one mounted handoff must only submit once.
         pending.current ??= signInDestination(client, address);
@@ -41,7 +51,19 @@ export function SignInRedirect({
                 return target;
             },
             (error: unknown) => {
-                if (lifecycle.active) setFailure(error);
+                if (!lifecycle.active) return;
+                // The application asked for a new sign-in. The current session stays
+                // valid until the password and verification succeed again.
+                if (error instanceof IdentityError && error.code === "LOGIN_REQUIRED")
+                    loginRequired();
+                else if (
+                    !(
+                        error instanceof IdentityError &&
+                        error.code === "SIGN_IN_FAILED" &&
+                        refused()
+                    )
+                )
+                    setFailure(error);
             }
         );
         return () => {
