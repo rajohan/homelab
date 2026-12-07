@@ -111,7 +111,8 @@ pub(super) async fn run() -> Step<()> {
         None,
     );
     transfer.stdin(Stdio::from(fs::File::open(&archive)?));
-    let transferred = code(transfer, None).await? == 0;
+    // A transfer that cannot even start counts as a failed one.
+    let transferred = matches!(code(transfer, None).await, Ok(0));
     if transferred {
         println!("PVE recovery transfer completed successfully.");
     } else {

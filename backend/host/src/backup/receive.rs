@@ -5,9 +5,8 @@ use super::tools::{
     umask_private,
 };
 use std::{
-    ffi::{CStr, CString},
+    ffi::CString,
     fs,
-    mem::MaybeUninit,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
     time::Duration,
@@ -135,25 +134,14 @@ fn fail(message: &str) -> Stop {
     Stop::new(format!("PBS recovery receiver: {message}"))
 }
 
-/// The name of the account this process runs as.
+/// The name of the local account this process runs as.
 fn account(uid: u32) -> Option<String> {
-    let mut record = MaybeUninit::<libc::passwd>::uninit();
-    let mut text = vec![0; 16_384];
-    let mut found = std::ptr::null_mut();
-    let failed = unsafe {
-        libc::getpwuid_r(
-            uid,
-            record.as_mut_ptr(),
-            text.as_mut_ptr(),
-            text.len(),
-            &mut found,
-        )
-    };
-    if failed != 0 || found.is_null() {
-        return None;
-    }
-    let name = unsafe { CStr::from_ptr((*found).pw_name) };
-    name.to_str().ok().map(str::to_owned)
+    let accounts = fs::read_to_string("/etc/passwd").ok()?;
+    accounts.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        (fields.nth(1)?.parse() == Ok(uid)).then(|| name.to_owned())
+    })
 }
 
 /// A real directory at exactly this path, with this owner, group and mode.
