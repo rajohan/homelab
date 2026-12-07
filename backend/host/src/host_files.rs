@@ -1,7 +1,10 @@
 //! The scripts, systemd units and configuration that belong to a host ship inside this
 //! binary, so a host tool update also brings them up to date.
 #![cfg_attr(not(unix), expect(dead_code))]
+mod policy;
 mod table;
+#[cfg(unix)]
+mod units;
 #[cfg(unix)]
 mod write;
 
@@ -38,6 +41,10 @@ pub(crate) enum Action<'a> {
     Apply,
     ApplyGuarded(&'a str),
     Restore(&'a str),
+    /// Restarts a unit that still runs with the files of an earlier release.
+    Restart(&'a str),
+    /// Removes an account the release retired.
+    RetireAccount(&'a str),
 }
 
 #[cfg(unix)]
@@ -46,7 +53,9 @@ pub(crate) async fn run(action: Action<'_>) -> Result<Value> {
         Action::Report => write::sync(false).await,
         Action::Apply => write::sync(true).await,
         Action::ApplyGuarded(path) => write::guarded(path).await,
-        Action::Restore(path) => write::restore(path),
+        Action::Restore(path) => write::restore(path).await,
+        Action::Restart(unit) => write::restart(unit).await,
+        Action::RetireAccount(name) => write::retire_account(name).await,
     }
 }
 

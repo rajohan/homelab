@@ -280,6 +280,8 @@ async fn run() -> Result<()> {
                 [flag] if flag == "--apply" => Action::Apply,
                 [flag, path] if flag == "--apply-guarded" => Action::ApplyGuarded(path),
                 [flag, path] if flag == "--restore" => Action::Restore(path),
+                [flag, unit] if flag == "--restart" => Action::Restart(unit),
+                [flag, name] if flag == "--retire-account" => Action::RetireAccount(name),
                 _ => return Err("invalid_host_files_arguments".into()),
             };
             host_files::run(action).await?

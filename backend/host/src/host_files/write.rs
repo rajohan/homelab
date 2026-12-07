@@ -1,4 +1,4 @@
-use super::{Entry, Rollout, table};
+use super::{Entry, Rollout, table, units};
 use crate::{Result, command, software};
 use serde_json::{Value, json};
 use std::{
@@ -53,7 +53,12 @@ fn set_pending(units: &[&str]) -> Result<()> {
     persist(stage(path, body.as_bytes(), 0o600, 0, true)?, path)
 }
 
-/// One writer at a time: an apply, a guarded apply or a restore.
+/// Writes a state file of this tool.
+pub(super) fn replace(path: &Path, body: &[u8]) -> Result<()> {
+    persist(stage(path, body, 0o600, 0, true)?, path)
+}
+
+/// One writer at a time: an apply, a guarded apply, a restore, a restart or a removal.
 fn lock() -> Result<fs::File> {
     let state = Path::new(UNFINISHED).parent().ok_or("host_file_path")?;
     fs::create_dir_all(state)?;
@@ -179,6 +184,12 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
+    let missing = changed
+        .iter()
+        .chain(&guarded)
+        .copied()
+        .filter(|path| fs::symlink_metadata(path).is_err())
+        .collect::<Vec<_>>();
     let mut removed = Vec::new();
     for (path, hosts) in table::RETIRED {
         if !hosts.contains(&host.as_str()) {
@@ -242,6 +253,17 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
         // Recorded before the files change, so an interrupted run still reloads next time.
         set_pending(&units)?;
+        // A retired unit file is handled below: its unit is stopped, not restarted.
+        let mut touched = Vec::new();
+        for path in changed.iter().chain(&removed) {
+            if let Some(unit) = units::unit_of(path)
+                && !touched.contains(&unit)
+                && !removed.iter().any(|gone| retired_unit(gone) == Some(unit))
+            {
+                touched.push(unit);
+            }
+        }
+        units::note(&touched).await?;
         if daemon {
             let marker = Path::new(DAEMON);
             persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
@@ -252,6 +274,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     }
     if apply {
         for path in &removed {
+            if let Some(unit) = retired_unit(path) {
+                units::disable(unit).await;
+            }
             fs::remove_file(path)?;
             // A drop-in directory goes too once it is empty.
             if let Some(parent) = Path::new(path).parent()
@@ -265,20 +290,45 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
         remove(Path::new(DAEMON))?;
     }
+    let entries = || {
+        table::FILES
+            .iter()
+            .filter(|e| e.hosts.contains(&host.as_str()))
+    };
+    let mut failed = Vec::new();
+    // A unit that is new to this host starts now and at every boot.
+    let disabled = units::not_enabled(entries()).await?;
+    let mut enabled = Vec::new();
+    if apply {
+        for &unit in &disabled {
+            match units::enable(unit).await {
+                Ok(()) => enabled.push(unit),
+                Err(_) => failed.push(unit),
+            }
+        }
+    }
     // The secrets come first: the other units read what that service writes.
     units.sort_by_key(|unit| *unit != "homelab-secrets.service");
     // A unit that is not running is left alone and reads the new file when it starts.
-    let mut failed = Vec::new();
+    let mut unloaded = Vec::new();
     for &unit in &units {
         if software::run("/usr/bin/systemctl", &["try-reload-or-restart", unit], 300)
             .await
             .is_err()
         {
-            failed.push(unit);
+            unloaded.push(unit);
         }
     }
+    let mut restarted = Vec::new();
     if apply {
-        set_pending(&failed)?;
+        set_pending(&unloaded)?;
+        failed.extend(unloaded);
+        // After the reloads: a unit one of them restarted already has the new files.
+        let (done, stuck) = units::settle().await?;
+        restarted = done;
+        if !stuck.is_empty() {
+            return Err(format!("host_file_unit_failed: {}", stuck.join(" ")).into());
+        }
     }
     if !failed.is_empty() {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
@@ -286,9 +336,53 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     if apply {
         remove(Path::new(UNFINISHED))?;
     }
-    Ok(
-        json!({"host":host,"applied":apply,"changed":changed,"removed":removed,"guarded":guarded,"reloaded":units}),
-    )
+    Ok(json!({
+        "host": host,
+        "applied": apply,
+        "changed": changed,
+        "removed": removed,
+        "guarded": guarded,
+        "missing": missing,
+        "reloaded": units,
+        "notEnabled": if apply { Vec::new() } else { disabled },
+        "enabled": enabled,
+        "restarted": restarted,
+        "restartRequired": units::waiting().await?,
+        "retiredAccounts": units::retired_accounts(&host)?,
+    }))
+}
+
+/// The unit a retired path defined, when the path is a unit file and not a drop-in.
+fn retired_unit(path: &str) -> Option<&str> {
+    units::unit_of(path).filter(|unit| path.ends_with(unit))
+}
+
+/// Before a guarded drop-in changes: its unit, if it runs, then waits for a restart,
+/// and systemd reads the file before that restart or at the next `--apply`.
+async fn stale_unit(path: &str) -> Result<()> {
+    if let Some(unit) = units::unit_of(path) {
+        units::note(&[unit]).await?;
+        replace(Path::new(DAEMON), b"")?;
+    }
+    Ok(())
+}
+
+/// Restarts a unit that kept running with its old files.
+pub(super) async fn restart(unit: &str) -> Result<Value> {
+    let _lock = lock()?;
+    if Path::new(DAEMON).try_exists()? {
+        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+        remove(Path::new(DAEMON))?;
+    }
+    units::restart(unit).await?;
+    Ok(json!({"unit":unit,"restarted":true}))
+}
+
+/// Removes an account, with its home directory, that no release uses any more.
+pub(super) async fn retire_account(name: &str) -> Result<Value> {
+    let _lock = lock()?;
+    units::retire_account(&host()?, name).await?;
+    Ok(json!({"account":name,"removed":true}))
 }
 
 fn guarded_entry(path: &str) -> Result<(&'static Entry, &'static [&'static str])> {
@@ -359,15 +453,17 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
         persist(stage(&absent(path), b"", 0o600, 0, false)?, &absent(path))?;
         remove(&previous(path))?;
     }
+    stale_unit(path).await?;
     persist(temp, target)?;
     Ok(json!({"path":path,"changed":true,"previousKept":kept}))
 }
 
 /// Puts back the content a guarded file had before it was last applied.
-pub(super) fn restore(path: &str) -> Result<Value> {
+pub(super) async fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
     let _lock = lock()?;
     if absent(path).try_exists()? {
+        stale_unit(path).await?;
         remove(Path::new(entry.path))?;
         remove(&absent(path))?;
         return Ok(json!({"path":path,"restored":true,"removed":true}));
@@ -384,6 +480,7 @@ pub(super) fn restore(path: &str) -> Result<Value> {
         found.gid(),
         false,
     )?;
+    stale_unit(path).await?;
     persist(temp, Path::new(entry.path))?;
     // The copy is used up: a later restore without a new apply has nothing to put back.
     remove(&kept)?;

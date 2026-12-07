@@ -2063,27 +2063,6 @@ pub(super) const FILES: &[Entry] = &[
         },
     },
     Entry {
-        path: "/etc/sudoers.d/90-openclaw-homelab",
-        mode: 0o440,
-        group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
-        body: include_bytes!("../../files/all/etc/sudoers.d/90-openclaw-homelab"),
-        rollout: Rollout::Guarded {
-            check: &["/usr/sbin/visudo", "-cf", "{}"],
-        },
-    },
-    Entry {
         path: "/etc/sudoers.d/99-rajohan-admin",
         mode: 0o440,
         group: "root",
@@ -2807,4 +2786,19 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     ("/usr/local/sbin/pve-backup", &["pve"]),
     ("/usr/local/sbin/receive-pbs-recovery", &["sentinel"]),
     ("/usr/local/sbin/receive-pve-recovery", &["sentinel"]),
+    (
+        "/etc/sudoers.d/90-openclaw-homelab",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
 ];

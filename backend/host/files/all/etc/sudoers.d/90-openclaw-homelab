@@ -1,2 +1,0 @@
-# Dedicated, revocable OpenClaw homelab administrator.
-openclaw ALL=(ALL:ALL) NOPASSWD: ALL
