@@ -208,7 +208,8 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
         return Ok(json!({"path":path,"changed":false}));
     }
     let target = Path::new(entry.path);
-    let temp = stage(target, entry.body, entry.mode, group(entry.group)?, false)?;
+    // A rebuilt host may not have the directory yet.
+    let temp = stage(target, entry.body, entry.mode, group(entry.group)?, true)?;
     if !accepted(check, temp.path()).await? {
         return Err(format!("host_file_rejected: {path}").into());
     }
