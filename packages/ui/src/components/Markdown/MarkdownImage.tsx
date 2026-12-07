@@ -53,8 +53,7 @@ export function MarkdownImage({
             <span
                 title={compact ? `${alt || "External image"} · ${host}` : undefined}
                 className={cn(
-                    // The margin keeps placeholders on neighbouring lines apart.
-                    "markdown-image-placeholder my-[0.35em] max-w-full items-center rounded-lg border border-dashed border-primary-600 align-middle",
+                    "markdown-image-placeholder max-w-full items-center rounded-lg border border-dashed border-primary-600 align-middle",
                     layout === "block" ? "flex w-fit" : "inline-flex",
                     compact ? "gap-2 px-2 py-1" : "gap-3 px-4 py-3"
                 )}

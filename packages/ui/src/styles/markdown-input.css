@@ -278,7 +278,17 @@
     display: inline-block;
     max-width: 100%;
     vertical-align: middle;
-    margin: 0;
+    margin-inline: 0;
+}
+/* One gap above and below every image and every placeholder of a withheld one, so that
+   those on neighbouring lines do not touch. In the editor the frame around them has it,
+   which keeps its controls on the edges of the image. */
+.markdown-content :is(.markdown-image, .markdown-image-placeholder),
+.markdown-editable-image {
+    margin-block: 0.35em;
+}
+.markdown-editable-image :is(.markdown-image, .markdown-image-placeholder) {
+    margin-block: 0;
 }
 .markdown-content .markdown-image:not([width]) {
     max-height: 18rem;
@@ -289,7 +299,6 @@
 .markdown-content [data-image-layout="block"] {
     display: block;
     max-width: 100%;
-    margin-block: 0.35em;
 }
 .markdown-editable-image[data-image-layout="block"] {
     width: fit-content;
