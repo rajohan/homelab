@@ -89,7 +89,8 @@ async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Erro
                 json!([
                     "release",
                     release,
-                    if release == "nextcloud" {
+                    // These lookups depend on the installed version.
+                    if matches!(release, "nextcloud" | "homelab-host") {
                         &item["installed"]
                     } else {
                         &Value::Null
