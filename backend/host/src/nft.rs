@@ -25,14 +25,17 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
     }
     crate::files::owned_file(path)?;
     let rules = std::fs::read_to_string(path)?;
-    // The file may only define the table this call replaces.
+    // The file may only define the table this call replaces: no other table, however it is
+    // written, no ruleset command and no included file.
     let heading = format!("table {family} {table} {{");
+    let foreign = |line: &str| {
+        line.split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}'))
+            .any(|word| matches!(word, "table" | "ruleset" | "include"))
+            && line.trim() != heading
+    };
     if rules.len() > 262_144
-        || rules
-            .lines()
-            .filter(|line| line.starts_with("table "))
-            .any(|line| line.trim_end() != heading)
-        || !rules.lines().any(|line| line.trim_end() == heading)
+        || rules.lines().any(foreign)
+        || rules.lines().filter(|line| line.trim() == heading).count() != 1
     {
         return Err("invalid_nft_rules".into());
     }
