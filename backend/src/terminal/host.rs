@@ -1155,6 +1155,19 @@ pub(crate) async fn serve() -> Result<(), Box<dyn StdError>> {
     supervisor.abort();
     let sessions: Vec<_> = host.sessions().values().cloned().collect();
     for session in &sessions {
+        // Nothing collects the journal after this point, so the host's log keeps the record.
+        let running = {
+            let state = session.state();
+            state.closed.is_none() && state.exit.is_none()
+        };
+        if running {
+            tracing::info!(
+                session = %session.id,
+                target = %session.target.id,
+                owner = %session.owner,
+                "Terminal session ended because the terminal host stopped"
+            );
+        }
         session.end(CloseReason::Stopped);
     }
     // Let views report the stop before the SSH clients are killed on exit.
