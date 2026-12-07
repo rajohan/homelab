@@ -97,6 +97,18 @@ pub(super) const FILES: &[Entry] = &[
         ),
     },
     Entry {
+        path: "/etc/systemd/system/homelab-https.socket",
+        mode: 0o644,
+        hosts: &["pve"],
+        body: include_bytes!("../../files/pve/etc/systemd/system/homelab-https.socket"),
+    },
+    Entry {
+        path: "/etc/systemd/system/homelab-https.socket",
+        mode: 0o644,
+        hosts: &["pbs"],
+        body: include_bytes!("../../files/pbs/etc/systemd/system/homelab-https.socket"),
+    },
+    Entry {
         path: "/etc/systemd/system/loki.service",
         mode: 0o644,
         hosts: &["monitor"],

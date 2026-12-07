@@ -70,6 +70,10 @@ fn write(_: &Entry) -> Result<()> {
 pub(crate) async fn sync(apply: bool) -> Result<Value> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
     let host = name.trim().split('.').next().unwrap_or_default();
+    // A host this release has no files for is a new or renamed one, not an up-to-date one.
+    if !table::FILES.iter().any(|e| e.hosts.contains(&host)) {
+        return Err("host_files_unknown_host".into());
+    }
     let unfinished = Path::new(STATE).join("apply-pending");
     let _lock = if apply {
         fs::create_dir_all(STATE)?;
