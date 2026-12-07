@@ -1,8 +1,6 @@
 // The clipboard of some systems hands plain text back with other line ends than were written.
 function lines(value: string) {
-    return value.replaceAll("
-", "
-");
+    return value.replaceAll("\r\n", "\n");
 }
 
 /** Read the Markdown that a copy from a Markdown field put in its HTML.
