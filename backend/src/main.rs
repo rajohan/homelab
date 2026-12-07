@@ -536,6 +536,9 @@ async fn service(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
             .parse()?
     };
     let pool = sqlx::postgres::PgPoolOptions::new()
+        // Ten, so that eight concurrent Mira runs cannot starve the control loops. Behind
+        // PgBouncer in session pooling each of these holds a server connection, and the
+        // required `pool_size` in docs/operations.md is counted from these numbers.
         .max_connections(if args.first().is_some_and(|s| s == "browser-host") {
             8
         } else {
@@ -543,7 +546,16 @@ async fn service(args: Vec<String>) -> Result<(), Box<dyn StdError>> {
         })
         .acquire_timeout(std::time::Duration::from_secs(10))
         .idle_timeout(std::time::Duration::from_secs(20))
-        // No startup `options`: PgBouncer refuses connections that carry settings there.
+        // A lock that is never released becomes an error the caller can retry, not a stuck
+        // process. Set on the session: PgBouncer refuses a setting in the startup options.
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::raw_sql("SET lock_timeout = '60s'")
+                    .execute(connection)
+                    .await?;
+                Ok(())
+            })
+        })
         .connect_with(options)
         .await?;
     {

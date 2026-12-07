@@ -181,11 +181,45 @@ WHERE r.assistant_message_id = '<message id>' AND r.conversation_id = '<conversa
 Add a further index as a migration as described above and record the production
 measurement in the pull request.
 
+## PgBouncer
+
+The dashboard database may be reached through PgBouncer in **session pooling**
+(`pool_mode = session`). Transaction pooling is not supported: the Mira executor, the
+browser host and the code host each hold a session advisory lock for as long as they run,
+so that a second instance cannot start, and Auth key rotation takes one on the Auth
+database. The lock would belong to whichever server connection happened to run the
+statement.
+
+In session pooling every connection a service keeps open holds one server connection, and
+steady use keeps a pool at the most it has reached. Size `pool_size` for the dashboard
+database for all services together:
+
+| Service           | Pool | Session lock | Most connections |
+| ----------------- | ---- | ------------ | ---------------- |
+| dashboard         | 10   |              | 10               |
+| worker            | 10   |              | 10               |
+| mira              | 10   | 1            | 11               |
+| mira-browser-host | 8    | 1            | 9                |
+| mira-code-host    | 10   | 1            | 11               |
+
+That is 40 connections without the code host and 51 with it. `homelab-db` during an update
+and an operator's own session come on top. Three limits must agree:
+
+- PgBouncer's `pool_size` for the database: at least 44 without the code host and 55 with
+  it. With too few, clients wait for `query_wait_timeout` and the services report that a
+  database operation failed.
+- The `CONNECTION LIMIT` of the PostgreSQL role the services use: at least `pool_size`, plus
+  every connection that role opens without PgBouncer, such as migrations and backups.
+- PostgreSQL's `max_connections`: room for that limit beside every other role and database.
+
+Every session sets `lock_timeout` to 60 seconds itself after connecting. From 1.2.1 nothing
+is sent in the startup options, so `ignore_startup_parameters` needs no entry for the
+dashboard beyond what the driver always sends (`extra_float_digits`).
+
 ## Queue behavior
 
 Only code-registered, validated job types can execute. Queue admission, claims, schedules
-and audit transitions are transactional. Short PostgreSQL transaction locks work through
-PgBouncer transaction pooling; no session locks or LISTEN connection are required.
+and audit transitions are transactional, and no LISTEN connection is required.
 
 - Workers with two or more slots reserve one existing slot for `light` and `network` control jobs. A three-slot worker has two general slots and one reserved slot; a one-slot worker remains general-purpose. Human-started checks use the same reserved capacity as scheduled checks. Long `interactive` updates cannot consume the reservation. Database admission enforces both total capacity and the non-control ceiling, including concurrent claims. Shared host/resource locks, intentional pauses and genuinely `exclusive` work still apply. A reserved slot can itself be busy with another bounded control job; it is not an immediate-execution guarantee.
 - Each run owns resource keys and a fenced 30-second lease renewed every five seconds.
