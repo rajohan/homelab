@@ -1,11 +1,12 @@
 import { imageSize, withImageSize } from "@homelab/markdown/imageLayout";
 import { parseMarkdown } from "@homelab/markdown/syntax";
-import { domOverride, DOMRenderExtension } from "@lexical/html";
+import { $getRenderContextValue, domOverride, DOMRenderExtension } from "@lexical/html";
 import { $createLinkNode, LinkNode } from "@lexical/link";
 import {
     $generateNodesFromMdast,
     MdastExtension,
     type MdastImportContext,
+    RenderContextMarkdownSelection,
 } from "@lexical/mdast";
 import {
     $createParagraphNode,
@@ -275,6 +276,13 @@ function $refreshReferences() {
         }
     }
 }
+// A copy can leave the definition behind, and where it is pasted the same label may be
+// defined differently, so a copied reference is written with its destination instead.
+function $inline(url: string) {
+    return (
+        Boolean(url) && $getRenderContextValue(RenderContextMarkdownSelection) !== null
+    );
+}
 function normalize(label: string) {
     return label.trim().replaceAll(/\s+/g, " ").toUpperCase().toLowerCase();
 }
@@ -370,7 +378,7 @@ export const markdownReferences = defineExtension({
                     type: LinkNode,
                     $export: (n: LinkNode, ctx) => {
                         const r = $getState(n, reference);
-                        return r
+                        return r && !$inline(n.getURL())
                             ? {
                                   type: "linkReference",
                                   identifier: normalize(r.label),
@@ -385,7 +393,7 @@ export const markdownReferences = defineExtension({
                     type: MarkdownImageNode,
                     $export: (n: MarkdownImageNode, ctx) => {
                         const r = $getState(n, reference);
-                        return r
+                        return r && !$inline($getState(n, imageState).url)
                             ? withImageSize(
                                   {
                                       type: "imageReference",
