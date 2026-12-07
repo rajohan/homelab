@@ -25,6 +25,8 @@ pub(crate) fn origin(input: &str) -> Result<Url> {
 }
 
 pub(crate) fn http() -> Result<Client> {
+    // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     Client::builder()
         .https_only(true)
