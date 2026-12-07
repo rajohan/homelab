@@ -15,6 +15,10 @@ const PREVIOUS: &str = "/var/backups/homelab-host-files";
 const PENDING: &str = "/var/lib/homelab-host-files/pending-reload";
 /// Present while systemd still has to re-read its units.
 const DAEMON: &str = "/var/lib/homelab-host-files/daemon-reload";
+/// Present from the start of an `--apply` until it has succeeded.
+const UNFINISHED: &str = "/var/lib/homelab-host-files/apply-pending";
+/// Retries `--apply` for as long as `UNFINISHED` exists.
+const RETRY: &str = "homelab-host-files.timer";
 
 fn pending() -> Result<Vec<&'static str>> {
     let listed = match fs::read_to_string(PENDING) {
@@ -132,6 +136,10 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 /// Guarded files are only reported.
 pub(super) async fn sync(apply: bool) -> Result<Value> {
     let host = host()?;
+    if apply {
+        let marker = Path::new(UNFINISHED);
+        persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+    }
     // Compare everything first, so an unexpected path stops the run before any file is written.
     let mut stale = Vec::new();
     let mut guarded = Vec::new();
@@ -232,6 +240,15 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     }
     if !failed.is_empty() {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
+    }
+    if apply {
+        if table::FILES
+            .iter()
+            .any(|e| e.hosts.contains(&host.as_str()) && e.path.ends_with(RETRY))
+        {
+            software::run("/usr/bin/systemctl", &["enable", "--now", RETRY], 120).await?;
+        }
+        remove(Path::new(UNFINISHED))?;
     }
     Ok(
         json!({"host":host,"applied":apply,"changed":changed,"removed":removed,"guarded":guarded,"reloaded":units}),
