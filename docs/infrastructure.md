@@ -120,6 +120,18 @@ If the historical monitor is unavailable, saved daily observations remain readab
   No process command lines, environments, application credentials or log content
   are read. Network and I/O accounting are enabled only on the selected units;
   resource limits and firewall policy are unchanged.
+- Host checks: four more `homelab-host` verbs write node-exporter textfiles from
+  their own systemd units, which are among the [host files](rust-backend.md#host-files).
+  `host-health` runs as root on PVE, PBS and Sentinel and reports backup results and
+  timers, the ZFS pools on PVE, the UPS on Sentinel and whether PVE and PBS reach the
+  Auth sign-in over IPv4 and IPv6. `storage-detail` reports the age of the disk
+  self-tests, ZFS scrub and error counts and recent kernel storage errors on PVE and
+  Sentinel. `log-delivery` asks the local Loki on Monitor for the log canary of every
+  host. `sentinel-watch` checks PVE and the monitoring services from Sentinel every
+  minute, sends the incident and recovery notifications and its own heartbeat.
+  `host-health --stdout` and `storage-detail --stdout` print the metrics without
+  writing, `sentinel-watch --dry-run` runs only the checks and
+  `sentinel-watch --self-test` runs offline.
 
 The fixed metric names live in the metrics integration's catalog, not in UI code.
 The integration uses `host` and `job` labels for guest telemetry and

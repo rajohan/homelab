@@ -3,7 +3,7 @@ Description=Read-only native backup, storage and UPS health collection
 After=network-online.target
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /opt/homelab-monitoring/host-health.py
+ExecStart=/usr/local/libexec/homelab-host host-health
 TimeoutStartSec=35
 Nice=10
 IOSchedulingClass=idle
