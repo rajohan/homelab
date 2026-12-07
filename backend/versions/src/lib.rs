@@ -245,6 +245,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "loki_readiness_failed") => {
             "The approved Loki version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
         }
+        ("host-files-action", "host_not_addressed") => {
+            "Another host answered than the one this change was confirmed for. Nothing was changed."
+        }
         ("host-files-action", "host_file_rejected") => {
             "The host's own validator rejected the new file. Nothing was changed. Check the file in the release against the host."
         }

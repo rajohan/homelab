@@ -445,6 +445,8 @@ pub(in crate::ops) async fn apply(
         .progress(pool, "Changing the host's configuration.")
         .await?;
     let mut request = Map::new();
+    // The host makes the change only when it is the one named here.
+    request.insert("host".into(), json!(target.source));
     request.insert("action".into(), json!(change.action));
     if let Some(item) = &change.item {
         request.insert("target".into(), json!(item));
