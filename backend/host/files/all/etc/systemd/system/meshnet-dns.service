@@ -1,0 +1,13 @@
+[Unit]
+Description=Forward Meshnet DNS requests to the AdGuard DNS VIP
+After=nordvpnd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/meshnet-dns.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/meshnet-dns.nft
+ExecStop=/usr/sbin/nft delete table ip meshnet_dns
+
+[Install]
+WantedBy=multi-user.target

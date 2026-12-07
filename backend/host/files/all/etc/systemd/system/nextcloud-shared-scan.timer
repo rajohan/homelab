@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh the Nextcloud view of shared NAS files
+[Timer]
+OnBootSec=2min
+OnCalendar=*:0/15
+RandomizedDelaySec=30
+Persistent=true
+[Install]
+WantedBy=timers.target

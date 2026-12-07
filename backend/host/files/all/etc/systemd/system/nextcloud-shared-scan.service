@@ -1,0 +1,12 @@
+[Unit]
+Description=Discover changes made directly on the shared NAS files
+After=network-online.target valkey-server.service
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/srv/workspaces/nextcloud
+ExecStart=/usr/bin/php /srv/workspaces/nextcloud/occ files_external:scan 1 --output=json
+TimeoutStartSec=30min
+Nice=15
+IOSchedulingClass=idle

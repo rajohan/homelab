@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily backup of Sentinel
+
+[Timer]
+OnCalendar=*-*-* 04:30:00 Europe/Oslo
+RandomizedDelaySec=5m
+Persistent=true
+Unit=sentinel-backup.service
+
+[Install]
+WantedBy=timers.target

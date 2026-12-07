@@ -1,0 +1,21 @@
+[Unit]
+Description=Homelab node-exporter
+Wants=network-online.target
+Requires=homelab-monitor-access.service
+After=network-online.target homelab-monitor-access.service
+[Service]
+User=node-exporter
+Group=node-exporter
+ExecStart=/usr/local/bin/node_exporter --web.listen-address=0.0.0.0:9100 --collector.textfile.directory=/var/lib/node_exporter/textfile_collector --collector.systemd
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+MemoryMax=192M
+CPUQuota=25%
+[Install]
+WantedBy=multi-user.target

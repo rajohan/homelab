@@ -1,0 +1,41 @@
+[Unit]
+Description=Private homelab code-server
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/appdata/code-server /srv/workspaces
+
+[Service]
+Type=simple
+User=code-server
+Group=code-server
+SupplementaryGroups=code-workspaces
+Environment=HOME=/srv/appdata/code-server
+WorkingDirectory=/srv/workspaces
+ExecStart=/usr/bin/code-server --config /etc/code-server/config.yaml /srv/workspaces/Homelab.code-workspace
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0007
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/appdata/code-server /srv/workspaces
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/srv/docker -/srv/stacks -/etc/letsencrypt
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+MemoryHigh=12G
+MemoryMax=16G
+TasksMax=4096
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=code-server
+
+[Install]
+WantedBy=multi-user.target

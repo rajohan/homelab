@@ -2646,6 +2646,272 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/vzdump.conf"),
         rollout: Rollout::Plain,
     },
+    Entry {
+        path: "/etc/systemd/system/NetworkManager.service.d/homelab-guard.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/NetworkManager.service.d/homelab-guard.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/adguardhome-sync.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["adguard"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/adguardhome-sync.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/alertmanager.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!("../../files/all/etc/systemd/system/alertmanager.service"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/blackbox-exporter.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/blackbox-exporter.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/code-server.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!("../../files/all/etc/systemd/system/code-server.service"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/code-server.service.d/50-github-secrets.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/code-server.service.d/50-github-secrets.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/containerd.service.d/30-homelab-storage.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/containerd.service.d/30-homelab-storage.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/docker.service.d/20-homelab-services-backends.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/docker.service.d/20-homelab-services-backends.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/docker.service.d/30-homelab-storage.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/docker.service.d/30-homelab-storage.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/docker.service.d/40-network-ready.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/docker.service.d/40-network-ready.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/docker.service.d/jackett-logging.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/docker.service.d/jackett-logging.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/logrotate.timer.d/30-homelab-size-check.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/logrotate.timer.d/30-homelab-size-check.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/meshnet-dns.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh", "sentinel"],
+        body: include_bytes!("../../files/all/etc/systemd/system/meshnet-dns.service"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nextcloud-cron.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!("../../files/all/etc/systemd/system/nextcloud-cron.service"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nextcloud-cron.timer",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!("../../files/all/etc/systemd/system/nextcloud-cron.timer"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nextcloud-shared-scan.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/nextcloud-shared-scan.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nextcloud-shared-scan.timer",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/nextcloud-shared-scan.timer"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/node-exporter.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["db", "edge"],
+        body: include_bytes!(
+            "../../files/db+edge/etc/systemd/system/node-exporter.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/node-exporter.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &[
+            "adguard",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/adguard+main+mesh+monitor+nas+nextcloud+pbs+pve+sentinel/etc/systemd/system/node-exporter.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nordvpnd-killswitch.service.d/10-early-boot.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/nordvpnd-killswitch.service.d/10-early-boot.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/nut-server.service.d/network.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/nut-server.service.d/network.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/php8.4-fpm.service.d/valkey.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/php8.4-fpm.service.d/valkey.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/sentinel-backup.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/sentinel-backup.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/sentinel-backup.timer",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/all/etc/systemd/system/sentinel-backup.timer"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/smbd.service.d/storage.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nas"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/smbd.service.d/storage.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/victoriametrics.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/victoriametrics.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/vmalert.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!("../../files/all/etc/systemd/system/vmalert.service"),
+        rollout: Rollout::Plain,
+    },
 ];
 
 // Files a release no longer uses: drop-ins folded into their unit and scripts the host tool replaced.
