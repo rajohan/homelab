@@ -54,9 +54,10 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
             tables += 1;
         }
         // nft ends a word at any punctuation, a quote included. `include` reads another
-        // file, and a table with the owner flag disappears when nft exits.
+        // file, a table with the owner flag disappears when nft exits, and a dormant
+        // table is not evaluated.
         let mut words = code.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-        if words.any(|word| matches!(word, "include" | "owner")) {
+        if words.any(|word| matches!(word, "include" | "owner" | "dormant")) {
             return Err("invalid_nft_rules".into());
         }
         let mut quoted = false;
