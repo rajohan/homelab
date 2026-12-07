@@ -1106,6 +1106,17 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        // systemd names the unit after the mount point, with its hyphen escaped.
+        path: "/etc/systemd/system/mnt-datastore-pve\\x2dbackups.mount",
+        mode: 0o644,
+        group: "root",
+        hosts: &["pbs"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/mnt-datastore-pve-backups.mount"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/monitor-doh.service",
         mode: 0o644,
         group: "root",
@@ -1360,26 +1371,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/lib/homelab-monitoring/check-adguard-doh.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-monitoring/check-adguard-doh.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-monitoring/doh-textfile.py",
-        mode: 0o755,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-monitoring/doh-textfile.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/lib/homelab-monitoring/sentinel_watch.py",
         mode: 0o755,
         group: "root",
@@ -1428,36 +1419,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/lib/homelab-updates/run.sh",
-        mode: 0o755,
-        group: "root",
-        hosts: &[
-            "adguard",
-            "db",
-            "edge",
-            "main",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
-        body: include_bytes!("../../files/all/usr/local/lib/homelab-updates/run.sh"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/libexec/homelab-docker-access-health.sh",
-        mode: 0o755,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!(
-            "../../files/all/usr/local/libexec/homelab-docker-access-health.sh"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/libexec/homelab-edge-cloudflare-ddns.py",
         mode: 0o755,
         group: "root",
@@ -1501,30 +1462,6 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["nextcloud"],
         body: include_bytes!("../../files/all/usr/local/libexec/nextcloud-backup"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/sbin/adguard-web-access",
-        mode: 0o755,
-        group: "root",
-        hosts: &["adguard", "sentinel"],
-        body: include_bytes!("../../files/all/usr/local/sbin/adguard-web-access"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/sbin/check-adguard-dns",
-        mode: 0o755,
-        group: "root",
-        hosts: &["adguard", "sentinel"],
-        body: include_bytes!("../../files/all/usr/local/sbin/check-adguard-dns"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/sbin/check-adguard-doh",
-        mode: 0o755,
-        group: "root",
-        hosts: &["adguard", "sentinel"],
-        body: include_bytes!("../../files/all/usr/local/sbin/check-adguard-doh"),
         rollout: Rollout::Plain,
     },
     Entry {
@@ -2122,7 +2059,10 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["sentinel"],
         body: include_bytes!("../../files/sentinel/etc/keepalived/keepalived.conf"),
-        rollout: Rollout::Plain,
+        rollout: Rollout::Checked {
+            check: &["/usr/sbin/keepalived", "--config-test", "--use-file", "{}"],
+            unit: "keepalived.service",
+        },
     },
     Entry {
         path: "/etc/keepalived/keepalived.conf",
@@ -2130,7 +2070,10 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["adguard"],
         body: include_bytes!("../../files/adguard/etc/keepalived/keepalived.conf"),
-        rollout: Rollout::Plain,
+        rollout: Rollout::Checked {
+            check: &["/usr/sbin/keepalived", "--config-test", "--use-file", "{}"],
+            unit: "keepalived.service",
+        },
     },
     Entry {
         path: "/etc/loki/config.yaml",
@@ -2964,5 +2907,45 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
             "pve",
             "sentinel",
         ],
+    ),
+    (
+        "/usr/local/lib/homelab-monitoring/check-adguard-doh.py",
+        &["monitor"],
+    ),
+    (
+        "/usr/local/lib/homelab-monitoring/doh-textfile.py",
+        &["monitor"],
+    ),
+    (
+        "/usr/local/lib/homelab-updates/run.sh",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
+    (
+        "/usr/local/libexec/homelab-docker-access-health.sh",
+        &["main"],
+    ),
+    (
+        "/usr/local/sbin/adguard-web-access",
+        &["adguard", "sentinel"],
+    ),
+    (
+        "/usr/local/sbin/check-adguard-dns",
+        &["adguard", "sentinel"],
+    ),
+    (
+        "/usr/local/sbin/check-adguard-doh",
+        &["adguard", "sentinel"],
     ),
 ];

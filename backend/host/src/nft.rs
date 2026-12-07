@@ -12,10 +12,26 @@ async fn nft(args: &[&str], input: Option<&[u8]>) -> Result<bool> {
     Ok(status.success())
 }
 
+/// `define NAME = ADDRESS`, where the address cannot hold a second statement.
+fn variable(code: &str) -> bool {
+    let mut words = code.split(' ');
+    let plain = |word: Option<&str>, allowed: fn(u8) -> bool| {
+        word.is_some_and(|word| !word.is_empty() && word.bytes().all(allowed))
+    };
+    words.next() == Some("define")
+        && plain(words.next(), |b| b.is_ascii_alphanumeric() || b == b'_')
+        && words.next() == Some("=")
+        && plain(words.next(), |b| {
+            b.is_ascii_hexdigit() || matches!(b, b'.' | b':' | b'/')
+        })
+        && words.next().is_none()
+}
+
 pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Value> {
-    let named = table.strip_prefix("homelab_").is_some_and(|rest| {
-        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-    });
+    let named = table == "adguard_web"
+        || table.strip_prefix("homelab_").is_some_and(|rest| {
+            !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        });
     if !matches!(family, "inet" | "ip" | "ip6") || !named {
         return Err("invalid_nft_table".into());
     }
@@ -32,8 +48,9 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
     if rules.contains('\\') {
         return Err("invalid_nft_rules".into());
     }
-    // The file may only define the table this call replaces. Anything else at the top level
-    // is a command, and a command can reach another table.
+    // The file may only define the table this call replaces, after variables that each
+    // hold one address. Anything else at the top level is a command, and a command can
+    // reach another table.
     let heading = format!("table {family} {table} {{");
     let mut depth = 0usize;
     let mut tables = 0;
@@ -47,7 +64,7 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
             })
             .collect::<String>();
         let code = code.trim();
-        if depth == 0 && !code.is_empty() {
+        if depth == 0 && !code.is_empty() && !(tables == 0 && variable(code)) {
             if code != heading {
                 return Err("invalid_nft_rules".into());
             }

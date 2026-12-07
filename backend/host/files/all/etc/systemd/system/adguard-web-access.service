@@ -11,11 +11,8 @@ RemainAfterExit=yes
 User=root
 Group=root
 UMask=0077
-RuntimeDirectory=adguard-web-access
-RuntimeDirectoryMode=0700
-RuntimeDirectoryPreserve=yes
-ExecStart=/usr/local/sbin/adguard-web-access
-ExecReload=/usr/local/sbin/adguard-web-access
+ExecStart=/usr/local/libexec/homelab-host nft-table inet adguard_web /etc/adguard-web/web-access.nft
+ExecReload=/usr/local/libexec/homelab-host nft-table inet adguard_web /etc/adguard-web/web-access.nft
 # Intentionally no ExecStop: stopping this unit must not expose AdGuard.
 TimeoutStartSec=30
 NoNewPrivileges=yes

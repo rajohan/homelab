@@ -1,0 +1,11 @@
+[Unit]
+Description=Mount datastore pve-backups
+
+[Mount]
+What=/dev/disk/by-uuid/3b20781f-54ae-44a5-9d86-708ad2d65466
+Where=/mnt/datastore/pve-backups
+Type=ext4
+Options=defaults
+
+[Install]
+WantedBy=multi-user.target

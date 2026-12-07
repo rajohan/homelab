@@ -9,6 +9,7 @@ publish.workspace = true
 base64.workspace = true
 chrono = { workspace = true, default-features = true, features = ["serde"] }
 flate2.workspace = true
+futures-util.workspace = true
 getrandom.workspace = true
 homelab-logging.workspace = true
 homelab-mcp-client.workspace = true
