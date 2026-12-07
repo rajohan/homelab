@@ -1,0 +1,4 @@
+#!/bin/sh
+# For a upssched timer that was already running when upssched.conf changed to name the
+# host tool directly. Nothing else starts this.
+exec /usr/local/libexec/homelab-host nut-timer "$1"
