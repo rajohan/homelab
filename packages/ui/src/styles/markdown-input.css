@@ -323,47 +323,33 @@
     min-height: 2rem;
     border: 1px solid var(--color-primary-600);
 }
-/* The image is resized like a window: by invisible zones along its edges and on its corners,
-   each with the cursor of its direction. The rest of the image is left alone. */
+/* The image is resized like a window: by invisible zones along its right and bottom edges
+   and on the corner between them, each with the cursor of its direction. The rest of the
+   image is left alone. */
 .markdown-image-handle {
     position: absolute;
-    width: 0.5rem;
-    height: 0.5rem;
+    right: -0.25rem;
+    bottom: -0.25rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    cursor: nwse-resize;
     touch-action: none;
     user-select: none;
     z-index: 1;
 }
-.markdown-image-handle[data-zone^="n"] {
-    top: -0.25rem;
-}
-.markdown-image-handle[data-zone^="s"] {
-    bottom: -0.25rem;
-}
-.markdown-image-handle[data-zone$="w"] {
-    left: -0.25rem;
-}
-.markdown-image-handle[data-zone$="e"] {
-    right: -0.25rem;
-}
-.markdown-image-handle:is([data-zone="n"], [data-zone="s"]) {
-    inset-inline: 0;
+.markdown-image-handle[data-zone="s"] {
+    left: 0;
+    right: 0;
     width: auto;
+    height: 0.5rem;
     cursor: ns-resize;
 }
-.markdown-image-handle:is([data-zone="w"], [data-zone="e"]) {
-    inset-block: 0;
+.markdown-image-handle[data-zone="e"] {
+    top: 0;
+    bottom: 0;
+    width: 0.5rem;
     height: auto;
     cursor: ew-resize;
-}
-.markdown-image-handle[data-corner] {
-    width: 0.75rem;
-    height: 0.75rem;
-}
-.markdown-image-handle:is([data-zone="se"], [data-zone="nw"]) {
-    cursor: nwse-resize;
-}
-.markdown-image-handle:is([data-zone="sw"], [data-zone="ne"]) {
-    cursor: nesw-resize;
 }
 .markdown-editable-image:not(:has(img)) .markdown-image-handle {
     display: none;

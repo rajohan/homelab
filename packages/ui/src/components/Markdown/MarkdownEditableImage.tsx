@@ -16,17 +16,9 @@ const placements = [
     { id: "inline", label: "Inline with text", icon: AlignLeft },
     { id: "block", label: "On its own line", icon: RectangleHorizontal },
 ] as const;
-// Corners come last, so that they lie over the ends of the edges.
-const zones = {
-    n: "top",
-    s: "bottom",
-    w: "left",
-    e: "right",
-    nw: "top left",
-    ne: "top right",
-    sw: "bottom left",
-    se: "bottom right",
-} as const;
+// The image is placed by its top left corner, so only these edges follow the pointer.
+// The corner comes last, so that it lies over the ends of the edges.
+const zones = { s: "bottom", e: "right", se: "bottom right" } as const;
 
 function constrain(width: number, max: number) {
     return Math.max(Math.min(24, max), Math.min(Math.round(width), Math.floor(max)));
@@ -35,7 +27,8 @@ function anchored() {
     return typeof CSS !== "undefined" && CSS.supports("anchor-name: --image");
 }
 /** Resize a Markdown image proportionally using pointer capture or the keyboard.
- * Its edges and corners are invisible zones that resize it like a window.
+ * Its right edge, bottom edge and bottom right corner are invisible zones that resize it
+ * like a window.
  * The controls of an image inside a link are drawn in the field's layer outside the editable
  * text and laid over the image, because a link must not contain buttons: they would be
  * announced as part of the link, and pressing one could follow it.
@@ -113,8 +106,8 @@ export function MarkdownEditableImage({
             width: rect.width,
             height: rect.height,
             max: bounds(),
-            dx: Number(zone.endsWith("e")) - Number(zone.endsWith("w")),
-            dy: Number(zone.startsWith("s")) - Number(zone.startsWith("n")),
+            dx: Number(zone.endsWith("e")),
+            dy: Number(zone.startsWith("s")),
         };
     }
     function widthAt(event: PointerEvent<HTMLButtonElement>) {
@@ -161,7 +154,6 @@ export function MarkdownEditableImage({
                     type="button"
                     className="markdown-image-handle"
                     data-zone={zone}
-                    data-corner={zone.length === 2 || undefined}
                     aria-label={`Resize image from ${side}`}
                     title="Drag to resize · Arrow keys to adjust"
                     tabIndex={zone === "se" ? 0 : -1}
