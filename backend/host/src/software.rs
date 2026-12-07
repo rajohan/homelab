@@ -7,16 +7,20 @@ use serde::de::DeserializeOwned;
 const TARGETS: &str = include_str!("../../../apps/dashboard/config/update-targets.json");
 
 /// The targets of this host: those named after it, and those with another source name
-/// that connect to the same address.
+/// that connect to the same address and port.
 fn own() -> Result<Vec<Target>> {
     let host = host()?;
     let mut targets: Vec<Target> = serde_json::from_str(TARGETS)?;
-    let addresses = targets
+    let mut own = targets
         .iter()
-        .filter(|t| t.source == host)
-        .map(|t| t.host.clone())
-        .collect::<Vec<_>>();
-    targets.retain(|t| addresses.contains(&t.host));
+        .map(|t| {
+            targets
+                .iter()
+                .any(|named| named.source == host && named.same_endpoint(t))
+        })
+        .collect::<Vec<_>>()
+        .into_iter();
+    targets.retain(|_| own.next().unwrap_or(false));
     Ok(targets)
 }
 
