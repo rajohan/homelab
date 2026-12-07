@@ -35,6 +35,12 @@ mirror=${NUT_SOURCE_URL:-https://deb.debian.org/debian/pool/main/n/nut}
 patch=$(realpath "$1")
 out=$(realpath "$2")
 [ -f "$patch" ] && [ -d "$out" ]
+# Everything in the output directory is installed as root on Sentinel, so it must
+# hold nothing but what this build puts there.
+[ -z "$(ls -A "$out")" ] || {
+    echo "The output directory must be empty." >&2
+    exit 1
+}
 
 export DEBIAN_FRONTEND=noninteractive
 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
@@ -91,9 +97,12 @@ chown -R nut-build "$work"
 su nut-build -c "dpkg-buildpackage -b -uc -us -Pnodoc -j$(nproc)"
 
 cd "$work"
-# Packages of an earlier build would be installed along with these by `./*.deb`.
-rm -f "$out"/nut_*.deb "$out"/nut-client_*.deb "$out"/nut-server_*.deb     "$out"/libnutscan4_*.deb "$out"/libupsclient7_*.deb
-for package in nut nut-client nut-server libnutscan4 libupsclient7; do
+packages="nut nut-client nut-server libnutscan4 libupsclient7"
+for package in $packages; do
     cp "${package}_${build}"_*.deb "$out/"
 done
+[ "$(ls -A "$out" | wc -l)" -eq 5 ] || {
+    echo "The output directory holds something other than the five packages." >&2
+    exit 1
+}
 (cd "$out" && sha256sum ./*.deb)
