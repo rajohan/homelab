@@ -153,9 +153,7 @@ async fn nextcloud_status() -> Result<bool> {
     )
     .await?;
     let occ: Value = serde_json::from_str(&text)?;
-    // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut response = Client::builder()
         .no_proxy()
         .redirect(Policy::none())

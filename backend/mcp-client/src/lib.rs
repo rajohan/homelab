@@ -75,9 +75,7 @@ impl Dashboard {
         self.0
             .session
             .get_or_try_init(|| async {
-                // rustls deprecates ring for lacking post-quantum key exchange; it stays until the provider is replaced.
-                #[allow(deprecated)]
-                let _ = rustls::crypto::ring::default_provider().install_default();
+                let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                 let http = Client::builder()
                     .https_only(true)
                     .no_proxy()
