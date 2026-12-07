@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.2.0](https://github.com/rajohan/homelab/compare/v1.1.2...v1.2.0) (2026-12-07)
+
+
+### Features
+
+* **backend:** add numbered schema migrations and structured logging ([#395](https://github.com/rajohan/homelab/issues/395)) ([6026866](https://github.com/rajohan/homelab/commit/6026866ab05207397fca6315d6311cc67ce38d48))
+* **logging:** structure the remaining collected diagnostics ([#400](https://github.com/rajohan/homelab/issues/400)) ([0ced791](https://github.com/rajohan/homelab/commit/0ced791b91b6d2766245e0efe5a9b511eece9041))
+* **mira:** ask before loading external images in Mira's text ([#392](https://github.com/rajohan/homelab/issues/392)) ([6f5dbd7](https://github.com/rajohan/homelab/commit/6f5dbd733b6ee4b806699d596b7c19b16255ef94))
+* **mira:** rank saved memory by relevance and finish conversation deletion ([#397](https://github.com/rajohan/homelab/issues/397)) ([898ecde](https://github.com/rajohan/homelab/commit/898ecdec709564df3e304d4a752687af3000b7e8))
+
+
+### Bug Fixes
+
+* **backend:** build the dependency check on Windows again ([#399](https://github.com/rajohan/homelab/issues/399)) ([ce01e28](https://github.com/rajohan/homelab/commit/ce01e28daf5fbcf53d775d09dd266002a35a8b9a))
+* **backend:** keep Mira runs and worker jobs alive through database stalls ([#385](https://github.com/rajohan/homelab/issues/385)) ([fdf07a0](https://github.com/rajohan/homelab/commit/fdf07a0c3e18182aa6fc0b6d6a7eeff679385599))
+* **browser:** limit the connected proxy's internet traffic to web ports ([#390](https://github.com/rajohan/homelab/issues/390)) ([d21b4bc](https://github.com/rajohan/homelab/commit/d21b4bcb254de41b36de430e93cb5b40772a7cf1))
+* **browser:** run Chromium with its own sandbox in the browser container ([#394](https://github.com/rajohan/homelab/issues/394)) ([2f1b93c](https://github.com/rajohan/homelab/commit/2f1b93ca915937fffc5612652ecbab351388370a))
+* **dashboard:** keep the dashboard and Mira drafts through a dropped session poll ([#387](https://github.com/rajohan/homelab/issues/387)) ([61a5913](https://github.com/rajohan/homelab/commit/61a59139fdb00257bbb308b88c13b0dd70eeff30))
+* **editor:** draw image controls outside the link around an image ([#401](https://github.com/rajohan/homelab/issues/401)) ([605b62e](https://github.com/rajohan/homelab/commit/605b62e307401323dbc8283b75d21f603f5e5576))
+* **editor:** keep images and formatting when pasting a copy from the editor ([#402](https://github.com/rajohan/homelab/issues/402)) ([458c511](https://github.com/rajohan/homelab/commit/458c511cb43cf6004b872e039c2e4a2cee2995d7))
+* **identity:** audit rejected proofs and keep terminals through Auth rate limits ([#386](https://github.com/rajohan/homelab/issues/386)) ([0217ba0](https://github.com/rajohan/homelab/commit/0217ba0d715e497265d477a35e0f70a6f2202438))
+* **identity:** require MFA, add CSRF tokens and lock idle terminals ([#398](https://github.com/rajohan/homelab/issues/398)) ([e0ff9cd](https://github.com/rajohan/homelab/commit/e0ff9cd54f6b415fdf88f3bf220aba757fd0bb7a))
+* **mira:** let quiet automations finish with an explicit answer ([#396](https://github.com/rajohan/homelab/issues/396)) ([8690493](https://github.com/rajohan/homelab/commit/8690493d3b7d3410e445ce96321f5597a11f1bfa))
+* **ops:** report finished jobs as finished and survive a mistyped TZ ([#388](https://github.com/rajohan/homelab/issues/388)) ([3417cfc](https://github.com/rajohan/homelab/commit/3417cfc01ba9a486550c103aa409a2fe827cb2d2))
+* **windows:** restore the tray icon after Explorer restarts ([#389](https://github.com/rajohan/homelab/issues/389)) ([1ae538a](https://github.com/rajohan/homelab/commit/1ae538aa711c380547fffb78041cead0cd757044))
+
 ## [1.1.2](https://github.com/rajohan/homelab/compare/v1.1.1...v1.1.2) (2026-12-06)
 
 
