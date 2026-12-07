@@ -166,6 +166,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         let lock = lock()?;
         let marker = Path::new(UNFINISHED);
         persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+        // The units of this release start some programs by a stable path. After the
+        // marker, so a host where this fails is tried again by the retry timer.
+        crate::native::adopt()?;
         Some(lock)
     } else {
         None

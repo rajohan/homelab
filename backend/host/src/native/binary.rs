@@ -248,6 +248,7 @@ pub(super) async fn install(
     old: &str,
     new: &str,
     fetch: &Fetch<'_>,
+    health: &[String],
 ) -> Result<Active> {
     let (repo, asset, member, arg, sums) =
         spec(component).ok_or("unknown_native_provider")?;
@@ -347,11 +348,22 @@ pub(super) async fn install(
         None => Ok(()),
     };
     let started = restart().await;
-    let works = started.is_ok()
+    let mut works = started.is_ok()
         && version(path, arg, component)
             .await
             .is_ok_and(|found| found == new)
         && active(service).await.is_ok_and(|state| state == was);
+    if works && linked.is_some() && was == Active::Running && !health.is_empty() {
+        // A service can start and still not work. While the version it replaced is one
+        // rename away, the target's own health command decides.
+        works = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            while super::invoke(health, &[], 10).await.is_err() {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+        })
+        .await
+        .is_ok();
+    }
     if !works {
         if let (Some(previous), Some(fresh)) = (&linked, &fresh) {
             // Back to the version that ran before, which is still in place.

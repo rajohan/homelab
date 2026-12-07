@@ -123,11 +123,9 @@ pub(crate) fn adopt() -> Result<Vec<&'static str>> {
             return Err("native_path_changed".into());
         }
         std::os::unix::fs::symlink(legacy, link)?;
+        // The units written next name the link, so it has to survive a power loss too.
+        fs::File::open(link.parent().ok_or("invalid_native_path")?)?.sync_all()?;
         created.push(stable);
     }
     Ok(created)
-}
-#[cfg(not(unix))]
-pub(crate) fn adopt() -> Result<Vec<&'static str>> {
-    Err("host_files_require_linux".into())
 }
