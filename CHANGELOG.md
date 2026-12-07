@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.3.0](https://github.com/rajohan/homelab/compare/v1.2.1...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **backend:** use aws-lc-rs as the TLS crypto provider ([#410](https://github.com/rajohan/homelab/issues/410)) ([d017800](https://github.com/rajohan/homelab/commit/d017800dec0c7ef4355b748898c23f613f2d0f9e))
+
+
+### Bug Fixes
+
+* **host:** image cleanup timestamps, empty settings dividers and ring deprecation ([#407](https://github.com/rajohan/homelab/issues/407)) ([6c845f9](https://github.com/rajohan/homelab/commit/6c845f9620a1007fb95cd8ad38df6d2b5a60b8f3))
+
+
+### Dependencies
+
+* **deps:** bump Bun Canary lint to 1.4.5-canary.20261206.1 ([#408](https://github.com/rajohan/homelab/issues/408)) ([4077ae1](https://github.com/rajohan/homelab/commit/4077ae1101ec9778a27528e31dc2675ec0992cf7))
+* **deps:** bump the rust-major group with 2 updates ([#404](https://github.com/rajohan/homelab/issues/404)) ([3b80022](https://github.com/rajohan/homelab/commit/3b8002284b9cd76038d6a3aa57da1089e8b1ff36))
+* **deps:** bump the rust-minor-and-patch group across 1 directory with 3 updates ([#405](https://github.com/rajohan/homelab/issues/405)) ([8670648](https://github.com/rajohan/homelab/commit/86706484725bce42295768961cb504531e0adab6))
+
 ## [1.2.1](https://github.com/rajohan/homelab/compare/v1.2.0...v1.2.1) (2026-12-07)
 
 
