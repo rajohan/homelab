@@ -70,9 +70,10 @@ export function MarkdownEditableImage({
     const [focused, setFocused] = useState(false);
     const outside = linked && layer !== null && anchored();
     const host = external === "ask" ? markdownImageHost(image.url) : undefined;
-    const withheld = Boolean(host) && !shown;
-    const drawn =
-        Boolean(markdownImageUrl(image.url)) && unavailable !== image.url && !withheld;
+    // A source that cannot be displayed is shown as unavailable, never as withheld.
+    const displayable = markdownImageUrl(image.url);
+    const withheld = displayable && Boolean(host) && !shown;
+    const drawn = displayable && unavailable !== image.url && !withheld;
     const drag = useRef<{
         id: number;
         x: number;
