@@ -22,6 +22,9 @@ const OWN_ACCESS: &str = "/etc/sudoers.d/homelab-updater-rust";
 const INSPECT: &str = "configuration.inspect";
 const APPLY: &str = "configuration.apply.";
 const UNREACHABLE: &str = "The host did not answer the configuration check.";
+const OTHER_HOST: &str =
+    "Another host answered the configuration check than the one it was meant for.";
+const UNCONFIRMED: &str = "The host took the change but did not answer the check after it. Check its configuration again.";
 const PEER: &str = "A host that shares a critical service with this one did not answer its configuration check. Nothing was changed.";
 const MOVED: &str = "The host's configuration is no longer what was confirmed. Nothing was changed. Check it again and confirm what it lists now.";
 const EXTERNAL: &str = "The worker cannot verify the restart of this unit, so it is not restarted from here. Nothing was changed.";
@@ -100,6 +103,11 @@ struct Stored {
 async fn observe(target: &Target) -> Result<HostFiles, Error> {
     let data =
         host::call(target, "host-files", &Value::Null, Duration::from_secs(45)).await?;
+    // A connection that leads to another machine must not show that machine's files
+    // under this host's name, or change them.
+    if data["host"].as_str() != Some(target.source.as_str()) {
+        return Err(Error::precondition(OTHER_HOST));
+    }
     let mut report: HostFiles =
         serde_json::from_value(data).map_err(|_| Error::precondition(UNREACHABLE))?;
     // Its earlier copy does not allow these checks, so restoring it would lock the
@@ -460,6 +468,11 @@ pub(in crate::ops) async fn apply(
             .ok_or_else(changed)?;
         claim.progress(pool, message).await?;
         return Ok(Completion::Refused(message));
+    }
+    if observed.is_err() {
+        // Without the check after it, the page would show the old report as current.
+        claim.progress(pool, UNCONFIRMED).await?;
+        return Err(Error::precondition(UNCONFIRMED));
     }
     claim
         .progress(pool, "The host confirmed the change.")
