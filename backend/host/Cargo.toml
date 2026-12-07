@@ -35,6 +35,8 @@ zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 hex.workspace = true
+hmac.workspace = true
 homelab-browser.workspace = true
 imagesize.workspace = true
 libc.workspace = true
+pbkdf2.workspace = true

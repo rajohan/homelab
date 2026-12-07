@@ -2,6 +2,8 @@ mod app_health;
 mod apt;
 mod command;
 mod compose_file;
+#[cfg(unix)]
+mod database;
 mod digest;
 mod docker;
 mod doh;
@@ -91,6 +93,26 @@ async fn run() -> Result<()> {
             return edge_ddns::run(flags).await;
         }
         [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "database-provision" => {
+            return database::provision::provision(options).await;
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "database-activate" => {
+            return database::provision::activate(options).await;
+        }
+        #[cfg(unix)]
+        [verb, kind] if verb == "database-render" => {
+            return database::provision::render(kind);
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "database-backup" => {
+            return database::backup::run(options);
+        }
+        #[cfg(unix)]
+        [verb, options @ ..] if verb == "database-backup-health" => {
+            return database::backup_health::run(options).await;
+        }
         [verb, hash, id, options @ ..] if verb == "release-recover" => {
             let restored = match options {
                 [] => false,

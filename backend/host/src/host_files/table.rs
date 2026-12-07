@@ -1321,56 +1321,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/lib/homelab-database-backup/health.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-database-backup/health.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-database-backup/logical_backup.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-database-backup/logical_backup.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-db-provision/activate.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-db-provision/activate.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-db-provision/db_common.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-db-provision/db_common.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/usr/local/lib/homelab-db-provision/phase2.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-db-provision/phase2.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/lib/homelab-monitoring/sentinel_watch.py",
         mode: 0o755,
         group: "root",
@@ -2935,5 +2885,22 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     (
         "/usr/local/libexec/homelab-services-network-guard.py",
         &["main"],
+    ),
+    ("/usr/local/lib/homelab-database-backup/health.py", &["db"]),
+    (
+        "/usr/local/lib/homelab-database-backup/logical_backup.py",
+        &["db"],
+    ),
+    ("/usr/local/lib/homelab-db-provision/activate.py", &["db"]),
+    ("/usr/local/lib/homelab-db-provision/db_common.py", &["db"]),
+    ("/usr/local/lib/homelab-db-provision/phase2.py", &["db"]),
+    // Python wrote these when the provisioning scripts were last imported.
+    (
+        "/usr/local/lib/homelab-db-provision/__pycache__/db_common.cpython-313.pyc",
+        &["db"],
+    ),
+    (
+        "/usr/local/lib/homelab-db-provision/__pycache__/phase2.cpython-313.pyc",
+        &["db"],
     ),
 ];

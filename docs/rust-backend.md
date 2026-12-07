@@ -67,6 +67,13 @@ The small helpers that units and keepalived call are verbs of the same binary, s
 
 `homelab-host edge-ddns` on Edge prints the Cloudflare A records for `rajohan.no` and `proxy.rajohan.no` it would change, without writing anything. With `--apply`, which `homelab-edge-ddns.service` uses, it creates or updates only the records whose comment and saved ID show that this updater owns them, and stops on anything else. It never deletes a record. AAAA records are included once `/etc/homelab-edge-ddns.json` approves them. A failure prints a fixed category on standard error and no API detail.
 
+The database host uses these verbs, all as root:
+
+- `homelab-host database-backup --run` writes one verified set of logical dumps of the databases selected in `/etc/homelab-database/backup.json` to `/var/lib/homelab-pg-dumps` and prunes older owned sets. `homelab-database-backup.timer` runs it daily. Without `--run` it does nothing. The output of a failed PostgreSQL tool goes to the root-only `last-error.txt` in that directory, never to the journal.
+- `homelab-host database-backup-health` publishes the state of those sets and of the backup units to `host-health.prom` in the node exporter's textfile directory. `--stdout` prints the metrics and writes nothing.
+- `homelab-host database-provision --apply --secrets-file FILE [--activate]` creates the application roles and databases of `/etc/homelab-database/plan.json` on a fresh PostgreSQL host, from a root-only JSON file that maps each role to its password. `homelab-host database-activate --apply` starts the staged PgBouncer service after checking its certificate. Both do nothing without `--apply` and report a failure by its kind only.
+- `homelab-host database-render KIND` prints what the plan defines for `postgres-config`, `postgres-hba`, `postgres-hba-provisioned`, `pgbouncer-hba`, `pgbouncer-config` or `service-unit`. It changes nothing.
+
 Configuration under `/etc` is in the same tree, without tokens, keys or generated state. Each row of the table says how the file is rolled out:
 
 - `Plain` files are written by every `--apply`.
