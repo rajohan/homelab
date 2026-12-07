@@ -14,6 +14,7 @@ struct Passwd {
     name: String,
     uid: u32,
     gid: u32,
+    home: String,
     shell: String,
 }
 
@@ -26,6 +27,7 @@ fn accounts() -> Result<Vec<Passwd>> {
                 name: (*fields.first()?).to_owned(),
                 uid: fields.get(2)?.parse().ok()?,
                 gid: fields.get(3)?.parse().ok()?,
+                home: (*fields.get(5)?).to_owned(),
                 shell: (*fields.get(6)?).to_owned(),
             })
         })
@@ -57,16 +59,16 @@ fn gid(name: &str) -> Result<Option<u32>> {
 }
 
 /// Why `--apply` could not write this file yet on a host that is still being built.
-pub(super) fn deferred(entry: &Entry) -> Result<Option<String>> {
+pub(super) fn deferred(entry: &Entry) -> Result<Option<(&'static str, &'static str)>> {
     if gid(entry.group)?.is_none() {
-        return Ok(Some(format!("group {}", entry.group)));
+        return Ok(Some(("group", entry.group)));
     }
     // A guarded file is not written here, so its validator can wait.
     if let Rollout::Checked { check, .. } = entry.rollout
         && let Some(program) = check.first()
         && !Path::new(program).try_exists()?
     {
-        return Ok(Some(format!("program {program}")));
+        return Ok(Some(("program", program)));
     }
     Ok(None)
 }
@@ -116,6 +118,9 @@ async fn create_accounts(
             .map(|g| g.0.as_str());
         if own != Some(account.name) {
             differs.push(format!("account {}: primary group", account.name));
+        }
+        if found.home != account.home {
+            differs.push(format!("account {}: home {}", account.name, found.home));
         }
         if found.shell != account.shell {
             differs.push(format!("account {}: shell {}", account.name, found.shell));

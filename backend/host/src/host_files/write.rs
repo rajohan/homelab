@@ -186,8 +186,12 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     {
         // A file whose group or validator is not installed yet cannot be written. The
         // rest is, so a host under construction gets each file as soon as it can.
-        if apply && let Some(needs) = bootstrap::deferred(entry)? {
-            waiting.push(json!({"path":entry.path,"needs":needs}));
+        if apply && let Some((kind, name)) = bootstrap::deferred(entry)? {
+            // Without its group a file cannot even be compared. One that only lacks
+            // its validator and already is as released waits for nothing.
+            if kind == "group" || !matches(entry)? {
+                waiting.push(json!({"path":entry.path,"needs":format!("{kind} {name}")}));
+            }
             continue;
         }
         if matches(entry)? {
@@ -337,15 +341,15 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     };
     let mut failed = Vec::new();
     // A unit that is new to this host starts now and at every boot.
-    let disabled = units::not_enabled(entries()).await?;
+    let disabled = units::not_enabled(entries(), &host).await?;
     let mut enabled = Vec::new();
     let mut idle = Vec::new();
     if apply {
-        for &unit in &disabled {
+        for unit in &disabled {
             match units::enable(unit).await {
-                Ok(()) => enabled.push(unit),
-                Err(_) if lenient => idle.push(unit),
-                Err(_) => failed.push(unit),
+                Ok(()) => enabled.push(unit.as_str()),
+                Err(_) if lenient => idle.push(unit.as_str()),
+                Err(_) => failed.push(unit.as_str()),
             }
         }
     }
@@ -406,7 +410,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         "missing": missing,
         "restorable": restorable,
         "reloaded": units,
-        "notEnabled": if apply { Vec::new() } else { disabled },
+        "notEnabled": if apply { &[] } else { disabled.as_slice() },
         "enabled": enabled,
         "restarted": restarted,
         "restartRequired": manual,

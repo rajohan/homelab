@@ -270,21 +270,7 @@ pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
 /// an operator restores them. The list covers what the host tool itself reads and is
 /// not a full inventory of a host's secrets.
 pub(super) const SECRETS: &[(&str, &[&str])] = &[
-    (
-        "/etc/homelab-secrets/doppler.token",
-        &[
-            "adguard",
-            "db",
-            "edge",
-            "mesh",
-            "monitor",
-            "nas",
-            "nextcloud",
-            "pbs",
-            "pve",
-            "sentinel",
-        ],
-    ),
+    ("/etc/homelab-secrets/doppler.token", ALL),
     ("/etc/homelab-edge/secrets/cloudflare-dns-token", &["edge"]),
     ("/var/lib/homelab-edge/acme.json", &["edge"]),
     ("/etc/proxmox-backup/pve-token", &["pve"]),
