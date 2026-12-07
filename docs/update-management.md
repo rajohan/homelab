@@ -341,7 +341,12 @@ exact image and the previous signed image is installed. APT keeps the new image
 marked as a dependency. Raspberry Pi kernel updates can replace installed
 versioned base, image, header and build packages within the same kernel major.
 Each replacement must match its installed predecessor's architecture and come
-from the same Linux build in the trusted Raspberry Pi archive. The planner and
+from the same Linux build in the trusted Raspberry Pi archive. A Debian kernel
+metapackage can pull the signed image of its next ABI in the same series when it
+depends on that exact image and the image it named before is installed. Ubuntu's
+generic metapackages can pull the image, modules and headers of the next ABI of
+the same upstream version when each replaces the installed package of the previous
+ABI. Both must come from the distribution's own trusted indexes. The planner and
 installer both exclude optional recommendations. Date-based package releases
 within a year and numeric packaging revisions of a stable release can update
 automatically. A change of calendar year or distribution series requires review.
