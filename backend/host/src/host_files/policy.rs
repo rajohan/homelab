@@ -23,7 +23,8 @@ pub(super) const RESTART: &[&str] = &[
 ];
 
 /// Units that their own workflow enables once its conditions hold, so `--apply` never
-/// enables them: PgBouncer starts only through the database activation.
+/// enables them or a unit that starts them: PgBouncer starts only through the database
+/// activation.
 pub(super) const STAGED: &[&str] = &["homelab-pgbouncer.service"];
 
 /// An account that no release uses any more.

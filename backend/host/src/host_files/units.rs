@@ -175,6 +175,20 @@ async fn started(unit: &str) -> Result<String> {
     Ok(stamp)
 }
 
+/// Whether a unit file names a staged unit as something to start along with it.
+fn pulls_staged(body: &[u8]) -> bool {
+    String::from_utf8_lossy(body).lines().any(|line| {
+        ["Wants=", "Requires=", "BindsTo=", "Upholds="]
+            .iter()
+            .find_map(|key| line.trim().strip_prefix(key))
+            .is_some_and(|units| {
+                units
+                    .split_whitespace()
+                    .any(|unit| policy::STAGED.contains(&unit))
+            })
+    })
+}
+
 /// The units of this release that are meant to start at boot, having an `[Install]`
 /// section, and that systemd does not start at boot: disabled, enabled until the next
 /// boot only, or not written yet. A masked unit is an operator's decision.
@@ -186,7 +200,9 @@ pub(super) async fn not_enabled(
         let Some(unit) = unit_of(entry.path) else {
             continue;
         };
-        if policy::STAGED.contains(&unit) {
+        // Starting a unit starts what it wants, so one that pulls in a staged unit
+        // waits for that unit's workflow too.
+        if policy::STAGED.contains(&unit) || pulls_staged(entry.body) {
             continue;
         }
         let installs = entry
