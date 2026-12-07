@@ -39,6 +39,8 @@ impl Target {
         Ok(())
     }
     fn client(&self) -> Result<Client, Error> {
+        // reqwest has no built-in crypto provider here and panics unless one is installed.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut builder = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())

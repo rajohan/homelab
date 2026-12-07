@@ -19,6 +19,7 @@ percent-encoding.workspace = true
 psl.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["json"] }
+rustls.workspace = true
 rsa.workspace = true
 schemars.workspace = true
 serde.workspace = true

@@ -18,6 +18,8 @@ pub(crate) fn client() -> Result<&'static Client, Error> {
     static CLIENT: OnceLock<Result<Client, ()>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
+            // reqwest has no built-in crypto provider here and panics unless one is installed.
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             let mut builder = Client::builder()
                 .user_agent("Homelab")
                 .redirect(reqwest::redirect::Policy::none())

@@ -100,6 +100,8 @@ fn interruptible(task: impl Future<Output = Result<()>>) -> Result<()> {
         })
 }
 async fn wait_ready(children: &mut Children, endpoint: &str) -> Result<()> {
+    // reqwest has no built-in crypto provider here and panics unless one is installed.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_millis(600))
