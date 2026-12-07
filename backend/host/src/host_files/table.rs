@@ -19,6 +19,94 @@ pub(super) const FILES: &[Entry] = &[
         ),
     },
     Entry {
+        path: "/etc/systemd/system/alloy.service",
+        mode: 0o644,
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!("../../files/all/etc/systemd/system/alloy.service"),
+    },
+    Entry {
+        path: "/etc/systemd/system/alloy.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/alloy.service.d/homelab-secrets.conf"
+        ),
+    },
+    Entry {
+        path: "/etc/systemd/system/loki.service",
+        mode: 0o644,
+        hosts: &["monitor"],
+        body: include_bytes!("../../files/all/etc/systemd/system/loki.service"),
+    },
+    Entry {
+        path: "/etc/systemd/system/pve-exporter.service",
+        mode: 0o644,
+        hosts: &["monitor"],
+        body: include_bytes!("../../files/all/etc/systemd/system/pve-exporter.service"),
+    },
+    Entry {
+        path: "/etc/systemd/system/pve-exporter.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/pve-exporter.service.d/homelab-secrets.conf"
+        ),
+    },
+    Entry {
+        path: "/etc/systemd/system/smartctl-exporter.service",
+        mode: 0o644,
+        hosts: &["pve"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/smartctl-exporter.service"
+        ),
+    },
+    Entry {
+        path: "/etc/systemd/system/traefik-edge.service",
+        mode: 0o644,
+        hosts: &["edge"],
+        body: include_bytes!("../../files/all/etc/systemd/system/traefik-edge.service"),
+    },
+    Entry {
+        path: "/etc/systemd/system/traefik-edge.service.d/homelab-secrets.conf",
+        mode: 0o644,
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/traefik-edge.service.d/homelab-secrets.conf"
+        ),
+    },
+    Entry {
+        path: "/etc/systemd/system/traefik-edge.service.d/private.conf",
+        mode: 0o644,
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/traefik-edge.service.d/private.conf"
+        ),
+    },
+    Entry {
         path: "/etc/systemd/system/code-server-gist-bridge.service",
         mode: 0o644,
         hosts: &["main"],

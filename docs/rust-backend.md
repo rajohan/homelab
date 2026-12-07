@@ -54,7 +54,7 @@ The scripts and systemd units that Homelab itself installed on a host live in `b
 
 `homelab-host host-files` prints the files on this host that differ from the release, and `homelab-host host-files --apply` (as root) replaces them, removes the drop-ins the release retired and reloads systemd when a unit changed. An update of the host tool through the Updates page runs it with `--apply` after the new binary is in place, so a change to a script or unit reaches every host with the release that contains it. A service that is already running keeps its old script until it next starts, and a unit that is new to a host still has to be enabled once.
 
-To change a file, edit it under `backend/host/files`. To add one, add the file and its row to the table. Units of applications whose version is part of the unit (Alloy, Loki, Traefik and the exporters) are not host files, because their updates rewrite them.
+To change a file, edit it under `backend/host/files`. To add one, add the file and its row to the table.
 
 For a Linux release host, generate that host's recipe with `homelab-backend release-host-config CONNECTION` using the dashboard's configured deployment targets. Install its JSON output as a root-owned file at `/etc/homelab-updates/release-targets.json` with mode 0600. The deployment check passes the recipe hash, release manifest and requested check to the host over SSH. The host gets its Compose command and paths from its installed recipe. Regenerate the file when you change that recipe.
 
