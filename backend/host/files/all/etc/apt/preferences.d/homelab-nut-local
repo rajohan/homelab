@@ -1,0 +1,6 @@
+Explanation: Sentinel runs locally patched NUT packages built with deploy/nut/build.sh.
+Explanation: A distribution build lacks the APC BX950MI shutdown.return mapping, so APT
+Explanation: must not replace them. Upgrade by building a new patched version.
+Package: nut nut-client nut-server libnutscan4 libupsclient7
+Pin: version /[+]local[.]bxmi/
+Pin-Priority: 1001

@@ -321,6 +321,10 @@ pub(super) async fn resolve(req: &Request, automatic: bool) -> Result<Plan> {
         {
             return Ok(Plan::review(changes, "apt_held"));
         }
+        // A locally built package carries a patch its replacement would drop.
+        if c.installed.as_deref().is_some_and(|v| v.contains("+local")) {
+            return Ok(Plan::review(changes, "apt_local_build"));
+        }
         if let Some(old) = &c.installed {
             let class = homelab_versions::change(
                 &serde_json::json!({"id":format!("apt:{}",c.name),"kind":"os","status":"available","installed":old,"available":c.candidate}),

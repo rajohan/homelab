@@ -82,6 +82,7 @@ fn provider(p: &str) -> Option<(&'static str, &'static [&'static str])> {
         "traefik" => ("Traefik", &["version"]),
         "code-server" => ("Code Server", &["--version"]),
         "codex" => ("Codex CLI", &["--version"]),
+        "nut" => ("Network UPS Tools", &["-V"]),
         _ => return None,
     })
 }

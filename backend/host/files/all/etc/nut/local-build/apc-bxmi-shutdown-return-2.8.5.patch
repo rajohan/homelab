@@ -1,0 +1,16 @@
+Description: Preserve the deployed APC BX950MI shutdown.return mapping
+ This is the existing local hardware compatibility change, rebased onto
+ NUT 2.8.5. It does not alter shutdown scheduling or invoke UPS commands.
+Forwarded: no
+Author: Homelab local maintenance
+Last-Update: 2026-09-21
+--- a/drivers/apc-hid.c
++++ b/drivers/apc-hid.c
+@@ -457,6 +457,7 @@
+ 	{ "load.on.delay", 0, 0, "UPS.APCGeneralCollection.APCDelayBeforeStartup", NULL, DEFAULT_ONDELAY, HU_TYPE_CMD, NULL },
+ 	{ "shutdown.stop", 0, 0, "UPS.APCGeneralCollection.APCDelayBeforeShutdown", NULL, "-1", HU_TYPE_CMD, NULL },
+ 	{ "shutdown.reboot", 0, 0, "UPS.APCGeneralCollection.APCDelayBeforeReboot", NULL, "10", HU_TYPE_CMD, NULL },
++	{ "shutdown.return", 0, 0, "UPS.APCGeneralCollection.APCDelayBeforeReboot", NULL, "1", HU_TYPE_CMD, NULL },
+ 	/* used by APC BackUPS CS */
+ 	{ "shutdown.return", 0, 0, "UPS.Output.APCDelayBeforeReboot", NULL, "1", HU_TYPE_CMD, NULL },
+ 

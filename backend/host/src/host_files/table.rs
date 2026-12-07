@@ -1911,6 +1911,32 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/apt/preferences.d/homelab-nut-local",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/all/etc/apt/preferences.d/homelab-nut-local"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/nut/local-build/README.md",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/all/etc/nut/local-build/README.md"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/nut/local-build/apc-bxmi-shutdown-return-2.8.5.patch",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!(
+            "../../files/all/etc/nut/local-build/apc-bxmi-shutdown-return-2.8.5.patch"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/nut/local-shutdown.conf",
         mode: 0o644,
         group: "root",

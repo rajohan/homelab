@@ -334,6 +334,12 @@ retained with manual startup after a migration is excluded.
 
 Installed and repository candidate versions are checked again on the target. APT
 resolves dependencies; removals, downgrades and changes to held packages are refused.
+A plan that would replace a package whose installed version contains `+local` is
+refused as well, because the replacement would drop the local patch. Sentinel's NUT
+packages are such a build: `deploy/nut/` holds the recipe, an APT pin on Sentinel
+keeps them above every repository version, and the `nut` native application entry in
+Sentinel's inventory shows when networkupstools/nut publishes a newer release. That
+entry has no install action; a new release is built and installed by hand.
 Automatic plans require review for new dependencies, unknown version changes and
 major upgrades. An installed Proxmox kernel series can pull its next signed image
 from the same trusted Proxmox repository when the metapackage depends on that
