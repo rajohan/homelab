@@ -28,6 +28,7 @@ import {
     defineExtension,
     HISTORY_PUSH_TAG,
     IS_CODE,
+    type LexicalEditor,
     mergeRegister,
     PASTE_COMMAND,
     PASTE_TAG,
@@ -44,8 +45,23 @@ import { registerTypedUnderline } from "./markdownTypedUnderline";
 
 const endOnEnter = { enter: true };
 
+// Whether a clipboard payload was copied from an editor with this configuration.
+function ownNodes(payload: string, editor: LexicalEditor) {
+    if (!payload) return false;
+    try {
+        const copied = JSON.parse(payload) as { namespace?: unknown; nodes?: unknown };
+        return (
+            copied.namespace === editor._config.namespace && Array.isArray(copied.nodes)
+        );
+    } catch {
+        return false;
+    }
+}
+
 export const markdownEditorExtension = defineExtension({
     name: "homelab/MarkdownField",
+    // Shared by every field, so that what is copied in one can be pasted as nodes in another.
+    namespace: "homelab/MarkdownField",
     dependencies: [
         configExtension(RichTextExtension, {
             escapeFormatTriggers: {
@@ -157,7 +173,7 @@ export const markdownEditorExtension = defineExtension({
             }),
             editor.registerCommand(
                 PASTE_COMMAND,
-                (event) => {
+                (event, editor) => {
                     if (!event || !("clipboardData" in event)) return false;
                     const clipboard = event.clipboardData;
                     const selection = $getSelection();
@@ -165,6 +181,16 @@ export const markdownEditorExtension = defineExtension({
                         !clipboard ||
                         clipboard.files.length > 0 ||
                         !$isRangeSelection(selection)
+                    )
+                        return false;
+                    // A copy from one of these fields carries its nodes. Pasting those keeps
+                    // what plain text cannot: an image with its address, size and link,
+                    // and the formatting of the text. Anything else is read as Markdown.
+                    if (
+                        ownNodes(
+                            clipboard.getData("application/x-lexical-editor"),
+                            editor
+                        )
                     )
                         return false;
                     const source = clipboard.getData("text/plain");
