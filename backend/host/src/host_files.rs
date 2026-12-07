@@ -18,10 +18,13 @@ pub(super) struct Entry {
 
 #[cfg(unix)]
 fn matches(entry: &Entry) -> Result<bool> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     match fs::symlink_metadata(entry.path) {
+        // Root services run these, so a file another account owns is rewritten.
         Ok(found) if found.is_file() => Ok(found.permissions().mode() & 0o7777
             == entry.mode
+            && found.uid() == 0
+            && found.gid() == 0
             && fs::read(entry.path)? == entry.body),
         Ok(_) => Err("host_file_not_regular".into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -39,6 +42,7 @@ fn write(entry: &Entry) -> Result<()> {
         .prefix(".host-file-")
         .tempfile_in(parent)?;
     temp.write_all(entry.body)?;
+    std::os::unix::fs::fchown(temp.as_file(), Some(0), Some(0))?;
     temp.as_file()
         .set_permissions(fs::Permissions::from_mode(entry.mode))?;
     temp.as_file().sync_all()?;
@@ -72,8 +76,15 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
     let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
     let mut removed = Vec::new();
     for (path, hosts) in table::RETIRED {
-        if hosts.contains(&host) && Path::new(path).try_exists()? {
-            removed.push(*path);
+        if !hosts.contains(&host) {
+            continue;
+        }
+        match fs::symlink_metadata(path) {
+            // Only a file or link can be removed, and that is known before anything is written.
+            Ok(found) if found.is_dir() => return Err("host_file_not_regular".into()),
+            Ok(_) => removed.push(*path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
         }
     }
     if apply {
