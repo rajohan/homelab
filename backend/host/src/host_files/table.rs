@@ -1301,14 +1301,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/sbin/nut-upssched-handler",
-        mode: 0o755,
-        group: "root",
-        hosts: &["sentinel"],
-        body: include_bytes!("../../files/all/usr/local/sbin/nut-upssched-handler"),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/etc/adguard-web/web-access.nft",
         mode: 0o644,
         group: "root",
@@ -2941,4 +2933,5 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
             "sentinel",
         ],
     ),
+    ("/usr/local/sbin/nut-upssched-handler", &["sentinel"]),
 ];
