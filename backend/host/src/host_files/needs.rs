@@ -266,15 +266,30 @@ pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
     hosts: &["sentinel"],
 }];
 
-/// Tokens and keys that are never in a release. `bootstrap` only says which are absent;
+/// Programs that the host tool's scheduled verbs start themselves, so no unit names
+/// them: Doppler for the secrets and the update inventory, the backup client for
+/// `pve-backup`, Docker for the application checks. Not a full inventory either.
+pub(super) const PROGRAMS: &[(&str, &[&str])] = &[
+    ("/usr/bin/doppler", ALL),
+    ("/usr/bin/proxmox-backup-client", &["pve"]),
+    ("/usr/bin/docker", &["edge", "main"]),
+];
+
+/// Tokens, keys and host-specific lists that are never in a release. `bootstrap` only says which are absent;
 /// an operator restores them. The list covers what the host tool itself reads and is
 /// not a full inventory of a host's secrets.
 pub(super) const SECRETS: &[(&str, &[&str])] = &[
     ("/etc/homelab-secrets/doppler.token", ALL),
     ("/etc/homelab-edge/secrets/cloudflare-dns-token", &["edge"]),
     ("/var/lib/homelab-edge/acme.json", &["edge"]),
+    // What the certificate distributor reads: its recipients, its key and their host keys.
+    ("/etc/homelab-certificates/targets.json", &["edge"]),
+    ("/etc/homelab-certificates/id_ed25519", &["edge"]),
+    ("/etc/homelab-certificates/known_hosts", &["edge"]),
     ("/etc/proxmox-backup/pve-token", &["pve"]),
     ("/root/.ssh/id_ed25519_pve_recovery", &["pve"]),
+    // The recovery export checks Sentinel's host key against root's own file.
+    ("/root/.ssh/known_hosts", &["pve"]),
     ("/root/.ssh/id_ed25519_pbs_recovery", &["pbs"]),
     ("/root/.ssh/known_hosts_pbs_recovery", &["pbs"]),
 ];

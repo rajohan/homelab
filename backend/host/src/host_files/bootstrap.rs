@@ -190,6 +190,14 @@ async fn divert(
             command::capture("/usr/bin/dpkg-divert", ["--truename", wanted.path], false)
                 .await?;
         let kept = kept.trim();
+        if kept == wanted.path
+            && fs::symlink_metadata(wanted.path).is_ok_and(|f| f.is_symlink())
+        {
+            // A link without its diversion would be moved aside as if it were the
+            // package's file, and the local script would then call itself.
+            differs.push(format!("diversion {}", wanted.path));
+            continue;
+        }
         if kept == wanted.path {
             // With `--rename`, a file the package already installed moves aside now;
             // one it installs later goes there directly.
@@ -241,8 +249,11 @@ fn programs(host: &str) -> Result<Vec<String>> {
         }
         Ok(())
     };
-    // The host tool starts this one itself, for the secrets and the update inventory.
-    note("/usr/bin/doppler")?;
+    for (program, hosts) in needs::PROGRAMS {
+        if hosts.contains(&host) {
+            note(program)?;
+        }
+    }
     for entry in table::FILES.iter().filter(|e| e.hosts.contains(&host)) {
         if let Rollout::Checked { check, .. } | Rollout::Guarded { check } = entry.rollout
             && let Some(program) = check.first()
