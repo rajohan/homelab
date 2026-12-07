@@ -166,7 +166,10 @@ fn stable(s: &str) -> Result<[u64; 3]> {
     Ok(parts)
 }
 pub(crate) async fn install(req: Request) -> Result<Value> {
-    let driver: Driver = software::recipe(&req.recipe, "native")?;
+    let driver: Driver = match software::recipe(&req.recipe, "native") {
+        Err(_) if req.release == "homelab-host" => software::own_tool()?,
+        found => found?,
+    };
     let payload = driver.recipe.as_ref();
     if driver.item != req.item
         || driver.release != req.release
