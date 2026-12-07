@@ -12,10 +12,18 @@ async fn nft(args: &[&str], input: Option<&[u8]>) -> Result<bool> {
     Ok(status.success())
 }
 
+/// The address of this AdGuard node, which the rules of `adguard_web` refer to. A file
+/// that was rendered for no node or for another host is not loaded.
+const NODE: [&str; 2] = [
+    "define node_ipv4 = 10.77.10.12",
+    "define node_ipv4 = 10.77.10.13",
+];
+
 pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Value> {
-    let named = table.strip_prefix("homelab_").is_some_and(|rest| {
-        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-    });
+    let named = table == "adguard_web"
+        || table.strip_prefix("homelab_").is_some_and(|rest| {
+            !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+        });
     if !matches!(family, "inet" | "ip" | "ip6") || !named {
         return Err("invalid_nft_table".into());
     }
@@ -32,8 +40,11 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
     if rules.contains('\\') {
         return Err("invalid_nft_rules".into());
     }
-    // The file may only define the table this call replaces. Anything else at the top level
-    // is a command, and a command can reach another table.
+    // The file may only define the table this call replaces, and for `adguard_web` the
+    // node address before it. Anything else at the top level is a command, and a command
+    // can reach another table.
+    let node = table == "adguard_web";
+    let mut addresses = 0;
     let heading = format!("table {family} {table} {{");
     let mut depth = 0usize;
     let mut tables = 0;
@@ -47,6 +58,10 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
             })
             .collect::<String>();
         let code = code.trim();
+        if node && depth == 0 && tables == 0 && NODE.contains(&code) {
+            addresses += 1;
+            continue;
+        }
         if depth == 0 && !code.is_empty() {
             if code != heading {
                 return Err("invalid_nft_rules".into());
@@ -78,15 +93,14 @@ pub(crate) async fn replace(family: &str, table: &str, file: &str) -> Result<Val
             }
         }
     }
-    if tables != 1 || depth != 0 {
+    if tables != 1 || depth != 0 || addresses != usize::from(node) {
         return Err("invalid_nft_rules".into());
     }
     let exists = nft(&["list", "table", family, table], None).await?;
-    let script = if exists {
-        format!("delete table {family} {table}\n{rules}")
-    } else {
-        rules
-    };
+    // Creating the table first makes the delete succeed whether or not another loader
+    // removed the table in the meantime, and nft commits the three steps as one change.
+    let script =
+        format!("add table {family} {table}\ndelete table {family} {table}\n{rules}");
     if !nft(&["--check", "-f", "-"], Some(script.as_bytes())).await? {
         return Err("nft_rules_rejected".into());
     }

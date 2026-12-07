@@ -4,6 +4,7 @@ mod command;
 mod compose_file;
 mod digest;
 mod docker;
+mod doh;
 mod files;
 mod ha;
 mod host_files;
@@ -47,6 +48,11 @@ async fn run() -> Result<()> {
     {
         return release::backup::dump(database);
     }
+    if let [verb, source] = args.as_slice()
+        && verb == "publish"
+    {
+        return publish::under_doppler(source);
+    }
     if matches!(args.as_slice(), [verb] if verb=="publish") {
         publish::send(inventory::collect(true).await?).await?;
         println!("Update inventory delivered.");
@@ -66,6 +72,11 @@ async fn run() -> Result<()> {
         }
         [verb, options @ ..] if verb == "app-health" => {
             return app_health::run(options).await;
+        }
+        [verb] if verb == "adguard-check" => return doh::check_local().await,
+        [verb] if verb == "doh-metrics" => return doh::publish_metrics().await,
+        [verb] if verb == "docker-access-health" => {
+            return docker::access::publish().await;
         }
         [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
         [verb, hash, id, options @ ..] if verb == "release-recover" => {
