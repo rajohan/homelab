@@ -1530,7 +1530,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1545,7 +1545,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1560,7 +1560,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1575,7 +1575,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1590,7 +1590,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1605,7 +1605,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1620,7 +1620,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1635,7 +1635,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1650,7 +1650,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1665,7 +1665,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",
@@ -1680,7 +1680,7 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Checked {
             check: &[
                 "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "fmt",
+                "validate",
                 "{}",
             ],
             unit: "alloy.service",

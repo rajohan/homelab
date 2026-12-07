@@ -11,6 +11,39 @@ use std::{
 use tempfile::NamedTempFile;
 
 const PREVIOUS: &str = "/var/backups/homelab-host-files";
+/// Units whose configuration was replaced but whose reload has not succeeded yet.
+const PENDING: &str = "/var/lib/homelab-host-files/pending-reload";
+
+fn pending() -> Result<Vec<&'static str>> {
+    let listed = match fs::read_to_string(PENDING) {
+        Ok(listed) => listed,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    // Only units this release reloads count, whatever the file says.
+    let mut units = Vec::new();
+    for entry in table::FILES {
+        if let Rollout::Checked { unit, .. } = entry.rollout
+            && listed.lines().any(|line| line == unit)
+            && !units.contains(&unit)
+        {
+            units.push(unit);
+        }
+    }
+    Ok(units)
+}
+
+fn set_pending(units: &[&str]) -> Result<()> {
+    let path = Path::new(PENDING);
+    if units.is_empty() {
+        return match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        };
+    }
+    let body = units.join("\n") + "\n";
+    persist(stage(path, body.as_bytes(), 0o600, 0, true)?, path)
+}
 
 fn host() -> Result<String> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
@@ -113,7 +146,8 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
-    let mut units = Vec::new();
+    // A reload that failed last time is tried again, even when no file differs now.
+    let mut units = if apply { pending()? } else { Vec::new() };
     if apply {
         // Stage and validate every file before the first one is replaced.
         let mut staged = Vec::new();
@@ -135,6 +169,8 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             }
             staged.push((temp, entry.path));
         }
+        // Recorded before the files change, so an interrupted run still reloads next time.
+        set_pending(&units)?;
         for (temp, path) in staged {
             persist(temp, Path::new(path))?;
         }
@@ -173,6 +209,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             failed.push(unit);
         }
     }
+    if apply {
+        set_pending(&failed)?;
+    }
     if !failed.is_empty() {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
     }
@@ -200,6 +239,20 @@ fn previous(path: &str) -> PathBuf {
     Path::new(PREVIOUS).join(path.trim_start_matches('/').replace('/', "__"))
 }
 
+/// Marks that the file did not exist before it was applied.
+fn absent(path: &str) -> PathBuf {
+    let mut name = previous(path).into_os_string();
+    name.push(".absent");
+    name.into()
+}
+
+fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Replaces one guarded file and keeps what was there. Nothing is reloaded: the operator
 /// decides when the service reads the new file.
 pub(super) async fn guarded(path: &str) -> Result<Value> {
@@ -214,9 +267,9 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
         return Err(format!("host_file_rejected: {path}").into());
     }
     let kept = target.try_exists()?;
+    fs::create_dir_all(PREVIOUS)?;
+    fs::set_permissions(PREVIOUS, fs::Permissions::from_mode(0o700))?;
     if kept {
-        fs::create_dir_all(PREVIOUS)?;
-        fs::set_permissions(PREVIOUS, fs::Permissions::from_mode(0o700))?;
         let found = fs::symlink_metadata(target)?;
         let copy = stage(
             &previous(path),
@@ -226,6 +279,11 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
             false,
         )?;
         persist(copy, &previous(path))?;
+        remove(&absent(path))?;
+    } else {
+        // Restoring then means removing the file, not bringing back an older copy.
+        persist(stage(&absent(path), b"", 0o600, 0, false)?, &absent(path))?;
+        remove(&previous(path))?;
     }
     persist(temp, target)?;
     Ok(json!({"path":path,"changed":true,"previousKept":kept}))
@@ -234,6 +292,10 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
 /// Puts back the content a guarded file had before it was last applied.
 pub(super) fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
+    if absent(path).try_exists()? {
+        remove(Path::new(entry.path))?;
+        return Ok(json!({"path":path,"restored":true,"removed":true}));
+    }
     let kept = previous(path);
     let found = fs::symlink_metadata(&kept)?;
     if !found.is_file() || found.uid() != 0 {
