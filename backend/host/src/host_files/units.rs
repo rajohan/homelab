@@ -9,9 +9,14 @@ const SYSTEMCTL: &str = "/usr/bin/systemctl";
 /// Units that ran while their files changed: one `UNIT STARTED` line each, where
 /// STARTED is when the unit was started and so tells a later restart apart.
 const STALE: &str = "/var/lib/homelab-host-files/stale-units";
-/// In place of STARTED until systemd has read the new files: a restart before that
-/// still runs the old definition.
-const UNREAD: &str = "-";
+/// Leads STARTED until systemd has read the new files, followed by the id of the
+/// boot: a restart before that still runs the old definition, a reboot does not.
+const UNREAD: char = '-';
+
+fn unread() -> Result<String> {
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    Ok(format!("{UNREAD}{}", boot.trim()))
+}
 const ENABLEMENT: [&str; 14] = [
     "enabled",
     "enabled-runtime",
@@ -246,7 +251,11 @@ async fn stale() -> Result<Vec<(String, String)>> {
     for (unit, stamp) in recorded()? {
         let keep = match activity(&unit).await?.as_str() {
             "active" | "reloading" | "activating" => {
-                stamp == UNREAD || started(&unit).await? == stamp
+                if stamp.starts_with(UNREAD) {
+                    stamp == unread()?
+                } else {
+                    started(&unit).await? == stamp
+                }
             }
             "failed" => automatic(&unit),
             _ => false,
@@ -286,8 +295,8 @@ pub(super) async fn note(units: &[String]) -> Result<()> {
             continue;
         }
         match running.iter_mut().find(|(name, _)| name == unit) {
-            Some((_, stamp)) => UNREAD.clone_into(stamp),
-            None => running.push((unit.clone(), UNREAD.to_owned())),
+            Some((_, stamp)) => *stamp = unread()?,
+            None => running.push((unit.clone(), unread()?)),
         }
     }
     record(&running)
@@ -298,7 +307,7 @@ pub(super) async fn note(units: &[String]) -> Result<()> {
 pub(super) async fn read() -> Result<()> {
     let mut running = stale().await?;
     for (unit, stamp) in &mut running {
-        if stamp == UNREAD {
+        if stamp.starts_with(UNREAD) {
             *stamp = started(unit).await?;
         }
     }

@@ -374,8 +374,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
 /// Has systemd read the unit files as they are now.
 async fn reload() -> Result<()> {
     software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
-    remove(Path::new(DAEMON))?;
-    units::read().await
+    // The marker goes last, so a run that stops here reloads and stamps again.
+    units::read().await?;
+    remove(Path::new(DAEMON))
 }
 
 /// Before a guarded drop-in changes: its unit, if it runs, then waits for a restart,
