@@ -18,6 +18,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Duration;
 use uuid::Uuid;
 
+const OWN_ACCESS: &str = "/etc/sudoers.d/homelab-updater-rust";
 const INSPECT: &str = "configuration.inspect";
 const APPLY: &str = "configuration.apply.";
 const UNREACHABLE: &str = "The host did not answer the configuration check.";
@@ -98,7 +99,12 @@ struct Stored {
 async fn observe(target: &Target) -> Result<HostFiles, Error> {
     let data =
         host::call(target, "host-files", &Value::Null, Duration::from_secs(45)).await?;
-    serde_json::from_value(data).map_err(|_| Error::precondition(UNREACHABLE))
+    let mut report: HostFiles =
+        serde_json::from_value(data).map_err(|_| Error::precondition(UNREACHABLE))?;
+    // Its earlier copy does not allow these checks, so restoring it would lock the
+    // dashboard out of the host.
+    report.restorable.retain(|path| path != OWN_ACCESS);
+    Ok(report)
 }
 
 /// Keeps what a check that began at `since` saw, unless a later check was saved
