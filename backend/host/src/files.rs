@@ -9,6 +9,12 @@ pub(crate) fn private_file(path: &Path) -> Result<()> {
     verified(&fs::symlink_metadata(path)?, false, true)
 }
 
+/// A file only root can change, such as configuration other accounts may read.
+pub(crate) fn owned_file(path: &Path) -> Result<()> {
+    canonical(path)?;
+    verified(&fs::symlink_metadata(path)?, false, false)
+}
+
 /// A changed file belongs to the operator. Never overwrite it with an older proposal.
 /// Syncing the parent is necessary because another process resumes after an upgrade.
 pub(crate) fn replace(path: &Path, value: &[u8], expected: Option<&[u8]>) -> Result<()> {

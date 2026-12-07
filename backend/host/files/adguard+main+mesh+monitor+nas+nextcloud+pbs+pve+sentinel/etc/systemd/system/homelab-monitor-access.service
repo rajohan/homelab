@@ -4,7 +4,7 @@ After=network-pre.target nftables.service nordvpnd.service
 Before=node-exporter.service
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/homelab-monitor-access
+ExecStart=/usr/local/libexec/homelab-host nft-table inet homelab_monitor_access /etc/homelab-monitoring/monitor-access.nft
 RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target

@@ -11,6 +11,7 @@ mod inventory;
 mod maintenance;
 mod metrics;
 mod native;
+mod nft;
 mod publish;
 mod release;
 mod software;
@@ -160,6 +161,9 @@ async fn run() -> Result<()> {
         }
         [verb] if verb == "apt-plan" => {
             serde_json::to_value(apt::plan::inspect(read_input()?).await?)?
+        }
+        [verb, family, table, file] if verb == "nft-table" => {
+            nft::replace(family, table, file).await?
         }
         [verb, flags @ ..] if verb == "host-files" => {
             let apply = match flags {

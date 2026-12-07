@@ -142,8 +142,12 @@ pub(crate) async fn sync(apply: bool) -> Result<Value> {
         }
         for path in &removed {
             fs::remove_file(path)?;
-            // The drop-in directory goes too once it is empty.
-            let _ = Path::new(path).parent().map(fs::remove_dir);
+            // A drop-in directory goes too once it is empty.
+            if let Some(parent) = Path::new(path).parent()
+                && parent.extension().is_some_and(|e| e == "d")
+            {
+                let _ = fs::remove_dir(parent);
+            }
         }
         if reload {
             software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;

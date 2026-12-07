@@ -7,7 +7,7 @@ Before=homelab-auth.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/homelab-container-routing
+ExecStart=/usr/local/libexec/homelab-host nft-table ip6 homelab_container_routing /etc/homelab-auth/container-routing.nft
 
 [Install]
 WantedBy=multi-user.target
