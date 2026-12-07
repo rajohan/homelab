@@ -1,0 +1,293 @@
+//! What a host needs besides its files before the units of a release can start: the
+//! accounts and directories Homelab itself created by hand on each host, as they were
+//! found there. `homelab-host bootstrap` creates what is missing on a rebuilt host.
+
+pub(super) const ALL: &[&str] = &[
+    "adguard",
+    "db",
+    "edge",
+    "main",
+    "mesh",
+    "monitor",
+    "nas",
+    "nextcloud",
+    "pbs",
+    "pve",
+    "sentinel",
+];
+
+/// A group without an account of its own.
+pub(super) const GROUPS: &[(&str, &[&str])] = &[("code-workspaces", &["main"])];
+
+/// A system account with a group of the same name. Accounts that a package creates
+/// (`nut`, `grafana`, `postgres`) and the operator's own account are not listed.
+pub(super) struct Account {
+    pub(super) name: &'static str,
+    pub(super) hosts: &'static [&'static str],
+    pub(super) home: &'static str,
+    pub(super) shell: &'static str,
+    /// Supplementary groups.
+    pub(super) groups: &'static [&'static str],
+}
+
+const NOLOGIN: &str = "/usr/sbin/nologin";
+const NONE: &str = "/nonexistent";
+
+const fn service(
+    name: &'static str,
+    hosts: &'static [&'static str],
+    home: &'static str,
+) -> Account {
+    Account {
+        name,
+        hosts,
+        home,
+        shell: NOLOGIN,
+        groups: &[],
+    }
+}
+
+pub(super) const ACCOUNTS: &[Account] = &[
+    Account {
+        name: "alloy",
+        hosts: ALL,
+        home: "/var/lib/alloy",
+        shell: NOLOGIN,
+        groups: &["adm", "systemd-journal"],
+    },
+    service("node-exporter", ALL, NONE),
+    // The dashboard worker connects as this account; its keys are a guarded host file.
+    Account {
+        name: "homelab-updater",
+        hosts: ALL,
+        home: "/var/lib/homelab-updater",
+        shell: "/bin/sh",
+        groups: &[],
+    },
+    service("alertmanager", &["monitor"], NONE),
+    service("blackbox-exporter", &["monitor"], NONE),
+    service("loki", &["monitor"], "/var/lib/loki"),
+    service("prometheus", &["monitor"], NONE),
+    service("victoriametrics", &["monitor"], NONE),
+    service("vmalert", &["monitor"], NONE),
+    service("homelab-pgbouncer", &["db"], NONE),
+    service("pgadmin", &["db"], "/var/lib/pgadmin"),
+    service("traefik", &["edge"], "/var/lib/homelab-edge"),
+    service("homelab-docker-access", &["main"], NONE),
+    Account {
+        name: "code-server",
+        hosts: &["main"],
+        home: "/srv/appdata/code-server",
+        shell: "/bin/bash",
+        groups: &["code-workspaces"],
+    },
+    service("homelab-https", &["pbs", "pve"], "/"),
+    // The recovery archives arrive over SSH with a forced command.
+    Account {
+        name: "pve-recovery",
+        hosts: &["sentinel"],
+        home: "/var/lib/pve-recovery",
+        shell: "/bin/sh",
+        groups: &[],
+    },
+    Account {
+        name: "pbs-recovery",
+        hosts: &["sentinel"],
+        home: "/var/lib/pbs-recovery",
+        shell: "/bin/sh",
+        groups: &[],
+    },
+];
+
+/// A directory that no unit creates by itself. Listed parent first.
+pub(super) struct Directory {
+    pub(super) path: &'static str,
+    pub(super) owner: &'static str,
+    pub(super) group: &'static str,
+    pub(super) mode: u32,
+    pub(super) hosts: &'static [&'static str],
+}
+
+const fn dir(
+    path: &'static str,
+    owner: &'static str,
+    group: &'static str,
+    mode: u32,
+    hosts: &'static [&'static str],
+) -> Directory {
+    Directory {
+        path,
+        owner,
+        group,
+        mode,
+        hosts,
+    }
+}
+
+pub(super) const DIRECTORIES: &[Directory] = &[
+    dir("/etc/alloy", "root", "alloy", 0o750, ALL),
+    dir("/var/lib/node_exporter", "root", "root", 0o755, ALL),
+    dir(
+        "/var/lib/node_exporter/textfile_collector",
+        "node-exporter",
+        "node-exporter",
+        0o755,
+        &[
+            "adguard",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+        ],
+    ),
+    dir(
+        "/var/lib/node_exporter/textfile_collector",
+        "root",
+        "root",
+        0o755,
+        &["db", "pbs", "pve", "sentinel"],
+    ),
+    dir("/var/lib/homelab-updater", "root", "root", 0o755, ALL),
+    dir("/var/lib/homelab-updater/.ssh", "root", "root", 0o711, ALL),
+    dir(
+        "/etc/homelab-certificates",
+        "root",
+        "root",
+        0o700,
+        &[
+            "adguard", "db", "edge", "main", "monitor", "pbs", "pve", "sentinel",
+        ],
+    ),
+    dir(
+        "/var/lib/homelab-certificates",
+        "root",
+        "root",
+        0o700,
+        &["edge"],
+    ),
+    dir(
+        "/var/lib/homelab-monitoring",
+        "root",
+        "root",
+        0o700,
+        &["monitor", "pbs", "pve", "sentinel"],
+    ),
+    dir(
+        "/var/lib/alertmanager",
+        "alertmanager",
+        "alertmanager",
+        0o750,
+        &["monitor"],
+    ),
+    dir(
+        "/var/lib/victoriametrics",
+        "victoriametrics",
+        "victoriametrics",
+        0o750,
+        &["monitor"],
+    ),
+    dir("/var/lib/homelab-pg-dumps", "root", "root", 0o700, &["db"]),
+    dir("/var/lib/pgadmin", "pgadmin", "pgadmin", 0o750, &["db"]),
+    dir("/var/log/pgadmin", "pgadmin", "pgadmin", 0o750, &["db"]),
+    dir(
+        "/var/lib/homelab-edge",
+        "traefik",
+        "traefik",
+        0o700,
+        &["edge"],
+    ),
+    dir(
+        "/var/spool/homelab-stack-pins",
+        "rajohan",
+        "rajohan",
+        0o750,
+        &["main"],
+    ),
+    dir(
+        "/var/lib/pve-recovery",
+        "root",
+        "pve-recovery",
+        0o750,
+        &["sentinel"],
+    ),
+    dir(
+        "/var/lib/pve-recovery/.ssh",
+        "root",
+        "pve-recovery",
+        0o750,
+        &["sentinel"],
+    ),
+    dir(
+        "/var/lib/pve-recovery/archives",
+        "pve-recovery",
+        "pve-recovery",
+        0o700,
+        &["sentinel"],
+    ),
+    dir(
+        "/var/lib/pbs-recovery",
+        "root",
+        "pbs-recovery",
+        0o750,
+        &["sentinel"],
+    ),
+    dir(
+        "/var/lib/pbs-recovery/.ssh",
+        "root",
+        "pbs-recovery",
+        0o750,
+        &["sentinel"],
+    ),
+    dir(
+        "/var/lib/pbs-recovery/archives",
+        "pbs-recovery",
+        "pbs-recovery",
+        0o700,
+        &["sentinel"],
+    ),
+];
+
+/// A file of a package that is moved aside so a link to a host file takes its place.
+pub(super) struct Diversion {
+    pub(super) path: &'static str,
+    pub(super) aside: &'static str,
+    pub(super) link: &'static str,
+    pub(super) hosts: &'static [&'static str],
+}
+
+/// Sentinel runs its own script at the end of a shutdown, which calls the NUT package's
+/// script and then waits for the UPS.
+pub(super) const DIVERSIONS: &[Diversion] = &[Diversion {
+    path: "/usr/lib/systemd/system-shutdown/nutshutdown",
+    aside: "/usr/lib/nut/nutshutdown.distrib",
+    link: "/usr/local/sbin/nut-shutdown-local",
+    hosts: &["sentinel"],
+}];
+
+/// Tokens and keys that are never in a release. `bootstrap` only says which are absent;
+/// an operator restores them. The list covers what the host tool itself reads and is
+/// not a full inventory of a host's secrets.
+pub(super) const SECRETS: &[(&str, &[&str])] = &[
+    (
+        "/etc/homelab-secrets/doppler.token",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
+    ("/etc/homelab-edge/secrets/cloudflare-dns-token", &["edge"]),
+    ("/var/lib/homelab-edge/acme.json", &["edge"]),
+    ("/etc/proxmox-backup/pve-token", &["pve"]),
+    ("/root/.ssh/id_ed25519_pve_recovery", &["pve"]),
+    ("/root/.ssh/id_ed25519_pbs_recovery", &["pbs"]),
+];

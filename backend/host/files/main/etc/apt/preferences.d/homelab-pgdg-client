@@ -1,0 +1,7 @@
+Package: postgresql-client-19 libpq5
+Pin: origin apt.postgresql.org
+Pin-Priority: 500
+
+Package: *
+Pin: origin apt.postgresql.org
+Pin-Priority: -1

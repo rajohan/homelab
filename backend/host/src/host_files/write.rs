@@ -1,4 +1,4 @@
-use super::{Entry, Rollout, table, units};
+use super::{Entry, Rollout, bootstrap, table, units};
 use crate::{Result, command, software};
 use serde_json::{Value, json};
 use std::{
@@ -67,7 +67,7 @@ fn lock() -> Result<fs::File> {
     Ok(lock)
 }
 
-fn host() -> Result<String> {
+pub(super) fn host() -> Result<String> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname")?;
     Ok(name.trim().split('.').next().unwrap_or_default().to_owned())
 }
@@ -151,8 +151,10 @@ async fn accepted(check: &[&str], staged: &Path) -> Result<bool> {
 }
 
 /// Reports the files that differ from this release, and with `apply` replaces them.
-/// Guarded files are only reported.
-pub(super) async fn sync(apply: bool) -> Result<Value> {
+/// Guarded files are only reported. `lenient` is for a host that is still being built:
+/// a file that waits for a group or for its validator is passed over and listed, a unit
+/// that cannot start yet is listed too, and the retry timer finishes the run later.
+pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     let host = host()?;
     // A host this release has no files for is a new or renamed one, not an up-to-date one.
     if !table::FILES
@@ -176,10 +178,15 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     // Compare everything first, so an unexpected path stops the run before any file is written.
     let mut stale = Vec::new();
     let mut guarded = Vec::new();
+    let mut waiting = Vec::new();
     for entry in table::FILES
         .iter()
         .filter(|e| e.hosts.contains(&host.as_str()))
     {
+        if lenient && let Some(needs) = bootstrap::deferred(entry)? {
+            waiting.push(json!({"path":entry.path,"needs":needs}));
+            continue;
+        }
         if matches(entry)? {
             continue;
         }
@@ -329,10 +336,12 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     // A unit that is new to this host starts now and at every boot.
     let disabled = units::not_enabled(entries()).await?;
     let mut enabled = Vec::new();
+    let mut idle = Vec::new();
     if apply {
         for &unit in &disabled {
             match units::enable(unit).await {
                 Ok(()) => enabled.push(unit),
+                Err(_) if lenient => idle.push(unit),
                 Err(_) => failed.push(unit),
             }
         }
@@ -364,9 +373,9 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
     }
     // Before the marker goes: a run that cannot report is one the timer repeats.
-    let waiting = units::waiting().await?;
+    let manual = units::waiting().await?;
     let accounts = units::retired_accounts(&host)?;
-    if apply {
+    if apply && waiting.is_empty() && idle.is_empty() {
         remove(Path::new(UNFINISHED))?;
     }
     // The guarded files `--restore` has something to put back for.
@@ -378,7 +387,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             restorable.push(entry.path);
         }
     }
-    Ok(json!({
+    let mut report = json!({
         "host": host,
         "applied": apply,
         "changed": changed,
@@ -390,9 +399,14 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         "notEnabled": if apply { Vec::new() } else { disabled },
         "enabled": enabled,
         "restarted": restarted,
-        "restartRequired": waiting,
+        "restartRequired": manual,
         "retiredAccounts": accounts,
-    }))
+    });
+    if lenient {
+        report["waiting"] = json!(waiting);
+        report["notStarted"] = json!(idle);
+    }
+    Ok(report)
 }
 
 /// Has systemd read the unit files as they are now.
