@@ -13,6 +13,8 @@ use tempfile::NamedTempFile;
 const PREVIOUS: &str = "/var/backups/homelab-host-files";
 /// Units whose configuration was replaced but whose reload has not succeeded yet.
 const PENDING: &str = "/var/lib/homelab-host-files/pending-reload";
+/// Present while systemd still has to re-read its units.
+const DAEMON: &str = "/var/lib/homelab-host-files/daemon-reload";
 
 fn pending() -> Result<Vec<&'static str>> {
     let listed = match fs::read_to_string(PENDING) {
@@ -146,6 +148,18 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
+    let mut removed = Vec::new();
+    for (path, hosts) in table::RETIRED {
+        if hosts.contains(&host.as_str()) && Path::new(path).try_exists()? {
+            removed.push(*path);
+        }
+    }
+    let daemon = apply
+        && (Path::new(DAEMON).try_exists()?
+            || changed
+                .iter()
+                .chain(&removed)
+                .any(|path| path.starts_with("/etc/systemd/system/")));
     // A reload that failed last time is tried again, even when no file differs now.
     let mut units = if apply { pending()? } else { Vec::new() };
     if apply {
@@ -171,16 +185,16 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
         // Recorded before the files change, so an interrupted run still reloads next time.
         set_pending(&units)?;
+        if daemon {
+            let marker = Path::new(DAEMON);
+            persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+        }
         for (temp, path) in staged {
             persist(temp, Path::new(path))?;
         }
     }
-    let mut removed = Vec::new();
-    for (path, hosts) in table::RETIRED {
-        if !hosts.contains(&host.as_str()) || !Path::new(path).try_exists()? {
-            continue;
-        }
-        if apply {
+    if apply {
+        for path in &removed {
             fs::remove_file(path)?;
             // A drop-in directory goes too once it is empty.
             if let Some(parent) = Path::new(path).parent()
@@ -189,15 +203,10 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
                 let _ = fs::remove_dir(parent);
             }
         }
-        removed.push(*path);
     }
-    if apply
-        && changed
-            .iter()
-            .chain(&removed)
-            .any(|path| path.starts_with("/etc/systemd/system/"))
-    {
+    if daemon {
         software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+        remove(Path::new(DAEMON))?;
     }
     // A unit that is not running is left alone and reads the new file when it starts.
     let mut failed = Vec::new();
