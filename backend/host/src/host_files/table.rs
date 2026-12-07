@@ -845,6 +845,30 @@ pub(super) const FILES: &[Entry] = &[
         ),
     },
     Entry {
+        path: "/usr/local/lib/homelab-db-provision/activate.py",
+        mode: 0o644,
+        hosts: &["db"],
+        body: include_bytes!(
+            "../../files/all/usr/local/lib/homelab-db-provision/activate.py"
+        ),
+    },
+    Entry {
+        path: "/usr/local/lib/homelab-db-provision/db_common.py",
+        mode: 0o644,
+        hosts: &["db"],
+        body: include_bytes!(
+            "../../files/all/usr/local/lib/homelab-db-provision/db_common.py"
+        ),
+    },
+    Entry {
+        path: "/usr/local/lib/homelab-db-provision/phase2.py",
+        mode: 0o644,
+        hosts: &["db"],
+        body: include_bytes!(
+            "../../files/all/usr/local/lib/homelab-db-provision/phase2.py"
+        ),
+    },
+    Entry {
         path: "/usr/local/lib/homelab-monitoring/check-adguard-doh.py",
         mode: 0o755,
         hosts: &["monitor"],
