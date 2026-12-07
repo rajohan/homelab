@@ -1309,6 +1309,26 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/adguard-web/web-access.nft",
+        mode: 0o644,
+        group: "root",
+        hosts: &["adguard"],
+        body: include_bytes!("../../files/adguard/etc/adguard-web/web-access.nft"),
+        rollout: Rollout::Guarded {
+            check: &["/usr/sbin/nft", "--check", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/etc/adguard-web/web-access.nft",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/sentinel/etc/adguard-web/web-access.nft"),
+        rollout: Rollout::Guarded {
+            check: &["/usr/sbin/nft", "--check", "-f", "{}"],
+        },
+    },
+    Entry {
         path: "/etc/alertmanager/alertmanager-live.yml",
         mode: 0o640,
         group: "alertmanager",
@@ -2007,6 +2027,18 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        // The certificate distributor on Edge. sshd reads this file as the account, next to
+        // the account's own `authorized_keys`, which stays outside the host files.
+        path: "/etc/ssh/homelab-authorized-keys.rajohan",
+        mode: 0o644,
+        group: "root",
+        hosts: &["adguard", "db", "main", "monitor", "pbs", "pve", "sentinel"],
+        body: include_bytes!("../../files/all/etc/ssh/homelab-authorized-keys.rajohan"),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
         path: "/etc/ssh/sshd_config.d/00-homelab-key-only.conf",
         mode: 0o644,
         group: "root",
@@ -2621,6 +2653,158 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["monitor"],
         body: include_bytes!("../../files/all/etc/systemd/system/vmalert.service"),
         rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["adguard"],
+        body: include_bytes!(
+            "../../files/adguard/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["db"],
+        body: include_bytes!(
+            "../../files/db/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!(
+            "../../files/edge/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/main/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["mesh"],
+        body: include_bytes!(
+            "../../files/mesh/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["monitor"],
+        body: include_bytes!(
+            "../../files/monitor/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nas"],
+        body: include_bytes!(
+            "../../files/nas/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/nextcloud/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["pbs"],
+        body: include_bytes!(
+            "../../files/pbs/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["pve"],
+        body: include_bytes!(
+            "../../files/pve/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/homelab-updater/.ssh/authorized_keys",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!(
+            "../../files/sentinel/var/lib/homelab-updater/.ssh/authorized_keys"
+        ),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/pbs-recovery/.ssh/authorized_keys",
+        mode: 0o640,
+        group: "pbs-recovery",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/all/var/lib/pbs-recovery/.ssh/authorized_keys"),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
+    },
+    Entry {
+        path: "/var/lib/pve-recovery/.ssh/authorized_keys",
+        mode: 0o640,
+        group: "pve-recovery",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/all/var/lib/pve-recovery/.ssh/authorized_keys"),
+        rollout: Rollout::Guarded {
+            check: &["/usr/bin/ssh-keygen", "-l", "-f", "{}"],
+        },
     },
 ];
 
