@@ -334,6 +334,12 @@ pub(super) async fn install(
         let tool = staged.to_str().ok_or("invalid_native_path")?;
         crate::software::run(tool, &["host-files"], 300).await?;
     }
+    // A program that is still a plain file at its stable path becomes a link to that
+    // same file first, so this update can return to it like any later one.
+    let linked = match linked {
+        None if links::stable(path) => Some(links::keep(path, old, dir.path())?),
+        linked => linked,
+    };
     let fresh = match &linked {
         None => {
             std::fs::rename(&staged, path)?;

@@ -79,6 +79,23 @@ pub(super) fn point(_: &Path, _: &Path, _: &Path) -> Result<()> {
     Err("native_install_requires_linux".into())
 }
 
+/// Turns the plain file at the stable `path` into a link to that same file under its
+/// versioned name, and returns that name. The path answers at every moment.
+pub(super) fn keep(path: &Path, version: &str, scratch: &Path) -> Result<PathBuf> {
+    let program = name(path)?;
+    let file = format!("{program}-{version}");
+    if !versioned(program, &file) {
+        return Err("native_version_changed".into());
+    }
+    let kept = path.with_file_name(file);
+    fs::hard_link(path, &kept)?;
+    if let Err(e) = point(path, &kept, scratch) {
+        let _ = fs::remove_file(&kept);
+        return Err(e);
+    }
+    Ok(kept)
+}
+
 /// Removes the versions of `link`'s program that are neither of the two given ones.
 pub(super) fn prune(link: &Path, keep: [&Path; 2]) -> Result<()> {
     let program = name(link)?;
