@@ -9,6 +9,22 @@ const SYSTEMCTL: &str = "/usr/bin/systemctl";
 /// Units that ran while their files changed: one `UNIT STARTED` line each, where
 /// STARTED is when the unit became active and so tells a later restart apart.
 const STALE: &str = "/var/lib/homelab-host-files/stale-units";
+const ENABLEMENT: [&str; 14] = [
+    "enabled",
+    "enabled-runtime",
+    "linked",
+    "linked-runtime",
+    "alias",
+    "masked",
+    "masked-runtime",
+    "static",
+    "indirect",
+    "disabled",
+    "generated",
+    "transient",
+    "bad",
+    "not-found",
+];
 const KINDS: [&str; 5] = [".service", ".timer", ".mount", ".socket", ".path"];
 
 /// The unit that a file under the systemd directory defines or, as a drop-in, changes.
@@ -24,31 +40,62 @@ pub(super) fn unit_of(path: &str) -> Option<&str> {
         .then_some(name)
 }
 
-async fn systemctl(args: &[&str]) -> Result<String> {
+/// What a query printed. systemd answers these with one known word whatever the exit
+/// status; anything else means it could not be asked, which must not pass for "inactive".
+async fn state(args: &[&str], known: &[&str]) -> Result<String> {
     let (_, printed) =
         command::capture_with_timeout(SYSTEMCTL, args, false, Duration::from_secs(30))
             .await?;
-    Ok(printed.trim().to_owned())
+    let printed = printed.trim();
+    if !known.contains(&printed) {
+        return Err("host_systemd_unavailable".into());
+    }
+    Ok(printed.to_owned())
+}
+
+async fn activity(unit: &str) -> Result<String> {
+    const KNOWN: [&str; 7] = [
+        "active",
+        "reloading",
+        "inactive",
+        "failed",
+        "activating",
+        "deactivating",
+        "maintenance",
+    ];
+    state(&["is-active", unit], &KNOWN).await
 }
 
 async fn active(unit: &str) -> Result<bool> {
-    Ok(systemctl(&["is-active", unit]).await? == "active")
+    Ok(activity(unit).await? == "active")
 }
 
 /// When the unit last became active. A restart changes it.
 async fn started(unit: &str) -> Result<String> {
-    systemctl(&[
-        "show",
-        "--property",
-        "ActiveEnterTimestampMonotonic",
-        "--value",
-        unit,
-    ])
-    .await
+    let (status, printed) = command::capture_with_timeout(
+        SYSTEMCTL,
+        [
+            "show",
+            "--property",
+            "ActiveEnterTimestampMonotonic",
+            "--value",
+            unit,
+        ],
+        false,
+        Duration::from_secs(30),
+    )
+    .await?;
+    let stamp = printed.trim();
+    if !status.success() || stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err("host_systemd_unavailable".into());
+    }
+    Ok(stamp.to_owned())
 }
 
 /// The units of this release that are meant to start at boot, having an `[Install]`
-/// section, and that systemd has left disabled. A masked unit is an operator's decision.
+/// section, and that systemd does not start at boot: disabled, enabled until the next
+/// boot only, or not written yet. A masked unit is an operator's decision.
 pub(super) async fn not_enabled(
     entries: impl Iterator<Item = &'static Entry>,
 ) -> Result<Vec<&'static str>> {
@@ -62,9 +109,16 @@ pub(super) async fn not_enabled(
             .split(|byte| *byte == b'\n')
             .any(|line| line.trim_ascii() == b"[Install]");
         // A drop-in names the unit too, but only the unit file decides this.
-        if installs
-            && entry.path.len() == SYSTEMD.len() + unit.len()
-            && systemctl(&["is-enabled", unit]).await? == "disabled"
+        if !installs || entry.path.len() != SYSTEMD.len() + unit.len() {
+            continue;
+        }
+        // A file that is not written yet is one `--apply` will write and enable.
+        // Older systemd versions print nothing at all for such a unit.
+        if !Path::new(entry.path).try_exists()?
+            || matches!(
+                state(&["is-enabled", unit], &ENABLEMENT).await?.as_str(),
+                "disabled" | "enabled-runtime" | "not-found"
+            )
         {
             units.push(unit);
         }
@@ -72,14 +126,21 @@ pub(super) async fn not_enabled(
     Ok(units)
 }
 
+/// Enables and starts a unit. One that does not start is left disabled, so the next
+/// run tries again instead of finding it enabled and passing it by.
 pub(super) async fn enable(unit: &str) -> Result<()> {
-    software::run(SYSTEMCTL, &["enable", "--now", unit], 120).await?;
+    if let Err(e) = software::run(SYSTEMCTL, &["enable", "--now", unit], 120).await {
+        let _ = software::run(SYSTEMCTL, &["disable", unit], 120).await;
+        return Err(e);
+    }
     Ok(())
 }
 
 /// Stops a unit whose file a release retired, so it does not keep running from memory.
-pub(super) async fn disable(unit: &str) {
-    let _ = software::run(SYSTEMCTL, &["disable", "--now", unit], 120).await;
+/// The file stays until this has succeeded.
+pub(super) async fn disable(unit: &str) -> Result<()> {
+    software::run(SYSTEMCTL, &["disable", "--now", unit], 120).await?;
+    Ok(())
 }
 
 fn recorded() -> Result<Vec<(String, String)>> {
@@ -97,10 +158,16 @@ fn recorded() -> Result<Vec<(String, String)>> {
 
 /// The units that still run as they did before their files changed. One that was
 /// restarted or stopped since then, or that a reboot started, has the new definition.
+/// A unit this tool restarts stays listed while it is failed: its restart did not work.
 async fn stale() -> Result<Vec<(String, String)>> {
     let mut running = Vec::new();
     for (unit, stamp) in recorded()? {
-        if active(&unit).await? && started(&unit).await? == stamp {
+        let keep = match activity(&unit).await?.as_str() {
+            "active" => started(&unit).await? == stamp,
+            "failed" => automatic(&unit),
+            _ => false,
+        };
+        if keep {
             running.push((unit, stamp));
         }
     }

@@ -275,7 +275,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     if apply {
         for path in &removed {
             if let Some(unit) = retired_unit(path) {
-                units::disable(unit).await;
+                units::disable(unit).await?;
             }
             fs::remove_file(path)?;
             // A drop-in directory goes too once it is empty.
