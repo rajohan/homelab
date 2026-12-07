@@ -91,6 +91,8 @@ chown -R nut-build "$work"
 su nut-build -c "dpkg-buildpackage -b -uc -us -Pnodoc -j$(nproc)"
 
 cd "$work"
+# Packages of an earlier build would be installed along with these by `./*.deb`.
+rm -f "$out"/nut_*.deb "$out"/nut-client_*.deb "$out"/nut-server_*.deb     "$out"/libnutscan4_*.deb "$out"/libupsclient7_*.deb
 for package in nut nut-client nut-server libnutscan4 libupsclient7; do
     cp "${package}_${build}"_*.deb "$out/"
 done
