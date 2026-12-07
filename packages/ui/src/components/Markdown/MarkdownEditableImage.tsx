@@ -16,7 +16,17 @@ const placements = [
     { id: "inline", label: "Inline with text", icon: AlignLeft },
     { id: "block", label: "On its own line", icon: RectangleHorizontal },
 ] as const;
-const corners = ["nw", "ne", "sw", "se"] as const;
+// Corners come last, so that they lie over the ends of the edges.
+const zones = {
+    n: "top",
+    s: "bottom",
+    w: "left",
+    e: "right",
+    nw: "top left",
+    ne: "top right",
+    sw: "bottom left",
+    se: "bottom right",
+} as const;
 
 function constrain(width: number, max: number) {
     return Math.max(Math.min(24, max), Math.min(Math.round(width), Math.floor(max)));
@@ -25,10 +35,11 @@ function anchored() {
     return typeof CSS !== "undefined" && CSS.supports("anchor-name: --image");
 }
 /** Resize a Markdown image proportionally using pointer capture or the keyboard.
+ * Its edges and corners are invisible zones that resize it like a window.
  * The controls of an image inside a link are drawn in the field's layer outside the editable
  * text and laid over the image, because a link must not contain buttons: they would be
  * announced as part of the link, and pressing one could follow it.
- * @returns Editable image, corner handles and placement actions.
+ * @returns Editable image, resize zones and placement actions.
  */
 export function MarkdownEditableImage({
     onChange,
@@ -87,7 +98,7 @@ export function MarkdownEditableImage({
             )
         );
     }
-    function begin(event: PointerEvent<HTMLButtonElement>, corner: string) {
+    function begin(event: PointerEvent<HTMLButtonElement>, zone: string) {
         if (!event.isPrimary || event.button !== 0 || drag.current) return;
         const rect = frame.current?.querySelector("img")?.getBoundingClientRect();
         if (!rect?.width || !rect.height) return;
@@ -101,8 +112,8 @@ export function MarkdownEditableImage({
             width: rect.width,
             height: rect.height,
             max: bounds(),
-            dx: corner.endsWith("e") ? 1 : -1,
-            dy: corner.startsWith("s") ? 1 : -1,
+            dx: Number(zone.endsWith("e")) - Number(zone.endsWith("w")),
+            dy: Number(zone.startsWith("s")) - Number(zone.startsWith("n")),
         };
     }
     function widthAt(event: PointerEvent<HTMLButtonElement>) {
@@ -112,7 +123,7 @@ export function MarkdownEditableImage({
         const delta =
             ((event.clientX - start.x) * start.dx +
                 (event.clientY - start.y) * start.dy * ratio) /
-            (1 + ratio * ratio);
+            (start.dx * start.dx + start.dy * start.dy * ratio * ratio);
         return constrain(start.width + delta, start.max);
     }
     function cancel() {
@@ -143,19 +154,17 @@ export function MarkdownEditableImage({
                     ]}
                 />
             </span>
-            {corners.map((corner, index) => (
+            {Object.entries(zones).map(([zone, side]) => (
                 <button
-                    key={corner}
+                    key={zone}
                     type="button"
                     className="markdown-image-handle"
-                    data-corner={corner}
-                    aria-label={
-                        "Resize image from " +
-                        ["top left", "top right", "bottom left", "bottom right"][index]
-                    }
+                    data-zone={zone}
+                    data-corner={zone.length === 2 || undefined}
+                    aria-label={`Resize image from ${side}`}
                     title="Drag to resize · Arrow keys to adjust"
-                    tabIndex={index === 3 ? 0 : -1}
-                    onPointerDown={(e) => begin(e, corner)}
+                    tabIndex={zone === "se" ? 0 : -1}
+                    onPointerDown={(e) => begin(e, zone)}
                     onPointerMove={(e) => {
                         const w = widthAt(e);
                         if (w !== null) setPreview(w);

@@ -298,12 +298,12 @@
     line-height: 0;
 }
 /* The options sit in the top corner at one inset for every image, right-aligned to it even
-   when the image is narrower than the button. Each handle is centred on its corner, so half
-   of it is outside the image, and the button lies over the rest to stay easy to press. */
+   when the image is narrower than the button, and centred on an image lower than the button
+   so that they never reach past the line into the edge of the field. */
 .markdown-image-settings {
     position: absolute;
     z-index: 2;
-    inset-block-start: 0.25rem;
+    inset-block-start: min(0.25rem, 50% - 1rem);
     inset-inline-end: 0.25rem;
     line-height: normal;
 }
@@ -314,41 +314,46 @@
     min-height: 2rem;
     border: 1px solid var(--color-primary-600);
 }
+/* The image is resized like a window: by invisible zones along its edges and on its corners,
+   each with the cursor of its direction. The rest of the image is left alone. */
 .markdown-image-handle {
     position: absolute;
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 0.5rem;
+    height: 0.5rem;
     touch-action: none;
     user-select: none;
     z-index: 1;
-    display: grid;
-    place-items: center;
 }
-.markdown-image-handle::after {
-    content: "";
-    width: 0.65rem;
-    height: 0.65rem;
-    background: var(--color-accent-300);
-    border: 2px solid var(--color-primary-950);
-    border-radius: 3px;
-    box-shadow: 0 0 0 1px var(--color-accent-300);
+.markdown-image-handle[data-zone^="n"] {
+    top: -0.25rem;
 }
-.markdown-image-handle[data-corner^="n"] {
-    top: -0.75rem;
+.markdown-image-handle[data-zone^="s"] {
+    bottom: -0.25rem;
 }
-.markdown-image-handle[data-corner^="s"] {
-    bottom: -0.75rem;
+.markdown-image-handle[data-zone$="w"] {
+    left: -0.25rem;
 }
-.markdown-image-handle[data-corner$="w"] {
-    left: -0.75rem;
+.markdown-image-handle[data-zone$="e"] {
+    right: -0.25rem;
 }
-.markdown-image-handle[data-corner$="e"] {
-    right: -0.75rem;
+.markdown-image-handle:is([data-zone="n"], [data-zone="s"]) {
+    inset-inline: 0;
+    width: auto;
+    cursor: ns-resize;
 }
-.markdown-image-handle:is([data-corner="se"], [data-corner="nw"]) {
+.markdown-image-handle:is([data-zone="w"], [data-zone="e"]) {
+    inset-block: 0;
+    height: auto;
+    cursor: ew-resize;
+}
+.markdown-image-handle[data-corner] {
+    width: 0.75rem;
+    height: 0.75rem;
+}
+.markdown-image-handle:is([data-zone="se"], [data-zone="nw"]) {
     cursor: nwse-resize;
 }
-.markdown-image-handle:is([data-corner="sw"], [data-corner="ne"]) {
+.markdown-image-handle:is([data-zone="sw"], [data-zone="ne"]) {
     cursor: nesw-resize;
 }
 .markdown-editable-image:not(:has(img)) .markdown-image-handle {
@@ -359,7 +364,7 @@
 }
 @media (hover: hover) {
     .markdown-editable-image:not(:hover, :focus-within, [data-resizing])
-        :is(.markdown-image-settings, .markdown-image-handle) {
+        .markdown-image-settings {
         opacity: 0;
     }
 }
@@ -394,8 +399,7 @@
     outline: 1px solid var(--color-accent-300);
 }
 @media (hover: hover) {
-    .markdown-image-overlay:not([data-active])
-        :is(.markdown-image-settings, .markdown-image-handle) {
+    .markdown-image-overlay:not([data-active]) .markdown-image-settings {
         opacity: 0;
     }
 }
