@@ -21,14 +21,14 @@ route:
 receivers:
   - name: healthchecks
     webhook_configs:
-      - url_file: /etc/alertmanager/secrets/healthchecks-url
+      - url_file: /run/homelab-secrets/healthchecks-monitor-url
         send_resolved: false
         timeout: 10s
         max_alerts: 1
   - name: pushover
     pushover_configs:
-      - user_key_file: /etc/alertmanager/secrets/pushover-user
-        token_file: /etc/alertmanager/secrets/pushover-token
+      - user_key_file: /run/homelab-secrets/pushover-user
+        token_file: /run/homelab-secrets/pushover-token
         send_resolved: true
         priority: '0'
         title: 'Homelab: {{ .Status | toUpper }} — {{ .GroupLabels.alertname }}'
@@ -40,8 +40,8 @@ receivers:
         url: https://monitor.home.rajohan.no/d/homelab-overview
   - name: pushover-silent-test
     pushover_configs:
-      - user_key_file: /etc/alertmanager/secrets/pushover-user
-        token_file: /etc/alertmanager/secrets/pushover-token
+      - user_key_file: /run/homelab-secrets/pushover-user
+        token_file: /run/homelab-secrets/pushover-token
         send_resolved: true
         priority: '-1'
         title: 'Homelab oppsettstest (stille): {{ .Status }}'

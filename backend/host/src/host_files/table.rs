@@ -1875,7 +1875,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["db"],
         body: include_bytes!("../../files/db/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1883,7 +1887,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["monitor"],
         body: include_bytes!("../../files/monitor/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1891,7 +1899,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["pve"],
         body: include_bytes!("../../files/pve/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1899,7 +1911,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["adguard"],
         body: include_bytes!("../../files/adguard/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1907,7 +1923,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["pbs"],
         body: include_bytes!("../../files/pbs/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1915,7 +1935,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["nas"],
         body: include_bytes!("../../files/nas/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1923,7 +1947,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["edge"],
         body: include_bytes!("../../files/edge/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1931,7 +1959,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["mesh"],
         body: include_bytes!("../../files/mesh/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1939,7 +1971,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["nextcloud"],
         body: include_bytes!("../../files/nextcloud/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1947,7 +1983,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["sentinel"],
         body: include_bytes!("../../files/sentinel/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-secrets/manifest.json",
@@ -1955,7 +1995,11 @@ pub(super) const FILES: &[Entry] = &[
         group: "root",
         hosts: &["main"],
         body: include_bytes!("../../files/main/etc/homelab-secrets/manifest.json"),
-        rollout: Rollout::Plain,
+        // The runtime runs again, so /run/homelab-secrets follows the manifest.
+        rollout: Rollout::Checked {
+            check: &[],
+            unit: "homelab-secrets.service",
+        },
     },
     Entry {
         path: "/etc/homelab-services/main-backends.nft",

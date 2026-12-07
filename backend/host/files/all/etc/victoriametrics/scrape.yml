@@ -12,7 +12,7 @@ scrape_configs:
   follow_redirects: false
   authorization:
     type: Bearer
-    credentials_file: /etc/victoriametrics/secrets/homeassistant-token
+    credentials_file: /run/homelab-secrets/homeassistant-token
   static_configs:
   - targets:
     - ha.home.rajohan.no:443

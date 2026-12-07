@@ -150,8 +150,15 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
     let mut removed = Vec::new();
     for (path, hosts) in table::RETIRED {
-        if hosts.contains(&host.as_str()) && Path::new(path).try_exists()? {
-            removed.push(*path);
+        if !hosts.contains(&host.as_str()) {
+            continue;
+        }
+        match fs::symlink_metadata(path) {
+            // Only a file or link can be removed, and that is known before anything is written.
+            Ok(found) if found.is_dir() => return Err("host_file_not_regular".into()),
+            Ok(_) => removed.push(*path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
         }
     }
     let daemon = apply
@@ -208,6 +215,8 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
         remove(Path::new(DAEMON))?;
     }
+    // The secrets come first: the other units read what that service writes.
+    units.sort_by_key(|unit| *unit != "homelab-secrets.service");
     // A unit that is not running is left alone and reads the new file when it starts.
     let mut failed = Vec::new();
     for &unit in &units {
@@ -319,5 +328,7 @@ pub(super) fn restore(path: &str) -> Result<Value> {
         false,
     )?;
     persist(temp, Path::new(entry.path))?;
+    // The copy is used up: a later restore without a new apply has nothing to put back.
+    remove(&kept)?;
     Ok(json!({"path":path,"restored":true}))
 }
