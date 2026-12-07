@@ -367,7 +367,8 @@ pub(super) async fn install(
             .await
             .is_ok_and(|found| found == new)
         && active(service).await.is_ok_and(|state| state == was);
-    if works && linked.is_some() && was == Active::Running && !health.is_empty() {
+    let probed = linked.is_some() && was == Active::Running && !health.is_empty();
+    if works && probed {
         // A service can start and still not work. While the version it replaced is one
         // rename away, the target's own health command decides.
         works = tokio::time::timeout(std::time::Duration::from_secs(60), async {
@@ -403,5 +404,7 @@ pub(super) async fn install(
             return Err("host_files_not_applied".into());
         }
     }
-    Ok(was)
+    // The probe above is the one that could still return to the old version, so the
+    // caller does not probe a second time after that is no longer possible.
+    Ok(if probed { Active::Verified } else { was })
 }
