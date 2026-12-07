@@ -16,7 +16,7 @@ STATE = ROOT / 'state.json'
 UNITS = ['nextcloud-cron.timer', 'nextcloud-shared-scan.timer',
          'nextcloud-cron.service', 'nextcloud-shared-scan.service', 'php8.4-fpm.service']
 OCC = ['runuser', '-u', 'www-data', '--', 'php', '/srv/workspaces/nextcloud/occ']
-assert os.geteuid() == 0 and os.uname().nodename == 'nextcloud'
+assert os.geteuid() == 0 and os.uname().nodename.split('.')[0] == 'nextcloud'
 ROOT.mkdir(mode=0o700, exist_ok=True)
 os.chmod(ROOT, 0o700)
 lock = (ROOT / 'lock').open('a')
@@ -86,7 +86,8 @@ try:
     os.umask(0o077)
     run(['/usr/bin/pg_dump', '-h', host, '-p', '6432', '-U', db['dbuser'],
          '-d', db['dbname'], '--format=custom', '--file=' + str(temporary)], env=environment, timeout=180, preexec_fn=limit)
-    run(['/usr/bin/pg_restore', '--list', str(temporary)])
+    # Reads every data block, not only the table of contents, so a truncated or damaged dump fails here.
+    run(['/usr/bin/pg_restore', '--file=/dev/null', str(temporary)], timeout=180)
     with temporary.open('rb') as handle:
         checksum = hashlib.file_digest(handle, 'sha256').hexdigest()
     os.replace(temporary, ROOT / 'nextcloud.dump')

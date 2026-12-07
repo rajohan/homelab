@@ -117,7 +117,13 @@ def prepare(offline=False):
                 os.replace(temporary,target)
             finally:
                 if os.path.exists(temporary):os.unlink(temporary)
-        print(json.dumps({'host':cfg['host'],'prepared_files':len(outputs),'offline':offline,'values_disclosed':False}))
+        # A file dropped from the manifest would otherwise stay readable until the next reboot.
+        # Dot files and directories belong to this runtime itself (lock, Doppler's working directory).
+        removed=0
+        for entry in os.scandir(RUN):
+            if entry.name.startswith('.') or entry.name in outputs or entry.is_dir(follow_symlinks=False):continue
+            os.unlink(entry.path);removed+=1
+        print(json.dumps({'host':cfg['host'],'prepared_files':len(outputs),'removed_files':removed,'offline':offline,'values_disclosed':False}))
     finally:os.close(lock)
 
 if __name__=='__main__':
