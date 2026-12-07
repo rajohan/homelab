@@ -304,6 +304,27 @@ pub(super) fn plans_schema() -> Value {
     crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }
 
+/// Why the worker must not restart this unit itself: the reason its restart plan
+/// gives for a service the worker cannot verify, such as the worker's own.
+pub(in crate::ops) fn external_restart(
+    connections: &[super::updates::config::Target],
+    connection: &str,
+    unit: &str,
+) -> Result<Option<String>, Error> {
+    Ok(recipe::load(connections)?
+        .into_iter()
+        .find(|r| {
+            r.kind == recipe::Kind::Service
+                && r.connection == connection
+                && r.service.as_deref() == Some(unit)
+                && !r.worker_independent
+        })
+        .map(|r| {
+            r.external_reason
+                .unwrap_or_else(|| "Restart this unit outside the dashboard.".into())
+        }))
+}
+
 /// The connections whose hosts must not be changed together with this one, as its
 /// host restart plan lists them.
 pub(in crate::ops) fn lock_peers(

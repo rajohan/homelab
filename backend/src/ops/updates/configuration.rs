@@ -24,6 +24,7 @@ const APPLY: &str = "configuration.apply.";
 const UNREACHABLE: &str = "The host did not answer the configuration check.";
 const PEER: &str = "A host that shares a critical service with this one did not answer its configuration check. Nothing was changed.";
 const MOVED: &str = "The host's configuration is no longer what was confirmed. Nothing was changed. Check it again and confirm what it lists now.";
+const EXTERNAL: &str = "The worker cannot verify the restart of this unit, so it is not restarted from here. Nothing was changed.";
 const EXPIRED: &str = "The confirmation expired in the queue. Nothing was changed.";
 
 /// One connection per host: the one its operating system updates use.
@@ -223,6 +224,22 @@ fn permits(report: &HostFiles, action: Action, item: Option<&str>) -> bool {
     }
 }
 
+/// Why the worker must not carry out this change itself. A unit whose restart plan
+/// keeps it away from the worker stays listed, and is restarted outside the dashboard.
+fn external(
+    targets: &[Target],
+    host: &Target,
+    action: Action,
+    item: Option<&str>,
+) -> Result<Option<String>, Error> {
+    match (action, item) {
+        (Action::Restart, Some(unit)) => {
+            crate::ops::maintenance::external_restart(targets, &host.id, unit)
+        }
+        _ => Ok(None),
+    }
+}
+
 fn recheck() -> Error {
     Error::precondition(
         "Check this host's configuration again before changing it: the last report is missing, failed or older than two hours.",
@@ -280,6 +297,9 @@ pub(super) async fn request(
         return Err(Error::conflict(
             "The host's configuration changed. Check it again and confirm what it lists now.",
         ));
+    }
+    if let Some(reason) = external(&conf.targets, target, p.action, p.item.as_deref())? {
+        return Err(Error::precondition(&reason));
     }
     for peer in peers(&conf.targets, target)? {
         if !matches!(
@@ -408,6 +428,10 @@ pub(in crate::ops) async fn apply(
     {
         claim.progress(pool, MOVED).await?;
         return Ok(Completion::Refused(MOVED));
+    }
+    if external(&targets, target, change.action, change.item.as_deref())?.is_some() {
+        claim.progress(pool, EXTERNAL).await?;
+        return Ok(Completion::Refused(EXTERNAL));
     }
     claim
         .progress(pool, "Changing the host's configuration.")
