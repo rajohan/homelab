@@ -398,6 +398,16 @@
         opacity: 0;
     }
 }
+/* A withheld image keeps room for its options beside "Show image" instead of under them. */
+.markdown-editable-image .markdown-image-placeholder {
+    padding-inline-end: 2.75rem;
+}
+.markdown-editable-image:has(.markdown-image-placeholder) .markdown-image-settings,
+.markdown-image-overlay[data-withheld] .markdown-image-settings {
+    inset-block-start: 50%;
+    inset-inline-end: 0.35rem;
+    translate: 0 -50%;
+}
 .markdown-input ::highlight(dashboard-reference) {
     color: var(--homelab-link);
     text-decoration: underline;

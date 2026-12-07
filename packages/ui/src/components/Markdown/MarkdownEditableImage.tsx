@@ -219,6 +219,8 @@ export function MarkdownEditableImage({
                 title={image.title || undefined}
                 width={preview ?? image.width}
                 external={external}
+                // The frame places the image; a withheld one only has to know to be compact.
+                layout={withheld && image.layout === "inline" ? "inline" : "auto"}
                 actionAnchor={outside ? `${anchor}-show` : undefined}
                 onUnavailable={() => setUnavailable(image.url)}
             />
@@ -242,6 +244,7 @@ export function MarkdownEditableImage({
                               style={{ positionAnchor: anchor }}
                               data-active={active || undefined}
                               data-has-image={drawn || undefined}
+                              data-withheld={withheld || undefined}
                               onPointerEnter={() => setEngaged(true)}
                               onPointerLeave={() => setEngaged(false)}
                               onFocus={() => setFocused(true)}
