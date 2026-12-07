@@ -54,6 +54,12 @@ function $inCode(selection: BaseSelection) {
         selection.anchor.getNode().getTopLevelElement()?.getType() === "code"
     );
 }
+// Every paste and drop of Markdown goes through here. The tag makes it one step to undo
+// and keeps what completes typed syntax from reading the inserted text as typing.
+function $pasteMarkdown(selection: BaseSelection, source: string) {
+    $addUpdateTag(PASTE_TAG);
+    selection.insertNodes($generateNodesFromMarkdownString(source));
+}
 
 export const markdownEditorExtension = defineExtension({
     name: "homelab/MarkdownField",
@@ -87,7 +93,7 @@ export const markdownEditorExtension = defineExtension({
                         const source = copiedMarkdown(html);
                         if (source === null) return next();
                         if (!source || $inCode(selection)) return false;
-                        selection.insertNodes($generateNodesFromMarkdownString(source));
+                        $pasteMarkdown(selection, source);
                         return true;
                     },
                 ],
@@ -220,8 +226,7 @@ export const markdownEditorExtension = defineExtension({
                     const source = clipboard.getData("text/plain");
                     if (!source || $inCode(selection)) return false;
                     event.preventDefault();
-                    $addUpdateTag(PASTE_TAG);
-                    selection.insertNodes($generateNodesFromMarkdownString(source));
+                    $pasteMarkdown(selection, source);
                     return true;
                 },
                 COMMAND_PRIORITY_HIGH
