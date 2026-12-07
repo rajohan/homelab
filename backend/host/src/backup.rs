@@ -1,0 +1,52 @@
+//! Backup and recovery jobs of the Proxmox host, the backup server, Sentinel and Nextcloud.
+//! Each verb prints the same lines and ends with the same exit code as the script it replaced.
+#[cfg(unix)]
+mod nextcloud;
+#[cfg(unix)]
+mod pbs;
+#[cfg(unix)]
+mod pve;
+#[cfg(unix)]
+mod receive;
+#[cfg(unix)]
+mod tools;
+#[cfg(unix)]
+mod vzdump;
+
+use crate::Result;
+
+pub(crate) const VERBS: [&str; 6] = [
+    "nextcloud-backup",
+    "pbs-recovery",
+    "pve-backup",
+    "receive-pbs-recovery",
+    "receive-pve-recovery",
+    "vzdump-hook",
+];
+
+#[cfg(unix)]
+pub(crate) async fn run(verb: &str, options: &[String]) -> Result<()> {
+    let outcome = match (verb, options) {
+        ("pve-backup", []) => pve::run().await,
+        ("pbs-recovery", []) => pbs::run().await,
+        ("receive-pbs-recovery", []) => receive::pbs().await,
+        ("receive-pve-recovery", []) => receive::pve().await,
+        ("nextcloud-backup", [mode]) => nextcloud::run(mode).await,
+        ("vzdump-hook", [phase, rest @ ..]) => vzdump::run(phase, rest).await,
+        _ => return Err("invalid_backup_arguments".into()),
+    };
+    if let Err(stop) = outcome {
+        if !stop.message.is_empty() {
+            eprintln!("{}", stop.message);
+        }
+        // A read of standard input that ran out of time may still be blocked in its
+        // thread, and the runtime would wait for it.
+        std::process::exit(stop.code);
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub(crate) async fn run(_: &str, _: &[String]) -> Result<()> {
+    Err("backup_requires_linux".into())
+}

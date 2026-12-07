@@ -3,5 +3,5 @@ Description=Recover only an owned stale/restored Nextcloud backup pause
 After=network-online.target
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/nextcloud-backup recover
+ExecStart=/usr/local/libexec/homelab-host nextcloud-backup recover
 TimeoutStartSec=120
