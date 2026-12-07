@@ -545,6 +545,44 @@ or content changes fail before replacement.
 Vendor references: [AdGuard Home updates](https://github.com/AdguardTeam/AdGuardHome/wiki/Getting-Started#update) and
 [Nextcloud signed updater](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/update.html).
 
+## Host configuration
+
+The Configuration section of the Updates page shows how each host's scripts, units and
+configuration differ from the release its host tool was built from. The worker job
+`configuration.inspect` runs `homelab-host host-files` on every host that has an APT
+connection, hourly and from the Check button, and keeps the answer per host. A host that
+does not answer keeps its last report and shows the failed check beside it.
+
+| Status                   | Meaning                                                                        | Action                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Configuration outdated   | Files differ from the release, retired files remain, or a unit is not enabled. | Apply                                                                                   |
+| Configuration missing    | A file of the release does not exist on the host yet.                          | Apply, or approve it if it is guarded                                                   |
+| Manual approval required | A guarded file (firewall, SSH, sudo, database access) differs.                 | Approve and install, one file at a time; Restore previous puts the earlier content back |
+| Service restart required | A unit still runs with the files of an earlier release.                        | Restart                                                                                 |
+| Retired account          | An account no release uses still exists.                                       | Remove account, which also removes its home directory                                   |
+
+Every action is `ops_updates_configurationRequest`. It is available only to a browser
+session with recent step-up verification, never to automation or Mira. It accepts only
+what the host's last successful report from the last two hours lists, queues the
+integration job `configuration.apply.<source>` and is recorded as
+`configuration.requested`. The worker runs `homelab-host host-files-action` with the
+action on standard input, refuses a confirmation that waited more than five minutes in
+the queue, and reads the host's configuration again afterwards. A failure the host can
+explain is shown as the job's message.
+
+A host whose restart plan names lock connections, as the two DNS servers do, shares a
+critical service. Its change job holds the queue locks of those hosts too, so two such
+hosts never change at the same time and never while the other one restarts or installs
+an update. The other host must also have a successful configuration check from the last
+two hours before the change is accepted, and must answer a new check immediately before
+the change runs; otherwise nothing is changed.
+
+The updater account needs `homelab-host host-files` and `homelab-host host-files-action`
+in `/etc/sudoers.d/homelab-updater-rust`. That file is guarded, so after the host tool
+that contains this change is installed, apply it once on each host as root:
+`homelab-host host-files --apply-guarded /etc/sudoers.d/homelab-updater-rust`. Until
+then the host shows a failed check.
+
 ## Acceptance before activation
 
 Use the disposable preview for UI acceptance first. It has isolated Docker, OS and

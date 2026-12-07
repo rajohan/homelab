@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { PackageCheck } from "lucide-react";
 import * as v from "valibot";
 
+import { ConfigurationPanel } from "../features/configuration/ConfigurationPanel";
 import { MaintenancePanel } from "../features/maintenance/MaintenancePanel";
 import { RestartActivityDialog } from "../features/maintenance/RestartActivityDialog";
 import { restartLocation } from "../features/maintenance/restartLocation";
@@ -33,6 +34,11 @@ export function Updates() {
                         id: "maintenance",
                         label: "Restarts",
                         content: <MaintenancePanel />,
+                    },
+                    {
+                        id: "configuration",
+                        label: "Configuration",
+                        content: <ConfigurationPanel />,
                     },
                     { id: "releases", label: "Releases", content: <ReleasesPanel /> },
                     {

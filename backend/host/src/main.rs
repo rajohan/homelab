@@ -288,6 +288,34 @@ async fn run() -> Result<()> {
             };
             host_files::run(action).await?
         }
+        [verb] if verb == "host-files-action" => {
+            use host_files::Action;
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Input {
+                action: String,
+                target: Option<String>,
+            }
+            let req: Input = read_input()?;
+            let action = match (req.action.as_str(), req.target.as_deref()) {
+                ("apply", None) => Action::Apply,
+                ("applyGuarded", Some(path)) => Action::ApplyGuarded(path),
+                ("restore", Some(path)) => Action::Restore(path),
+                ("restart", Some(unit)) => Action::Restart(unit),
+                ("retireAccount", Some(name)) => Action::RetireAccount(name),
+                _ => return Err("invalid_host_files_arguments".into()),
+            };
+            // The dashboard explains a failure by its code. What follows the code names
+            // files or units and stays on the host.
+            let result = host_files::run(action).await.map_err(|error| {
+                let text = error.to_string();
+                match text.split_once(':') {
+                    Some((code, _)) if code.starts_with("host_") => code.into(),
+                    _ => error,
+                }
+            });
+            install_result(verb, result)?
+        }
         [verb] if verb == "apt-inventory" => serde_json::to_value(apt::observe().await?)?,
         [verb] if verb == "inventory" => inventory::collect(true).await?,
         [verb] if verb == "software-inventory" => {

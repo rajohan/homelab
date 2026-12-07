@@ -1,6 +1,7 @@
 pub(in crate::ops) mod automatic;
 pub(in crate::ops) mod checker;
 pub(in crate::ops) mod config;
+pub(in crate::ops) mod configuration;
 pub(super) mod feeds;
 mod install;
 mod oci;
@@ -283,7 +284,13 @@ pub(super) fn schema(op: &str) -> Value {
             json!({"source":text(100),"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},"requestId":request,"items":{"type":"array","minItems":1,"maxItems":5000,"items":object(json!({"source":text(100),"item":text(200)}),&["source","item"])}}),
             &["revision", "requestId"],
         ),
-        "ops_updates_inventory" | "ops_updates_policies" => object(json!({}), &[]),
+        "ops_updates_inventory"
+        | "ops_updates_policies"
+        | "ops_updates_configuration" => object(json!({}), &[]),
+        "ops_updates_configurationRequest" => object(
+            json!({"target":text(100),"action":{"enum":["apply","applyGuarded","restore","restart","retireAccount"]},"item":text(300),"requestId":request}),
+            &["target", "action", "requestId"],
+        ),
         "ops_updates_check" => object(json!({"requestId":request}), &["requestId"]),
         "ops_updates_prepare" => object(
             json!({"requestId":request,"source":text(100),"target":text(64)}),
@@ -344,6 +351,13 @@ pub(super) async fn call(
         "ops_updates_inventory" => {
             empty(&input)?;
             report::inventory(pool, &conf.sources).await
+        }
+        "ops_updates_configuration" => {
+            empty(&input)?;
+            configuration::read(pool, &conf).await
+        }
+        "ops_updates_configurationRequest" => {
+            configuration::request(pool, &conf, actor, input).await
         }
         "ops_updates_policies" => {
             empty(&input)?;

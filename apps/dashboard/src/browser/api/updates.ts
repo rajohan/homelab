@@ -15,6 +15,8 @@ export const updates = {
     },
     updates: {
         check: mutation("ops_updates_check"),
+        configuration: query("ops_updates_configuration"),
+        configurationRequest: mutation("ops_updates_configurationRequest"),
         prepare: mutation("ops_updates_prepare"),
         plan: query("ops_updates_plan"),
         batchPlan: query("ops_updates_batchPlan"),

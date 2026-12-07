@@ -1,0 +1,386 @@
+//! Host configuration: what `homelab-host host-files` reports for each host, and the
+//! operator-confirmed actions that bring a host in line with its installed release.
+use super::config::{self, Config, Driver, Target};
+use crate::{
+    Error,
+    ops::{
+        audit, empty, host, lock_queue,
+        registry::{self, Definition},
+        responses::updates::{HostConfiguration, HostFiles},
+        runtime::{Completion, Registry, claims::Claim},
+    },
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::{PgPool, Postgres, Transaction};
+use std::time::Duration;
+use uuid::Uuid;
+
+const INSPECT: &str = "configuration.inspect";
+const APPLY: &str = "configuration.apply.";
+const UNREACHABLE: &str = "The host did not answer the configuration check.";
+const PEER: &str = "A host that shares a critical service with this one did not answer its configuration check. Nothing was changed.";
+const EXPIRED: &str = "The confirmation expired in the queue. Nothing was changed.";
+
+/// One connection per host: the one its operating system updates use.
+fn hosts(targets: &[Target]) -> impl Iterator<Item = &Target> {
+    targets.iter().filter(|t| matches!(t.driver, Driver::Apt))
+}
+
+/// The hosts that must not change together with this one. The host's restart plan
+/// names them, for example the two DNS servers.
+fn peers<'a>(targets: &'a [Target], host: &Target) -> Result<Vec<&'a Target>, Error> {
+    let ids = crate::ops::maintenance::lock_peers(targets, &host.id)?;
+    Ok(targets.iter().filter(|t| ids.contains(&t.id)).collect())
+}
+
+pub(in crate::ops) fn register(registry: &mut Registry) -> Result<(), Error> {
+    let targets = config::load()?.targets;
+    if hosts(&targets).next().is_none() {
+        return Ok(());
+    }
+    Definition {
+        key: INSPECT.into(),
+        label: "Check host configuration".into(),
+        description: "Compare each host's scripts, units and configuration with its installed release without changing the host.".into(),
+        resource_class: "network".into(),
+        capability: "updates:refresh".into(),
+        resource_keys: Vec::new(),
+        timeout_ms: 600_000,
+        attempt_limit: 1,
+        retry_safe: true,
+        interval_seconds: Some(3600),
+        admission: None,
+    }
+    .register(registry)?;
+    for target in hosts(&targets) {
+        // Sharing the peers' keys keeps two such hosts from changing at the same time,
+        // and from changing while the other one restarts or installs an update.
+        let mut keys = target.resource_keys();
+        for peer in peers(&targets, target)? {
+            for key in peer.resource_keys() {
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+        }
+        Definition {
+            key: format!("{APPLY}{}", target.source),
+            label: format!("Change host configuration: {}", target.source),
+            description: "Write the release's files, install an approved guarded file, restart a unit or remove a retired account on this host.".into(),
+            resource_class: "interactive".into(),
+            capability: "updates:apply".into(),
+            resource_keys: keys,
+            timeout_ms: 900_000,
+            attempt_limit: 1,
+            retry_safe: false,
+            interval_seconds: None,
+            admission: Some("integration".into()),
+        }
+        .register(registry)?;
+    }
+    Ok(())
+}
+
+/// What is kept per host. A check that fails keeps the last report beside the error.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored {
+    report: Option<HostFiles>,
+    reported_at: Option<DateTime<Utc>>,
+    error: Option<String>,
+}
+
+async fn observe(target: &Target) -> Result<HostFiles, Error> {
+    let data =
+        host::call(target, "host-files", &Value::Null, Duration::from_secs(45)).await?;
+    serde_json::from_value(data).map_err(|_| Error::precondition(UNREACHABLE))
+}
+
+async fn save(
+    tx: &mut Transaction<'_, Postgres>,
+    source: &str,
+    observed: &Result<HostFiles, Error>,
+) -> Result<(), Error> {
+    let stored = match observed {
+        Ok(report) => json!({"report":report,"reportedAt":Utc::now(),"error":null}),
+        Err(_) => json!({"report":null,"reportedAt":null,"error":UNREACHABLE}),
+    };
+    sqlx::query("INSERT INTO operation_snapshots AS prior(key,value,captured_at) VALUES('configuration:'||$1,$2,clock_timestamp())
+         ON CONFLICT(key) DO UPDATE SET captured_at=excluded.captured_at,value=CASE WHEN excluded.value->>'error' IS NULL
+           THEN excluded.value ELSE prior.value||jsonb_build_object('error',excluded.value->'error') END")
+        .bind(source)
+        .bind(stored)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn stored<'c>(
+    db: impl sqlx::Executor<'c, Database = Postgres>,
+    source: &str,
+) -> Result<Option<(Stored, DateTime<Utc>, bool)>, Error> {
+    let row: Option<(Value, DateTime<Utc>, bool)> = sqlx::query_as(
+        "SELECT value,captured_at,captured_at>now()-interval '2 hours' FROM operation_snapshots WHERE key='configuration:'||$1",
+    )
+    .bind(source)
+    .fetch_optional(db)
+    .await?;
+    row.map(|(value, at, fresh)| Ok((serde_json::from_value(value)?, at, fresh)))
+        .transpose()
+}
+
+pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
+    let mut rows = Vec::new();
+    for target in hosts(&conf.targets) {
+        let (kept, checked_at) = match stored(pool, &target.source).await? {
+            Some((kept, at, _)) => (kept, Some(at)),
+            None => (Stored::default(), None),
+        };
+        rows.push(HostConfiguration {
+            label: conf
+                .sources
+                .iter()
+                .find(|s| s.id == target.source)
+                .map_or_else(|| target.source.clone(), |s| s.label.clone()),
+            source: target.source.clone(),
+            checked_at,
+            reported_at: kept.reported_at,
+            error: kept.error,
+            report: kept.report,
+            critical: !peers(&conf.targets, target)?.is_empty(),
+        });
+    }
+    Ok(json!(rows))
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Action {
+    Apply,
+    ApplyGuarded,
+    Restore,
+    Restart,
+    RetireAccount,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Request {
+    target: String,
+    action: Action,
+    item: Option<String>,
+    request_id: Uuid,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Change {
+    action: Action,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item: Option<String>,
+}
+
+fn recheck() -> Error {
+    Error::precondition(
+        "Check this host's configuration again before changing it: the last report is missing, failed or older than two hours.",
+    )
+}
+
+/// Queue one confirmed change. Only what the host's last report lists can be requested.
+pub(super) async fn request(
+    pool: &PgPool,
+    conf: &Config,
+    actor: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    if crate::is_external()
+        || !actor.starts_with("human:")
+        || !crate::has_grant("updates:apply")
+        || !crate::has_grant("jobs:run")
+    {
+        return Err(Error::forbidden(
+            "A recently verified operator must confirm a host configuration change.",
+        ));
+    }
+    let p: Request = serde_json::from_value(input)?;
+    let target = hosts(&conf.targets)
+        .find(|t| t.source == p.target)
+        .ok_or_else(|| Error::missing("This host is not configured."))?;
+    let mut tx = pool.begin().await?;
+    lock_queue(&mut tx).await?;
+    let (def, raw) =
+        registry::definition(&mut tx, &format!("{APPLY}{}", target.source)).await?;
+    let report = match stored(&mut *tx, &target.source).await? {
+        Some((
+            Stored {
+                report: Some(report),
+                error: None,
+                ..
+            },
+            _,
+            true,
+        )) => report,
+        _ => return Err(recheck()),
+    };
+    let listed =
+        |list: &[String]| p.item.as_ref().is_some_and(|item| list.contains(item));
+    let item = p.item.as_deref().unwrap_or_default();
+    let (valid, label) = match p.action {
+        Action::Apply => (
+            p.item.is_none()
+                && !(report.changed.is_empty()
+                    && report.removed.is_empty()
+                    && report.not_enabled.is_empty()),
+            format!("Apply configuration on {}", target.source),
+        ),
+        Action::ApplyGuarded => (
+            listed(&report.guarded),
+            format!("Install {item} on {}", target.source),
+        ),
+        Action::Restore => (
+            listed(&report.restorable),
+            format!("Restore {item} on {}", target.source),
+        ),
+        Action::Restart => (
+            listed(&report.restart_required),
+            format!("Restart {item} on {}", target.source),
+        ),
+        Action::RetireAccount => (
+            listed(&report.retired_accounts),
+            format!("Remove account {item} on {}", target.source),
+        ),
+    };
+    if !valid {
+        return Err(Error::conflict(
+            "The host's configuration changed. Check it again and confirm what it lists now.",
+        ));
+    }
+    for peer in peers(&conf.targets, target)? {
+        if !matches!(
+            stored(&mut *tx, &peer.source).await?,
+            Some((
+                Stored {
+                    report: Some(_),
+                    error: None,
+                    ..
+                },
+                _,
+                true
+            ))
+        ) {
+            return Err(Error::precondition(&format!(
+                "{} shares a critical service with this host and has no successful configuration check from the last two hours. Check configuration first.",
+                peer.source
+            )));
+        }
+    }
+    let change = Change {
+        action: p.action,
+        item: p.item.clone(),
+    };
+    let key = format!("{actor}:configuration:{}", p.request_id);
+    let id =
+        registry::enqueue_integration(&mut tx, &def, &raw, actor, &key, &change, &label)
+            .await?;
+    audit(&mut tx, actor, "configuration.requested", &id.to_string()).await?;
+    tx.commit().await?;
+    Ok(crate::ops::responses::id(id))
+}
+
+/// Read every host's report. A host that does not answer keeps its last report.
+pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
+    empty(&claim.payload)?;
+    let targets = config::load()?.targets;
+    let mut failed = Vec::new();
+    for target in hosts(&targets) {
+        claim
+            .progress(pool, &format!("Checking {}.", target.source))
+            .await?;
+        let observed = observe(target).await;
+        if observed.is_err() {
+            failed.push(target.source.as_str());
+        }
+        let mut tx = claim.transaction(pool).await?;
+        save(&mut tx, &target.source, &observed).await?;
+        tx.commit().await?;
+    }
+    let message = if failed.is_empty() {
+        "Every host answered.".to_owned()
+    } else {
+        format!("No answer from: {}.", failed.join(", "))
+    };
+    claim.progress(pool, &message).await
+}
+
+fn changed() -> Error {
+    Error::conflict("The host or the confirmed change is no longer configured.")
+}
+
+/// Run one confirmed change on its host, then read the host's configuration again.
+pub(in crate::ops) async fn apply(
+    pool: &PgPool,
+    claim: &Claim,
+) -> Result<Completion, Error> {
+    let change: Change = serde_json::from_value(claim.payload.clone())?;
+    let targets = config::load()?.targets;
+    let source = claim.action.strip_prefix(APPLY).ok_or_else(changed)?;
+    let target = hosts(&targets)
+        .find(|t| t.source == source)
+        .ok_or_else(changed)?;
+    let fresh: bool = sqlx::query_scalar(
+        "SELECT created_at+interval '5 minutes'>clock_timestamp() FROM job_runs WHERE id=$1",
+    )
+    .bind(claim.id)
+    .fetch_one(pool)
+    .await?;
+    if !fresh {
+        return Ok(Completion::Refused(EXPIRED));
+    }
+    // The other host of a critical pair has to answer right now, not an hour ago.
+    for peer in peers(&targets, target)? {
+        claim
+            .progress(pool, &format!("Checking {} first.", peer.source))
+            .await?;
+        let observed = observe(peer).await;
+        let mut tx = claim.transaction(pool).await?;
+        save(&mut tx, &peer.source, &observed).await?;
+        tx.commit().await?;
+        if observed.is_err() {
+            claim.progress(pool, PEER).await?;
+            return Ok(Completion::Refused(PEER));
+        }
+    }
+    claim
+        .progress(pool, "Changing the host's configuration.")
+        .await?;
+    let mut request = Map::new();
+    request.insert("action".into(), json!(change.action));
+    if let Some(item) = &change.item {
+        request.insert("target".into(), json!(item));
+    }
+    let receipt = host::call(
+        target,
+        "host-files-action",
+        &Value::Object(request),
+        Duration::from_secs(840),
+    )
+    .await;
+    // Whatever the host answered, what it reports now replaces the reviewed report.
+    let observed = observe(target).await;
+    let mut tx = claim.transaction(pool).await?;
+    save(&mut tx, &target.source, &observed).await?;
+    tx.commit().await?;
+    let receipt = receipt?;
+    if let Some(code) = receipt["refused"].as_str() {
+        let message = homelab_versions::update_failure("host-files-action", code)
+            .ok_or_else(changed)?;
+        claim.progress(pool, message).await?;
+        return Ok(Completion::Refused(message));
+    }
+    claim
+        .progress(pool, "The host confirmed the change.")
+        .await?;
+    Ok(Completion::Succeeded)
+}

@@ -369,6 +369,15 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     if apply {
         remove(Path::new(UNFINISHED))?;
     }
+    // The guarded files `--restore` has something to put back for.
+    let mut restorable = Vec::new();
+    for entry in entries() {
+        if matches!(entry.rollout, Rollout::Guarded { .. })
+            && (previous(entry.path).try_exists()? || absent(entry.path).try_exists()?)
+        {
+            restorable.push(entry.path);
+        }
+    }
     Ok(json!({
         "host": host,
         "applied": apply,
@@ -376,6 +385,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         "removed": removed,
         "guarded": guarded,
         "missing": missing,
+        "restorable": restorable,
         "reloaded": units,
         "notEnabled": if apply { Vec::new() } else { disabled },
         "enabled": enabled,

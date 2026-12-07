@@ -303,3 +303,17 @@ pub(crate) fn ha_authorities(connection: &str) -> Result<Value, Error> {
 pub(super) fn plans_schema() -> Value {
     crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }
+
+/// The connections whose hosts must not be changed together with this one, as its
+/// host restart plan lists them.
+pub(in crate::ops) fn lock_peers(
+    connections: &[super::updates::config::Target],
+    connection: &str,
+) -> Result<Vec<String>, Error> {
+    Ok(recipe::load(connections)?
+        .into_iter()
+        .filter(|r| r.kind == recipe::Kind::Host && r.connection == connection)
+        .flat_map(|r| r.lock_connections.unwrap_or_default())
+        .filter(|id| id != connection)
+        .collect())
+}

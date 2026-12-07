@@ -154,3 +154,49 @@ pub(super) struct Updates {
     next_sort_cursor: Option<super::TableCursor>,
     next_cursor: Option<String>,
 }
+
+/// What `homelab-host host-files` reports for one host. Anything else it prints is ignored.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct HostFiles {
+    /// Files that differ from the release and that an apply writes.
+    #[serde(default)]
+    pub changed: Vec<String>,
+    /// Retired files that an apply removes.
+    #[serde(default)]
+    pub removed: Vec<String>,
+    /// Changed or guarded files that do not exist on the host yet.
+    #[serde(default)]
+    pub missing: Vec<String>,
+    /// Guarded files that differ and need an operator's approval.
+    #[serde(default)]
+    pub guarded: Vec<String>,
+    /// Guarded files with an earlier copy to return to.
+    #[serde(default)]
+    pub restorable: Vec<String>,
+    /// Units an apply enables and starts.
+    #[serde(default)]
+    pub not_enabled: Vec<String>,
+    /// Units that still run with the files of an earlier release.
+    #[serde(default)]
+    pub restart_required: Vec<String>,
+    /// Accounts no release uses any more.
+    #[serde(default)]
+    pub retired_accounts: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct HostConfiguration {
+    pub source: String,
+    pub label: String,
+    /// When the host was last asked, whether or not it answered.
+    pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// When the host last answered with `report`.
+    pub reported_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub error: Option<String>,
+    pub report: Option<HostFiles>,
+    /// The host shares a critical service with another one, which has to answer
+    /// before this host is changed.
+    pub critical: bool,
+}
