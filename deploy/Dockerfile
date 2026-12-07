@@ -23,7 +23,7 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml package.json .bun-version .bun-re
 COPY packages/contracts/src/*.json packages/contracts/src/
 COPY packages/contracts/src/browser/ packages/contracts/src/browser/
 COPY apps/mira/src/server/skills/packages.json apps/mira/src/server/skills/
-COPY apps/dashboard/config/maintenance-targets.homelab.json apps/dashboard/config/
+COPY apps/dashboard/config/host-inventory.json apps/dashboard/config/maintenance-targets.homelab.json apps/dashboard/config/update-targets.json apps/dashboard/config/
 COPY backend/ backend/
 COPY xtask/ xtask/
 

@@ -192,6 +192,11 @@ SSH keys, tokens and secret values remain separately delivered to the worker onl
 The environment-loader commands are fixed source code; their outputs are never part
 of this file or image. They run on the target only when an approved update executes.
 
+The host tool has the registry of its release built in and reads the Docker and native
+targets of its own host from it, so no per-host copy is generated or installed. Update
+the host tool on a host to the release that changed one of its targets before running
+that target.
+
 Changes to this registry follow the normal PR, release and image-deployment process.
 Dashboard and worker must use the same artifact/configuration. File and inline loading
 share schema defaults and target fingerprints, so switching formats alone does not

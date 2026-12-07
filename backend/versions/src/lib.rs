@@ -1,4 +1,6 @@
 //! Shared package versions and release identities for dashboard and host verification.
+pub mod targets;
+
 use chrono::NaiveDate;
 use serde_json::Value;
 use std::cmp::Ordering;

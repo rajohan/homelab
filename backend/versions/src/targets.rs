@@ -1,0 +1,182 @@
+//! The update targets of the dashboard, shared with the host tool: the worker sends the
+//! hash of a target and the host looks the same target up in its own copy of the registry.
+use serde::{Deserialize, Serialize};
+
+fn port() -> u16 {
+    22
+}
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Target {
+    pub id: String,
+    pub label: String,
+    pub source: String,
+    pub host: String,
+    pub user: String,
+    #[serde(default = "port")]
+    pub port: u16,
+    pub identity_file: String,
+    pub known_hosts_file: String,
+    #[serde(default)]
+    pub sudo: bool,
+    pub driver: Driver,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Environment {
+    pub command: Vec<String>,
+    pub variables: Vec<String>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Driver {
+    Apt,
+    HomeAssistant {
+        vmid: u16,
+        guest: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tls_server_name: Option<String>,
+        item: String,
+    },
+    Docker {
+        name: String,
+        project: String,
+        service: String,
+        directory: String,
+        file: String,
+        image_file: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tracking_tag: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        namespace_dependents: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        health_checks: Option<Vec<Vec<String>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        environment: Option<Environment>,
+    },
+    Native {
+        item: String,
+        release: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inspect: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        install: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        recipe: Option<Recipe>,
+        health: Vec<String>,
+    },
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub path: String,
+    pub member: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Recipe {
+    Tool {
+        application: String,
+        directory: String,
+        inventory: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        wrapper: Option<String>,
+        links: Vec<Link>,
+    },
+    Component {
+        application: String,
+        component: String,
+        binary: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        service: Option<String>,
+    },
+    Binary {
+        application: String,
+        binary: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        service: Option<String>,
+    },
+    OpenClaw {
+        application: String,
+        command: Vec<String>,
+        service: String,
+    },
+    Codex {
+        application: String,
+        prefix: String,
+        node: String,
+        npm: String,
+        user: String,
+    },
+    Exporter {
+        application: String,
+        directory: String,
+        service: String,
+    },
+    Nextcloud {
+        application: String,
+        directory: String,
+        php: String,
+        user: String,
+    },
+}
+impl Target {
+    pub fn revision(&self) -> String {
+        sha256(&serde_json::to_vec(self).expect("target serialization"))
+    }
+    pub fn address(&self) -> String {
+        let host = self.host.to_ascii_lowercase();
+        if let Driver::HomeAssistant { vmid, .. } = &self.driver {
+            format!("{host}/qemu/{vmid}")
+        } else {
+            host
+        }
+    }
+    /// Jobs can share a queue lock even when different SSH ports route to different guests.
+    pub fn same_endpoint(&self, other: &Target) -> bool {
+        self.port == other.port && self.address() == other.address()
+    }
+    pub fn sole_endpoint_for_source(&self, targets: &[Target]) -> bool {
+        targets
+            .iter()
+            .filter(|t| t.source == self.source)
+            .all(|t| t.same_endpoint(self))
+    }
+    pub fn host_key(&self) -> String {
+        let address = self.address();
+        let endpoint = if self.port == port() {
+            address
+        } else {
+            format!("{address}:{}", self.port)
+        };
+        format!("host:{}", sha256(endpoint.as_bytes()))
+    }
+    pub fn resource_keys(&self) -> Vec<String> {
+        let mut keys = vec![
+            format!("updates:{}", self.source),
+            format!("host:{}", sha256(self.host.to_ascii_lowercase().as_bytes())),
+        ];
+        if matches!(self.driver, Driver::HomeAssistant { .. }) {
+            keys.push(format!("host:{}", sha256(self.address().as_bytes())));
+        }
+        keys
+    }
+    pub fn policy(&self) -> bool {
+        !matches!(&self.driver,Driver::HomeAssistant{item,..} if item!="ha:core"&&!item.starts_with("ha:card:"))
+    }
+    pub fn digest_policy(&self) -> bool {
+        matches!(&self.driver,Driver::Docker{tracking_tag,..} if tracking_tag.as_deref().unwrap_or("latest")=="latest")
+    }
+    pub fn latest(&self) -> bool {
+        matches!(&self.driver,Driver::HomeAssistant{item,..} if matches!(item.as_str(),"ha:addon:*"|"ha:supervisor"))
+    }
+}

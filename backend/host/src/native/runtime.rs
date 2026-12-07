@@ -337,6 +337,8 @@ pub(super) async fn install(
             return Err("invalid_runtime_link".into());
         }
     }
+    // Only the executables are kept here: what else the host reports is built into the tool.
+    settings = json!({"executables": settings["executables"]});
     settings["executables"][app] = binary.to_str().ok_or("invalid_runtime_path")?.into();
     let mut updated = serde_json::to_vec_pretty(&settings)?;
     updated.push(b'\n');

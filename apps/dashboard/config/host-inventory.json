@@ -1,0 +1,231 @@
+{
+    "adguard": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            },
+            {
+                "provider": "adguard-home",
+                "path": "/opt/AdGuardHome/AdGuardHome"
+            },
+            {
+                "provider": "adguardhome-sync",
+                "path": "/usr/local/bin/adguardhome-sync"
+            }
+        ]
+    },
+    "db": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            }
+        ]
+    },
+    "edge": {
+        "apt": true,
+        "dockerProjects": ["homelab-auth"],
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            },
+            {
+                "provider": "traefik",
+                "path": "/usr/local/lib/homelab-edge/traefik-3.7.12"
+            }
+        ]
+    },
+    "main": {
+        "apt": true,
+        "dockerProjects": ["homelab-dashboard", "homelab-services", "homelab-tools"],
+        "imageTrackingTags": {
+            "homelab-services-jackett-1": "latest"
+        },
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            }
+        ]
+    },
+    "mesh": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            }
+        ]
+    },
+    "monitor": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            },
+            {
+                "provider": "alertmanager",
+                "path": "/usr/local/bin/alertmanager"
+            },
+            {
+                "provider": "blackbox-exporter",
+                "path": "/usr/local/bin/blackbox_exporter"
+            },
+            {
+                "provider": "victoriametrics",
+                "path": "/usr/local/bin/victoria-metrics"
+            },
+            {
+                "provider": "victoriametrics",
+                "id": "vmalert",
+                "name": "VMAlert",
+                "path": "/usr/local/bin/vmalert"
+            },
+            {
+                "provider": "victoriametrics",
+                "id": "vmbackup",
+                "name": "VMBackup",
+                "path": "/usr/local/bin/vmbackup"
+            },
+            {
+                "provider": "loki",
+                "path": "/usr/local/libexec/homelab-logging/loki-3.7.7"
+            },
+            {
+                "provider": "pve-exporter",
+                "path": "/opt/homelab-monitoring/pve-exporter-venv/lib/python3.13/site-packages/prometheus_pve_exporter-3.10.0.dist-info/METADATA"
+            },
+            {
+                "provider": "victoriametrics",
+                "id": "vmctl",
+                "name": "vmctl",
+                "path": "/usr/local/bin/vmctl"
+            },
+            {
+                "provider": "victoriametrics",
+                "id": "vmrestore",
+                "name": "vmrestore",
+                "path": "/usr/local/bin/vmrestore"
+            },
+            {
+                "provider": "alertmanager",
+                "id": "amtool",
+                "name": "amtool",
+                "path": "/usr/local/bin/amtool"
+            },
+            {
+                "provider": "prometheus",
+                "id": "promtool",
+                "name": "promtool",
+                "path": "/usr/local/bin/promtool"
+            }
+        ]
+    },
+    "nas": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            }
+        ]
+    },
+    "nextcloud": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            },
+            {
+                "provider": "nextcloud",
+                "name": "Nextcloud",
+                "path": "/srv/workspaces/nextcloud/version.php"
+            }
+        ]
+    },
+    "pbs": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            }
+        ]
+    },
+    "pve": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            },
+            {
+                "provider": "smartctl-exporter",
+                "path": "/usr/local/libexec/smartctl_exporter-0.14.0"
+            }
+        ]
+    },
+    "sentinel": {
+        "apt": true,
+        "nativeApplications": [
+            {
+                "provider": "node-exporter",
+                "path": "/usr/local/bin/node_exporter"
+            },
+            {
+                "provider": "alloy",
+                "path": "/usr/local/libexec/homelab-logging/alloy-1.19.2"
+            },
+            {
+                "provider": "adguard-home",
+                "path": "/opt/AdGuardHome/AdGuardHome"
+            }
+        ]
+    }
+}
