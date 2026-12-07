@@ -3,7 +3,7 @@ Description=Read-only selected database backup health metrics
 [Service]
 Type=oneshot
 User=root
-ExecStart=/usr/bin/python3 /usr/local/lib/homelab-database-backup/health.py
+ExecStart=/usr/local/libexec/homelab-host database-backup-health
 TimeoutStartSec=25
 Nice=10
 MemoryMax=64M
