@@ -51,12 +51,15 @@ pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
 }
 
 /// Brings the hourly check forward to now. A deployment and a new host tool both change
-/// what a host can install, and each target's own policy still decides what is.
+/// what a host can install, and each target's own policy still decides what is. After an
+/// install it waits for the last one in flight, so a round of installs gets one check.
 pub(in crate::ops) async fn soon(
     tx: &mut Transaction<'_, Postgres>,
+    install: Option<Uuid>,
 ) -> Result<(), Error> {
-    sqlx::query("UPDATE job_schedules SET next_run_at=now() WHERE action='updates.automatic' AND enabled AND next_run_at>now()")
-        .execute(&mut **tx).await?;
+    sqlx::query("UPDATE job_schedules SET next_run_at=now() WHERE action='updates.automatic' AND enabled AND next_run_at>now()
+        AND NOT EXISTS(SELECT FROM job_runs WHERE id IS DISTINCT FROM $1 AND $1 IS NOT NULL AND state IN('queued','running') AND starts_with(action,'updates.install.'))")
+        .bind(install).execute(&mut **tx).await?;
     Ok(())
 }
 

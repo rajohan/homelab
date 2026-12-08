@@ -159,7 +159,7 @@ impl Claim {
         }
         if step.finished && step.state == "succeeded" {
             // The host tools follow the release without waiting for the hourly check.
-            crate::ops::updates::automatic::soon(&mut tx).await?;
+            crate::ops::updates::automatic::soon(&mut tx, None).await?;
         }
         if allowed && let Some(replacement) = replacement {
             replacement.record(&mut tx).await?;
