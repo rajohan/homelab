@@ -18,6 +18,10 @@ export const monitoring = {
         inventory: query("ops_infrastructure_inventory"),
         history: query("ops_infrastructure_history"),
     },
+    logs: {
+        sources: query("ops_logs_sources"),
+        query: query("ops_logs_query"),
+    },
     applications: {
         logs: query("ops_applications_logs"),
         inventory: query("ops_applications_inventory"),
