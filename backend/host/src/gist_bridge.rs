@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -712,9 +712,13 @@ async fn bridge(args: &[String]) -> Result<()> {
         safe(STATE, true, owner)?.mode() & 0o077 == 0,
         "State directory must be private",
     )?;
-    // One run at a time; the timer's next run takes over.
+    // One run at a time; the timer's next run takes over. The first run creates the lock
+    // in the private state directory, which `initialize` meets before anything else has.
     let lock = fs::OpenOptions::new()
-        .read(true)
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(format!("{STATE}/run.lock"))?;
     ensure(lock.try_lock().is_ok(), "Another run is in progress")?;
 
