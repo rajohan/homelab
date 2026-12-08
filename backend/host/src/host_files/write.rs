@@ -376,15 +376,17 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             return Err(format!("host_file_unit_failed: {}", stuck.join(" ")).into());
         }
     }
-    if !failed.is_empty() {
-        return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
-    }
+    // Named before a unit that did not start: such a unit usually lacks the program or
+    // the file that is still waited for, and that is what an operator has to bring.
     if !lenient && !waiting.is_empty() {
         let paths = waiting
             .iter()
             .filter_map(|w| w["path"].as_str())
             .collect::<Vec<_>>();
         return Err(format!("host_files_waiting: {}", paths.join(" ")).into());
+    }
+    if !failed.is_empty() {
+        return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
     }
     // Before the marker goes: a run that cannot report is one the timer repeats.
     let manual = units::waiting().await?;
