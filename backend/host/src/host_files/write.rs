@@ -1,4 +1,4 @@
-use super::{Entry, Rollout, table};
+use super::{Entry, Rollout, table, units};
 use crate::{Result, command, software};
 use serde_json::{Value, json};
 use std::{
@@ -53,7 +53,12 @@ fn set_pending(units: &[&str]) -> Result<()> {
     persist(stage(path, body.as_bytes(), 0o600, 0, true)?, path)
 }
 
-/// One writer at a time: an apply, a guarded apply or a restore.
+/// Writes a state file of this tool.
+pub(super) fn replace(path: &Path, body: &[u8]) -> Result<()> {
+    persist(stage(path, body, 0o600, 0, true)?, path)
+}
+
+/// One writer at a time: an apply, a guarded apply, a restore, a restart or a removal.
 fn lock() -> Result<fs::File> {
     let state = Path::new(UNFINISHED).parent().ok_or("host_file_path")?;
     fs::create_dir_all(state)?;
@@ -89,6 +94,8 @@ fn matches(entry: &Entry) -> Result<bool> {
             && found.uid() == 0
             && found.gid() == group(entry.group)?
             && fs::read(entry.path)? == entry.body),
+        // An operator masked this unit, and it stays masked.
+        Ok(_) if units::masked(entry.path) => Ok(true),
         Ok(_) => Err("host_file_not_regular".into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e.into()),
@@ -179,7 +186,15 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     let changed = stale.iter().map(|e| e.path).collect::<Vec<_>>();
+    let missing = changed
+        .iter()
+        .chain(&guarded)
+        .copied()
+        .filter(|path| fs::symlink_metadata(path).is_err())
+        .collect::<Vec<_>>();
     let mut removed = Vec::new();
+    // Retired unit files that an earlier release removed without stopping the unit.
+    let mut gone = Vec::new();
     for (path, hosts) in table::RETIRED {
         if !hosts.contains(&host.as_str()) {
             continue;
@@ -188,7 +203,11 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
             // Only a file or link can be removed, and that is known before anything is written.
             Ok(found) if found.is_dir() => return Err("host_file_not_regular".into()),
             Ok(_) => removed.push(*path),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if apply && units::defines(path) {
+                    gone.extend(units::units_of(path).await?);
+                }
+            }
             Err(e) => return Err(e.into()),
         }
     }
@@ -198,6 +217,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
                 .iter()
                 .chain(&removed)
                 .any(|path| path.starts_with("/etc/systemd/system/")));
+    let mut retiring = Vec::new();
     // A reload that failed last time is tried again, even when no file differs now.
     let mut units = if apply { pending()? } else { Vec::new() };
     if apply {
@@ -206,6 +226,17 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         let (retry, stale): (Vec<_>, Vec<_>) = stale
             .into_iter()
             .partition(|e| e.path.starts_with(RETRY_UNITS));
+        if !retry.is_empty() {
+            // Before these are replaced too: a run that stops right after still has
+            // their timer recorded, and the next one re-arms it.
+            let mut units = Vec::new();
+            for entry in &retry {
+                units.extend(units::units_of(entry.path).await?);
+            }
+            units::note(&units).await?;
+            let marker = Path::new(DAEMON);
+            persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
+        }
         for entry in &retry {
             let path = Path::new(entry.path);
             let temp = stage(path, entry.body, entry.mode, group(entry.group)?, true)?;
@@ -242,6 +273,21 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
         // Recorded before the files change, so an interrupted run still reloads next time.
         set_pending(&units)?;
+        // A retired unit file is handled below: its units are stopped, not restarted.
+        // Timers and other triggers come first, so none starts a unit already stopped.
+        for path in removed.iter().filter(|path| units::defines(path)) {
+            retiring.extend(units::units_of(path).await?);
+        }
+        retiring.sort_by_key(|unit| unit.ends_with(".service"));
+        let mut touched = Vec::new();
+        for path in changed.iter().chain(&removed) {
+            for unit in units::units_of(path).await? {
+                if !touched.contains(&unit) && !retiring.contains(&unit) {
+                    touched.push(unit);
+                }
+            }
+        }
+        units::note(&touched).await?;
         if daemon {
             let marker = Path::new(DAEMON);
             persist(stage(marker, b"", 0o600, 0, true)?, marker)?;
@@ -251,6 +297,13 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     if apply {
+        // The files stay until every unit they define is stopped.
+        for unit in &retiring {
+            units::disable(unit).await?;
+        }
+        for unit in &gone {
+            units::stop(unit).await?;
+        }
         for path in &removed {
             fs::remove_file(path)?;
             // A drop-in directory goes too once it is empty.
@@ -262,33 +315,107 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         }
     }
     if daemon {
-        software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
-        remove(Path::new(DAEMON))?;
+        reload().await?;
+    }
+    let entries = || {
+        table::FILES
+            .iter()
+            .filter(|e| e.hosts.contains(&host.as_str()))
+    };
+    let mut failed = Vec::new();
+    // A unit that is new to this host starts now and at every boot.
+    let disabled = units::not_enabled(entries()).await?;
+    let mut enabled = Vec::new();
+    if apply {
+        for &unit in &disabled {
+            match units::enable(unit).await {
+                Ok(()) => enabled.push(unit),
+                Err(_) => failed.push(unit),
+            }
+        }
     }
     // The secrets come first: the other units read what that service writes.
     units.sort_by_key(|unit| *unit != "homelab-secrets.service");
     // A unit that is not running is left alone and reads the new file when it starts.
-    let mut failed = Vec::new();
+    let mut unloaded = Vec::new();
     for &unit in &units {
         if software::run("/usr/bin/systemctl", &["try-reload-or-restart", unit], 300)
             .await
             .is_err()
         {
-            failed.push(unit);
+            unloaded.push(unit);
         }
     }
+    let mut restarted = Vec::new();
     if apply {
-        set_pending(&failed)?;
+        set_pending(&unloaded)?;
+        failed.extend(unloaded);
+        // After the reloads: a unit one of them restarted already has the new files.
+        let (done, stuck) = units::settle().await?;
+        restarted = done;
+        if !stuck.is_empty() {
+            return Err(format!("host_file_unit_failed: {}", stuck.join(" ")).into());
+        }
     }
     if !failed.is_empty() {
         return Err(format!("host_file_unit_failed: {}", failed.join(" ")).into());
     }
+    // Before the marker goes: a run that cannot report is one the timer repeats.
+    let waiting = units::waiting().await?;
+    let accounts = units::retired_accounts(&host)?;
     if apply {
         remove(Path::new(UNFINISHED))?;
     }
-    Ok(
-        json!({"host":host,"applied":apply,"changed":changed,"removed":removed,"guarded":guarded,"reloaded":units}),
-    )
+    Ok(json!({
+        "host": host,
+        "applied": apply,
+        "changed": changed,
+        "removed": removed,
+        "guarded": guarded,
+        "missing": missing,
+        "reloaded": units,
+        "notEnabled": if apply { Vec::new() } else { disabled },
+        "enabled": enabled,
+        "restarted": restarted,
+        "restartRequired": waiting,
+        "retiredAccounts": accounts,
+    }))
+}
+
+/// Has systemd read the unit files as they are now.
+async fn reload() -> Result<()> {
+    software::run("/usr/bin/systemctl", &["daemon-reload"], 120).await?;
+    // The marker goes last, so a run that stops here reloads and stamps again.
+    units::read().await?;
+    remove(Path::new(DAEMON))
+}
+
+/// Before a guarded drop-in changes: its unit, if it runs, then waits for a restart,
+/// and systemd reads the file before that restart or at the next `--apply`.
+async fn stale_unit(path: &str) -> Result<()> {
+    let units = units::units_of(path).await?;
+    if !units.is_empty() || units::defines(path) {
+        units::note(&units).await?;
+        replace(Path::new(DAEMON), b"")?;
+    }
+    Ok(())
+}
+
+/// Restarts a unit that kept running with its old files.
+pub(super) async fn restart(unit: &str) -> Result<Value> {
+    let _lock = lock()?;
+    if Path::new(DAEMON).try_exists()? {
+        reload().await?;
+    }
+    units::restart(unit).await?;
+    Ok(json!({"unit":unit,"restarted":true}))
+}
+
+/// Removes an account, with its home directory, that no release uses any more.
+pub(super) async fn retire_account(name: &str) -> Result<Value> {
+    let _lock = lock()?;
+    units::retire_account(&host()?, name).await?;
+    Ok(json!({"account":name,"removed":true}))
 }
 
 fn guarded_entry(path: &str) -> Result<(&'static Entry, &'static [&'static str])> {
@@ -359,15 +486,17 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
         persist(stage(&absent(path), b"", 0o600, 0, false)?, &absent(path))?;
         remove(&previous(path))?;
     }
+    stale_unit(path).await?;
     persist(temp, target)?;
     Ok(json!({"path":path,"changed":true,"previousKept":kept}))
 }
 
 /// Puts back the content a guarded file had before it was last applied.
-pub(super) fn restore(path: &str) -> Result<Value> {
+pub(super) async fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
     let _lock = lock()?;
     if absent(path).try_exists()? {
+        stale_unit(path).await?;
         remove(Path::new(entry.path))?;
         remove(&absent(path))?;
         return Ok(json!({"path":path,"restored":true,"removed":true}));
@@ -384,6 +513,7 @@ pub(super) fn restore(path: &str) -> Result<Value> {
         found.gid(),
         false,
     )?;
+    stale_unit(path).await?;
     persist(temp, Path::new(entry.path))?;
     // The copy is used up: a later restore without a new apply has nothing to put back.
     remove(&kept)?;
