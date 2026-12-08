@@ -345,6 +345,12 @@ Only the services' own events are written, with fixed messages and identifiers. 
 add secrets, tokens, terminal or message content, request paths or personal data to an
 event.
 
+The log agents on Main and Edge reduce each event to its message and keep `request_id`,
+`job_id`, `run_id`, `action`, `outcome`, `operation` and `sqlstate` as structured
+metadata in Loki for the dashboard, its worker and Auth. Other fields, including
+`error`, are not forwarded. A new identifier must be added to both agent
+configurations before it can be searched.
+
 The other programs use the same events only for diagnostics a collector receives:
 
 - `homelab-host` runs one operation per start, from a systemd timer or over SSH. Its
