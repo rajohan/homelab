@@ -111,7 +111,7 @@ pub(super) fn build(s: &Samples, now: f64) -> Value {
             (Some(_),_,_,_) if [battery,low,forced].contains(&Some(true))=>"unhealthy",
             _=>"unknown",
         };
-        Some(json!({"id":key(&[host,"ups"]),"host":host,"state":state,"onBattery":battery,"lowBattery":low,
+        Some(json!({"id":key(&[host,"ups"]),"host":host,"state":state,"onBattery":battery,"lowBattery":low,"forcedShutdown":forced,
             "charge":v("battery_charge_percent"),"runtime":v("battery_runtime_seconds"),"load":v("load_percent"),
             "inputVoltage":v("input_voltage_volts"),"batteryVoltage":v("battery_voltage_volts"),"nominalPower":v("nominal_power_watts"),
             "chargeLow":v("battery_charge_low_percent"),"runtimeLow":v("battery_runtime_low_seconds"),

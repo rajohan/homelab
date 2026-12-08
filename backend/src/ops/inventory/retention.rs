@@ -46,6 +46,7 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
             &[
                 "onBattery",
                 "lowBattery",
+                "forcedShutdown",
                 "charge",
                 "runtime",
                 "load",

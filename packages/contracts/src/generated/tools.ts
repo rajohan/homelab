@@ -6788,6 +6788,7 @@ export interface Infrastructure {
             batteryVoltage: number | null;
             charge: number | null;
             chargeLow: number | null;
+            forcedShutdown: boolean | null;
             host: string;
             id: string;
             inputVoltage: number | null;

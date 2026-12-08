@@ -233,6 +233,7 @@ pub(super) struct Ups {
     state: Health,
     on_battery: Option<bool>,
     low_battery: Option<bool>,
+    forced_shutdown: Option<bool>,
     charge: Option<f64>,
     runtime: Option<f64>,
     load: Option<f64>,

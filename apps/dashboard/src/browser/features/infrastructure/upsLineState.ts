@@ -6,6 +6,7 @@ import type { UpsMetric } from "@homelab/contracts/infrastructure";
  */
 export function upsLineState(unit: UpsMetric): string {
     if (unit.onBattery === null) return "Not reported";
-    if (!unit.onBattery) return "Mains";
-    return unit.lowBattery ? "Battery, low" : "Battery";
+    const source = unit.onBattery ? "Battery" : "Mains";
+    if (unit.forcedShutdown) return `${source}, forced shutdown`;
+    return unit.onBattery && unit.lowBattery ? "Battery, low" : source;
 }
