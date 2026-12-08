@@ -1,0 +1,7 @@
+Package: proxmox-backup-client
+Pin: origin "download.proxmox.com"
+Pin-Priority: 500
+
+Package: *
+Pin: origin "download.proxmox.com"
+Pin-Priority: -1

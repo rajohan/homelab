@@ -185,15 +185,23 @@ fn pulls_staged(body: &[u8]) -> bool {
 /// boot only, or not written yet. A masked unit is an operator's decision.
 pub(super) async fn not_enabled(
     entries: impl Iterator<Item = &'static Entry>,
-) -> Result<Vec<&'static str>> {
+    host: &str,
+) -> Result<Vec<String>> {
     let mut units = Vec::new();
     for entry in entries {
-        let Some(unit) = unit_of(entry.path) else {
+        let Some(name) = name_of(entry.path) else {
             continue;
+        };
+        let unit = match name.split_once("@.") {
+            None => name.to_owned(),
+            Some((prefix, kind)) if policy::PER_HOST.contains(&name) => {
+                format!("{prefix}@{host}.{kind}")
+            }
+            Some(_) => continue,
         };
         // Starting a unit starts what it wants, so one that pulls in a staged unit
         // waits for that unit's workflow too.
-        if policy::STAGED.contains(&unit) || pulls_staged(entry.body) {
+        if policy::STAGED.contains(&unit.as_str()) || pulls_staged(entry.body) {
             continue;
         }
         let installs = entry
@@ -201,14 +209,14 @@ pub(super) async fn not_enabled(
             .split(|byte| *byte == b'\n')
             .any(|line| line.trim_ascii() == b"[Install]");
         // A drop-in names the unit too, but only the unit file decides this.
-        if !installs || entry.path.len() != SYSTEMD.len() + unit.len() {
+        if !installs || !defines(entry.path) {
             continue;
         }
         // A file that is not written yet is one `--apply` will write and enable.
         // Older systemd versions print nothing at all for such a unit.
         if !Path::new(entry.path).try_exists()?
             || matches!(
-                state(&["is-enabled", unit], &ENABLEMENT).await?.as_str(),
+                state(&["is-enabled", &unit], &ENABLEMENT).await?.as_str(),
                 "disabled" | "enabled-runtime" | "not-found"
             )
         {

@@ -288,6 +288,9 @@ async fn run() -> Result<()> {
             };
             host_files::run(action).await?
         }
+        [verb] if verb == "bootstrap" => {
+            host_files::run(host_files::Action::Bootstrap).await?
+        }
         [verb] if verb == "host-files-action" => {
             use host_files::Action;
             #[derive(serde::Deserialize)]

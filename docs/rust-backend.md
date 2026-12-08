@@ -113,6 +113,20 @@ The SSH keys of services are guarded host files, so a release can change a force
 
 A changed sshd drop-in takes effect after `systemctl reload ssh`; a changed key file takes effect at the next connection.
 
+### Rebuilding a host
+
+`homelab-host bootstrap` prepares a host that has only its operating system and the host tool. It runs as root and can be repeated. Accounts, groups, directories, links and diversions that already exist are left as they are; the host files are written as `host-files --apply` writes them, so a managed file with other content is replaced:
+
+1. Install the operating system with the host's name, the operator account and SSH access, and the packages the host's role needs (for example NUT on Sentinel and pve, Grafana on monitor, PostgreSQL on db).
+2. Place the released `homelab-host` for the host's architecture at `/usr/local/libexec/homelab-host`, owned by root with mode 0755.
+3. Run `/usr/local/libexec/homelab-host bootstrap`. It creates the system accounts, groups and directories listed in `backend/host/src/host_files/needs.rs` (taken from the hosts as they were), writes the host files as `--apply` does, enables their units and the host's own instance of the update inventory timer, on Sentinel diverts the NUT package's shutdown script and links the local one in its place, and on adguard links the sync configuration to the file the secrets service makes.
+4. Read its report. `created` is what it added. `differs` lists accounts, directories, links and diversions that exist with other properties, and those below a path that is not a real directory; they are left as they are. `waiting` lists directories whose owner or group does not exist yet; they are created by running `bootstrap` again once the account is there, not by the retry timer. `files.waiting` lists files that wait for a group or a validator that a package or program brings, and `files.notStarted` the units that could not start yet. `missingPrograms` are the programs the host's units and validators start that are not installed, and `missingSecrets` the tokens and keys the host tool reads that are absent. Every later `--apply`, including the one the retry timer runs every 15 minutes, writes each waiting file as soon as its group or program is there, and ends with `host_files_waiting` until none is left.
+5. Restore the secrets, install the missing programs (the packages by hand, the applications of the Updates page from there once the host reports), and apply the guarded files one at a time with `host-files --apply-guarded`, starting with the sudo and SSH files the dashboard worker needs.
+
+While anything waits, `/var/lib/homelab-host-files/apply-pending` stays in place and `homelab-host-files.timer` runs `--apply` every 15 minutes, so the remaining files are written and their units started once the programs are there. Running `bootstrap` again shows what is left.
+
+Bootstrap does not install packages or third-party programs, does not restore data, secrets or the operator account, does not write guarded files, and does not join the host to anything (backup server, monitoring targets, DNS). Its list of secrets covers only what the host tool itself reads.
+
 To change a file, edit it under `backend/host/files`. To add one, add the file and its row to the table.
 
 For a Linux release host, generate that host's recipe with `homelab-backend release-host-config CONNECTION` using the dashboard's configured deployment targets. Install its JSON output as a root-owned file at `/etc/homelab-updates/release-targets.json` with mode 0600. The deployment check passes the recipe hash, release manifest and requested check to the host over SSH. The host gets its Compose command and paths from its installed recipe. Regenerate the file when you change that recipe.

@@ -266,6 +266,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("host-files-action", "host_unit_not_active") => {
             "The unit was restarted and is not active. Check it on the host."
         }
+        ("host-files-action", "host_files_waiting") => {
+            "The other files were written. Some files wait for a program or group that is not installed on the host yet; the host retries every 15 minutes."
+        }
         ("host-files-action", "host_systemd_unavailable") => {
             "systemd on the host did not answer a query. Nothing was changed. Check the host and try again."
         }

@@ -1919,6 +1919,24 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/apt/preferences.d/homelab-pgdg-client",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/main/etc/apt/preferences.d/homelab-pgdg-client"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/apt/preferences.d/pbs-client",
+        mode: 0o644,
+        group: "root",
+        hosts: &["sentinel"],
+        body: include_bytes!("../../files/sentinel/etc/apt/preferences.d/pbs-client"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/nut/local-build/README.md",
         mode: 0o644,
         group: "root",

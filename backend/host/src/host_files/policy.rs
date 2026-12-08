@@ -32,6 +32,10 @@ pub(super) const STAGED: &[&str] = &[
     "homelab-docker-image-cleanup.timer",
 ];
 
+/// Templates of which every host runs one instance, named after the host. That
+/// instance is enabled like a unit of its own.
+pub(super) const PER_HOST: &[&str] = &["homelab-update-inventory@.timer"];
+
 /// An account that no release uses any more.
 pub(super) struct Account {
     pub(super) name: &'static str,
