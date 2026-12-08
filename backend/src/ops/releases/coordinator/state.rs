@@ -158,10 +158,8 @@ impl Claim {
             .await?;
         }
         if step.finished && step.state == "succeeded" {
-            // The host tools and the programs they carry follow the release: the hourly
-            // automatic update check runs now, under each target's own policy.
-            sqlx::query("UPDATE job_schedules SET next_run_at=now() WHERE action='updates.automatic' AND enabled AND next_run_at>now()")
-                .execute(&mut *tx).await?;
+            // The host tools follow the release without waiting for the hourly check.
+            crate::ops::updates::automatic::soon(&mut tx).await?;
         }
         if allowed && let Some(replacement) = replacement {
             replacement.record(&mut tx).await?;

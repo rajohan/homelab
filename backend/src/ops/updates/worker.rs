@@ -317,6 +317,12 @@ async fn record(
     {
         warning(&mut tx,format!("reboot:{}",claim.id),format!("{}: restart required",target.label),"The update completed. A host restart is required and has not been performed automatically.").await?;
     }
+    if matches!(&target.driver, Driver::Native { release, .. } if release == "homelab-host")
+    {
+        // A new host tool can make more of its host installable, such as the programs
+        // it carries into Home Assistant.
+        super::automatic::soon(&mut tx).await?;
+    }
     tx.commit().await?;
     Ok(count)
 }
