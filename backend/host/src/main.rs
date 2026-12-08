@@ -34,6 +34,7 @@ mod native;
 #[cfg(unix)]
 mod network_guard;
 mod nft;
+mod nut;
 mod publish;
 #[cfg(unix)]
 mod python_json;
@@ -118,6 +119,7 @@ async fn run() -> Result<()> {
         [verb, flags @ ..] if verb == "edge-ddns" => {
             return edge_ddns::run(flags).await;
         }
+        [verb, timer] if verb == "nut-timer" => return nut::timer(timer).await,
         [verb] if verb == "publish-stack-pins" => return stack_pin::publish().await,
         #[cfg(unix)]
         [verb, options @ ..] if verb == "database-provision" => {

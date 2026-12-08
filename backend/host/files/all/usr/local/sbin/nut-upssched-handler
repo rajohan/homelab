@@ -1,11 +1,7 @@
 #!/bin/sh
-
-case "$1" in
-    shutdown-timer)
-        logger -t nut-upssched "UPS on battery for 30 seconds. Initiating coordinated shutdown"
-        /usr/sbin/upsmon -c fsd
-        ;;
-    *)
-        logger -t nut-upssched "Unhandled event: $1"
-        ;;
-esac
+# upssched takes the path of one program as CMDSCRIPT and passes the timer name.
+/usr/local/libexec/homelab-host nut-timer "$1" && exit 0
+# The host tool could not do it, for example an older one that was put back by hand.
+# The shutdown does not depend on that.
+[ "$1" = shutdown-timer ] && exec /usr/sbin/upsmon -c fsd
+exit 1
