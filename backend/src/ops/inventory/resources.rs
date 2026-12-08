@@ -97,7 +97,7 @@ pub(super) fn build(s: &Samples, now: f64) -> Value {
         let (host,device)=(label(l,"host")?,label(l,"device")?);
         let ok=s.exporter(host,"smartctl");
         let v=|k:&str|s.measure(k,&[("host",host),("device",device)]).filter(|_|ok);
-        Some(json!({"id":key(&[host,device]),"host":host,"device":device,"state":state(n.filter(|_|ok),"unhealthy"),"temperature":v("smartctl_device_temperature"),"wearPercent":v("smartctl_device_percentage_used")}))
+        Some(json!({"id":key(&[host,device]),"host":host,"device":device,"state":state(n.filter(|_|ok),"unhealthy"),"temperature":s.measure("smartctl_device_temperature",&[("host",host),("device",device),("temperature_type","current")]).filter(|_|ok),"wearPercent":v("smartctl_device_percentage_used")}))
     }).collect();
     json!({"networks":networks,"disks":disks,"storage":storage,"diskHealth":smart,"applications":apps(s,now),"services":services(s),"filesystems":filesystems(s)})
 }
