@@ -11,6 +11,7 @@ import {
     ListTodo,
     MessageSquare,
     PackageCheck,
+    ScrollText,
     Server,
     Settings,
     SquareTerminal,
@@ -31,6 +32,7 @@ const navigationGroups = [
     [
         ["/infrastructure", "Infrastructure", Server],
         ["/jobs", "Jobs", ListChecks],
+        ["/logs", "Logs", ScrollText],
         ["/alerts", "Incidents", BellRing],
         ["/backups", "Backups", Archive],
         ["/updates", "Updates", PackageCheck],

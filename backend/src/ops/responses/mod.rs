@@ -89,6 +89,7 @@ pub(super) struct SourceCapture {
 
 pub(in crate::ops) mod applications;
 pub(in crate::ops) mod infrastructure;
+pub(in crate::ops) mod logs;
 mod maintenance;
 mod monitoring;
 mod releases;
@@ -147,6 +148,8 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_infrastructure_inventory" => shape::<infrastructure::Infrastructure>(),
         "ops_infrastructure_history" => shape::<infrastructure::ResourceHistory>(),
         "ops_applications_logs" => shape::<applications::LogPage>(),
+        "ops_logs_query" => shape::<logs::Page>(),
+        "ops_logs_sources" => shape::<logs::Sources>(),
         "ops_applications_inventory" => shape::<applications::Applications>(),
         "ops_maintenance_controllerStatus" => {
             shape::<Option<maintenance::ControllerStatus>>()

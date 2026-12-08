@@ -9,6 +9,7 @@ import {
     ScrollList,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { History, Play } from "lucide-react";
 
 import { api } from "../../api/client";
@@ -67,6 +68,22 @@ export function RunDetailDialog({
                             <DetailFacts
                                 items={[
                                     { label: "Run ID", value: run.id },
+                                    {
+                                        label: "Logs",
+                                        value: (
+                                            <Link
+                                                to="/logs"
+                                                search={{
+                                                    field: "jobId",
+                                                    value: run.id,
+                                                    range: "7d",
+                                                }}
+                                                className="text-workspace-accent rounded font-medium hover:underline"
+                                            >
+                                                Show log lines for this run
+                                            </Link>
+                                        ),
+                                    },
                                     {
                                         label: "Requested by",
                                         value: formatJobActor(run.requestedBy),
