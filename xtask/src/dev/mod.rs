@@ -344,30 +344,7 @@ pub fn setup(args: &[String]) -> Result<()> {
         return Err("Usage: setup".into());
     }
     super::check_bun()?;
-    let git = Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .output()?;
-    if git.status.success()
-        && fs::canonicalize(String::from_utf8(git.stdout)?.trim())?
-            == env::current_dir()?.canonicalize()?
-    {
-        // This is lefthook's installed upstream launcher; it selects its native binary.
-        if !crate::bun()
-            .args([
-                "--no-env-file",
-                "node_modules/lefthook/bin/index.js",
-                "install",
-            ])
-            .status()?
-            .success()
-        {
-            return Err("Could not install repository hooks.".into());
-        }
-    } else {
-        println!(
-            "This folder is not its own Git checkout; Git hooks were not installed."
-        );
-    }
+    crate::hooks(true)?;
     println!(
         "Foundation ready. Run bun run dev to start the loopback-only applications."
     );

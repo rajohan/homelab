@@ -60,6 +60,57 @@ fn check_bun() -> Result {
     }
 }
 
+/// Install the repository's Git hooks in this checkout. Git never takes hooks from a
+/// clone, so besides `setup`, which requires them, every other command installs them
+/// when the checkout has none: the first build, lint or preview does it.
+#[cfg(feature = "runtime")]
+fn hooks(required: bool) -> Result {
+    // This is lefthook's installed upstream launcher; it selects its native binary.
+    const LAUNCHER: &str = "node_modules/lefthook/bin/index.js";
+    let git = |args: &[&str]| {
+        let output = Command::new("git").args(args).output().ok()?;
+        let text = String::from_utf8(output.stdout).ok()?;
+        output.status.success().then(|| text.trim().to_owned())
+    };
+    let own = match git(&["rev-parse", "--show-toplevel"]) {
+        Some(top) => fs::canonicalize(top)? == env::current_dir()?.canonicalize()?,
+        None => false,
+    };
+    if !own {
+        if required {
+            println!(
+                "This folder is not its own Git checkout; Git hooks were not installed."
+            );
+        }
+        return Ok(());
+    }
+    if !required {
+        // A hook that is already there stays, also one that is not this repository's.
+        let hook = git(&["rev-parse", "--git-path", "hooks/pre-commit"]);
+        if env::var_os("CI").is_some()
+            || hook.is_none_or(|hook| Path::new(&hook).exists())
+            || !Path::new(LAUNCHER).exists()
+        {
+            return Ok(());
+        }
+    }
+    // The command's own output must stay what its caller expects.
+    let installed = bun()
+        .args(["--no-env-file", LAUNCHER, "install"])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    match (installed, required) {
+        (false, true) => return Err("Could not install repository hooks.".into()),
+        (false, false) => {
+            eprintln!("Could not install this checkout's Git hooks. Run bun run setup.");
+        }
+        (true, false) => eprintln!("Installed this checkout's Git hooks."),
+        (true, true) => {}
+    }
+    Ok(())
+}
+
 // Stable Bun handles formatting. Only lint needs the pinned Canary until
 // the upstream command ships in stable. Its platform package works without postinstall.
 #[cfg(feature = "runtime")]
@@ -206,6 +257,12 @@ fn run() -> Result {
     let (name, args) = args
         .split_first()
         .ok_or("Specify a Homelab build or development command.")?;
+    #[cfg(feature = "runtime")]
+    if name != "setup"
+        && let Err(err) = hooks(false)
+    {
+        eprintln!("Git hooks were not checked: {err}");
+    }
     match name.as_str() {
         #[cfg(feature = "dev")]
         "dev" => dev::run(args),
