@@ -1,6 +1,6 @@
 use super::*;
+use crate::ops::logs::{Cursor, Period, Row, fetch, page};
 use schemars::{JsonSchema, schema_for};
-use std::collections::HashMap;
 
 fn label(s: &str) -> bool {
     !s.is_empty()
@@ -89,60 +89,8 @@ struct Input {
     search: String,
     cursor: Option<Cursor>,
 }
-#[derive(Deserialize, JsonSchema, Default)]
-enum Period {
-    #[serde(rename = "15m")]
-    Minutes,
-    #[serde(rename = "1h")]
-    Hour,
-    #[serde(rename = "6h")]
-    Six,
-    #[default]
-    #[serde(rename = "24h")]
-    Day,
-    #[serde(rename = "7d")]
-    Week,
-}
-impl Period {
-    fn seconds(&self) -> i64 {
-        match self {
-            Self::Minutes => 900,
-            Self::Hour => 3600,
-            Self::Six => 21600,
-            Self::Day => 86400,
-            Self::Week => 604800,
-        }
-    }
-}
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(in crate::ops) struct Cursor {
-    pub(in crate::ops) since: String,
-    pub(in crate::ops) before: String,
-}
 pub(in crate::ops) fn schema() -> Value {
     json!(schema_for!(Input))
-}
-fn ns(s: &str) -> Option<i64> {
-    (s.len() == 19 && s.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| s.parse().ok())
-        .flatten()
-}
-#[derive(Deserialize)]
-struct Reply {
-    status: String,
-    data: Data,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Data {
-    result_type: String,
-    result: Vec<Stream>,
-}
-#[derive(Deserialize)]
-struct Stream {
-    stream: BTreeMap<String, String>,
-    values: Vec<(String, String)>,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub(in crate::ops) struct Entry {
@@ -167,7 +115,7 @@ impl Query {
         start: i64,
         end: i64,
         limit: usize,
-    ) -> Result<Vec<Entry>, Error> {
+    ) -> Result<Vec<Row>, Error> {
         let fields = labels
             .iter()
             .map(|(k, v)| format!("{k}={}", json!(v)))
@@ -177,66 +125,14 @@ impl Query {
         if !self.search.is_empty() {
             query.push_str(&format!(" |= {}", json!(self.search)));
         }
-        let mut url = self.endpoint.url("/loki/api/v1/query_range")?;
-        url.query_pairs_mut()
-            .append_pair("query", &query)
-            .append_pair("start", &start.to_string())
-            .append_pair("end", &end.to_string())
-            .append_pair("direction", "backward")
-            .append_pair("limit", &limit.to_string());
-        let reply: Reply = self.endpoint.read_bounded(url, 2_000_000).await?;
-        if reply.status != "success"
-            || reply.data.result_type != "streams"
-            || reply.data.result.len() > 100
-        {
-            return Err(http::failed());
-        }
-        let mut entries = vec![];
-        let mut counts = HashMap::new();
-        for stream in reply.data.result {
-            let level = stream
-                .stream
-                .get("level")
-                .or_else(|| stream.stream.get("severity"))
-                .map(String::as_str)
-                .unwrap_or("info");
-            let mut tags = stream.stream.iter().collect::<Vec<_>>();
-            tags.sort_by_cached_key(|(k, _)| {
-                (
-                    k.to_ascii_lowercase(),
-                    k.bytes()
-                        .map(|b| b.is_ascii_uppercase())
-                        .collect::<Vec<_>>(),
-                )
-            });
-            if entries.len() + stream.values.len() > limit {
-                return Err(http::failed());
-            }
-            for (timestamp, message) in stream.values {
-                if ns(&timestamp).is_none_or(|n| n < start || n >= end)
-                    || message.encode_utf16().count() > 16384
-                {
-                    return Err(http::failed());
-                }
-                let digest = sha256(&serde_json::to_vec(&(&tags, &timestamp, &message))?);
-                let n = counts.entry(digest.clone()).or_insert(0);
-                entries.push(Entry {
-                    id: format!("{digest}:{n}"),
-                    timestamp,
-                    message,
-                    level: level.into(),
-                });
-                *n += 1;
-            }
-        }
-        Ok(entries)
+        fetch(&self.endpoint, &query, start, end, limit).await
     }
     async fn combined(
         &self,
         start: i64,
         end: i64,
         limit: usize,
-    ) -> Result<Vec<Entry>, Error> {
+    ) -> Result<Vec<Row>, Error> {
         let historical = async {
             if let Some((until, labels)) = &self.old
                 && start < *until
@@ -298,50 +194,21 @@ pub(in crate::ops) async fn list(pool: &PgPool, input: Value) -> Result<Value, E
         old,
         search: input.search,
     };
-    let now = Utc::now().timestamp_millis() * 1_000_000;
-    let bad = || Error::bad("Log cursor is outside the allowed window.");
-    let (start, end) = if let Some(c) = input.cursor {
-        (
-            ns(&c.since).ok_or_else(bad)?,
-            ns(&c.before).ok_or_else(bad)?,
-        )
-    } else {
-        (now - input.range.seconds() * 1_000_000_000, now)
-    };
-    if start < now - 169 * 3600 * 1_000_000_000
-        || end > now + 60_000_000_000
-        || end < start
-        || end - start > 168 * 3600 * 1_000_000_000
-    {
-        return Err(bad());
-    }
-    let mut rows = q.combined(start, end, 201).await?;
-    if rows.len() < 201 {
-        return Ok(json!(crate::ops::responses::applications::LogPage {
-            entries: rows,
-            next_cursor: None
-        }));
-    }
-    let boundary =
-        ns(&rows.last().expect("201 entries").timestamp).ok_or_else(http::failed)?;
-    rows.retain(|r| ns(&r.timestamp).is_some_and(|t| t > boundary));
-    let next = if rows.is_empty() {
-        rows = q.combined(boundary, boundary + 1, 1001).await?;
-        if rows.len() > 1000 {
-            return Err(Error::precondition(
-                "More than 1,000 log entries share a timestamp. Refine the log source.",
-            ));
-        }
-        boundary
-    } else {
-        boundary + 1
-    };
-    let cursor = (next > start).then(|| Cursor {
-        since: start.to_string(),
-        before: next.to_string(),
-    });
+    let (rows, next_cursor) = page(&input.range, input.cursor, |start, end, limit| {
+        q.combined(start, end, limit)
+    })
+    .await?;
+    let entries = rows
+        .into_iter()
+        .map(|row| Entry {
+            level: row.level().to_owned(),
+            id: row.id,
+            timestamp: row.timestamp,
+            message: row.message,
+        })
+        .collect();
     Ok(json!(crate::ops::responses::applications::LogPage {
-        entries: rows,
-        next_cursor: cursor
+        entries,
+        next_cursor
     }))
 }

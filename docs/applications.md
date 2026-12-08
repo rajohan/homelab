@@ -176,6 +176,17 @@ so wait for the next 30-second code if another fresh proof is needed immediately
 It never controls the real Docker daemon. Stop the preview normally to remove its PostgreSQL
 container and close both fixture servers and applications.
 
+### Logs page
+
+The Logs page reads the same endpoint for every host and service, under the `logs:read`
+grant. `ops_logs_sources` lists the hosts and services that sent a line in the last seven
+days. `ops_logs_query` reads lines by host, service, level, literal text and one event
+identifier (`request_id`, `job_id`, `run_id`, `action`, `outcome`, `operation` or
+`sqlstate`). The browser sends names only: the server validates them and builds the query,
+and both tools use `query_range`, the one path the log proxy exposes. Pages, time windows
+and limits are those of application logs. A job run links to its own lines. Routine
+events are sampled by the log agents, so a successful run often has none.
+
 ## Job activity
 
 Accepted actions close the confirmation dialog without opening run details automatically.

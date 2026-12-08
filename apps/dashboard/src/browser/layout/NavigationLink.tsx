@@ -17,6 +17,7 @@ export function NavigationLink({
         | "/settings"
         | "/infrastructure"
         | "/jobs"
+        | "/logs"
         | "/mira"
         | "/tasks"
         | "/calendar"

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub(in crate::ops) struct LogPage {
     pub(in crate::ops) entries: Vec<crate::ops::applications::logs::Entry>,
-    pub(in crate::ops) next_cursor: Option<crate::ops::applications::logs::Cursor>,
+    pub(in crate::ops) next_cursor: Option<crate::ops::logs::Cursor>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

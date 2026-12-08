@@ -22,6 +22,7 @@ pub(crate) mod http;
 mod inbox;
 mod inventory;
 mod jobs;
+mod logs;
 pub(crate) mod maintenance;
 mod metrics;
 pub(crate) mod page;
@@ -99,6 +100,16 @@ const TOOLS: &[(&str, &str, &str)] = &[
         "ops_applications_logs",
         "applications:logs",
         "Read a managed container's log history using its configured selectors.",
+    ),
+    (
+        "ops_logs_sources",
+        "logs:read",
+        "List the hosts and services that sent log lines in the last seven days.",
+    ),
+    (
+        "ops_logs_query",
+        "logs:read",
+        "Read collected log lines by host, service, level, text or event identifier.",
     ),
     (
         "ops_maintenance_request",
@@ -356,7 +367,13 @@ pub(crate) fn requires_fresh(op: &str, _input: &Value) -> bool {
     ) {
         return false;
     }
-    if matches!(op, "ops_applications_inventory" | "ops_applications_logs") {
+    if matches!(
+        op,
+        "ops_applications_inventory"
+            | "ops_applications_logs"
+            | "ops_logs_sources"
+            | "ops_logs_query"
+    ) {
         return false;
     }
     if maintenance::is_status(op) {
@@ -433,7 +450,13 @@ pub(crate) fn read_only(op: &str) -> bool {
     ) {
         return true;
     }
-    if matches!(op, "ops_applications_inventory" | "ops_applications_logs") {
+    if matches!(
+        op,
+        "ops_applications_inventory"
+            | "ops_applications_logs"
+            | "ops_logs_sources"
+            | "ops_logs_query"
+    ) {
         return true;
     }
     if maintenance::is_status(op) {
@@ -486,6 +509,7 @@ pub fn catalog() -> Vec<Tool> {
             "ops_applications_inventory" => object(json!({}), &[]),
             "ops_releases_deployment_overview" | "ops_releases_overview" => object(json!({}),&[]),
             "ops_applications_logs" => applications::logs::schema(),
+            "ops_logs_sources" | "ops_logs_query" => logs::schema(name),
             "ops_applications_request" => applications::control::schema(),
             op if releases::human_control(op)=>releases::schema(op),
             op if restart_control(op) => maintenance::admission::schema(op),
@@ -539,6 +563,11 @@ async fn execute(
             releases::plans::overview(pool, input).await
         }
         "ops_applications_logs" => applications::logs::list(pool, input).await,
+        "ops_logs_query" => logs::query(input).await,
+        "ops_logs_sources" => {
+            empty(&input)?;
+            logs::sources().await
+        }
         "ops_applications_request" => {
             applications::control::request(pool, &actor, input).await
         }

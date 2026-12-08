@@ -358,6 +358,17 @@ loki.process "compose_apps" {
     source = "app_level"
     template = "{{ $v := ToLower .Value }}{{ if .json_level }}{{ $v = ToLower .json_level }}{{ end }}{{ if .http_status }}{{ if regexMatch \"^5\" .http_status }}error{{ else if regexMatch \"^4\" .http_status }}warn{{ else }}info{{ end }}{{ else if eq .app_icon \"\u2139\" \"\u2714\" \"\u2713\" }}info{{ else if eq .app_icon \"\u26a0\" }}warn{{ else if eq .app_icon \"\u2716\" \"\u00d7\" }}error{{ else if eq $v \"warning\" \"warn\" }}warn{{ else if eq $v \"critical\" \"fatal\" \"alert\" \"emerg\" }}fatal{{ else if eq $v \"info\" \"information\" \"notice\" \"scraper\" \"cometnet\" \"api\" \"background_scraper\" \"dmm\" \"success\" }}info{{ else if eq $v \"error\" \"debug\" \"trace\" }}{{ $v }}{{ else }}unknown{{ end }}"
   }
+  // The dashboard's own services log fixed messages and identifiers only. Keep the
+  // identifiers as structured metadata: the line below is reduced to its message.
+  stage.match {
+    selector = "{service=~\"app-(?:dashboard|worker)\"} |~ \"^[[:space:]]*[{]\""
+    stage.json {
+      expressions = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = ""}
+    }
+    stage.structured_metadata {
+      values = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = ""}
+    }
+  }
   // Worker emits only registered actions and classified outcomes, never job payloads.
   stage.match {
     selector = "{service=\"app-worker\"} |~ \"^[[:space:]]*[{]\""

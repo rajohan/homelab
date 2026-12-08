@@ -10,6 +10,7 @@ import * as v from "valibot";
 import { incidentLocation } from "./features/alerts/incidentLocation";
 import { calendarLocation } from "./features/calendar/calendarLocation";
 import { jobLocation } from "./features/jobs/jobLocation";
+import { logLocation } from "./features/logs/logLocation";
 import { restartLocation } from "./features/maintenance/restartLocation";
 import { ReportFromLocation } from "./features/mira/ReportFromLocation";
 import { taskLocation } from "./features/mira/taskByNumber";
@@ -20,6 +21,7 @@ import { Calendar } from "./pages/Calendar";
 import { Identity } from "./pages/Identity";
 import { Infrastructure } from "./pages/Infrastructure";
 import { Jobs } from "./pages/Jobs";
+import { Logs } from "./pages/Logs";
 import { Mira } from "./pages/Mira";
 import { MiraAutomations } from "./pages/MiraAutomations";
 import { NotFound } from "./pages/NotFound";
@@ -137,6 +139,12 @@ export function createDashboardRouter(history?: RouterHistory) {
                 path: "/jobs",
                 validateSearch: (raw) => v.parse(jobLocation, raw),
                 component: Jobs,
+            }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/logs",
+                validateSearch: (raw) => v.parse(logLocation, raw),
+                component: Logs,
             }),
             createRoute({
                 getParentRoute: () => root,

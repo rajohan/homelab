@@ -65,6 +65,7 @@ export function Shell() {
         "/settings": "Settings",
         "/infrastructure": "Infrastructure",
         "/jobs": "Jobs",
+        "/logs": "Logs",
         "/alerts": "Incidents",
         "/backups": "Backups",
         "/updates": "Updates",
