@@ -1496,6 +1496,38 @@ pub(super) const FILES: &[Entry] = &[
         },
     },
     Entry {
+        path: "/etc/homelab-auth/run.sh",
+        mode: 0o700,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/all/etc/homelab-auth/run.sh"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-auth/with-secrets.sh",
+        mode: 0o700,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/all/etc/homelab-auth/with-secrets.sh"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-dashboard/run.sh",
+        mode: 0o700,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!("../../files/all/etc/homelab-dashboard/run.sh"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/homelab-dashboard/with-secrets.sh",
+        mode: 0o700,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!("../../files/all/etc/homelab-dashboard/with-secrets.sh"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/homelab-database/pgbouncer.ini",
         mode: 0o640,
         group: "homelab-pgbouncer",
@@ -2772,6 +2804,8 @@ pub(super) const FILES: &[Entry] = &[
 // replaced. An entry stays until every host it names has run `--apply` with it; the ones
 // up to 1.5.0 are gone from all of them.
 pub(super) const RETIRED: &[(&str, &[&str])] = &[
+    // `homelab-host stack dashboard compose` delivers the worker's identities.
+    ("/etc/homelab-dashboard/compose.py", &["main"]),
     // `homelab-host code-server-gist-bridge` reads the settings Gist.
     (
         "/usr/local/lib/code-server-gist-bridge/gist-bridge/bridge.cjs",

@@ -16,7 +16,7 @@ WorkingDirectory=/srv/workspaces/homelab-tools
 RuntimeDirectory=homelab-tools
 RuntimeDirectoryPreserve=yes
 Environment=HOME=/run/homelab-tools
-ExecStart=/usr/bin/python3 -B /srv/workspaces/homelab-tools/bin/compose.py up
+ExecStart=/usr/local/libexec/homelab-host stack tools up
 TimeoutStartSec=360
 Restart=on-failure
 RestartSec=60
