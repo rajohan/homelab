@@ -5,6 +5,8 @@ export type MetricUnit =
     | "number"
     | "seconds"
     | "celsius"
+    | "volts"
+    | "watts"
     | "bits/s";
 const numberFormat = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 
@@ -22,6 +24,8 @@ export function formatMetric(
         return "Not reported";
     if (unit === "percent") return `${numberFormat.format(value)}%`;
     if (unit === "celsius") return `${numberFormat.format(value)} °C`;
+    if (unit === "volts") return `${numberFormat.format(value)} V`;
+    if (unit === "watts") return `${numberFormat.format(value)} W`;
     if (unit === "seconds") {
         if (value >= 86_400)
             return `${Math.floor(value / 86_400)}d ${Math.floor((value % 86_400) / 3600)}h`;

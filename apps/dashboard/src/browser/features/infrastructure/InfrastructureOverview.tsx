@@ -9,6 +9,7 @@ import { ApplicationCatalog } from "../applications/ApplicationCatalog";
 import { AvailabilityBrowser } from "./AvailabilityBrowser";
 import { HostDetails } from "./HostDetails";
 import { HostInventory } from "./HostInventory";
+import { PowerInventory } from "./PowerInventory";
 import { ServiceInventory } from "./ServiceInventory";
 import { StorageInventory } from "./StorageInventory";
 
@@ -56,6 +57,17 @@ export function InfrastructureOverview({
                                       />
                                   ),
                               },
+                              ...(inventory.power.length > 0
+                                  ? [
+                                        {
+                                            id: "power",
+                                            label: "Power",
+                                            content: (
+                                                <PowerInventory units={inventory.power} />
+                                            ),
+                                        },
+                                    ]
+                                  : []),
                           ]
                         : []),
                     {

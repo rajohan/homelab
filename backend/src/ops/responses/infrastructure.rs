@@ -30,6 +30,16 @@ pub(in crate::ops) struct ResourceHistory {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub(in crate::ops) struct PowerHistory {
+    pub(in crate::ops) captured_at: String,
+    pub(in crate::ops) charge: Vec<Series>,
+    pub(in crate::ops) runtime: Vec<Series>,
+    pub(in crate::ops) load: Vec<Series>,
+    pub(in crate::ops) voltage: Vec<Series>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct InfrastructureSummary {
     captured_at: String,
     reachable_targets: i64,
@@ -217,6 +227,26 @@ pub(super) struct DiskHealth {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub(super) struct Ups {
+    id: String,
+    host: String,
+    state: Health,
+    on_battery: Option<bool>,
+    low_battery: Option<bool>,
+    charge: Option<f64>,
+    runtime: Option<f64>,
+    load: Option<f64>,
+    input_voltage: Option<f64>,
+    battery_voltage: Option<f64>,
+    nominal_power: Option<f64>,
+    charge_low: Option<f64>,
+    runtime_low: Option<f64>,
+    transfer_low: Option<f64>,
+    transfer_high: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Inventory {
     captured_at: String,
     hosts: Vec<Host>,
@@ -227,6 +257,7 @@ pub(super) struct Inventory {
     applications: Vec<Application>,
     services: Vec<Service>,
     disk_health: Vec<DiskHealth>,
+    power: Vec<Ups>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

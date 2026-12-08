@@ -3,7 +3,9 @@ use super::{
     metrics, object,
 };
 use crate::Error;
-use crate::ops::responses::infrastructure::{Point, ResourceHistory, Series};
+use crate::ops::responses::infrastructure::{
+    Point, PowerHistory, ResourceHistory, Series,
+};
 use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -346,5 +348,51 @@ pub(super) async fn read(pool: &PgPool, op: &str, input: Value) -> Result<Value,
         memory: group(vec![memory, capacity]),
         network: group(vec![rx, tx]),
         disk: group(vec![read, write])
+    }))
+}
+pub(super) async fn power(pool: &PgPool, input: Value) -> Result<Value, Error> {
+    let source = Endpoint::optional("METRICS")?.ok_or_else(|| {
+        Error::precondition("Historical metrics have not been configured.")
+    })?;
+    let inventory = super::inventory::read(pool).await?.unwrap_or(Value::Null);
+    let args: AppRequest = serde_json::from_value(input)?;
+    check_id(&args.id)?;
+    let ups = find(&inventory, "power", &args.id)
+        .ok_or_else(|| Error::missing("This UPS is not in the latest inventory."))?;
+    let of = |metric: &str| Some(format!("homelab_ups_{metric}{{host={}}}", ups["host"]));
+    let range = args.range;
+    let (charge, runtime, load, input, battery) = tokio::try_join!(
+        series(
+            &source,
+            range,
+            "charge",
+            "Charge",
+            of("battery_charge_percent")
+        ),
+        series(
+            &source,
+            range,
+            "runtime",
+            "Runtime",
+            of("battery_runtime_seconds")
+        ),
+        series(&source, range, "load", "Load", of("load_percent")),
+        series(&source, range, "input", "Input", of("input_voltage_volts")),
+        series(
+            &source,
+            range,
+            "battery",
+            "Battery",
+            of("battery_voltage_volts")
+        )
+    )?;
+    let group =
+        |items: Vec<Option<Series>>| items.into_iter().flatten().collect::<Vec<_>>();
+    Ok(json!(PowerHistory {
+        captured_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        charge: group(vec![charge]),
+        runtime: group(vec![runtime]),
+        load: group(vec![load]),
+        voltage: group(vec![input, battery])
     }))
 }

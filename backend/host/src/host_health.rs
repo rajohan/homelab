@@ -303,12 +303,41 @@ fn ups_metrics(text: &str) -> Result<Vec<String>> {
     // Optional sensors must not suppress line state or low battery monitoring. A missing
     // or invalid reading stays absent and never becomes a measured zero. Load may exceed
     // 100% during overload, so it is not clamped to 100%.
-    for (field, metric) in [
-        ("ups.load", "homelab_ups_load_percent"),
-        ("input.voltage", "homelab_ups_input_voltage_volts"),
-        ("battery.voltage", "homelab_ups_battery_voltage_volts"),
+    for (field, metric, maximum) in [
+        ("ups.load", "homelab_ups_load_percent", 1000.0),
+        ("input.voltage", "homelab_ups_input_voltage_volts", 1000.0),
+        (
+            "battery.voltage",
+            "homelab_ups_battery_voltage_volts",
+            1000.0,
+        ),
+        (
+            "ups.realpower.nominal",
+            "homelab_ups_nominal_power_watts",
+            1_000_000.0,
+        ),
+        (
+            "battery.charge.low",
+            "homelab_ups_battery_charge_low_percent",
+            100.0,
+        ),
+        (
+            "battery.runtime.low",
+            "homelab_ups_battery_runtime_low_seconds",
+            10.0 * 86400.0,
+        ),
+        (
+            "input.transfer.low",
+            "homelab_ups_input_transfer_low_volts",
+            1000.0,
+        ),
+        (
+            "input.transfer.high",
+            "homelab_ups_input_transfer_high_volts",
+            1000.0,
+        ),
     ] {
-        if let Some(Ok(value)) = reading(field, 1000.0) {
+        if let Some(Ok(value)) = reading(field, maximum) {
             lines.push(sample(metric, value, &[]));
         }
     }

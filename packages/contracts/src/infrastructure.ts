@@ -8,6 +8,9 @@ export type FilesystemMetric = InfrastructureInventory["filesystems"][number];
 export type ApplicationMetric = InfrastructureInventory["applications"][number];
 export type ResourceState = InfrastructureHost["state"];
 export type DiskHealthMetric = InfrastructureInventory["diskHealth"][number];
+export type UpsMetric = InfrastructureInventory["power"][number];
+export type PowerHistory =
+    ToolContracts["ops_infrastructure_powerHistory"]["unpagedOutput"];
 export type ServiceMetric = InfrastructureInventory["services"][number];
 export type StoragePoolMetric = InfrastructureInventory["storage"][number];
 export type ResourceAvailability =

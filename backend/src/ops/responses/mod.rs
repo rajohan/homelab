@@ -146,6 +146,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         }
         "ops_infrastructure_inventory" => shape::<infrastructure::Infrastructure>(),
         "ops_infrastructure_history" => shape::<infrastructure::ResourceHistory>(),
+        "ops_infrastructure_powerHistory" => shape::<infrastructure::PowerHistory>(),
         "ops_applications_logs" => shape::<applications::LogPage>(),
         "ops_applications_inventory" => shape::<applications::Applications>(),
         "ops_maintenance_controllerStatus" => {

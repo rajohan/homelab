@@ -52,6 +52,7 @@ pub(super) async fn collect(source: &Endpoint, previous: &Value) -> Result<Value
                         | "node"
                         | "applications"
                         | "services"
+                        | "power"
                         | "containers"
                         | "native"
                 ) {

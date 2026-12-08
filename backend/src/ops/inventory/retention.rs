@@ -41,6 +41,23 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
         ("disks", &["read", "write", "operations", "busyPercent"][..]),
         ("services", &[][..]),
         ("diskHealth", &["temperature", "wearPercent"][..]),
+        (
+            "power",
+            &[
+                "onBattery",
+                "lowBattery",
+                "charge",
+                "runtime",
+                "load",
+                "inputVoltage",
+                "batteryVoltage",
+                "nominalPower",
+                "chargeLow",
+                "runtimeLow",
+                "transferLow",
+                "transferHigh",
+            ][..],
+        ),
     ] {
         let mut out: IndexMap<String, Value> = current[collection]
             .take()
@@ -89,7 +106,7 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
             let mut kept = r.clone();
             if matches!(
                 collection,
-                "storage" | "applications" | "services" | "diskHealth"
+                "storage" | "applications" | "services" | "diskHealth" | "power"
             ) {
                 kept["state"] = "unknown".into();
             }
