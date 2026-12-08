@@ -35,6 +35,22 @@ covers minor and patch releases. Activating a card swaps the manifest atomically
 and retains the previous file for pages that are still loading. Reload Home
 Assistant in the browser to use the new version. Card updates require no Core restart.
 
+The certificate receiver and the Core restart observer are the two programs from the
+host tool's release archive that run inside Home Assistant:
+`/share/homelab-certificates/homelab-certificate-receive` and
+`/config/homelab/homelab-core-restart`. Each has its own entry under Home Assistant and
+follows the host tool on the hypervisor. That host downloads the archive of its own
+release once, verifies it against GitHub's published digest and keeps the checksums it
+lists in `/var/cache/homelab-host/archives.json`. A program is current when its SHA-256
+is the one listed for that release. Otherwise the entry offers the hypervisor's
+release, and installing it has the guest download the same archive, verify the archive
+and the program against those checksums, run the new file once with a call that
+changes nothing, and replace the installed file with one rename only when it answers
+as expected. A file
+from a release the hypervisor has not seen shows as `build` and the start of its
+checksum and needs a manual installation. The automatic policy covers minor and patch
+releases. Install each program by hand once; a missing file shows as unknown.
+
 Install an OS update from its individual software entry and confirm **Update and
 restart VM**. The worker verifies the active OS boot slot and checks Supervisor
 and Core after the VM returns. Group updates and automation do not authorize
