@@ -98,6 +98,14 @@ pub(super) fn apply(current: &mut Value, previous: &Value, samples: &Samples, no
                             && r["name"].as_str().is_some_and(|n| probes.contains(n)))
                 }
                 "diskHealth" => smart.contains(host),
+                // A failed UPS read publishes no readings, only its failure.
+                "power" => {
+                    node.contains(host)
+                        || samples.measure(
+                            "homelab_host_health_collector_success",
+                            &[("host", host), ("collector", "ups")],
+                        ) == Some(0.0)
+                }
                 _ => node.contains(host),
             };
             if !failed {

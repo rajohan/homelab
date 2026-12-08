@@ -359,7 +359,14 @@ pub(super) async fn power(pool: &PgPool, input: Value) -> Result<Value, Error> {
     check_id(&args.id)?;
     let ups = find(&inventory, "power", &args.id)
         .ok_or_else(|| Error::missing("This UPS is not in the latest inventory."))?;
-    let of = |metric: &str| Some(format!("homelab_ups_{metric}{{host={}}}", ups["host"]));
+    // Node exporter keeps serving the collector's last file. A reading counts only while
+    // the collector's run was fresh at that sample, so an outage is a gap in the chart.
+    let host = &ups["host"];
+    let of = |metric: &str| {
+        Some(format!(
+            "homelab_ups_{metric}{{host={host}}} and on(host) ((time() - homelab_host_health_last_run_timestamp_seconds{{host={host}}}) < 180)"
+        ))
+    };
     let range = args.range;
     let (charge, runtime, load, input, battery) = tokio::try_join!(
         series(

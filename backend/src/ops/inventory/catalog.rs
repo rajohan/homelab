@@ -14,7 +14,7 @@ pub(super) const QUERIES: &[(&str, &str)] = &[
     ("services", r#"node_systemd_unit_state{state="active"}"#),
     (
         "power",
-        r#"{__name__=~"homelab_ups_.+|homelab_host_health_last_run_timestamp_seconds"}"#,
+        r#"{__name__=~"homelab_ups_.+|homelab_host_health_last_run_timestamp_seconds|homelab_host_health_collector_success"}"#,
     ),
     (
         "containers",
