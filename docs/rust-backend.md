@@ -92,6 +92,8 @@ The database host uses these verbs, all as root:
 
 `homelab-host code-server-password` on main reads `{"password": "..."}` from standard input, replaces `hashed-password` in `/etc/code-server/config.yaml` with an Argon2id hash, removes a plain `password`, restarts code-server if it is running and deletes `/etc/code-server/initial-password`. Run it as root with the JSON on a pipe, never as an argument.
 
+`homelab-host code-server-gist-bridge apply` is what `code-server-gist-bridge.timer` runs every two minutes on main, as the `code-server` account. It reads `settings.json` and `extensions.json` from the owner's Windows settings Gist, copies the reviewed settings keys into code-server's `settings.json` and leaves every other key as it is, and installs at most two reviewed extension versions per run from Open VSX. It never writes to GitHub and never removes an extension. A value that looks like a Windows path, a URL with credentials or a key stops the run. `check` reports what `apply` would change, and `initialize --expected-sha256 HASH` records the managed keys once, for a settings file with exactly that hash. The reviewed keys and extensions are the two lists at the top of `backend/host/src/gist_bridge.rs`.
+
 The backup and recovery jobs are verbs of the same tool:
 
 - `homelab-host pve-backup` (`pve-backup.service` on pve) refreshes the recovery data under `/root/pve-recovery`, sends the recovery archive to Sentinel and backs the host up to the backup server. A failed transfer does not stop the backup, but the job then ends as failed.

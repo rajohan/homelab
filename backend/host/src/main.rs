@@ -17,6 +17,8 @@ mod doh;
 #[cfg(unix)]
 mod edge_ddns;
 mod files;
+#[cfg(unix)]
+mod gist_bridge;
 mod ha;
 mod host_files;
 #[cfg(unix)]
@@ -172,6 +174,11 @@ async fn run() -> Result<()> {
             if !certificate_distribute::run().await? {
                 std::process::exit(1);
             }
+            return Ok(());
+        }
+        #[cfg(unix)]
+        [verb, rest @ ..] if verb == "code-server-gist-bridge" => {
+            gist_bridge::run(rest).await;
             return Ok(());
         }
         #[cfg(unix)]

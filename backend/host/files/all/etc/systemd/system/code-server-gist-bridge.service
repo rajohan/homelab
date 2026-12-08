@@ -9,7 +9,7 @@ Type=oneshot
 User=code-server
 Group=code-server
 Environment=HOME=/srv/appdata/code-server
-ExecStart=/usr/bin/flock --nonblock /srv/appdata/code-server/.local/state/gist-settings-bridge/run.lock /usr/lib/code-server/lib/node /usr/local/lib/code-server-gist-bridge/gist-bridge/bridge.cjs apply
+ExecStart=/usr/local/libexec/homelab-host code-server-gist-bridge apply
 TimeoutStartSec=330
 UMask=0077
 NoNewPrivileges=true
