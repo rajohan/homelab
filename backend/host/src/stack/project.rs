@@ -414,6 +414,29 @@ async fn docker(
     status.success().then_some(output)
 }
 
+/// `services environment compose`: the environment as Compose resolves it with the
+/// project's `.env`, as JSON. The updater runs Compose without that file.
+pub(super) async fn resolved() -> Outcome<()> {
+    ordinary_user()?;
+    let mut environment = services_environment().await?;
+    environment.insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+    let file = format!("{SERVICES}/.env");
+    let args = ["compose", "--env-file", &file, "config", "--environment"];
+    let listed = docker(SERVICES, &args, &environment, 25)
+        .await
+        .ok_or("Compose environment unavailable")?;
+    let values: Environment = listed
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    print!(
+        "{}",
+        serde_json::to_string(&values).map_err(|e| e.to_string())?
+    );
+    Ok(())
+}
+
 /// `services validate|up|status [SERVICE...]`. Startup never pulls an image and never
 /// removes a container.
 pub(super) async fn services(operation: &str, names: &[String]) -> Outcome<()> {

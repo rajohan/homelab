@@ -40,7 +40,7 @@ impl Receipt {
             | ("homelab-tools", "valkey-shlink") => "docker.io/valkey/valkey",
             ("homelab-tools", "it-tools") => "ghcr.io/sharevb/it-tools",
             ("homelab-tools", "openspeedtest") => "docker.io/openspeedtest/latest",
-            ("homelab-tools", "shlink") => "ghcr.io/shlinkio/shlink",
+            ("homelab-tools", "shlink") => "docker.io/shlinkio/shlink",
             ("homelab-tools", "shlink-web") => "docker.io/shlinkio/shlink-web-client",
             _ => return Err("unregistered_public_service".into()),
         };
