@@ -77,11 +77,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/source/target,sharing=locked \
     cargo clean --release -p homelab-mcp-client -p homelab-browser -p homelab-versions -p homelab-logging -p homelab-host && \
     cargo build --release --locked --package homelab-host --bin homelab-host --bin mira-browser && \
-    install -Dt /output target/release/homelab-host target/release/mira-browser
+    cargo rustc --release --locked --package homelab-host --bin homelab-certificate-receive -- -C target-feature=+crt-static && \
+    install -Dt /output target/release/homelab-host target/release/mira-browser target/release/homelab-certificate-receive
 
 FROM scratch AS native-host
 COPY --from=maintenance-build /output/homelab-host /usr/local/libexec/homelab-host
 COPY --from=ha-observer-build /homelab-core-restart /usr/local/libexec/homelab-core-restart
+COPY --from=maintenance-build /output/homelab-certificate-receive /usr/local/libexec/homelab-certificate-receive
 
 FROM debian:bookworm-slim AS native-auth
 ARG PACKAGES_WEEK
