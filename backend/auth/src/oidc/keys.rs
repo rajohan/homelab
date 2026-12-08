@@ -4,22 +4,49 @@ use chrono::{Duration, Utc};
 use openidconnect::{
     AccessToken, AdditionalClaims, Audience, AuthenticationContextClass,
     AuthenticationMethodReference, IdToken, IdTokenClaims, IssuerUrl, JsonWebKeyId,
-    Nonce, PrivateSigningKey, StandardClaims, SubjectIdentifier,
+    Nonce, PrivateSigningKey, SigningError, StandardClaims, SubjectIdentifier,
     core::{
-        CoreGenderClaim, CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm,
-        CoreJwsSigningAlgorithm, CoreRsaPrivateSigningKey,
+        CoreGenderClaim, CoreJsonWebKey, CoreJsonWebKeySet,
+        CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm,
     },
 };
 use rsa::{
     BoxedUint, PrivateKey,
-    pkcs1::{EncodeRsaPrivateKey, LineEnding},
+    pkcs1v15::SigningKey,
+    sha2::Sha256,
+    signature::{SignatureEncoding, Signer},
     traits::PublicKeyParts,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Signs ID tokens with this crate's own `rsa` release. `openidconnect` brings an older
+/// one whose private-key operations leak timing (RUSTSEC-2023-0071), so its signing key
+/// type is not used.
+struct IdTokenKey {
+    key: SigningKey<Sha256>,
+    public: CoreJsonWebKey,
+}
+impl PrivateSigningKey for IdTokenKey {
+    type VerificationKey = CoreJsonWebKey;
+    fn sign(
+        &self,
+        algorithm: &CoreJwsSigningAlgorithm,
+        message: &[u8],
+    ) -> Result<Vec<u8>, SigningError> {
+        if *algorithm != CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256 {
+            return Err(SigningError::UnsupportedAlg("not RS256".into()));
+        }
+        let signature = self.key.try_sign(message);
+        Ok(signature.map_err(|_| SigningError::CryptoError)?.to_vec())
+    }
+    fn as_verification_key(&self) -> CoreJsonWebKey {
+        self.public.clone()
+    }
+}
+
 pub struct SigningKeys {
-    primary: CoreRsaPrivateSigningKey,
+    primary: IdTokenKey,
     signing_jwk: jose_rs::jwk::Jwk,
     public: Value,
 }
@@ -86,14 +113,19 @@ impl SigningKeys {
             if private.n().bit_width() < 2048 {
                 return Err(Failure::unavailable());
             }
-            let pem = private
-                .to_pkcs1_pem(LineEnding::LF)
-                .map_err(|_| Failure::unavailable())?;
-            let signing = CoreRsaPrivateSigningKey::from_pem(
-                &pem,
-                Some(JsonWebKeyId::new(key.kid)),
-            )
-            .map_err(|_| Failure::unavailable())?;
+            let part = |encoded: &str| {
+                URL_SAFE_NO_PAD
+                    .decode(encoded)
+                    .map_err(|_| Failure::unavailable())
+            };
+            let signing = IdTokenKey {
+                key: SigningKey::new(private),
+                public: CoreJsonWebKey::new_rsa(
+                    part(&key.n)?,
+                    part(&key.e)?,
+                    Some(JsonWebKeyId::new(key.kid)),
+                ),
+            };
             public.push(signing.as_verification_key());
             if primary.is_none() {
                 primary = Some(signing);
