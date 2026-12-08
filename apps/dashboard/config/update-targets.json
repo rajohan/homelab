@@ -1999,7 +1999,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2073,7 +2073,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2147,7 +2147,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2221,7 +2221,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2295,7 +2295,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2369,7 +2369,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2443,7 +2443,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2517,7 +2517,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2591,7 +2591,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2665,7 +2665,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2739,7 +2739,7 @@
             "release": "alloy",
             "recipe": {
                 "application": "alloy",
-                "binary": "/usr/local/libexec/homelab-logging/alloy-1.19.2",
+                "binary": "/usr/local/libexec/homelab-logging/alloy",
                 "service": "alloy.service"
             },
             "health": [
@@ -2776,7 +2776,7 @@
             "release": "smartctl-exporter",
             "recipe": {
                 "application": "smartctl-exporter",
-                "binary": "/usr/local/libexec/smartctl_exporter-0.14.0",
+                "binary": "/usr/local/libexec/smartctl_exporter",
                 "service": "smartctl-exporter.service"
             },
             "health": [
@@ -2909,7 +2909,7 @@
             "release": "loki",
             "recipe": {
                 "application": "loki",
-                "binary": "/usr/local/libexec/homelab-logging/loki-3.7.7",
+                "binary": "/usr/local/libexec/homelab-logging/loki",
                 "service": "loki.service"
             },
             "health": [
@@ -2946,7 +2946,7 @@
             "release": "traefik",
             "recipe": {
                 "application": "traefik",
-                "binary": "/usr/local/lib/homelab-edge/traefik-3.7.12",
+                "binary": "/usr/local/lib/homelab-edge/traefik",
                 "service": "traefik-edge.service"
             },
             "health": [

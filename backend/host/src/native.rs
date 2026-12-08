@@ -1,10 +1,13 @@
 mod archive;
 mod binary;
 mod download;
+mod links;
 mod packages;
 mod runtime;
 use crate::{Result, maintenance::report, software};
 use download::Fetch;
+#[cfg(unix)]
+pub(crate) use links::adopt;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -57,6 +60,14 @@ fn canonical(path: &str) -> Result<&Path> {
         return Err("native_path_changed".into());
     }
     Ok(p)
+}
+/// The registered path of a program: a regular file, or a link to a version beside it.
+fn program(path: &str) -> Result<&Path> {
+    let p = Path::new(path);
+    match links::current(p)? {
+        Some(_) => Ok(p),
+        None => canonical(path),
+    }
 }
 fn chmod(path: &Path, mode: u32) -> Result<()> {
     #[cfg(unix)]
@@ -220,11 +231,12 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                 }
                 binary::install(
                     component,
-                    canonical(text(r, "binary")?)?,
+                    program(text(r, "binary")?)?,
                     r["service"].as_str(),
                     old,
                     new,
                     &fetch,
+                    &driver.health,
                 )
                 .await?
             }

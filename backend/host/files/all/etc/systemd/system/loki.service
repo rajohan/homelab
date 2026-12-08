@@ -10,7 +10,7 @@ Type=simple
 User=loki
 Group=loki
 Environment=GOMEMLIMIT=768MiB
-ExecStart=/usr/local/libexec/homelab-logging/loki-3.7.7 -config.file=/etc/loki/config.yaml
+ExecStart=/usr/local/libexec/homelab-logging/loki -config.file=/etc/loki/config.yaml
 Restart=on-failure
 RestartSec=10s
 TimeoutStopSec=90s

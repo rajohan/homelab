@@ -1354,11 +1354,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["adguard"],
         body: include_bytes!("../../files/adguard/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1369,11 +1365,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["pbs"],
         body: include_bytes!("../../files/pbs/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1384,11 +1376,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["nextcloud"],
         body: include_bytes!("../../files/nextcloud/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1399,11 +1387,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["nas"],
         body: include_bytes!("../../files/nas/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1414,11 +1398,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["main"],
         body: include_bytes!("../../files/main/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1429,11 +1409,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["mesh"],
         body: include_bytes!("../../files/mesh/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1444,11 +1420,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["db"],
         body: include_bytes!("../../files/db/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1459,11 +1431,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["edge"],
         body: include_bytes!("../../files/edge/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1474,11 +1442,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["pve"],
         body: include_bytes!("../../files/pve/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1489,11 +1453,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["monitor"],
         body: include_bytes!("../../files/monitor/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1504,11 +1464,7 @@ pub(super) const FILES: &[Entry] = &[
         hosts: &["sentinel"],
         body: include_bytes!("../../files/sentinel/etc/alloy/config.alloy"),
         rollout: Rollout::Checked {
-            check: &[
-                "/usr/local/libexec/homelab-logging/alloy-1.19.2",
-                "validate",
-                "{}",
-            ],
+            check: &["/usr/local/libexec/homelab-logging/alloy", "validate", "{}"],
             unit: "alloy.service",
         },
     },
@@ -1891,7 +1847,7 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/loki/config.yaml"),
         rollout: Rollout::Checked {
             check: &[
-                "/usr/local/libexec/homelab-logging/loki-3.7.7",
+                "/usr/local/libexec/homelab-logging/loki",
                 "-config.file={}",
                 "-verify-config",
             ],
