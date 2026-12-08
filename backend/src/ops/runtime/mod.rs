@@ -124,7 +124,14 @@ async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
             let id: Uuid = row.try_get("id")?;
             let anchor: DateTime<Utc> = row.try_get("next_run_at")?;
             let (def, raw) = &entries[row.try_get::<&str, _>("action")?];
-            if !row.try_get::<bool, _>("active")? {
+            let active: bool = row.try_get("active")?;
+            // A check brought forward while one runs stays due until that one ends: what
+            // it was brought forward for can be newer than the inventory the running
+            // check read.
+            if active && def.key == "updates.automatic" {
+                continue;
+            }
+            if !active {
                 let key = format!(
                     "schedule:{id}:{}",
                     anchor.to_rfc3339_opts(SecondsFormat::Millis, true)
