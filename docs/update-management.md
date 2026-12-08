@@ -577,11 +577,14 @@ an update. The other host must also have a successful configuration check from t
 two hours before the change is accepted, and must answer a new check immediately before
 the change runs; otherwise nothing is changed.
 
-A unit that has a restart plan on the host, such as AdGuard Home, the dashboard worker
+A unit that has a restart plan on the host, such as AdGuard Home, is restarted the way
+that plan says: systemd first reads the changed files, then the host runs the plan's
+check before the restart (for AdGuard Home, that the other DNS server answers) and its
+health check afterwards, and the restart is recorded as one made under Maintenance. A
+unit whose plan says the worker cannot verify its restart, such as the dashboard worker
 itself, Docker or PostgreSQL, stays listed as waiting for a restart but is never
-restarted from here. Its plan runs checks before and after the restart, or says why the
-worker cannot restart it at all, so the request is refused and the unit is restarted
-under Maintenance or the way the plan describes. The entry clears once it has restarted. sudo matches the arguments of a command exactly,
+restarted from here: the request is refused with the plan's reason, and it is restarted
+the way that plan describes. sudo matches the arguments of a command exactly,
 so `homelab-host host-files` in the rules allows only the report without arguments.
 
 The updater account needs `homelab-host host-files` and `homelab-host host-files-action`

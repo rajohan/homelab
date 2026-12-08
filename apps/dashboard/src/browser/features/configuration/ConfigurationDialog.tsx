@@ -47,7 +47,8 @@ export function ConfigurationDialog({
                 {critical
                     ? "This host shares a critical service with another host. That host has to answer before anything changes, and the two never change at the same time. "
                     : ""}
-                The job continues under Jobs, and the host is checked again when it finishes.
+                The job continues under Jobs, and the host is checked again when it
+                finishes.
             </p>
         </ConfirmDialog>
     );

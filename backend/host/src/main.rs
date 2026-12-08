@@ -306,6 +306,7 @@ async fn run() -> Result<()> {
                 ("applyGuarded", Some(path)) => Action::ApplyGuarded(path),
                 ("restore", Some(path)) => Action::Restore(path),
                 ("restart", Some(unit)) => Action::Restart(unit),
+                ("reload", None) => Action::Reload,
                 ("retireAccount", Some(name)) => Action::RetireAccount(name),
                 _ => return Err("invalid_host_files_arguments".into()),
             };

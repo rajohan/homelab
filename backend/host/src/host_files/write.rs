@@ -424,6 +424,16 @@ pub(super) async fn restart(unit: &str) -> Result<Value> {
     Ok(json!({"unit":unit,"restarted":true}))
 }
 
+/// Has systemd read the unit files that changed, so that a restart by something else,
+/// such as a restart plan of the dashboard, starts the unit with them.
+pub(super) async fn reloaded() -> Result<Value> {
+    let _lock = lock()?;
+    if Path::new(DAEMON).try_exists()? {
+        reload().await?;
+    }
+    Ok(json!({"reloaded":true}))
+}
+
 /// Removes an account, with its home directory, that no release uses any more.
 pub(super) async fn retire_account(name: &str) -> Result<Value> {
     let _lock = lock()?;

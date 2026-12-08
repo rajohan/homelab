@@ -304,30 +304,28 @@ pub(super) fn plans_schema() -> Value {
     crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }
 
-/// Why a configuration change must not restart this unit: it has a restart plan on
-/// this host. The plan's own restart runs the checks before and after it and holds its
-/// locks, or names why the worker cannot restart the unit at all.
-pub(in crate::ops) fn external_restart(
+/// The restart plan of this unit on the host of `connection`, which may use another
+/// connection to that host. `Some(reason)` when the worker cannot carry the plan out,
+/// such as for its own service; `Some(None)` when it can.
+pub(in crate::ops) fn restart_plan(
     connections: &[super::updates::config::Target],
     connection: &str,
     unit: &str,
-) -> Result<Option<String>, Error> {
-    // A plan may use another connection to the same host than the one given here.
+) -> Result<Option<Option<String>>, Error> {
     let host = connections.iter().find(|t| t.id == connection);
-    let host = host.map(|t| t.source.as_str());
     Ok(recipe::load(connections)?
         .into_iter()
         .find(|r| {
             r.kind == recipe::Kind::Service
                 && r.service.as_deref() == Some(unit)
-                && connections
-                    .iter()
-                    .any(|t| t.id == r.connection && Some(t.source.as_str()) == host)
+                && connections.iter().any(|t| {
+                    t.id == r.connection && host.is_some_and(|h| t.same_endpoint(h))
+                })
         })
         .map(|r| {
-            // Only a plan the worker cannot carry out gives a reason of its own.
-            r.external_reason.unwrap_or_else(|| {
-                "This unit has a restart plan. Restart it under Maintenance, which runs the plan's checks.".into()
+            (!r.worker_independent).then(|| {
+                r.external_reason
+                    .unwrap_or_else(|| "Restart this unit outside the dashboard.".into())
             })
         }))
 }
