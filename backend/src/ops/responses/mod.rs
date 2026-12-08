@@ -119,6 +119,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         | "ops_maintenance_request"
         | "ops_maintenance_restartAll"
         | "ops_updates_request"
+        | "ops_updates_configurationRequest"
         | "ops_updates_check"
         | "ops_updates_prepare"
         | "ops_jobs_run"
@@ -168,6 +169,7 @@ pub(crate) fn output_schema(name: &str) -> Option<Value> {
         "ops_updates_policies" => shape::<Vec<crate::ops::updates::policies::Policy>>(),
         "ops_updates_inventory" => shape::<Vec<updates::UpdateSource>>(),
         "ops_updates_list" => shape::<updates::Updates>(),
+        "ops_updates_configuration" => shape::<Vec<updates::HostConfiguration>>(),
         _ => return None,
     })
 }

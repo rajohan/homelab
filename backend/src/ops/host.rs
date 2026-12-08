@@ -27,6 +27,8 @@ pub(super) async fn call(
             | "software-inventory"
             | "ha-inventory"
             | "ha-install"
+            | "host-files"
+            | "host-files-action"
             | "release-inspect"
             | "release-stop-mira"
             | "release-status"

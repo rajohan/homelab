@@ -314,6 +314,70 @@ impl Run<'_> {
     }
 }
 
+/// Restarts the unit of a service plan within another job that a human confirmed, such
+/// as a configuration change. The host runs the plan's check before the restart and its
+/// health check after it, and the result is recorded as for the plan's own restart.
+pub(in crate::ops) async fn planned(
+    pool: &PgPool,
+    claim: &Claim,
+    connections: &[Target],
+    host: &Target,
+    unit: &str,
+) -> Result<(), Error> {
+    let recipes = recipe::load(connections)?;
+    let same_host = |r: &Recipe| {
+        connections
+            .iter()
+            .any(|t| t.id == r.connection && t.same_endpoint(host))
+    };
+    let base = recipes
+        .iter()
+        .find(|r| {
+            r.kind == Kind::Service && r.service.as_deref() == Some(unit) && same_host(r)
+        })
+        .ok_or_else(|| Error::missing("Maintenance target no longer exists."))?;
+    let c = connections
+        .iter()
+        .find(|c| c.id == base.connection)
+        .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
+    // What the plan's own restart takes from a confirmation is read here, right before.
+    let expected = observe(c, Some(unit), false, false, &host::call)
+        .await
+        .map_err(|_| {
+            Error::precondition(
+                "The host could not confirm the service identity before restart.",
+            )
+        })?;
+    let request = Request {
+        target: base.id.clone(),
+        configuration: base.revision(connections, None)?,
+        revision: sha256(claim.id.as_bytes()),
+        expected,
+        unit: None,
+        required_only: false,
+    };
+    let owner = recipes
+        .iter()
+        .find(|r| r.kind == Kind::Host && r.connection == base.connection)
+        .or_else(|| {
+            recipes
+                .iter()
+                .find(|r| r.kind == Kind::Host && same_host(r))
+        });
+    Run {
+        pool,
+        claim,
+        base,
+        target: base.clone(),
+        connection: c,
+        connections,
+        owner,
+        request,
+    }
+    .execute(&host::call)
+    .await
+}
+
 pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     let (reported, id) =
         if let Some(id) = claim.action.strip_prefix("maintenance.reported.") {
