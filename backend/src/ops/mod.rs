@@ -237,6 +237,11 @@ const TOOLS: &[(&str, &str, &str)] = &[
         "Read bounded resource history for a monitored application.",
     ),
     (
+        "ops_infrastructure_powerHistory",
+        "infrastructure:read",
+        "Read charge, runtime, load and voltage measurements for a saved UPS.",
+    ),
+    (
         "ops_releases_dependencies",
         "updates:read",
         "Read deployed source pins, the last upstream check and available versions.",
@@ -414,6 +419,7 @@ pub(crate) fn requires_fresh(op: &str, _input: &Value) -> bool {
             | "ops_infrastructure_inventory"
             | "ops_infrastructure_history"
             | "ops_infrastructure_applicationHistory"
+            | "ops_infrastructure_powerHistory"
             | "ops_notifications_list"
             | "ops_notifications_publish"
             | "ops_notifications_acknowledge"
@@ -489,6 +495,7 @@ pub(crate) fn read_only(op: &str) -> bool {
             | "ops_infrastructure_availability"
             | "ops_infrastructure_history"
             | "ops_infrastructure_applicationHistory"
+            | "ops_infrastructure_powerHistory"
     )
 }
 
@@ -513,7 +520,7 @@ pub fn catalog() -> Vec<Tool> {
             op if op.starts_with("ops_jobs_") => jobs::schema(name),
             op if op.starts_with("ops_schedules_") => schedules::schema(name),
             "ops_alerts_list" | "ops_alerts_occurrence" => alerts::schema(name),
-            "ops_infrastructure_history"|"ops_infrastructure_applicationHistory"=>history::schema(name),
+            "ops_infrastructure_history"|"ops_infrastructure_applicationHistory"|"ops_infrastructure_powerHistory"=>history::schema(name),
             "ops_infrastructure_availability"=>availability::schema(),
             op if !op.starts_with("ops_notifications_") => snapshots::schema(name),
             _ => inbox::schema(name),
@@ -583,6 +590,7 @@ async fn execute(
         "ops_infrastructure_history" | "ops_infrastructure_applicationHistory" => {
             history::read(pool, op, input).await
         }
+        "ops_infrastructure_powerHistory" => history::power(pool, input).await,
         "ops_releases_dependencies" => {
             empty(&input)?;
             dependencies::overview(pool).await

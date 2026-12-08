@@ -17,6 +17,7 @@ export const monitoring = {
         summary: query("ops_infrastructure_summary"),
         inventory: query("ops_infrastructure_inventory"),
         history: query("ops_infrastructure_history"),
+        powerHistory: query("ops_infrastructure_powerHistory"),
     },
     logs: {
         sources: query("ops_logs_sources"),

@@ -99,5 +99,23 @@ pub(super) fn build(s: &Samples, now: f64) -> Value {
         let v=|k:&str|s.measure(k,&[("host",host),("device",device)]).filter(|_|ok);
         Some(json!({"id":key(&[host,device]),"host":host,"device":device,"state":state(n.filter(|_|ok),"unhealthy"),"temperature":s.measure("smartctl_device_temperature",&[("host",host),("device",device),("temperature_type","current")]).filter(|_|ok),"wearPercent":v("smartctl_device_percentage_used")}))
     }).collect();
-    json!({"networks":networks,"disks":disks,"storage":storage,"diskHealth":smart,"applications":apps(s,now),"services":services(s),"filesystems":filesystems(s)})
+    let power:Vec<_>=s.rows("homelab_ups_online").filter_map(|(l,n)|{
+        let host=label(l,"host")?;
+        // Node exporter keeps serving the collector's last file, so a stopped collector must not look current.
+        let ok=s.exporter(host,"node")&&s.measure("homelab_host_health_last_run_timestamp_seconds",&[("host",host)]).is_some_and(|at|(-60.0..180.0).contains(&(now-at)));
+        let v=|k:&str|s.measure(&format!("homelab_ups_{k}"),&[("host",host)]).filter(|_|ok);
+        let flag=|k:&str|v(k).map(|n|n==1.0);
+        let (battery,low,forced)=(flag("on_battery"),flag("low_battery"),flag("forced_shutdown"));
+        let state=match (n.filter(|_|ok),battery,low,forced) {
+            (Some(_),Some(false),Some(false),Some(false))=>state(n,"unhealthy"),
+            (Some(_),_,_,_) if [battery,low,forced].contains(&Some(true))=>"unhealthy",
+            _=>"unknown",
+        };
+        Some(json!({"id":key(&[host,"ups"]),"host":host,"state":state,"onBattery":battery,"lowBattery":low,"forcedShutdown":forced,
+            "charge":v("battery_charge_percent"),"runtime":v("battery_runtime_seconds"),"load":v("load_percent"),
+            "inputVoltage":v("input_voltage_volts"),"batteryVoltage":v("battery_voltage_volts"),"nominalPower":v("nominal_power_watts"),
+            "chargeLow":v("battery_charge_low_percent"),"runtimeLow":v("battery_runtime_low_seconds"),
+            "transferLow":v("input_transfer_low_volts"),"transferHigh":v("input_transfer_high_volts")}))
+    }).collect();
+    json!({"networks":networks,"disks":disks,"storage":storage,"diskHealth":smart,"power":power,"applications":apps(s,now),"services":services(s),"filesystems":filesystems(s)})
 }

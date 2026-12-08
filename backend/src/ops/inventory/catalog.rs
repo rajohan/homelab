@@ -13,6 +13,10 @@ pub(super) const QUERIES: &[(&str, &str)] = &[
     ),
     ("services", r#"node_systemd_unit_state{state="active"}"#),
     (
+        "power",
+        r#"{__name__=~"homelab_ups_.+|homelab_host_health_last_run_timestamp_seconds|homelab_host_health_collector_success"}"#,
+    ),
+    (
         "containers",
         r#"{__name__=~"homelab_container_metrics_success|homelab_container_last_sample_timestamp_seconds|homelab_container_memory_working_set_bytes|homelab_container_memory_limit_bytes|homelab_container_pids|homelab_container_network_shared"}"#,
     ),

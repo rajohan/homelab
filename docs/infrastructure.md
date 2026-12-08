@@ -43,7 +43,7 @@ history through that existing route. Do not expose write, administrative or
 arbitrary proxy endpoints. Tokens are server-only.
 
 `infrastructure:read` protects both inventory and history. History accepts saved
-host IDs, saved interface/disk selections, and a fixed time-window enum, never a
+host and UPS IDs, saved interface/disk selections, and a fixed time-window enum, never a
 URL or arbitrary PromQL. Queries have deadlines, response-size limits, result
 limits and point limits. Upstream error bodies are not exposed to the browser.
 
@@ -100,6 +100,11 @@ If the historical monitor is unavailable, saved daily observations remain readab
   usage when no native filesystem metrics exist. Both sensors and their exporter
   must be available; reported capacity is the sum of their rounded used/free values.
 - SMART exporter: physical disk health, temperature and reported endurance used.
+- UPS collector: the host tool on the UPS host reads NUT and exports line state,
+  battery charge and runtime, load, input and battery voltage, and the limits the UPS
+  reports itself (rated power, low-battery thresholds, transfer voltages). Infrastructure
+  → Power shows them with charge, runtime, load and voltage history. Estimated draw is
+  load multiplied by rated power, not a measurement.
 - Application collector: expected/present/running/ready state, restart count,
   start time and healthcheck presence, guarded by collector freshness.
 - Docker resources: the existing host collector reads one-shot stats over its local
