@@ -50,6 +50,17 @@ pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
     more.register(entries)
 }
 
+/// Brings the hourly check forward to now. A deployment and a new host tool both change
+/// what a host can install, and each target's own policy still decides what is. The
+/// scheduler holds a due check until no install is in flight, so a round gets one.
+pub(in crate::ops) async fn soon(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE job_schedules SET next_run_at=now() WHERE action='updates.automatic' AND enabled AND next_run_at>now()")
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Continuation {

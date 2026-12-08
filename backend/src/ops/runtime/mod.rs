@@ -118,13 +118,23 @@ async fn schedule(pool: &PgPool, entries: &Registry) -> Result<(), Error> {
     .fetch_one(&mut *tx)
     .await?;
     if !paused {
-        let due=sqlx::query("SELECT id,action,schedule,next_run_at,EXISTS(SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS active FROM job_schedules s WHERE enabled AND action=ANY($1) AND next_run_at<=now() ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s")
+        let due=sqlx::query("SELECT id,action,schedule,next_run_at,EXISTS(SELECT 1 FROM job_runs j WHERE j.action=s.action AND j.state IN('queued','running')) AS active,
+            EXISTS(SELECT 1 FROM job_runs j WHERE j.state IN('queued','running') AND (starts_with(j.action,'updates.install.') OR starts_with(j.action,'updates.batch.'))) AS installing FROM job_schedules s WHERE enabled AND action=ANY($1) AND next_run_at<=now() ORDER BY next_run_at,id LIMIT 50 FOR UPDATE OF s")
             .bind(&keys).fetch_all(&mut *tx).await?;
         for row in due {
             let id: Uuid = row.try_get("id")?;
             let anchor: DateTime<Utc> = row.try_get("next_run_at")?;
             let (def, raw) = &entries[row.try_get::<&str, _>("action")?];
-            if !row.try_get::<bool, _>("active")? {
+            let active: bool = row.try_get("active")?;
+            // The automatic update check stays due while one runs or an install is in
+            // flight. What it was brought forward for can be newer than the inventory a
+            // running check read, and a round of installs then gets one check at its end.
+            if def.key == "updates.automatic"
+                && (active || row.try_get::<bool, _>("installing")?)
+            {
+                continue;
+            }
+            if !active {
                 let key = format!(
                     "schedule:{id}:{}",
                     anchor.to_rfc3339_opts(SecondsFormat::Millis, true)
