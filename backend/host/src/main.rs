@@ -166,6 +166,13 @@ async fn run() -> Result<()> {
             secrets::run(rest).await;
             return Ok(());
         }
+        [verb, name, version] if verb == "program-install" => {
+            native::first_install(name, version).await?;
+            println!(
+                "Installed {name} {version}. Start its service when its files are in place."
+            );
+            return Ok(());
+        }
         #[cfg(unix)]
         [verb] if verb == "certificate-receive" => {
             certificate_receive::run().await;

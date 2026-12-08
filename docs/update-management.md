@@ -244,6 +244,19 @@ must contain `{version}`, replaced by the exact approved stable version. No shel
 browser-supplied command or remote script URL is accepted. Recipes must be reviewed
 for the actual installation method; a version collector is not an installer recipe.
 
+An update replaces a program that is already installed. A host that does not have one
+of its registered programs yet gets it with `sudo /usr/local/libexec/homelab-host
+program-install NAME VERSION`, for example `program-install node-exporter 1.11.1`. NAME
+is the recipe's `component`, or its `release` when it has none, and the recipe must
+name a `binary`: the programs that are one released file. The tool downloads that
+release for the host's architecture, verifies it against the published digest, checks
+that the program reports VERSION and installs it at the recipe's path as root's file
+with mode 0755; a path the units name through a version link gets that link. It
+refuses a path that already exists and starts nothing: the unit and configuration are
+host files, and the service is started by hand once its data is in place. Nextcloud,
+the PVE exporter and the Bun, Node.js and GitHub CLI runtimes are still installed by
+hand the first time.
+
 SSH uses explicit user/port/key/trust files, strict host-key verification, no agent,
 no inherited SSH configuration and no forwarding. The Rust worker coordinates the job; the remote
 side uses the host's existing `/usr/bin/python3`. A fixed transient program is sent
