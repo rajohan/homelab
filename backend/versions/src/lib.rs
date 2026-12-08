@@ -230,6 +230,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ) => {
             "The installed package, hold or repository candidate changed. Refresh this host's software report and review the current version."
         }
+        ("apt-install", "apt_local_build") => {
+            "This update would replace a locally built package and drop its patch. Build a patched version of the new release instead."
+        }
         ("apt-install", "apt_removal_required") => {
             "This package update would remove another installed package. Review the APT plan on the host."
         }

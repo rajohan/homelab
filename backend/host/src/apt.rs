@@ -32,6 +32,10 @@ pub struct Package {
 struct Policy {
     installed: Option<String>,
     candidate: Option<String>,
+    /// The newest version a repository offers, beside a locally built one.
+    repository: Option<String>,
+    /// Whether a security archive offers that version.
+    repository_security: bool,
     security: bool,
 }
 
@@ -80,6 +84,7 @@ fn read_policies(
     let mut current: Option<Policy> = None;
     let mut name = String::new();
     let mut candidate_sources = false;
+    let mut repository_sources = false;
     for ln in data.lines() {
         if !ln.starts_with(char::is_whitespace)
             && let Some(header) = ln.trim().strip_suffix(':')
@@ -94,6 +99,7 @@ fn read_policies(
             name = format!("{pkg}:{arch}");
             current = Some(Policy::default());
             candidate_sources = false;
+            repository_sources = false;
             continue;
         }
         let Some(policy) = &mut current else {
@@ -116,14 +122,20 @@ fn read_policies(
                 .is_some_and(|p| p.parse::<i32>().is_ok())
         {
             candidate_sources = policy.candidate.as_deref() == Some(version);
+            // The table lists the newest version first.
+            if policy.repository.is_none() && !version.contains("+local") {
+                policy.repository = Some(version.to_owned());
+            }
+            repository_sources = policy.repository.as_deref() == Some(version);
             continue;
         }
-        if candidate_sources
+        if (candidate_sources || repository_sources)
             && let Some((priority, location)) = line.split_once(char::is_whitespace)
             && priority.parse::<i32>().is_ok()
             && security.contains(location.trim())
         {
-            policy.security = true;
+            policy.security |= candidate_sources;
+            policy.repository_security |= repository_sources;
         }
     }
     if let Some(policy) = current {
@@ -230,6 +242,31 @@ pub async fn observe() -> Result<Observation> {
                     }
                 }
             };
+            // A local build is pinned above the repository, so APT never offers what
+            // the distribution publishes after it. A newer revision there is shown as
+            // its own entry, outside the installable apt: namespace: it is rebuilt.
+            if let (Some((base, _)), Some(newer)) =
+                (installed.split_once("+local"), &policy.repository)
+            {
+                let (result, _) = command::capture(
+                    "/usr/bin/dpkg",
+                    ["--compare-versions", newer, "gt", base],
+                    false,
+                )
+                .await?;
+                if result.code() == Some(0) {
+                    items.push(Package {
+                        id: format!("local-build:{name}"),
+                        name: format!("{name} (manual rebuild of the local package)"),
+                        kind: "os",
+                        installed: installed.to_owned(),
+                        available: Some(newer.clone()),
+                        status: "available",
+                        held: false,
+                        security: policy.repository_security,
+                    });
+                }
+            }
             items.push(Package {
                 id: format!("apt:{name}"),
                 name: name.to_string(),

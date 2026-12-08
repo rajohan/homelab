@@ -22,6 +22,7 @@ pub(in crate::ops) enum Upstream {
     Nextcloud,
     Node,
     NodeExporter,
+    Nut,
     Openclaw,
     Pgadmin,
     Prometheus,
@@ -82,6 +83,9 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
             "https://api.github.com/repos/coder/code-server/releases/latest"
         }
         Upstream::Codex => "https://api.github.com/repos/openai/codex/releases/latest",
+        Upstream::Nut => {
+            "https://api.github.com/repos/networkupstools/nut/releases/latest"
+        }
     })
 }
 fn version(raw: &str, short: bool) -> Result<Version, Error> {
