@@ -278,6 +278,26 @@ pub(super) async fn request(
     lock_queue(&mut tx).await?;
     let (def, raw) =
         registry::definition(&mut tx, &format!("{APPLY}{}", target.source)).await?;
+    // The answer to an accepted request can be lost. Sending it again has to return
+    // that job, also after the job has changed what the host reports.
+    let key = format!("{actor}:configuration:{}", p.request_id);
+    if let Some((id, action, payload)) = sqlx::query_as::<_, (Uuid, String, Value)>(
+        "SELECT id,action,payload FROM job_runs WHERE idempotency_key=$1",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        if action != def.key
+            || payload["action"] != json!(p.action)
+            || payload["item"] != json!(p.item)
+        {
+            return Err(Error::conflict(
+                "The request ID was already used for a different job.",
+            ));
+        }
+        return Ok(crate::ops::responses::id(id));
+    }
     let report = match stored(&mut *tx, &target.source).await? {
         Some((
             Stored {
@@ -336,7 +356,6 @@ pub(super) async fn request(
             _ => Vec::new(),
         },
     };
-    let key = format!("{actor}:configuration:{}", p.request_id);
     let id =
         registry::enqueue_integration(&mut tx, &def, &raw, actor, &key, &change, &label)
             .await?;
