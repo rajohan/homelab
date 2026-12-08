@@ -63,7 +63,10 @@ export function InfrastructureOverview({
                                             id: "power",
                                             label: "Power",
                                             content: (
-                                                <PowerInventory units={inventory.power} />
+                                                <PowerInventory
+                                                    units={inventory.power}
+                                                    stale={stale}
+                                                />
                                             ),
                                         },
                                     ]

@@ -8,9 +8,17 @@ import { upsLineState } from "./upsLineState";
 
 /**
  * Show each UPS with its line state, battery and load, and the limits it reports itself.
- * @returns The monitored UPS units with current readings and history.
+ * @returns The monitored UPS units with current readings and history; a stale inventory shows neither state nor readings as current.
  */
-export function PowerInventory({ units }: { readonly units: readonly UpsMetric[] }) {
+export function PowerInventory({
+    units,
+    stale,
+}: {
+    readonly units: readonly UpsMetric[];
+    readonly stale: boolean;
+}) {
+    // A stale inventory still names the UPS and its fixed limits, but not what it reads now.
+    const current = (value: number | null) => (stale ? null : value);
     return (
         <DetailList
             icon={BatteryCharging}
@@ -21,31 +29,37 @@ export function PowerInventory({ units }: { readonly units: readonly UpsMetric[]
             sorts={[{ label: "Host", value: (row) => row.host }]}
             empty="No UPS reported."
             render={(row) => {
+                const load = current(row.load);
                 const watts =
-                    row.load === null || row.nominalPower === null
+                    load === null || row.nominalPower === null
                         ? null
-                        : (row.load / 100) * row.nominalPower;
+                        : (load / 100) * row.nominalPower;
                 return (
                     <DetailEntry
                         name="UPS"
                         description={row.host}
-                        accessory={<ResourceStatus state={row.state} />}
+                        accessory={
+                            <ResourceStatus state={stale ? "unknown" : row.state} />
+                        }
                     >
                         <DetailFacts
                             inline
                             items={[
-                                { label: "Power source", value: upsLineState(row) },
+                                {
+                                    label: "Power source",
+                                    value: stale ? "Not reported" : upsLineState(row),
+                                },
                                 {
                                     label: "Battery charge",
-                                    value: formatMetric(row.charge, "percent"),
+                                    value: formatMetric(current(row.charge), "percent"),
                                 },
                                 {
                                     label: "Battery runtime",
-                                    value: formatMetric(row.runtime, "seconds"),
+                                    value: formatMetric(current(row.runtime), "seconds"),
                                 },
                                 {
                                     label: "Load",
-                                    value: formatMetric(row.load, "percent"),
+                                    value: formatMetric(load, "percent"),
                                 },
                                 {
                                     label: "Estimated draw",
@@ -57,7 +71,10 @@ export function PowerInventory({ units }: { readonly units: readonly UpsMetric[]
                                 },
                                 {
                                     label: "Input voltage",
-                                    value: formatMetric(row.inputVoltage, "volts"),
+                                    value: formatMetric(
+                                        current(row.inputVoltage),
+                                        "volts"
+                                    ),
                                 },
                                 {
                                     label: "Transfers to battery below",
@@ -69,7 +86,10 @@ export function PowerInventory({ units }: { readonly units: readonly UpsMetric[]
                                 },
                                 {
                                     label: "Battery voltage",
-                                    value: formatMetric(row.batteryVoltage, "volts"),
+                                    value: formatMetric(
+                                        current(row.batteryVoltage),
+                                        "volts"
+                                    ),
                                 },
                                 {
                                     label: "Low battery at",
