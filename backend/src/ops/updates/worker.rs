@@ -321,7 +321,7 @@ async fn record(
     {
         // A new host tool can make more of its host installable, such as the programs
         // it carries into Home Assistant.
-        super::automatic::soon(&mut tx, Some(claim.id)).await?;
+        super::automatic::soon(&mut tx).await?;
     }
     tx.commit().await?;
     Ok(count)
