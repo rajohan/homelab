@@ -186,6 +186,16 @@ const TOOLS: &[(&str, &str, &str)] = &[
         "Publish a software inventory under its registered machine identity.",
     ),
     (
+        "ops_updates_configuration",
+        "updates:read",
+        "Read how each host's scripts, units and configuration differ from its installed release.",
+    ),
+    (
+        "ops_updates_configurationRequest",
+        "updates:apply",
+        "Confirm one host configuration change: apply the release's files, install or restore a guarded file, restart a unit or remove a retired account.",
+    ),
+    (
         "ops_updates_check",
         "updates:refresh",
         "Queue a check for upstream and installed software versions.",
@@ -351,6 +361,7 @@ pub(crate) fn requires_fresh(op: &str, _input: &Value) -> bool {
         return !matches!(
             op,
             "ops_updates_inventory"
+                | "ops_updates_configuration"
                 | "ops_updates_sourceCapture"
                 | "ops_updates_batchPlan"
                 | "ops_updates_list"
@@ -398,7 +409,9 @@ pub(crate) fn restart_control(op: &str) -> bool {
 }
 
 pub(crate) fn human_control(op: &str) -> bool {
-    releases::human_control(op) || restart_control(op)
+    releases::human_control(op)
+        || restart_control(op)
+        || op == "ops_updates_configurationRequest"
 }
 
 pub fn grant(op: &str) -> Option<&'static str> {
@@ -424,6 +437,7 @@ pub(crate) fn read_only(op: &str) -> bool {
         return matches!(
             op,
             "ops_updates_inventory"
+                | "ops_updates_configuration"
                 | "ops_updates_sourceCapture"
                 | "ops_updates_batchPlan"
                 | "ops_updates_list"

@@ -369,6 +369,15 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
     if apply {
         remove(Path::new(UNFINISHED))?;
     }
+    // The guarded files `--restore` has something to put back for.
+    let mut restorable = Vec::new();
+    for entry in entries() {
+        if matches!(entry.rollout, Rollout::Guarded { .. })
+            && (previous(entry.path).try_exists()? || absent(entry.path).try_exists()?)
+        {
+            restorable.push(entry.path);
+        }
+    }
     Ok(json!({
         "host": host,
         "applied": apply,
@@ -376,6 +385,7 @@ pub(super) async fn sync(apply: bool) -> Result<Value> {
         "removed": removed,
         "guarded": guarded,
         "missing": missing,
+        "restorable": restorable,
         "reloaded": units,
         "notEnabled": if apply { Vec::new() } else { disabled },
         "enabled": enabled,
@@ -412,6 +422,16 @@ pub(super) async fn restart(unit: &str) -> Result<Value> {
     }
     units::restart(unit).await?;
     Ok(json!({"unit":unit,"restarted":true}))
+}
+
+/// Has systemd read the unit files that changed, so that a restart by something else,
+/// such as a restart plan of the dashboard, starts the unit with them.
+pub(super) async fn reloaded() -> Result<Value> {
+    let _lock = lock()?;
+    if Path::new(DAEMON).try_exists()? {
+        reload().await?;
+    }
+    Ok(json!({"reloaded":true}))
 }
 
 /// Removes an account, with its home directory, that no release uses any more.
@@ -454,6 +474,24 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
+/// A guarded file is written as root on request, so only root may be able to move
+/// what its path leads to: every directory above it that exists is a real directory,
+/// owned by root and writable by root alone.
+fn rooted(path: &Path) -> Result<()> {
+    for directory in path.ancestors().skip(1) {
+        match fs::symlink_metadata(directory) {
+            Ok(found)
+                if found.is_dir()
+                    && found.uid() == 0
+                    && found.permissions().mode() & 0o022 == 0 => {}
+            Ok(_) => return Err("host_file_path_untrusted".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
 /// Replaces one guarded file and keeps what was there. Nothing is reloaded: the operator
 /// decides when the service reads the new file.
 pub(super) async fn guarded(path: &str) -> Result<Value> {
@@ -461,6 +499,7 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
     // Held from the comparison on, so a second apply cannot replace the kept copy
     // with the release's own content.
     let _lock = lock()?;
+    rooted(Path::new(entry.path))?;
     if matches(entry)? {
         return Ok(json!({"path":path,"changed":false}));
     }
@@ -500,6 +539,7 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
 pub(super) async fn restore(path: &str) -> Result<Value> {
     let (entry, _) = guarded_entry(path)?;
     let _lock = lock()?;
+    rooted(Path::new(entry.path))?;
     if absent(path).try_exists()? {
         stale_unit(path).await?;
         remove(Path::new(entry.path))?;

@@ -303,3 +303,43 @@ pub(crate) fn ha_authorities(connection: &str) -> Result<Value, Error> {
 pub(super) fn plans_schema() -> Value {
     crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }
+
+/// The restart plan of this unit on the host of `connection`, which may use another
+/// connection to that host. `Some(reason)` when the worker cannot carry the plan out,
+/// such as for its own service; `Some(None)` when it can.
+pub(in crate::ops) fn restart_plan(
+    connections: &[super::updates::config::Target],
+    connection: &str,
+    unit: &str,
+) -> Result<Option<Option<String>>, Error> {
+    let host = connections.iter().find(|t| t.id == connection);
+    Ok(recipe::load(connections)?
+        .into_iter()
+        .find(|r| {
+            r.kind == recipe::Kind::Service
+                && r.service.as_deref() == Some(unit)
+                && connections.iter().any(|t| {
+                    t.id == r.connection && host.is_some_and(|h| t.same_endpoint(h))
+                })
+        })
+        .map(|r| {
+            (!r.worker_independent).then(|| {
+                r.external_reason
+                    .unwrap_or_else(|| "Restart this unit outside the dashboard.".into())
+            })
+        }))
+}
+
+/// The connections whose hosts must not be changed together with this one, as its
+/// host restart plan lists them.
+pub(in crate::ops) fn lock_peers(
+    connections: &[super::updates::config::Target],
+    connection: &str,
+) -> Result<Vec<String>, Error> {
+    Ok(recipe::load(connections)?
+        .into_iter()
+        .filter(|r| r.kind == recipe::Kind::Host && r.connection == connection)
+        .flat_map(|r| r.lock_connections.unwrap_or_default())
+        .filter(|id| id != connection)
+        .collect())
+}

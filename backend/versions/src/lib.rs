@@ -245,6 +245,41 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "loki_readiness_failed") => {
             "The approved Loki version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
         }
+        ("host-files-action", "host_not_addressed") => {
+            "Another host answered than the one this change was confirmed for. Nothing was changed."
+        }
+        ("host-files-action", "host_file_rejected") => {
+            "The host's own validator rejected the new file. Nothing was changed. Check the file in the release against the host."
+        }
+        ("host-files-action", "host_file_not_guarded" | "host_file_previous_invalid") => {
+            "The host has no such guarded file or no earlier copy of it. Check the host's configuration again."
+        }
+        ("host-files-action", "host_file_path_untrusted") => {
+            "A directory above this file is a link or can be changed by an account other than root. Nothing was changed. Correct its owner and mode on the host."
+        }
+        ("host-files-action", "host_file_unit_failed") => {
+            "The files were written. A unit did not start or reload afterwards. The host retries every 15 minutes; check the unit on the host if it keeps failing."
+        }
+        ("host-files-action", "host_unit_not_waiting") => {
+            "The unit no longer waits for a restart. Check the host's configuration again."
+        }
+        ("host-files-action", "host_unit_not_active") => {
+            "The unit was restarted and is not active. Check it on the host."
+        }
+        ("host-files-action", "host_systemd_unavailable") => {
+            "systemd on the host did not answer a query. Nothing was changed. Check the host and try again."
+        }
+        ("host-files-action", "host_account_in_use") => {
+            "The account still runs a process on the host. Nothing was removed."
+        }
+        (
+            "host-files-action",
+            "host_account_missing"
+            | "host_account_not_retired"
+            | "host_account_not_removed",
+        ) => {
+            "The account could not be removed or is no longer listed for removal. Check the host's configuration again."
+        }
         ("docker-install", "container_changed") => {
             "The configured container or installed image changed. Refresh the software inventory before updating."
         }

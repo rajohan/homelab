@@ -43,6 +43,8 @@ pub(crate) enum Action<'a> {
     Restore(&'a str),
     /// Restarts a unit that still runs with the files of an earlier release.
     Restart(&'a str),
+    /// Has systemd read changed unit files, for a restart that something else does.
+    Reload,
     /// Removes an account the release retired.
     RetireAccount(&'a str),
 }
@@ -55,6 +57,7 @@ pub(crate) async fn run(action: Action<'_>) -> Result<Value> {
         Action::ApplyGuarded(path) => write::guarded(path).await,
         Action::Restore(path) => write::restore(path).await,
         Action::Restart(unit) => write::restart(unit).await,
+        Action::Reload => write::reloaded().await,
         Action::RetireAccount(name) => write::retire_account(name).await,
     }
 }

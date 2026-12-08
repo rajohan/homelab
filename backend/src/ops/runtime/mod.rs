@@ -67,6 +67,7 @@ fn registry() -> Result<Registry, Error> {
     super::updates::checker::register(&mut entries)?;
     super::updates::worker::register(&mut entries)?;
     super::updates::automatic::register(&mut entries)?;
+    super::updates::configuration::register(&mut entries)?;
     super::maintenance::worker::register(&mut entries)?;
     Ok(entries)
 }
@@ -216,6 +217,9 @@ async fn dispatch(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), Error> 
             super::updates::automatic::run(pool, claim).await
         }
         "updates.releases" => super::updates::checker::run(pool, claim).await,
+        "configuration.inspect" => {
+            super::updates::configuration::inspect(pool, claim).await
+        }
         "system.retention" => {
             super::empty(&claim.payload)?;
             retention::run(pool, claim, days).await
@@ -304,6 +308,8 @@ async fn execute(
             super::updates::worker::install(&pool, &claim).await
         } else if claim.action.starts_with("updates.batch.") {
             super::updates::worker::bulk::run(&pool, &claim).await
+        } else if claim.action.starts_with("configuration.apply.") {
+            super::updates::configuration::apply(&pool, &claim).await
         } else {
             dispatch(&pool, &claim, days)
                 .await

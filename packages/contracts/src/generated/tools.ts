@@ -1482,6 +1482,81 @@ export type Projected24 =
           message: string;
           nextOffset: number | null;
       };
+export type ArrayOf_HostConfiguration = {
+    /**
+     * When the host was last asked, whether or not it answered.
+     */
+    checkedAt: string | null;
+    /**
+     * The host shares a critical service with another one, which has to answer
+     * before this host is changed.
+     */
+    critical: boolean;
+    error: string | null;
+    label: string;
+    /**
+     * What `homelab-host host-files` reports for one host. Anything else it prints is ignored.
+     */
+    report: {
+        /**
+         * Files that differ from the release and that an apply writes.
+         */
+        changed: string[];
+        /**
+         * Guarded files that differ and need an operator's approval.
+         */
+        guarded: string[];
+        /**
+         * Changed or guarded files that do not exist on the host yet.
+         */
+        missing: string[];
+        /**
+         * Units an apply enables and starts.
+         */
+        notEnabled: string[];
+        /**
+         * Retired files that an apply removes.
+         */
+        removed: string[];
+        /**
+         * Units that still run with the files of an earlier release.
+         */
+        restartRequired: string[];
+        /**
+         * Guarded files with an earlier copy to return to.
+         */
+        restorable: string[];
+        /**
+         * Accounts no release uses any more.
+         */
+        retiredAccounts: string[];
+        [k: string]: unknown;
+    } | null;
+    /**
+     * When the host last answered with `report`.
+     */
+    reportedAt: string | null;
+    source: string;
+    [k: string]: unknown;
+}[];
+export type Projected25 =
+    | {
+          items: unknown[];
+          nextOffset: number | null;
+          total: number;
+      }
+    | {
+          nextOffset: number | null;
+          text: string;
+      }
+    | {
+          data: unknown;
+      }
+    | {
+          fields: string[];
+          message: string;
+          nextOffset: number | null;
+      };
 export type ArrayOf_UpdateSource = {
     id: string;
     label: string;
@@ -1507,24 +1582,6 @@ export type ArrayOf_UpdateSource = {
     stale: boolean;
     [k: string]: unknown;
 }[];
-export type Projected25 =
-    | {
-          items: unknown[];
-          nextOffset: number | null;
-          total: number;
-      }
-    | {
-          nextOffset: number | null;
-          text: string;
-      }
-    | {
-          data: unknown;
-      }
-    | {
-          fields: string[];
-          message: string;
-          nextOffset: number | null;
-      };
 export type Projected26 =
     | {
           items: unknown[];
@@ -1561,19 +1618,6 @@ export type Projected27 =
           message: string;
           nextOffset: number | null;
       };
-export type ArrayOf_Policy = {
-    allowDigest?: boolean;
-    category: "software" | "toolchains";
-    configurationChanged: boolean;
-    enabled: boolean;
-    host: string;
-    label: string;
-    revision: string;
-    source: string;
-    target: string;
-    version: number;
-    [k: string]: unknown;
-}[];
 export type Projected28 =
     | {
           items: unknown[];
@@ -1592,6 +1636,19 @@ export type Projected28 =
           message: string;
           nextOffset: number | null;
       };
+export type ArrayOf_Policy = {
+    allowDigest?: boolean;
+    category: "software" | "toolchains";
+    configurationChanged: boolean;
+    enabled: boolean;
+    host: string;
+    label: string;
+    revision: string;
+    source: string;
+    target: string;
+    version: number;
+    [k: string]: unknown;
+}[];
 export type Projected29 =
     | {
           items: unknown[];
@@ -1611,6 +1668,24 @@ export type Projected29 =
           nextOffset: number | null;
       };
 export type Projected30 =
+    | {
+          items: unknown[];
+          nextOffset: number | null;
+          total: number;
+      }
+    | {
+          nextOffset: number | null;
+          text: string;
+      }
+    | {
+          data: unknown;
+      }
+    | {
+          fields: string[];
+          message: string;
+          nextOffset: number | null;
+      };
+export type Projected31 =
     | {
           items: unknown[];
           nextOffset: number | null;
@@ -2542,24 +2617,33 @@ export interface ToolContracts {
         input: OpsUpdatesCheckInput;
         output: RecordId;
     };
+    ops_updates_configuration: {
+        input: OpsReleasesOverviewInput;
+        output: ArrayOf_HostConfiguration | Projected25;
+        unpagedOutput: ArrayOf_HostConfiguration;
+    };
+    ops_updates_configurationRequest: {
+        input: OpsUpdatesConfigurationRequestInput;
+        output: RecordId;
+    };
     ops_updates_inventory: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_UpdateSource | Projected25;
+        output: ArrayOf_UpdateSource | Projected26;
         unpagedOutput: ArrayOf_UpdateSource;
     };
     ops_updates_list: {
         input: OpsUpdatesListInput;
-        output: Updates | Projected26;
+        output: Updates | Projected27;
         unpagedOutput: Updates;
     };
     ops_updates_plan: {
         input: OpsUpdatesPlanInput;
-        output: UpdatePlan | Projected27;
+        output: UpdatePlan | Projected28;
         unpagedOutput: UpdatePlan;
     };
     ops_updates_policies: {
         input: OpsReleasesOverviewInput;
-        output: ArrayOf_Policy | Projected28;
+        output: ArrayOf_Policy | Projected29;
         unpagedOutput: ArrayOf_Policy;
     };
     ops_updates_policy: {
@@ -2584,12 +2668,12 @@ export interface ToolContracts {
     };
     ops_updates_sourceCapture: {
         input: OpsUpdatesSourceCaptureInput;
-        output: SourceCapture | Projected29;
+        output: SourceCapture | Projected30;
         unpagedOutput: SourceCapture;
     };
     ops_worker_overview: {
         input: OpsReleasesOverviewInput;
-        output: Workers | Projected30;
+        output: Workers | Projected31;
         unpagedOutput: Workers;
     };
     ops_worker_setPaused: {
@@ -7286,6 +7370,12 @@ export interface BatchReceipt {
 }
 export interface OpsUpdatesCheckInput {
     requestId: string;
+}
+export interface OpsUpdatesConfigurationRequestInput {
+    action: "apply" | "applyGuarded" | "restore" | "restart" | "retireAccount";
+    item?: string;
+    requestId: string;
+    target: string;
 }
 export interface OpsUpdatesListInput {
     after?: string;
