@@ -12,7 +12,10 @@ pub(super) const QUERIES: &[(&str, &str)] = &[
         r#"{__name__=~"homelab_app_expected|homelab_app_present|homelab_app_running|homelab_app_ready|homelab_app_restart_count|homelab_app_start_timestamp_seconds|homelab_app_healthcheck_present|homelab_app_collector_success|homelab_app_last_run_timestamp_seconds|probe_success|smartctl_device_smart_status|smartctl_device_temperature|smartctl_device_percentage_used"}"#,
     ),
     ("services", r#"node_systemd_unit_state{state="active"}"#),
-    ("power", r#"{__name__=~"homelab_ups_.+"}"#),
+    (
+        "power",
+        r#"{__name__=~"homelab_ups_.+|homelab_host_health_last_run_timestamp_seconds"}"#,
+    ),
     (
         "containers",
         r#"{__name__=~"homelab_container_metrics_success|homelab_container_last_sample_timestamp_seconds|homelab_container_memory_working_set_bytes|homelab_container_memory_limit_bytes|homelab_container_pids|homelab_container_network_shared"}"#,

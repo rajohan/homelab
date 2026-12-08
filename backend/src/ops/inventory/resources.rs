@@ -101,7 +101,8 @@ pub(super) fn build(s: &Samples, now: f64) -> Value {
     }).collect();
     let power:Vec<_>=s.rows("homelab_ups_online").filter_map(|(l,n)|{
         let host=label(l,"host")?;
-        let ok=s.exporter(host,"node");
+        // Node exporter keeps serving the collector's last file, so a stopped collector must not look current.
+        let ok=s.exporter(host,"node")&&s.measure("homelab_host_health_last_run_timestamp_seconds",&[("host",host)]).is_some_and(|at|(-60.0..180.0).contains(&(now-at)));
         let v=|k:&str|s.measure(&format!("homelab_ups_{k}"),&[("host",host)]).filter(|_|ok);
         let flag=|k:&str|v(k).map(|n|n==1.0);
         let (battery,low,forced)=(flag("on_battery"),flag("low_battery"),flag("forced_shutdown"));

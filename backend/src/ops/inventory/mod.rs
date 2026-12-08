@@ -81,7 +81,12 @@ struct Cache {
 }
 pub(super) async fn read(pool: &PgPool) -> Result<Option<Value>, Error> {
     let Some(source) = Endpoint::optional("METRICS")? else {
-        return history::saved(pool).await;
+        let mut saved = history::saved(pool).await?;
+        // A snapshot written before a collection existed has no entry for it.
+        if let Some(Value::Object(inventory)) = &mut saved {
+            inventory.entry("power").or_insert_with(|| json!([]));
+        }
+        return Ok(saved);
     };
     // One process serves one configured database and monitor. A single pending collection serves concurrent readers.
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
