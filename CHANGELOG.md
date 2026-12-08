@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/rajohan/homelab/compare/v1.7.0...v1.8.0) (2026-12-08)
+
+
+### Features
+
+* **releases:** run the automatic update check after a deployment ([#460](https://github.com/rajohan/homelab/issues/460)) ([a99a174](https://github.com/rajohan/homelab/commit/a99a1743d961ab33628bf3c44aa33d8478637b76))
+
 ## [1.7.0](https://github.com/rajohan/homelab/compare/v1.6.0...v1.7.0) (2026-12-08)
 
 
