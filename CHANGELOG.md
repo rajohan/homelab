@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.7.0](https://github.com/rajohan/homelab/compare/v1.6.0...v1.7.0) (2026-12-08)
+
+
+### Features
+
+* **updates:** keep Home Assistant's two release programs current ([#455](https://github.com/rajohan/homelab/issues/455)) ([836088f](https://github.com/rajohan/homelab/commit/836088fd1cb956428611bf52aa517322e2523f90))
+
+
+### Bug Fixes
+
+* **auth:** sign ID tokens with the patched rsa release ([#456](https://github.com/rajohan/homelab/issues/456)) ([ebc417c](https://github.com/rajohan/homelab/commit/ebc417c3d5cd6a6918812b78b8439050902901cd))
+* **updates:** load the Compose environment of Docker targets from the host tool ([#458](https://github.com/rajohan/homelab/issues/458)) ([dd774f1](https://github.com/rajohan/homelab/commit/dd774f11c2d6b96d2037fe002e4e93b2f6eccdab))
+
 ## [1.6.0](https://github.com/rajohan/homelab/compare/v1.5.0...v1.6.0) (2026-12-08)
 
 
