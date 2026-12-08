@@ -101,6 +101,36 @@ fn fields(output: &str) -> BTreeMap<&str, &str> {
         .collect()
 }
 
+/// Starts the guest once it has stopped, for a reboot that Proxmox abandoned while the
+/// guest was still shutting down.
+async fn start_stopped(id: &str) -> Result<()> {
+    for _ in 0..30 {
+        let (code, status) = command::capture_with_timeout(
+            QM,
+            ["status", id],
+            false,
+            Duration::from_secs(15),
+        )
+        .await?;
+        if code.success() && status.trim() == "status: stopped" {
+            let (code, _) = command::capture_with_timeout(
+                QM,
+                ["start", id],
+                false,
+                Duration::from_secs(60),
+            )
+            .await?;
+            return if code.success() {
+                Ok(())
+            } else {
+                Err("restart_unconfirmed".into())
+            };
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    Err("restart_unconfirmed".into())
+}
+
 #[derive(Clone, Copy)]
 enum Location {
     Local,
@@ -488,15 +518,18 @@ impl Approved {
                 loc.run(&[SYSTEMCTL, "try-restart", "--", u], 120).await?;
             }
             (Location::Guest(id), None) => {
+                let id = id.to_string();
                 let (code, _) = command::capture_with_timeout(
                     QM,
-                    ["reboot", &id.to_string(), "--timeout", "90"],
+                    ["reboot", &id, "--timeout", "180"],
                     false,
-                    Duration::from_secs(105),
+                    Duration::from_secs(195),
                 )
                 .await?;
                 if !code.success() {
-                    return Err("restart_unconfirmed".into());
+                    // `qm reboot` gives up when the guest takes longer to stop, and a
+                    // guest that stops after that stays powered off.
+                    start_stopped(&id).await?;
                 }
             }
             (Location::Local, None) => {
