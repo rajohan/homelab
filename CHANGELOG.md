@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.6.0](https://github.com/rajohan/homelab/compare/v1.5.0...v1.6.0) (2026-12-08)
+
+
+### Features
+
+* **host:** install a registered program for the first time ([#452](https://github.com/rajohan/homelab/issues/452)) ([f12ced2](https://github.com/rajohan/homelab/commit/f12ced2273aada1c310532d092c987d3579ee35d))
+
+
+### Bug Fixes
+
+* **host:** start a guest that stops after Proxmox gives up on its reboot ([#445](https://github.com/rajohan/homelab/issues/445)) ([32b161d](https://github.com/rajohan/homelab/commit/32b161d0c3c157f3c36ea6e0fa0231247c7e7b6b))
+
+
+### Dependencies
+
+* **deps:** update Bun Canary lint runtime ([#444](https://github.com/rajohan/homelab/issues/444)) ([a3fa46b](https://github.com/rajohan/homelab/commit/a3fa46b846fa61d4760b1f3ec28370c5276d1e68))
+
 ## [1.5.0](https://github.com/rajohan/homelab/compare/v1.4.0...v1.5.0) (2026-12-08)
 
 
