@@ -70,9 +70,13 @@ jobs:
                   grep -Fx 'Use required or clear.' /tmp/observer-usage
                   readelf -lW homelab-core-restart > /tmp/observer-headers
                   if grep -q INTERP /tmp/observer-headers; then exit 1; fi
-                  sha256sum homelab-host homelab-core-restart > SHA256SUMS
+                  if ./homelab-certificate-receive unexpected 2>/tmp/receiver-usage; then exit 1; fi
+                  grep -Fx 'The certificate arrives on standard input; there are no options.' /tmp/receiver-usage
+                  readelf -lW homelab-certificate-receive > /tmp/receiver-headers
+                  if grep -q INTERP /tmp/receiver-headers; then exit 1; fi
+                  sha256sum homelab-host homelab-core-restart homelab-certificate-receive > SHA256SUMS
                   mkdir /tmp/host-release
-                  tar --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "/tmp/host-release/homelab-host-$version-linux-$TARGET_ARCH.tar.gz" homelab-core-restart homelab-host SHA256SUMS
+                  tar --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "/tmp/host-release/homelab-host-$version-linux-$TARGET_ARCH.tar.gz" homelab-certificate-receive homelab-core-restart homelab-host SHA256SUMS
                   if [ "$TARGET_ARCH" = amd64 ]; then cp homelab-release /tmp/host-release/; fi
             - if: github.event_name == 'release'
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -3,8 +3,11 @@
 //! Edge sends `{certificate, private_key}` on standard input over SSH. The pair is staged
 //! privately, validated, installed, and put back if the service does not present it.
 //! Neither the material nor a command's output reaches a log: a failure is a [`Fault`].
+//!
+//! This file is also the whole of `homelab-certificate-receive`, the static program for a
+//! recipient that cannot run the host tool, so it uses nothing else of the host tool but
+//! `local` and `python_json`.
 use crate::{
-    command,
     local::{self, Fault},
     python_json::quoted,
 };
@@ -15,10 +18,14 @@ use std::{
     io::Read,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    process::Stdio,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const ROOT: &str = "/etc/homelab-certificates";
+/// Where Home Assistant keeps the receiver's files: its `/etc` does not outlive an update.
+const SHARED: &str = "/share/homelab-certificates";
+const HA: &str = "/usr/bin/ha";
 const OPENSSL: &str = "/usr/bin/openssl";
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
 const NGINX: &str = "/usr/sbin/nginx";
@@ -71,17 +78,66 @@ pub(crate) async fn run() {
     }
 }
 
+/// The receiver's directory on this recipient.
+fn root() -> &'static Path {
+    if Path::new(SHARED).join("receiver.json").exists() {
+        Path::new(SHARED)
+    } else {
+        Path::new(ROOT)
+    }
+}
+
+/// Runs a fixed program with a fixed environment and returns its standard output. Its
+/// whole process group is ended when it outlives `seconds`.
 async fn tool(path: &str, args: &[&str], seconds: u64) -> Outcome<String> {
+    let mut command = tokio::process::Command::new(path);
+    command
+        .args(args)
+        .env_clear()
+        .envs([
+            ("LC_ALL", "C"),
+            ("PATH", "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+            ("HOME", "/nonexistent"),
+        ])
+        .process_group(0)
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if path == HA
+        && let Some(token) = std::env::var_os("SUPERVISOR_TOKEN")
+    {
+        // The Supervisor accepts its command line only with the token of this session.
+        command.env("SUPERVISOR_TOKEN", token);
+    }
+    let child = command.spawn().map_err(|_| Fault("OSError"))?;
+    let group = child.id();
     let run =
-        command::capture_with_timeout(path, args, false, Duration::from_secs(seconds));
+        tokio::time::timeout(Duration::from_secs(seconds), child.wait_with_output());
     match run.await {
-        Ok((status, output)) if status.success() => Ok(output),
-        Ok(_) => Err(FAILED),
-        Err(error) if error.to_string() == "Host command timed out" => {
+        Ok(Ok(output)) if output.status.success() => {
+            String::from_utf8(output.stdout).map_err(|_| Fault("OSError"))
+        }
+        Ok(Ok(_)) => Err(FAILED),
+        Ok(Err(_)) => Err(Fault("OSError")),
+        Err(_) => {
+            if let Some(group) = group.and_then(|id| libc::pid_t::try_from(id).ok()) {
+                // The group was created for this child alone and it is still unreaped.
+                unsafe { libc::kill(-group, libc::SIGKILL) };
+            }
             Err(Fault("TimeoutExpired"))
         }
-        Err(_) => Err(Fault("OSError")),
     }
+}
+
+/// The group's number from `/etc/group`, for a recipient whose C library cannot look it
+/// up for a static program.
+fn listed_group(name: &str) -> Option<u32> {
+    let groups = fs::read_to_string("/etc/group").ok()?;
+    groups.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next() == Some(name)).then(|| fields.nth(1)?.parse().ok())?
+    })
 }
 
 fn text(path: &Path) -> Outcome<&str> {
@@ -256,6 +312,10 @@ async fn reload_service(config: &Config) -> Outcome<()> {
         tool(SYSTEMCTL, &args, 35).await?;
         return Ok(());
     }
+    if config.role == "ha" {
+        tool(HA, &["apps", "restart", "core_nginx_proxy"], 75).await?;
+        return Ok(());
+    }
     if config.role == "nginx" {
         tool(NGINX, &["-t"], 35).await?;
     }
@@ -296,7 +356,7 @@ async fn restore(config: &Config, targets: &[PathBuf; 2], old: &[Saved]) -> Outc
     if config.role == "pve" {
         let staging = tempfile::Builder::new()
             .prefix(".restore-")
-            .tempdir_in(ROOT)?;
+            .tempdir_in(root())?;
         let pair = [
             staging.path().join("cert.pem"),
             staging.path().join("key.pem"),
@@ -329,7 +389,7 @@ async fn receive() -> Outcome<String> {
     {
         return Err(REFUSED);
     }
-    let root = Path::new(ROOT);
+    let root = root();
     let config_path = root.join("receiver.json");
     let info = fs::metadata(&config_path)?;
     if fs::symlink_metadata(&config_path)?.is_symlink()
@@ -418,7 +478,9 @@ async fn receive() -> Outcome<String> {
                 install_pve(&pair[0], &pair[1]).await?;
             } else {
                 let group = config.group.as_deref().ok_or(Fault("KeyError"))?;
-                let gid = local::gid(group).ok_or(Fault("KeyError"))?;
+                let gid = local::gid(group)
+                    .or_else(|| listed_group(group))
+                    .ok_or(Fault("KeyError"))?;
                 for (target, source) in targets.iter().zip(&pair) {
                     local::write(target, ".tls-", &fs::read(source)?, 0o640, Some(gid))?;
                 }
