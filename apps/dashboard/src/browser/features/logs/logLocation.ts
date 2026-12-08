@@ -12,13 +12,15 @@ export const logIdentifiers = [
     "sqlstate",
 ] as const;
 
-/** The Logs page keeps its whole selection in the address so a view can be linked. */
+/**
+ * The Logs page keeps its filters in the address so a view can be linked. The search text
+ * stays out of it: it may be something sensitive and would remain in the browser history.
+ */
 export const logLocation = v.object({
     host: v.optional(v.pipe(v.string(), v.regex(/^[a-z0-9-]{1,63}$/iu))),
     service: v.optional(v.pipe(v.string(), v.regex(/^[a-z0-9._-]{1,100}$/iu))),
     severity: v.optional(v.picklist(logSeverities)),
     range: v.optional(v.picklist(logRanges)),
-    q: v.optional(v.pipe(v.string(), v.maxLength(160))),
     field: v.optional(v.picklist(logIdentifiers)),
     value: v.optional(v.pipe(v.string(), v.regex(/^[\w.:-]{1,160}$/u))),
 });

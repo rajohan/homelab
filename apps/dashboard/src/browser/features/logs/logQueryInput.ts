@@ -10,7 +10,7 @@ const levels = {
 
 /** Turn the page's address into the server's bounded log selection.
  * @param location - The validated Logs page location.
- * @param search - The search text, which may trail the address while typing.
+ * @param search - The search text, which the page keeps out of the address.
  * @returns The selection without a cursor.
  */
 export function logQueryInput(

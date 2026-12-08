@@ -8,7 +8,7 @@ import { logLocation } from "../features/logs/logLocation";
 
 /**
  * Read the collected logs of every host and service in one place.
- * @returns The logs workspace, with its selection kept in the address.
+ * @returns The logs workspace, with its filters kept in the address.
  */
 export function Logs() {
     const location = v.parse(logLocation, useSearch({ from: "/logs" }));

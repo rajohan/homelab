@@ -33,8 +33,8 @@ export function LogBrowser({
 }) {
     const [live, setLive] = useState(true);
     const [generation, setGeneration] = useState(0);
-    const search = useDeferredValue(location.q ?? "");
-    const input = logQueryInput(location, search);
+    const [search, setSearch] = useState("");
+    const input = logQueryInput(location, useDeferredValue(search));
     const sources = useQuery({
         queryKey: ["operations", "logs", "sources"],
         queryFn: ({ signal }) => api.logs.sources.query({}, { signal }),
@@ -82,8 +82,8 @@ export function LogBrowser({
                 clearLabel="Clear log search"
                 placeholder="Find text in logs…"
                 maxLength={160}
-                value={location.q ?? ""}
-                onChange={(value) => onChange({ q: value || undefined })}
+                value={search}
+                onChange={setSearch}
             />
             <div className="flex flex-wrap items-center gap-3">
                 <Switch
