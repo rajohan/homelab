@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.9.0](https://github.com/rajohan/homelab/compare/v1.8.0...v1.9.0) (2026-12-08)
+
+
+### Features
+
+* **infrastructure:** show the UPS with its readings and history ([#464](https://github.com/rajohan/homelab/issues/464)) ([4b49ece](https://github.com/rajohan/homelab/commit/4b49ecefb067d9f7b27ca780272b2b1821591eea))
+* **logging:** keep event identifiers as structured metadata in Loki ([#465](https://github.com/rajohan/homelab/issues/465)) ([a02e27c](https://github.com/rajohan/homelab/commit/a02e27cd25553860301ca630d54dc913e04c8d77))
+* **logs:** add a Logs page for every host and service ([#467](https://github.com/rajohan/homelab/issues/467)) ([2eb2954](https://github.com/rajohan/homelab/commit/2eb29540ed9fa538613f49cedea00259296e2922))
+
+
+### Bug Fixes
+
+* **infrastructure:** show the current temperature of NVMe disks ([#462](https://github.com/rajohan/homelab/issues/462)) ([5129ea5](https://github.com/rajohan/homelab/commit/5129ea52d582b2b73ba532c24b23e5462c96a967))
+
+
+### Dependencies
+
+* **deps:** update Bun Canary lint runtime to 1.4.5-canary.20261208.1 ([#463](https://github.com/rajohan/homelab/issues/463)) ([9c74b67](https://github.com/rajohan/homelab/commit/9c74b672a0258feb01cea38c4303fbe77cee87fd))
+
 ## [1.8.0](https://github.com/rajohan/homelab/compare/v1.7.0...v1.8.0) (2026-12-08)
 
 
