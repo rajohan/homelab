@@ -20,6 +20,10 @@ bun run setup
 bun run dev
 ```
 
+`bun run setup` installs the Git hooks that check formatting, lint and contracts at
+commit. A checkout without hooks also gets them from its first `bun run dev`, `check`,
+`lint` or `build`.
+
 Open `http://localhost:3100`. Sign in as **developer** with
 **Development-only-password-123!**. For the temporary authenticator, run
 `bun run dev --code`. The preview starts a disposable PostgreSQL container with Docker. To use local PostgreSQL binaries, pass `bun run dev --postgres-bin=<absolute-bin-directory>`.
