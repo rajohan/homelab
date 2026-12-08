@@ -6,8 +6,6 @@ mod packages;
 mod runtime;
 use crate::{Result, maintenance::report, software};
 use download::Fetch;
-#[cfg(unix)]
-pub(crate) use links::adopt;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
