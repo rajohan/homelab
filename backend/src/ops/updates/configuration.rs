@@ -27,7 +27,7 @@ const OTHER_HOST: &str =
 const UNCONFIRMED: &str = "The host took the change but did not answer the check after it. Check its configuration again.";
 const PEER: &str = "A host that shares a critical service with this one did not answer its configuration check. Nothing was changed.";
 const MOVED: &str = "The host's configuration is no longer what was confirmed. Nothing was changed. Check it again and confirm what it lists now.";
-const EXTERNAL: &str = "The worker cannot verify the restart of this unit, so it is not restarted from here. Nothing was changed.";
+const EXTERNAL: &str = "This unit has a restart plan of its own, so it is not restarted from here. Nothing was changed.";
 const EXPIRED: &str = "The confirmation expired in the queue. Nothing was changed.";
 
 /// One connection per host: the one its operating system updates use.
@@ -232,8 +232,8 @@ fn permits(report: &HostFiles, action: Action, item: Option<&str>) -> bool {
     }
 }
 
-/// Why the worker must not carry out this change itself. A unit whose restart plan
-/// keeps it away from the worker stays listed, and is restarted outside the dashboard.
+/// Why the worker must not carry out this change itself. A unit with a restart plan
+/// stays listed, and is restarted through that plan or outside the dashboard.
 fn external(
     targets: &[Target],
     host: &Target,

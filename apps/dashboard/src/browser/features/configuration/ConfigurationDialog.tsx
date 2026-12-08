@@ -23,8 +23,7 @@ export function ConfigurationDialog({
     const [requestId] = useState(() => crypto.randomUUID());
     const operation = useJobOperation(
         (input: ToolContracts["ops_updates_configurationRequest"]["input"], signal) =>
-            api.updates.configurationRequest.mutate(input, { signal }),
-        true
+            api.updates.configurationRequest.mutate(input, { signal })
     );
     const text = describeChange(change);
     return (
@@ -48,7 +47,7 @@ export function ConfigurationDialog({
                 {critical
                     ? "This host shares a critical service with another host. That host has to answer before anything changes, and the two never change at the same time. "
                     : ""}
-                The host is checked again when the job finishes.
+                The job continues under Jobs, and the host is checked again when it finishes.
             </p>
         </ConfirmDialog>
     );
