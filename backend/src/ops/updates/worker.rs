@@ -278,9 +278,6 @@ async fn record(
         }
     }
     let mut warnings = Vec::new();
-    if matches!(&target.driver,Driver::Native{release,..} if release=="openclaw") {
-        warnings.push("OpenClaw-specific advisories are retained in its native update report; version and health verification do not clear those advisories.");
-    }
     let mut count = 0;
     match receipt.get("restartChanges") {
         Some(Value::Null) => {

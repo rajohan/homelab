@@ -1,4 +1,6 @@
 //! Shared package versions and release identities for dashboard and host verification.
+pub mod targets;
+
 use chrono::NaiveDate;
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -242,15 +244,6 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         }
         ("native-install", "loki_readiness_failed") => {
             "The approved Loki version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
-        }
-        ("native-install", "openclaw_readiness_failed") => {
-            "The approved OpenClaw version was installed. Readiness did not pass within 60 seconds. Inspect the service and refresh its software report before retrying."
-        }
-        ("native-install", "openclaw_stop_failed") => {
-            "OpenClaw could not be confirmed stopped. Check the service before retrying the update."
-        }
-        ("native-install", "openclaw_update_failed") => {
-            "The OpenClaw update or version verification failed. The updater did not restart the service. Inspect its update report before restarting it."
         }
         ("docker-install", "container_changed") => {
             "The configured container or installed image changed. Refresh the software inventory before updating."

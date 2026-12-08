@@ -70,9 +70,11 @@ publisher and receiver both enforce a 950,000-byte report limit. Only this tool 
 the publisher grant can exceed the usual 128 KiB MCP request limit. The dashboard
 checks the token's source binding, item count and report structure before storing it.
 
-The installed `/usr/local/libexec/homelab-host inventory` command reads the configuration in
-`/etc/homelab-updates/inventory.json`. It observes APT versions, explicitly configured executables,
-an OpenClaw package manifest and allowlisted Docker projects.
+The installed `/usr/local/libexec/homelab-host inventory` command reads its host's entry in
+[`host-inventory.json`](../apps/dashboard/config/host-inventory.json), which is built into the
+tool, and the installed runtimes from `/etc/homelab-updates/inventory.json` where that file
+exists. It observes APT versions, those runtimes, the listed native applications
+and allowlisted Docker projects.
 For Debian/Ubuntu/PVE/PBS use the host's normal repository refresh mechanism.
 Reports older than 26 hours, incomplete reports and APT indexes older than 48 hours
 are stale. Candidate versions reflect configured repositories, including package
@@ -90,12 +92,12 @@ doppler run --no-fallback -- /usr/local/libexec/homelab-host publish
 
 Its environment needs `HOMELAB_DASHBOARD_ORIGIN` and that source's own
 `HOMELAB_DASHBOARD_UPDATE_TOKEN`. Do not store the token in the JSON, arguments,
-repository or a plaintext backup. The JSON contains nonsecret paths only:
+repository or a plaintext backup. A host's entry in `host-inventory.json` contains
+nonsecret paths only:
 
 ```json
 {
     "apt": true,
-    "executables": { "bun": "/usr/local/bin/bun" },
     "dockerProjects": ["example"],
     "imageTrackingTags": { "example-web-1": "stable" },
     "nativeApplications": [
@@ -105,8 +107,9 @@ repository or a plaintext backup. The JSON contains nonsecret paths only:
 }
 ```
 
-Optional executable names are `bun`, `node`, `github-cli`; OpenClaw uses
-`openclawManifest` rather than loading identity state. Docker inventory requires
+A host with runtimes keeps `{"executables": {"bun": "/srv/runtimes/bun/VERSION/bun"}}` in
+`/etc/homelab-updates/inventory.json` (root-owned, not writable by others); a runtime
+update rewrites it. Executable names are `bun`, `node`, `github-cli`. Docker inventory requires
 local daemon access, which is security-sensitive even for read-only commands.
 Do not grant it merely to enable this collector; qualify host access separately.
 Non-APT appliances require a publisher implementing the same validated report

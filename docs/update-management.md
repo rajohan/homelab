@@ -181,7 +181,9 @@ Select it explicitly with
 dashboard and worker. Remove the legacy inline `HOMELAB_DASHBOARD_UPDATE_TARGETS`
 setting rather than setting it to an empty value: specifying both fails startup.
 Other installations can select their own absolute, read-only mounted JSON file or
-continue using inline JSON. Missing files, symlinks, nonregular files, invalid UTF-8,
+continue using inline JSON, for APT and Home Assistant targets only: a host accepts a
+Docker or native target only when the registry built into its host tool has the same
+target, so those have to be in this repository's file. Missing files, symlinks, nonregular files, invalid UTF-8,
 files exceeding 1 MiB and invalid target schemas fail closed without an inline fallback.
 
 Shipping the file does not activate targets implicitly, provision access, enable
@@ -191,6 +193,11 @@ the installed components and apps from Supervisor on each inventory refresh.
 SSH keys, tokens and secret values remain separately delivered to the worker only.
 The environment-loader commands are fixed source code; their outputs are never part
 of this file or image. They run on the target only when an approved update executes.
+
+The host tool has the registry of its release built in and reads the Docker and native
+targets of its own host from it, so no per-host copy is generated or installed. Update
+the host tool on a host to the release that changed one of its targets before running
+that target.
 
 Changes to this registry follow the normal PR, release and image-deployment process.
 Dashboard and worker must use the same artifact/configuration. File and inline loading
@@ -448,16 +455,6 @@ bulk and opt-in automatic queues, permissions, version fences and receipts.
   stay untouched. Temporary staging is removed even on failure. Only a previously
   running service is restarted; an inactive service remains inactive. The worker allows up to
   60 seconds for the restarted HTTP service to pass its health check. Only this probe is retried.
-- **OpenClaw:** `recipe` contains `application: "openclaw"`, a fixed `command` argv
-  prefix and the existing systemd `service`. The prefix must enter the actual owning
-  account and its runtime/environment (for example the existing `runuser`/`env` entry
-  point); do not run an unrelated root/global installation. The official updater gets
-  `update --tag <approved-version> --yes --no-restart`. It does not change channels or
-  accept new plugin capabilities. Homelab verifies the exact version and restarts only
-  a previously active service, then waits up to 60 seconds for its configured health
-  check, like Loki. Only the read-only probe is retried, not installation or restart.
-  On timeout, inspect the service and refresh inventory before another confirmation:
-  the approved version may already be installed even though the run failed readiness.
 - **Nextcloud:** `recipe` contains `application: "nextcloud"`, installation `directory`,
   absolute `php` executable and service `user`.
   The release checker prefers the installed major's latest stable point release before
@@ -545,8 +542,7 @@ than rejecting normal workspace ACLs or silently dropping them. Special modes an
 other security attributes remain unqualified and are rejected; concurrent metadata
 or content changes fail before replacement.
 
-Vendor references: [AdGuard Home updates](https://github.com/AdguardTeam/AdGuardHome/wiki/Getting-Started#update),
-[OpenClaw update CLI](https://docs.openclaw.ai/cli/update), and
+Vendor references: [AdGuard Home updates](https://github.com/AdguardTeam/AdGuardHome/wiki/Getting-Started#update) and
 [Nextcloud signed updater](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/update.html).
 
 ## Acceptance before activation
@@ -610,8 +606,7 @@ separately from live worker ownership. No progress percentage or stuck diagnosis
 inferred from quiet native installers. Verified per-item receipts remain visible after
 a partially failed batch; unverified changes are not reported as completed. Receipts
 distinguish checked health, skipped health probes, previously stopped applications and
-remaining host restart requirements. OpenClaw-specific advisories remain in its native
-update report; a successful version/health probe does not clear them.
+remaining host restart requirements.
 
 The Updates page also exposes explicitly reviewed host/service restart controls and
 read-only Homelab release evidence. See [maintenance operations](maintenance.md) for

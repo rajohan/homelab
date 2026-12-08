@@ -466,12 +466,9 @@ async fn run() -> Result<(), Box<dyn StdError>> {
                 | "maintenance-host-config"
                 | "maintenance-local-config"
                 | "maintenance-ha-config"
-                | "software-host-config"
         )
     {
-        let config = if command == "software-host-config" {
-            ops::host_installers(connection)
-        } else if command == "release-host-config" {
+        let config = if command == "release-host-config" {
             ops::releases::host_authorities(connection)
         } else if command == "maintenance-ha-config" {
             ops::maintenance::ha_authorities(connection)

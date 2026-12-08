@@ -34,7 +34,6 @@ pub(crate) mod runtime;
 pub(crate) mod schedules;
 mod snapshots;
 mod updates;
-pub(crate) use updates::host_installers;
 mod worker;
 
 pub(crate) use inbox::{Publication, publish_notification};

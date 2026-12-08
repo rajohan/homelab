@@ -23,7 +23,6 @@ pub(in crate::ops) enum Upstream {
     Node,
     NodeExporter,
     Nut,
-    Openclaw,
     Pgadmin,
     Prometheus,
     PveExporter,
@@ -40,7 +39,6 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
     Some(match provider {
         Upstream::Bun => "https://api.github.com/repos/oven-sh/bun/releases/latest",
         Upstream::Node => "https://nodejs.org/dist/index.json",
-        Upstream::Openclaw => "https://registry.npmjs.org/openclaw/latest",
         Upstream::GithubCli => "https://api.github.com/repos/cli/cli/releases/latest",
         Upstream::HomelabHost => {
             "https://api.github.com/repos/rajohan/homelab/releases/latest"
@@ -152,7 +150,6 @@ pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Er
                 .ok_or_else(failed);
         }
         "pve-exporter" | "pgadmin" => data["info"]["version"].as_str(),
-        "openclaw" => data["version"].as_str(),
         "homelab-host" => {
             // A release exists before its packages are uploaded. Offer it once both archives are
             // there with the digest the installer verifies them against.

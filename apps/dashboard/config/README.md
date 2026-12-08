@@ -23,9 +23,22 @@ When the worker installs a Jackett update, it prefers the numerically versioned 
 if that tag resolves to the channel's exact digest. LinuxServer build labels remain
 available for comparing both the application version and package revision.
 
+The host tool has the same file built in and uses it to look up the Docker and native
+targets of its own host, so a changed target reaches a host with the host tool of that
+release. Nothing is generated or installed per host.
+
 Review changes through PR and deploy a released image. Do not edit production's
-container copy. See [update management](../../../docs/update-management.md) for
+container copy and do not mount another file over it. See [update management](../../../docs/update-management.md) for
 privilege boundaries, external-file overrides and native activation prerequisites.
+
+## Host inventory
+
+`host-inventory.json` lists, per host name, what `homelab-host inventory` reports: whether
+APT is observed, the Docker Compose projects, the image tracking tags and the native
+applications with the path their version is read from. It is built into the host tool.
+Add a host or an application here; nothing is installed on the host for it. The
+runtimes on Main (`bun`, `node`, `github-cli`) are not listed: their installed paths
+change with every update and stay in `/etc/homelab-updates/inventory.json` on Main.
 
 ## Restart targets
 

@@ -2792,6 +2792,39 @@ pub(super) const FILES: &[Entry] = &[
 
 // Files a release no longer uses: drop-ins folded into their unit and scripts the host tool replaced.
 pub(super) const RETIRED: &[(&str, &[&str])] = &[
+    // The host tool has the inventory sources and update targets of every host built in.
+    // Main keeps the file for the runtimes it has installed.
+    (
+        "/etc/homelab-updates/inventory.json",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
+    (
+        "/etc/homelab-updates/software-targets.json",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
     ("/etc/homelab-native-resources.json", &["main"]),
     (
         "/etc/systemd/system/homelab-native-resources.service",

@@ -11,7 +11,10 @@ use std::{
     sync::OnceLock,
 };
 
-const CONFIG: &str = "/etc/homelab-updates/inventory.json";
+/// What each host reports, by host name.
+const HOSTS: &str = include_str!("../../../apps/dashboard/config/host-inventory.json");
+/// The runtimes installed on this host. An update of one records its new executable here.
+const RUNTIMES: &str = "/etc/homelab-updates/inventory.json";
 macro_rules! re {
     ($p:literal) => {{
         static RE: OnceLock<Regex> = OnceLock::new();
@@ -22,8 +25,8 @@ macro_rules! re {
 #[serde(default, rename_all = "camelCase")]
 struct Config {
     apt: Option<bool>,
+    #[serde(skip)]
     executables: HashMap<String, String>,
-    openclaw_manifest: Option<String>,
     native_applications: Vec<Native>,
     docker_projects: Vec<String>,
     image_tracking_tags: HashMap<String, String>,
@@ -52,8 +55,21 @@ fn read(path: &Path) -> Result<String> {
     }
     Ok(text)
 }
+#[derive(Deserialize)]
+struct Runtimes {
+    #[serde(default)]
+    executables: HashMap<String, String>,
+}
 fn config() -> Result<Config> {
-    let path = Path::new(CONFIG);
+    let mut hosts: HashMap<String, Config> = serde_json::from_str(HOSTS)?;
+    let mut cfg = hosts
+        .remove(&crate::software::host()?)
+        .ok_or("Unregistered inventory host")?;
+    let path = Path::new(RUNTIMES);
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(cfg),
+        other => other?,
+    };
     #[cfg(unix)]
     for parent in path.ancestors() {
         use std::os::unix::fs::MetadataExt;
@@ -62,7 +78,8 @@ fn config() -> Result<Config> {
             return Err("Untrusted host inventory configuration".into());
         }
     }
-    Ok(serde_json::from_str(&read(path)?)?)
+    cfg.executables = serde_json::from_str::<Runtimes>(&read(path)?)?.executables;
+    Ok(cfg)
 }
 fn scoped_id(s: &str) -> bool {
     re!(r"^[a-z0-9][a-z0-9_.-]{0,79}$").is_match(s)
@@ -191,22 +208,6 @@ async fn runtimes(cfg: &Config) -> Result<Vec<Value>> {
             name,
         ));
     }
-    if let Some(path) = &cfg.openclaw_manifest {
-        let d: Value = serde_json::from_str(&read(Path::new(path))?)?;
-        if d["name"] != "openclaw" {
-            return Err("Unexpected OpenClaw manifest".into());
-        }
-        items.push(unknown(
-            "application:openclaw".into(),
-            "OpenClaw",
-            "application",
-            d["version"]
-                .as_str()
-                .ok_or("Invalid OpenClaw version")?
-                .to_owned(),
-            "openclaw",
-        ));
-    }
     Ok(items)
 }
 async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
@@ -330,7 +331,7 @@ async fn observe(cfg: &Config, with_os: bool) -> Result<Value> {
     if !cfg.executables.is_empty() {
         kinds.push("runtime");
     }
-    if cfg.openclaw_manifest.is_some() || !cfg.native_applications.is_empty() {
+    if !cfg.native_applications.is_empty() {
         kinds.push("application");
     }
     match runtimes(cfg).await {

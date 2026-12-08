@@ -166,7 +166,10 @@ fn stable(s: &str) -> Result<[u64; 3]> {
     Ok(parts)
 }
 pub(crate) async fn install(req: Request) -> Result<Value> {
-    let driver: Driver = software::recipe(&req.recipe, "native")?;
+    let driver: Driver = match software::recipe(&req.recipe, "native") {
+        Err(_) if req.release == "homelab-host" => software::own_tool()?,
+        found => found?,
+    };
     let payload = driver.recipe.as_ref();
     if driver.item != req.item
         || driver.release != req.release
@@ -216,7 +219,6 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             Active::Probe
         }
         Some(r) => match req.release.as_str() {
-            "openclaw" => packages::openclaw(r, old, new).await?,
             "codex" => packages::codex(r, old, new).await?,
             "nextcloud" => packages::nextcloud(r, old, new, &fetch).await?,
             "pve-exporter" => packages::exporter(r, old, new, &fetch).await?,
@@ -247,7 +249,7 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         Active::Stopped => "preserved-stopped",
         Active::Verified => "passed",
         Active::Running | Active::Probe => {
-            if matches!(req.release.as_str(), "openclaw" | "loki" | "adguard-home") {
+            if matches!(req.release.as_str(), "loki" | "adguard-home") {
                 tokio::time::timeout(Duration::from_secs(60), async {
                     while invoke(&driver.health, &[], 10).await.is_err() {
                         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -255,7 +257,6 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                 })
                 .await
                 .map_err(|_| match req.release.as_str() {
-                    "openclaw" => "openclaw_readiness_failed",
                     "loki" => "loki_readiness_failed",
                     _ => "adguard_home_readiness_failed",
                 })?;

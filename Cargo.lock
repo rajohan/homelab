@@ -1835,8 +1835,11 @@ name = "homelab-versions"
 version = "1.4.0"
 dependencies = [
  "chrono",
+ "hex",
  "regex",
+ "serde",
  "serde_json",
+ "sha2 0.11.3",
 ]
 
 [[package]]

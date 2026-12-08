@@ -50,25 +50,6 @@ async fn publisher_observation(
     }))
 }
 
-pub(crate) fn host_installers(connection: &str) -> Result<Value, Error> {
-    let targets = config::load()?.targets;
-    let endpoint = targets
-        .iter()
-        .find(|t| t.id == connection)
-        .ok_or_else(|| Error::missing("Unknown update connection."))?;
-    let selected = targets
-        .iter()
-        .filter(|t| {
-            t.same_endpoint(endpoint)
-                && matches!(t.driver, Driver::Docker { .. } | Driver::Native { .. })
-        })
-        .map(|t| (t.revision(), &t.driver))
-        .collect::<std::collections::BTreeMap<_, _>>();
-    if selected.is_empty() {
-        return Err(Error::missing("No software installers use this host."));
-    }
-    Ok(serde_json::to_value(selected)?)
-}
 macro_rules! regex {
     ($literal:literal) => {{
         static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
