@@ -163,6 +163,24 @@ fn stable(s: &str) -> Result<[u64; 3]> {
     }
     Ok(parts)
 }
+/// `homelab-host program-install NAME VERSION`: the first installation of one of this
+/// host's registered programs that are a single released file. From then on the Updates
+/// page keeps it current.
+pub(crate) async fn first_install(name: &str, version: &str) -> Result<()> {
+    #[cfg(unix)]
+    if !crate::local::root() {
+        return Err("Run as root".into());
+    }
+    let driver: Driver = software::native_program(name)?;
+    let recipe = driver.recipe.as_ref();
+    let path = recipe.and_then(|recipe| recipe["binary"].as_str());
+    let Some(path) = path.filter(|_| name != "homelab-host" && binary::supported(name))
+    else {
+        return Err("unsupported_native_provider".into());
+    };
+    stable(version)?;
+    binary::first(name, Path::new(path), version, &Fetch::new(None)?).await
+}
 pub(crate) async fn install(req: Request) -> Result<Value> {
     let driver: Driver = match software::recipe(&req.recipe, "native") {
         Err(_) if req.release == "homelab-host" => software::own_tool()?,

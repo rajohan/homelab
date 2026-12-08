@@ -60,6 +60,26 @@ pub(super) fn own_tool<T: DeserializeOwned>() -> Result<T> {
         .ok_or("unregistered_update_target")?;
     driver(target, "native")
 }
+/// The recipe of the native program `name` on this host: its component when the recipe
+/// names one, its release otherwise.
+pub(super) fn native_program<T: DeserializeOwned>(name: &str) -> Result<T> {
+    let targets = own()?;
+    let target = targets
+        .iter()
+        .find(|t| {
+            serde_json::to_value(&t.driver).is_ok_and(|d| {
+                let component = &d["recipe"]["component"];
+                d["kind"] == "native"
+                    && *if component.is_null() {
+                        &d["release"]
+                    } else {
+                        component
+                    } == name
+            })
+        })
+        .ok_or("unregistered_update_target")?;
+    driver(target, "native")
+}
 /// The host name up to its first dot: the key of this host in the repository's host data.
 pub(crate) fn host() -> Result<String> {
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;

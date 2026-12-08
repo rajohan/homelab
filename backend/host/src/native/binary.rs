@@ -241,6 +241,114 @@ fn signature(_: &Path, _: u64) -> Result<(File, [u64; 6], String)> {
     Err("native_install_requires_linux".into())
 }
 
+/// Downloads the release `new` of `component`, verifies it against the published digest
+/// and unpacks its program as a private file in a new directory under `parent`.
+async fn release(
+    component: &str,
+    parent: &Path,
+    new: &str,
+    fetch: &Fetch<'_>,
+) -> Result<(tempfile::TempDir, std::path::PathBuf)> {
+    let (repo, asset, member, _, sums) =
+        spec(component).ok_or("unknown_native_provider")?;
+    let adguard = component == "adguard-home";
+    let arch = super::architecture().await?;
+    let render = |s: &str| s.replace("{v}", new).replace("{arch}", &arch);
+    let asset = render(asset);
+    let member = render(member);
+    let sums = sums.map(render);
+    let tag = format!("v{new}");
+    let base = format!("https://github.com/{repo}/releases/download/{tag}/");
+    let (url, checksum) = if adguard {
+        (
+            format!("{base}{asset}"),
+            fetch.sums(&format!("{base}checksums.txt"), &asset).await?,
+        )
+    } else {
+        fetch.github(repo, &tag, &asset, sums.as_deref()).await?
+    };
+    let dir = tempfile::Builder::new()
+        .prefix(".homelab-update-")
+        .tempdir_in(parent)?;
+    let mut package = tempfile::tempfile_in(dir.path())?;
+    let download_limit = if adguard { 100 << 20 } else { 512 << 20 };
+    if fetch.copy(&url, download_limit, &mut package).await? != checksum {
+        return Err("release_integrity_failed".into());
+    }
+    let staged = dir.path().join("application");
+    archive::single(
+        package,
+        &asset,
+        &member,
+        &staged,
+        limit(component),
+        if adguard { 128 << 20 } else { 4 << 30 },
+    )?;
+    archive::linux_binary(&staged)?;
+    super::chmod(&staged, 0o700)?;
+    Ok((dir, staged))
+}
+
+/// The largest program file accepted for the component.
+fn limit(component: &str) -> u64 {
+    if component == "adguard-home" {
+        100 << 20
+    } else {
+        1 << 30
+    }
+}
+
+/// Installs a program this host does not have yet at its registered path, as root's
+/// file with mode 0755. A stable path becomes a link to the version beside it, as after
+/// an update. Nothing is started: the unit and its configuration are host files.
+pub(super) async fn first(
+    component: &str,
+    path: &Path,
+    new: &str,
+    fetch: &Fetch<'_>,
+) -> Result<()> {
+    let (_, _, _, arg, _) = spec(component).ok_or("unknown_native_provider")?;
+    let parent = path.parent().ok_or("invalid_native_path")?;
+    if !path.is_absolute() {
+        return Err("invalid_native_path".into());
+    }
+    std::fs::create_dir_all(parent)?;
+    let _lock = lock(parent)?;
+    let absent = |path: &Path| -> Result<()> {
+        match std::fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+            Ok(_) => Err("native_program_present".into()),
+        }
+    };
+    absent(path)?;
+    let (dir, staged) = release(component, parent, new, fetch).await?;
+    if version(&staged, arg, component).await? != new {
+        return Err("native_version_changed".into());
+    }
+    super::chmod(&staged, 0o755)?;
+    File::open(&staged)?.sync_all()?;
+    if links::stable(path) {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let name = name.ok_or("invalid_native_path")?;
+        let file = format!("{name}-{new}");
+        let fresh = parent.join(&file);
+        if !links::versioned(name, &file) {
+            return Err("native_version_changed".into());
+        }
+        absent(&fresh)?;
+        std::fs::rename(&staged, &fresh)?;
+        if let Err(e) = links::point(path, &fresh, dir.path()) {
+            let _ = std::fs::remove_file(&fresh);
+            return Err(e);
+        }
+    } else {
+        std::fs::rename(&staged, path)?;
+    }
+    File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
 pub(super) async fn install(
     component: &str,
     path: &Path,
@@ -250,12 +358,10 @@ pub(super) async fn install(
     fetch: &Fetch<'_>,
     health: &[String],
 ) -> Result<Active> {
-    let (repo, asset, member, arg, sums) =
-        spec(component).ok_or("unknown_native_provider")?;
+    let (_, _, _, arg, _) = spec(component).ok_or("unknown_native_provider")?;
     let parent = path.parent().ok_or("invalid_native_path")?;
     let _lock = lock(parent)?;
-    let adguard = component == "adguard-home";
-    let limit = if adguard { 100 << 20 } else { 1 << 30 };
+    let limit = limit(component);
     // A stable path links to the installed version. The new one is then added beside it.
     let linked = links::current(path)?;
     if let (true, Some(service)) = (linked.is_some() || links::stable(path), service) {
@@ -278,40 +384,7 @@ pub(super) async fn install(
         return Err("native_version_changed".into());
     }
     let was = active(service).await?;
-    let arch = super::architecture().await?;
-    let render = |s: &str| s.replace("{v}", new).replace("{arch}", &arch);
-    let asset = render(asset);
-    let member = render(member);
-    let sums = sums.map(render);
-    let tag = format!("v{new}");
-    let base = format!("https://github.com/{repo}/releases/download/{tag}/");
-    let (url, checksum) = if component == "adguard-home" {
-        (
-            format!("{base}{asset}"),
-            fetch.sums(&format!("{base}checksums.txt"), &asset).await?,
-        )
-    } else {
-        fetch.github(repo, &tag, &asset, sums.as_deref()).await?
-    };
-    let dir = tempfile::Builder::new()
-        .prefix(".homelab-update-")
-        .tempdir_in(parent)?;
-    let mut package = tempfile::tempfile_in(dir.path())?;
-    let download_limit = if adguard { 100 << 20 } else { 512 << 20 };
-    if fetch.copy(&url, download_limit, &mut package).await? != checksum {
-        return Err("release_integrity_failed".into());
-    }
-    let staged = dir.path().join("application");
-    archive::single(
-        package,
-        &asset,
-        &member,
-        &staged,
-        limit,
-        if adguard { 128 << 20 } else { 4 << 30 },
-    )?;
-    archive::linux_binary(&staged)?;
-    super::chmod(&staged, 0o700)?;
+    let (dir, staged) = release(component, parent, new, fetch).await?;
     if version(&staged, arg, component).await? != new
         || version(path, arg, component).await? != old
         || active(service).await? != was
