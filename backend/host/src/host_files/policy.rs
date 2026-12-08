@@ -46,19 +46,4 @@ pub(super) struct Account {
 
 /// Reported for as long as the account exists, and removed with its home directory only
 /// by `host-files --retire-account NAME`.
-pub(super) const RETIRED_ACCOUNTS: &[Account] = &[Account {
-    name: "openclaw",
-    hosts: &[
-        "adguard",
-        "db",
-        "edge",
-        "mesh",
-        "monitor",
-        "nas",
-        "nextcloud",
-        "pbs",
-        "pve",
-        "sentinel",
-    ],
-    parent: Some("/var/lib/homelab-admin"),
-}];
+pub(super) const RETIRED_ACCOUNTS: &[Account] = &[];

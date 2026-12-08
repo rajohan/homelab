@@ -405,13 +405,10 @@ older ones are removed, so two versions are kept (more than 1 GiB for Alloy). To
 to the kept version by hand, point the link at it and restart the service:
 `ln -sfn alloy-1.21.0 /usr/local/libexec/homelab-logging/alloy`.
 
-These four programs were first installed under file names that carried a version
-(`alloy-1.19.2`, `loki-3.7.7`, `traefik-3.7.12`, `smartctl_exporter-0.14.0`) and were
-updated in place since, so the names no longer match the content. `homelab-host
-host-files --apply` creates the stable path as a link to that file before it writes
-the units, on any host that has the file and not yet the link. The host's inventory
-and update target must then name the stable path; a target that still names the old
-file keeps replacing it in place.
+On the hosts that had these four programs before 1.5.0 the link still points at the
+file name they were first installed under (`alloy-1.19.2`, `loki-3.7.7`,
+`traefik-3.7.12`, `smartctl_exporter-0.14.0`) until the next update of the program,
+so that name does not say which version the file holds.
 
 Fixed inspect/install/health commands must verify the exact version before and after
 the update. No generic tarball extraction or arbitrary installation-script execution
