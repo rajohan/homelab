@@ -24,12 +24,12 @@ fn version(s: &str) -> Option<[u32; 3]> {
     }
     parts.next().is_none().then_some(result)
 }
-fn digest(s: &str) -> bool {
+pub(super) fn digest(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
-async fn file_size(session: &Session, path: &str, limit: u64) -> Result<u64> {
+pub(super) async fn file_size(session: &Session, path: &str, limit: u64) -> Result<u64> {
     let stat = session.container(&["stat", "-c", "%f %s", path]).await?;
     let (mode, len) = stat
         .trim()

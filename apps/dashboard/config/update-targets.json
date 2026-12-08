@@ -64,6 +64,42 @@
         }
     },
     {
+        "id": "ha-certificate-receiver",
+        "label": "Certificate receiver",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
+            "vmid": 105,
+            "item": "ha:program:certificate-receive"
+        }
+    },
+    {
+        "id": "ha-core-restart",
+        "label": "Core restart observer",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
+            "vmid": 105,
+            "item": "ha:program:core-restart"
+        }
+    },
+    {
         "id": "ha-supervisor",
         "label": "Home Assistant Supervisor",
         "source": "ha",

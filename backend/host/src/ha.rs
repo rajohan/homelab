@@ -6,6 +6,7 @@ use tokio::time::Instant;
 
 mod card;
 pub mod maintenance;
+mod programs;
 pub mod update;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -185,6 +186,11 @@ async fn inventory(session: &Session) -> Result<Value> {
             .expect("inventory array")
             .push(card);
     }
+    let programs = programs::observe(session).await;
+    data["items"]
+        .as_array_mut()
+        .expect("inventory array")
+        .extend(programs);
     Ok(data)
 }
 

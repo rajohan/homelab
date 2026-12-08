@@ -229,6 +229,22 @@ pub async fn apply(req: Request) -> Result<Value> {
         )
         .await;
     }
+    if super::programs::known(&req.item) {
+        if req.mode == Mode::Latest {
+            return Err("ha_candidate_changed".into());
+        }
+        let session = Session::new(req.guest, Duration::from_secs(150))?;
+        session.verify_guest().await?;
+        return super::programs::install(
+            &session,
+            &req.item,
+            &req.installed,
+            &req.available,
+            req.checksum.as_deref().ok_or("missing_program_checksum")?,
+            req.mode == Mode::Automatic,
+        )
+        .await;
+    }
     if req.checksum.is_some() {
         return Err("unexpected_checksum".into());
     }

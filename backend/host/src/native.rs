@@ -286,3 +286,102 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         json!({"installed":req.available,"health":health,"restartChanges":changes,"rebootRequired":Path::new("/var/run/reboot-required").try_exists().ok()}),
     )
 }
+
+/// One release of the host tool's archive: its published digest, its size and the
+/// checksums of the programs in it.
+#[derive(Clone, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Archive {
+    pub version: String,
+    pub architecture: String,
+    pub digest: String,
+    pub size: u64,
+    pub programs: std::collections::BTreeMap<String, String>,
+}
+impl Archive {
+    pub fn url(&self) -> String {
+        format!(
+            "https://github.com/rajohan/homelab/releases/download/v{0}/homelab-host-{0}-linux-{1}.tar.gz",
+            self.version, self.architecture
+        )
+    }
+    fn valid(&self) -> bool {
+        stable(&self.version).is_ok()
+            && matches!(self.architecture.as_str(), "amd64" | "arm64")
+            && software::hex(&self.digest, 64)
+            && (1..=512 << 20).contains(&self.size)
+            && self.programs.len() <= 8
+            && self.programs.iter().all(|(name, sum)| {
+                name.len() <= 64
+                    && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                    && software::hex(sum, 64)
+            })
+    }
+}
+const ARCHIVES: &str = "/var/cache/homelab-host";
+
+/// The archive of this host tool's own release first, then the earlier releases this
+/// host has seen. The first call after an update of the host tool downloads the archive
+/// and verifies it against the published digest; the answer is kept in a file only root
+/// can write.
+pub(crate) async fn archives() -> Result<Vec<Archive>> {
+    let version = env!("CARGO_PKG_VERSION");
+    let architecture = architecture().await?;
+    let record = Path::new(ARCHIVES).join("archives.json");
+    let mut known: Vec<Archive> = std::fs::read(&record)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    known.retain(|a| a.valid() && a.architecture == architecture);
+    if let Some(at) = known.iter().position(|a| a.version == version) {
+        known[..=at].rotate_right(1);
+        return Ok(known);
+    }
+    let mut own = Archive {
+        version: version.into(),
+        architecture,
+        digest: String::new(),
+        size: 0,
+        programs: Default::default(),
+    };
+    let fetch = Fetch::new(None)?;
+    let url = own.url();
+    let asset = url.rsplit('/').next().unwrap_or_default();
+    let (found, digest) = fetch
+        .github("rajohan/homelab", &format!("v{version}"), asset, None)
+        .await?;
+    if found != url {
+        return Err("release_metadata_changed".into());
+    }
+    std::fs::create_dir_all(ARCHIVES)?;
+    chmod(Path::new(ARCHIVES), 0o700)?;
+    let dir = tempfile::Builder::new()
+        .prefix(".archive-")
+        .tempdir_in(ARCHIVES)?;
+    let mut package = tempfile::tempfile_in(dir.path())?;
+    if fetch.copy(&url, 512 << 20, &mut package).await? != digest {
+        return Err("release_integrity_failed".into());
+    }
+    own.size = package.metadata()?.len();
+    own.digest = digest;
+    let list = dir.path().join("SHA256SUMS");
+    archive::single(package, asset, "SHA256SUMS", &list, 4096, 4 << 30)?;
+    for line in std::fs::read_to_string(&list)?.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(sum), Some(name), None) = (parts.next(), parts.next(), parts.next())
+        else {
+            return Err("invalid_release_checksums".into());
+        };
+        own.programs.insert(name.into(), sum.into());
+    }
+    if !own.valid() || own.programs.is_empty() {
+        return Err("invalid_release_checksums".into());
+    }
+    known.insert(0, own);
+    known.truncate(8);
+    let mut file = tempfile::NamedTempFile::new_in(ARCHIVES)?;
+    std::io::Write::write_all(&mut file, &serde_json::to_vec(&known)?)?;
+    file.as_file().sync_all()?;
+    file.persist(&record).map_err(|e| e.error)?;
+    Ok(known)
+}

@@ -51,10 +51,10 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
         || item["available"].as_str().is_none_or(str::is_empty)
     {
         Some("No verified update is available.")
-    } else if matches!(&target.driver,Driver::HomeAssistant{item:s,..} if s.starts_with("ha:card:"))
+    } else if matches!(&target.driver,Driver::HomeAssistant{item:s,..} if s.starts_with("ha:card:") || s.starts_with("ha:program:"))
         && item["availableChecksum"].is_null()
     {
-        Some("Refresh Home Assistant to verify the official dashboard card checksum.")
+        Some("Refresh Home Assistant to verify the published checksum.")
     } else if kind == "container"
         && !regex!(r"@sha256:[a-f0-9]{64}$")
             .is_match(item["availableImage"].as_str().unwrap_or(""))

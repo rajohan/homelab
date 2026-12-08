@@ -247,7 +247,7 @@ async fn live_ha(target: &Target) -> Result<Value, Error> {
     )
     .await?;
     let list = items(&answer)?;
-    if !answer["complete"].is_boolean() || !(3..=516).contains(&list.len()) {
+    if !answer["complete"].is_boolean() || !(3..=518).contains(&list.len()) {
         return Err(invalid());
     }
     let mut ids = HashSet::new();
@@ -256,7 +256,7 @@ async fn live_ha(target: &Target) -> Result<Value, Error> {
         report::checked_item(i, true)?;
         let id = i["id"].as_str().ok_or_else(invalid)?;
         let kind = if id == "ha:os" { "os" } else { "application" };
-        if i["kind"]!=kind || !super::regex!(r"^ha:(core|os|supervisor|card:bubble-card|addon:[a-z0-9][a-z0-9_-]{0,99})$").is_match(id) || !ids.insert(id.to_owned()){
+        if i["kind"]!=kind || !super::regex!(r"^ha:(core|os|supervisor|card:bubble-card|program:(?:certificate-receive|core-restart)|addon:[a-z0-9][a-z0-9_-]{0,99})$").is_match(id) || !ids.insert(id.to_owned()){
             return Err(invalid());
         }
     }
