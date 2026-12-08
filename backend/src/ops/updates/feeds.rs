@@ -15,7 +15,6 @@ pub(in crate::ops) enum Upstream {
     BlackboxExporter,
     Bun,
     CodeServer,
-    Codex,
     GithubCli,
     HomelabHost,
     Loki,
@@ -80,7 +79,6 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
         Upstream::CodeServer => {
             "https://api.github.com/repos/coder/code-server/releases/latest"
         }
-        Upstream::Codex => "https://api.github.com/repos/openai/codex/releases/latest",
         Upstream::Nut => {
             "https://api.github.com/repos/networkupstools/nut/releases/latest"
         }

@@ -114,20 +114,6 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
                     _ => false,
                 }
         }
-        Recipe::Codex {
-            application,
-            prefix,
-            node,
-            npm,
-            user: account,
-        } => {
-            application == provider
-                && provider == "codex"
-                && path(prefix)
-                && path(node)
-                && path(npm)
-                && user(account)
-        }
         Recipe::Exporter {
             application,
             directory,

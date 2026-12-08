@@ -98,7 +98,6 @@ fn provider(p: &str) -> Option<(&'static str, &'static [&'static str])> {
         "loki" => ("Grafana Loki", &["-version"]),
         "traefik" => ("Traefik", &["version"]),
         "code-server" => ("Code Server", &["--version"]),
-        "codex" => ("Codex CLI", &["--version"]),
         "nut" => ("Network UPS Tools", &["-V"]),
         _ => return None,
     })

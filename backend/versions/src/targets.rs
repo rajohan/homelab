@@ -105,13 +105,6 @@ pub enum Recipe {
         #[serde(skip_serializing_if = "Option::is_none")]
         service: Option<String>,
     },
-    Codex {
-        application: String,
-        prefix: String,
-        node: String,
-        npm: String,
-        user: String,
-    },
     Exporter {
         application: String,
         directory: String,
