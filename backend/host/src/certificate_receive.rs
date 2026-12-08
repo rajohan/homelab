@@ -509,8 +509,12 @@ async fn receive() -> Outcome<String> {
         0o600,
         Some(0),
     )?;
+    // The distributor compares the release with its own, so a receiver that is installed
+    // by hand is not forgotten.
     Ok(format!(
-        "{{\"ok\": true, \"changed\": {changed}, \"fingerprint\": {}, \"expires\": {expires}}}",
-        quoted(&fingerprint)
+        "{{\"ok\": true, \"changed\": {changed}, \"fingerprint\": {}, \"expires\": {expires}, \
+         \"version\": {}}}",
+        quoted(&fingerprint),
+        quoted(env!("CARGO_PKG_VERSION"))
     ))
 }

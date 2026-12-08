@@ -45,3 +45,14 @@ groups:
         annotations:
           summary: "Certificate recipient inventory differs from eight managed servers"
           description: "Expected PVE, PBS, Main, Monitor, DB, AdGuard, Sentinel and Home Assistant. UniFi intentionally retains its own built-in renewal."
+      - alert: CertificateReceiverOutdated
+        expr: homelab_certificate_receiver_current{host="edge"} == 0
+        for: 7d
+        labels:
+          site: home
+          monitor: monitor
+          severity: warning
+          component: certificates
+        annotations:
+          summary: "The certificate receiver on {{ $labels.target }} is not the release Edge runs"
+          description: "Update the host tool on this recipient from the Updates page. Home Assistant's receiver is installed by hand: replace /share/homelab-certificates/homelab-certificate-receive with the one from the release archive."

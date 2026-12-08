@@ -88,8 +88,9 @@ fn source() -> std::result::Result<(Vec<u8>, String), Fault> {
     Ok((payload, fingerprint))
 }
 
-/// A recipient accepted the pair when its receiver reports the same leaf.
-async fn send(target: &Target, payload: &[u8], fingerprint: &str) -> bool {
+/// A recipient accepted the pair when its receiver reports the same leaf. The second
+/// answer is whether that receiver is of this release.
+async fn send(target: &Target, payload: &[u8], fingerprint: &str) -> (bool, bool) {
     let destination = format!(
         "{}@{}",
         target.ssh_user.as_deref().unwrap_or("rajohan"),
@@ -120,19 +121,19 @@ async fn send(target: &Target, payload: &[u8], fingerprint: &str) -> bool {
         &destination,
     ];
     let Ok(ssh) = command::prepared(SSH, args, false, None) else {
-        return false;
+        return (false, false);
     };
     let sent = command::capture_command(ssh, Some(payload), Duration::from_secs(110));
     match sent.await {
         Ok((status, output, _)) => {
-            status.success()
-                && serde_json::from_str::<Value>(&output).is_ok_and(|result| {
-                    result.get("ok") == Some(&Value::Bool(true))
-                        && result.get("fingerprint").and_then(Value::as_str)
-                            == Some(fingerprint)
-                })
+            let result = serde_json::from_str::<Value>(&output).unwrap_or_default();
+            let text = |field: &str| result.get(field).and_then(Value::as_str);
+            let accepted = status.success()
+                && result.get("ok") == Some(&Value::Bool(true))
+                && text("fingerprint") == Some(fingerprint);
+            (accepted, text("version") == Some(env!("CARGO_PKG_VERSION")))
         }
-        Err(_) => false,
+        Err(_) => (false, false),
     }
 }
 
@@ -188,6 +189,8 @@ pub(crate) async fn run() -> Result<bool> {
             }),
         };
     let mut fingerprint = None;
+    // The recipients that answered, and whether their receiver is of this release.
+    let mut receivers = Vec::new();
     match source() {
         Ok((payload, leaf)) => {
             // Two workers: unrelated failures do not prevent the remaining recipients.
@@ -197,18 +200,22 @@ pub(crate) async fn run() -> Result<bool> {
             let worker = || async {
                 while let Some(target) = config.targets.get(next.get()) {
                     let index = next.replace(next.get() + 1);
-                    let ok = send(target, &payload, &leaf).await;
-                    results.borrow_mut()[index] = Some(ok);
+                    let sent = send(target, &payload, &leaf).await;
+                    results.borrow_mut()[index] = Some(sent);
                     // Report in the configured order, as soon as that order allows.
-                    while let Some(Some(ok)) = results.borrow().get(reported.get()) {
+                    while let Some(Some((ok, _))) = results.borrow().get(reported.get()) {
                         line(&config.targets[reported.get()].name, *ok);
                         reported.set(reported.get() + 1);
                     }
                 }
             };
             tokio::join!(worker(), worker());
-            for (target, ok) in config.targets.iter().zip(results.into_inner()) {
-                record(&target.name, ok == Some(true));
+            for (target, sent) in config.targets.iter().zip(results.into_inner()) {
+                let (ok, current) = sent.unwrap_or_default();
+                record(&target.name, ok);
+                if ok {
+                    receivers.push((target.name.clone(), current));
+                }
             }
             fingerprint = Some(leaf);
         }
@@ -257,6 +264,13 @@ pub(crate) async fn run() -> Result<bool> {
         lines.push(format!(
             "homelab_certificate_distribution_last_success_seconds{{target=\"{name}\"}} {}",
             state.last_success
+        ));
+    }
+    receivers.sort();
+    for (name, current) in &receivers {
+        lines.push(format!(
+            "homelab_certificate_receiver_current{{target=\"{name}\"}} {}",
+            u8::from(*current)
         ));
     }
     let status = python_json::indented(&Node::Map(outcome)).ok_or(Fault("ValueError"))?;
