@@ -137,7 +137,7 @@ fn storage_mount(_: &Path) -> Result<(bool, bool)> {
     Err("app_health_requires_linux".into())
 }
 
-async fn nextcloud_status() -> Result<bool> {
+pub(super) async fn nextcloud_status() -> Result<bool> {
     let text = output(
         "/usr/sbin/runuser",
         &[

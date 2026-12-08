@@ -47,6 +47,17 @@ struct Container {
     row: serde_json::Value,
 }
 
+/// `nextcloud-ready`: succeeds only when Nextcloud is installed, answers over HTTP and is
+/// neither in maintenance mode nor waiting for a database upgrade. The Nextcloud update
+/// target runs it as its health command.
+pub(super) async fn ready() -> Result<()> {
+    if native::nextcloud_status().await? {
+        Ok(())
+    } else {
+        Err("nextcloud_not_ready".into())
+    }
+}
+
 pub(super) async fn run(args: &[String]) -> Result<()> {
     #[cfg(unix)]
     if unsafe { libc::geteuid() } != 0 {

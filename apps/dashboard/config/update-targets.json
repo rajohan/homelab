@@ -1993,11 +1993,7 @@
                 "php": "/usr/bin/php8.4",
                 "user": "www-data"
             },
-            "health": [
-                "/usr/bin/python3",
-                "-c",
-                "import json,urllib.request; r=urllib.request.Request('http://127.0.0.1/status.php',headers={'Host':'nextcloud.home.rajohan.no'}); s=json.load(urllib.request.urlopen(r,timeout=10)); assert s.get('installed') is True and s.get('maintenance') is False and s.get('needsDbUpgrade') is False"
-            ]
+            "health": ["/usr/local/libexec/homelab-host", "nextcloud-ready"]
         }
     },
     {
