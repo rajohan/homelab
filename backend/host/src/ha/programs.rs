@@ -15,6 +15,8 @@ struct Program {
     file: &'static str,
     directory: &'static str,
     mode: &'static str,
+    /// A call that changes nothing: its argument, exit code and the line it prints.
+    probe: [&'static str; 3],
 }
 const PROGRAMS: [Program; 2] = [
     Program {
@@ -23,6 +25,11 @@ const PROGRAMS: [Program; 2] = [
         file: "homelab-certificate-receive",
         directory: "/share/homelab-certificates",
         mode: "700",
+        probe: [
+            "unexpected",
+            "2",
+            "The certificate arrives on standard input; there are no options.",
+        ],
     },
     Program {
         id: "ha:program:core-restart",
@@ -30,16 +37,21 @@ const PROGRAMS: [Program; 2] = [
         file: "homelab-core-restart",
         directory: "/config/homelab",
         mode: "755",
+        probe: ["", "1", "Use required or clear."],
     },
 ];
 const LIMIT: u64 = 64 << 20;
 
 // The guest owns the filesystem. It downloads the archive itself, because the guest
 // agent takes at most 1 MiB of input. The lock, both comparisons and the rename stay in
-// one guest process, and every changing value is its own argument.
+// one guest process, and every changing value is its own argument. The new file has to
+// run and answer its probe before it replaces the installed one, so a program that
+// cannot start here is never activated and there is nothing to put back.
 const REPLACE: &str = r#"
 set -eu
 directory=$1; name=$2; old=$3; new=$4; url=$5; archive=$6; size=$7; mode=$8; machine=$9
+shift 9
+probe=$1; status=$2; answer=$3
 [ "$(uname -m)" = "$machine" ] || exit 1
 [ "$(realpath "$directory")" = "$directory" ] && cd "$directory" || exit 1
 exec 9<.
@@ -57,6 +69,9 @@ matches "$stage/$name" "$new" || exit 1
 chown 0:0 "$stage/$name"
 chmod "$mode" "$stage/$name"
 sync -f "$stage"
+code=0
+said=$("$stage/$name" ${probe:+"$probe"} 2>&1 < /dev/null) || code=$?
+[ "$code" -eq "$status" ] && [ "$said" = "$answer" ] || exit 1
 matches "$name" "$old" || exit 1
 mv -f "$stage/$name" "$name"
 sync -f .
@@ -159,6 +174,9 @@ pub(super) async fn install(
             &own.size.to_string(),
             program.mode,
             machine,
+            program.probe[0],
+            program.probe[1],
+            program.probe[2],
         ])
         .await?;
     if checksum(session, program).await? != approved {

@@ -44,7 +44,9 @@ release once, verifies it against GitHub's published digest and keeps the checks
 lists in `/var/cache/homelab-host/archives.json`. A program is current when its SHA-256
 is the one listed for that release. Otherwise the entry offers the hypervisor's
 release, and installing it has the guest download the same archive, verify the archive
-and the program against those checksums and replace the file with one rename. A file
+and the program against those checksums, run the new file once with a call that
+changes nothing, and replace the installed file with one rename only when it answers
+as expected. A file
 from a release the hypervisor has not seen shows as `build` and the start of its
 checksum and needs a manual installation. The automatic policy covers minor and patch
 releases. Install each program by hand once; a missing file shows as unknown.
