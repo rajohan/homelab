@@ -46,6 +46,8 @@ mod secrets;
 #[cfg(unix)]
 mod sentinel_watch;
 mod software;
+#[cfg(unix)]
+mod stack;
 mod stack_pin;
 #[cfg(unix)]
 mod storage_detail;
@@ -174,6 +176,11 @@ async fn run() -> Result<()> {
             if !certificate_distribute::run().await? {
                 std::process::exit(1);
             }
+            return Ok(());
+        }
+        #[cfg(unix)]
+        [verb, rest @ ..] if verb == "stack" => {
+            stack::run(rest).await;
             return Ok(());
         }
         #[cfg(unix)]

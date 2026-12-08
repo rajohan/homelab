@@ -20,7 +20,7 @@ RuntimeDirectoryPreserve=yes
 Environment=HOME=/run/homelab-services
 WorkingDirectory=/srv/workspaces/homelab-services
 UMask=0077
-ExecStart=/usr/bin/python3 -I -B /srv/workspaces/homelab-services/bin/compose.py up
+ExecStart=/usr/local/libexec/homelab-host stack services up
 TimeoutStartSec=600
 NoNewPrivileges=true
 PrivateTmp=true
