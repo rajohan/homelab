@@ -1,0 +1,21 @@
+# Render the node address placeholder as this node's fixed LAN address.
+# Keep this file limited to the adguard_web table; the loader replaces it atomically.
+define node_ipv4 = 10.77.10.12
+
+table inet adguard_web {
+    chain input {
+        type filter hook input priority -10; policy accept;
+
+        iifname "lo" tcp dport { 80, 443 } counter accept comment "AdGuard web: loopback"
+        iifname "nordlynx" ip saddr { 100.88.95.211, 100.106.254.29 } tcp dport 443 counter accept comment "AdGuard web: existing trusted Meshnet peers; Nord permissions still apply"
+
+
+
+        iifname { "eth1", "eth0.10" } ip saddr { 10.77.20.3, 10.77.50.3 } ip daddr { 10.77.10.12, 10.77.10.13, 10.77.10.14 } tcp dport 443 counter accept comment "AdGuard web: VLAN DoH clients IPv4"
+        iifname { "eth1", "eth0.10" } ip6 saddr { fde7:3c56:e387:20::3, fde7:3c56:e387:50::3 } ip6 daddr { fde7:3c56:e387:10::12, fde7:3c56:e387:10::13, fde7:3c56:e387:10::14 } tcp dport 443 counter accept comment "AdGuard web: VLAN DoH clients IPv6"
+        iifname { "eth1", "eth0.10" } ip saddr { 10.77.10.12, 10.77.10.13, 10.77.30.0/24, 10.77.50.2 } ip daddr { 10.77.10.12, 10.77.10.13 } tcp dport 443 counter accept comment "AdGuard web: VLAN node administration and sync IPv4"
+        iifname { "eth1", "eth0.10" } ip6 saddr { fde7:3c56:e387:10::12, fde7:3c56:e387:10::13, fde7:3c56:e387:30::/64, fde7:3c56:e387:50::2 } ip6 daddr { fde7:3c56:e387:10::12, fde7:3c56:e387:10::13 } tcp dport 443 counter accept comment "AdGuard web: VLAN node administration and sync IPv6"
+
+        tcp dport { 80, 443 } counter drop comment "AdGuard web: deny other sources and globally addressed listeners"
+    }
+}
