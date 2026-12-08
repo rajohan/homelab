@@ -235,7 +235,6 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             Active::Probe
         }
         Some(r) => match req.release.as_str() {
-            "codex" => packages::codex(r, old, new).await?,
             "nextcloud" => packages::nextcloud(r, old, new, &fetch).await?,
             "pve-exporter" => packages::exporter(r, old, new, &fetch).await?,
             "bun" | "node" | "github-cli" => {

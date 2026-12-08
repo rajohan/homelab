@@ -259,12 +259,13 @@ hand the first time.
 
 SSH uses explicit user/port/key/trust files, strict host-key verification, no agent,
 no inherited SSH configuration and no forwarding. The Rust worker coordinates the job; the remote
-side uses the host's existing `/usr/bin/python3`. A fixed transient program is sent
-for this invocation only; no daemon, helper installation, cron entry, lock file or
-backup directory is left on the host. APT additionally requires existing `python3-apt`.
+side is the installed `/usr/local/libexec/homelab-host`, which the worker runs with one
+operation name and reads the request from on standard input. Nothing is sent to the
+host to be executed, and no daemon, cron entry or backup directory is left there. APT
+work goes through `apt-get` and `apt-cache`.
 
 **Privilege boundary:** these are operator-owned recipes, not a restricted SSH shell.
-Docker control and `sudo /usr/bin/python3` are effectively host-administrator access.
+Docker control and `sudo /usr/local/libexec/homelab-host` are effectively host-administrator access.
 Application allowlists are not a sandbox if the worker or its key is compromised.
 Provisioning that access requires a separate explicit approval and deployment review.
 Do not reuse read-only reporting credentials or mount keys into the dashboard web
@@ -503,12 +504,10 @@ bounded and only the selected executable is read. Service state, ownership and m
 are preserved, with concurrent version/metadata changes rejected before replacement.
 The VMBackup recipe verifies the CLI binary without starting a backup.
 
-Codex CLI uses the existing installation owner's npm prefix and pinned Node/npm
-executables. It installs the exact approved package with lifecycle scripts disabled,
-and removes its temporary package cache. PVE Exporter uses its existing virtual
-environment and an exact digest-verified PyPI wheel. An offline dry-run must prove
-that existing dependencies suffice before installation; dependency migrations require
-separate qualification. Neither recipe changes application credentials or identity.
+PVE Exporter uses its existing virtual environment and an exact digest-verified PyPI
+wheel. An offline dry-run must prove that existing dependencies suffice before
+installation; dependency migrations require separate qualification. The recipe does
+not change application credentials or identity.
 
 ### Separate toolchains
 
