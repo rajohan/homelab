@@ -176,15 +176,16 @@ pub(super) async fn nextcloud_status() -> Result<bool> {
 
 fn nextcloud_ready(occ: &Value, status: StatusCode, body: &[u8]) -> Result<bool> {
     let web: Value = serde_json::from_slice(body)?;
-    let flag = |object: &Value, key: &str| match object.get(key) {
-        Some(value) => value.as_bool().ok_or("invalid_nextcloud_status"),
-        None => Ok(false),
+    // Both sides have to state all three values outright; a missing one is not ready.
+    let says = |object: &Value, key: &str, wanted: bool| {
+        object.get(key).and_then(Value::as_bool) == Some(wanted)
     };
     Ok(status == StatusCode::OK
-        && flag(&web, "installed")?
-        && flag(occ, "installed")?
-        && !flag(occ, "maintenance")?
-        && !flag(occ, "needsDbUpgrade")?)
+        && [&web, occ].into_iter().all(|side| {
+            says(side, "installed", true)
+                && says(side, "maintenance", false)
+                && says(side, "needsDbUpgrade", false)
+        }))
 }
 
 fn backup_status(directory: &Path, now: f64) -> Result<(bool, f64)> {
