@@ -34,6 +34,8 @@ struct Policy {
     candidate: Option<String>,
     /// The newest version a repository offers, beside a locally built one.
     repository: Option<String>,
+    /// Whether a security archive offers that version.
+    repository_security: bool,
     security: bool,
 }
 
@@ -82,6 +84,7 @@ fn read_policies(
     let mut current: Option<Policy> = None;
     let mut name = String::new();
     let mut candidate_sources = false;
+    let mut repository_sources = false;
     for ln in data.lines() {
         if !ln.starts_with(char::is_whitespace)
             && let Some(header) = ln.trim().strip_suffix(':')
@@ -96,6 +99,7 @@ fn read_policies(
             name = format!("{pkg}:{arch}");
             current = Some(Policy::default());
             candidate_sources = false;
+            repository_sources = false;
             continue;
         }
         let Some(policy) = &mut current else {
@@ -122,14 +126,16 @@ fn read_policies(
             if policy.repository.is_none() && !version.contains("+local") {
                 policy.repository = Some(version.to_owned());
             }
+            repository_sources = policy.repository.as_deref() == Some(version);
             continue;
         }
-        if candidate_sources
+        if (candidate_sources || repository_sources)
             && let Some((priority, location)) = line.split_once(char::is_whitespace)
             && priority.parse::<i32>().is_ok()
             && security.contains(location.trim())
         {
-            policy.security = true;
+            policy.security |= candidate_sources;
+            policy.repository_security |= repository_sources;
         }
     }
     if let Some(policy) = current {
@@ -257,7 +263,7 @@ pub async fn observe() -> Result<Observation> {
                         available: Some(newer.clone()),
                         status: "available",
                         held: false,
-                        security: false,
+                        security: policy.repository_security,
                     });
                 }
             }
