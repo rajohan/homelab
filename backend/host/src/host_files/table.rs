@@ -1267,16 +1267,6 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
-        path: "/usr/local/lib/homelab-pgadmin/doppler_reader.py",
-        mode: 0o644,
-        group: "root",
-        hosts: &["db"],
-        body: include_bytes!(
-            "../../files/all/usr/local/lib/homelab-pgadmin/doppler_reader.py"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
         path: "/usr/local/lib/homelab-pgadmin/run_wsgi.py",
         mode: 0o644,
         group: "root",
@@ -2811,4 +2801,7 @@ pub(super) const FILES: &[Entry] = &[
 // Files a release no longer uses: drop-ins folded into their unit and scripts the host tool
 // replaced. An entry stays until every host it names has run `--apply` with it; the ones
 // up to 1.5.0 are gone from all of them.
-pub(super) const RETIRED: &[(&str, &[&str])] = &[];
+pub(super) const RETIRED: &[(&str, &[&str])] = &[
+    // `homelab-host secrets pgadmin` writes pgAdmin's password file.
+    ("/usr/local/lib/homelab-pgadmin/doppler_reader.py", &["db"]),
+];

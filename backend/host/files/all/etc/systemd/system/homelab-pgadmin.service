@@ -15,7 +15,7 @@ WorkingDirectory=/usr/pgadmin4/web
 Environment=HOME=/var/lib/pgadmin TZ=Europe/Oslo PYTHONDONTWRITEBYTECODE=1
 Environment=PGSERVICEFILE=/etc/pgadmin/pg_service.conf
 ExecStartPre=+/usr/sbin/nft -f /etc/homelab-pgadmin/backend.nft
-ExecStartPre=+/usr/bin/python3 -B /usr/local/lib/homelab-pgadmin/doppler_reader.py
+ExecStartPre=+/usr/local/libexec/homelab-host secrets pgadmin
 ExecStart=/usr/pgadmin4/venv/bin/python3 -B /usr/local/lib/homelab-pgadmin/run_wsgi.py
 Restart=on-failure
 RestartSec=10

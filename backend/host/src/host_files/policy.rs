@@ -2,7 +2,8 @@
 //! something, and what it leaves to an operator.
 
 /// Units that are restarted without asking when their unit file or a drop-in changes
-/// while they run: collectors, exporters and the loaders of tables this tool owns. A
+/// while they run: collectors, exporters, consoles and the loaders of tables this tool
+/// owns. A
 /// running unit that is not listed keeps its old definition and is reported as needing
 /// a restart, and timers are always restarted, which only re-arms them.
 pub(super) const RESTART: &[&str] = &[
@@ -14,6 +15,8 @@ pub(super) const RESTART: &[&str] = &[
     "grafana-server.service",
     "homelab-container-routing.service",
     "homelab-monitor-access.service",
+    // The database console: a restart only signs its users out.
+    "homelab-pgadmin.service",
     "loki.service",
     "node-exporter.service",
     "pve-exporter.service",

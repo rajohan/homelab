@@ -11,8 +11,8 @@ use crate::{
 use std::{
     collections::HashMap,
     fs,
-    io::Read,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    io::{Read, Write},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, fchown},
     path::Path,
     time::Duration,
 };
@@ -29,7 +29,7 @@ const MISTYPED: Fault = Fault("TypeError");
 
 type Outcome<T> = Result<T, Fault>;
 
-/// `homelab-host secrets prepare | offline-check | values KEY...`. A failure is one line
+/// `homelab-host secrets prepare | offline-check | values KEY... | pgadmin`. A failure is one line
 /// on standard error and exit code 1.
 pub(crate) async fn run(args: &[String]) {
     let result = match args {
@@ -37,6 +37,7 @@ pub(crate) async fn run(args: &[String]) {
         [verb] if verb == "offline-check" => offline_check().await,
         [verb, keys @ ..] if verb == "values" && !keys.is_empty() => values(keys).await,
         [verb, keys @ ..] if verb == "environment" => environment(keys),
+        [verb] if verb == "pgadmin" => pgadmin().await,
         _ => Err(Fault("Use prepare or offline-check")),
     };
     if let Err(fault) = result {
@@ -429,5 +430,74 @@ async fn values(keys: &[String]) -> Outcome<()> {
         selected.insert(key.clone(), values.get(key).ok_or(MISSING)?.clone().into());
     }
     println!("{}", serde_json::Value::Object(selected));
+    Ok(())
+}
+
+/// What `homelab-pgadmin.service` on db runs as root before pgAdmin starts: the two
+/// database passwords as a libpq password file that only the `pgadmin` account can read.
+async fn pgadmin() -> Outcome<()> {
+    const ENTRIES: [(&str, &str); 2] = [
+        (
+            "HOMELAB_PGADMIN_CONFIG_DB_PASSWORD",
+            "db.home.rajohan.no:6432:pgadmin_config:pgadmin_config_app:",
+        ),
+        (
+            "HOMELAB_PGADMIN_MAINT_DB_PASSWORD",
+            "db.home.rajohan.no:6432:*:pgadmin_maint:",
+        ),
+    ];
+    if !local::root() || local::host()? != "db" {
+        return Err(Fault("Root on db required"));
+    }
+    // The entry is read before anything else can replace the static buffer.
+    let entry = unsafe { libc::getpwnam(c"pgadmin".as_ptr()) };
+    if entry.is_null() {
+        return Err(MISSING);
+    }
+    let (uid, gid) = unsafe { ((*entry).pw_uid, (*entry).pw_gid) };
+    // systemd creates the directory for the unit, owned by its account.
+    let runtime = Path::new("/run/homelab-pgadmin");
+    let info = fs::symlink_metadata(runtime)?;
+    if !info.is_dir() || info.uid() != uid {
+        return Err(Fault("Unsafe directory metadata"));
+    }
+    let cfg = manifest()?;
+    if ENTRIES
+        .iter()
+        .any(|(key, _)| !cfg.keys.iter().any(|k| k == key))
+    {
+        return Err(MISSING);
+    }
+    let values = fetch(&cfg, false).await?;
+    let mut content = String::new();
+    for (key, prefix) in ENTRIES {
+        let value = values.get(key).ok_or(MISSING)?;
+        if value.chars().count() < 32 || value.contains(['\r', '\n', '\0']) {
+            return Err(Fault("Invalid database credential"));
+        }
+        content.push_str(prefix);
+        // A password file separates fields with colons and escapes with backslashes.
+        content.push_str(&value.replace('\\', r"\\").replace(':', r"\:"));
+        content.push('\n');
+    }
+    let target = runtime.join("pgpass");
+    match fs::symlink_metadata(&target) {
+        Ok(info)
+            if !info.is_file() || info.uid() != uid || info.mode() & 0o7777 != 0o600 =>
+        {
+            return Err(Fault("Unsafe output metadata"));
+        }
+        Ok(_) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
+    let mut staged = tempfile::Builder::new()
+        .prefix(".pgpass-")
+        .permissions(fs::Permissions::from_mode(0o600))
+        .tempfile_in(runtime)?;
+    fchown(staged.as_file(), Some(uid), Some(gid))?;
+    staged.write_all(content.as_bytes())?;
+    staged.as_file().sync_all()?;
+    staged.persist(&target).map_err(|e| Fault::from(e.error))?;
     Ok(())
 }
