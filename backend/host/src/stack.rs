@@ -126,7 +126,8 @@ fn compose(name: &str, args: &[String]) -> Outcome<()> {
 /// - `dashboard|auth with-secrets COMMAND...` runs any command with the configuration.
 /// - `services validate|up|status [SERVICE...]` and `tools validate|up`.
 /// - `services|tools environment shell|json` prints the project's environment, values
-///   included, for a shell that keeps it in memory.
+///   included, for a shell that keeps it in memory. `services environment compose` adds
+///   what Compose reads from the project's `.env`.
 pub(crate) async fn run(args: &[String]) {
     let rest = |from: usize| args.get(from..).unwrap_or_default();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -150,12 +151,13 @@ pub(crate) async fn run(args: &[String]) {
             "environment",
             format @ ("shell" | "json"),
         ] => project::print(name, format).await,
+        ["services", "environment", "compose"] => project::resolved().await,
         ["services", operation @ ("validate" | "up" | "status"), ..] => {
             project::services(operation, rest(2)).await
         }
         ["tools", operation @ ("validate" | "up")] => project::tools(operation).await,
         _ => fail(
-            "Use dashboard|auth compose ARGS, dashboard|auth with-secrets COMMAND, services validate|up|status, tools validate|up, or services|tools environment shell|json",
+            "Use dashboard|auth compose ARGS, dashboard|auth with-secrets COMMAND, services validate|up|status, tools validate|up, services|tools environment shell|json, or services environment compose",
         ),
     };
     if let Err(reason) = result {

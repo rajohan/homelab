@@ -380,10 +380,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -490,10 +491,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -599,10 +601,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -708,10 +711,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -817,10 +821,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -926,10 +931,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1035,10 +1041,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1144,10 +1151,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1253,10 +1261,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1372,10 +1381,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1481,10 +1491,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1609,10 +1620,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1718,10 +1730,11 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "-c",
-                    "import json,subprocess,sys;sys.path.insert(0,\"/srv/workspaces/homelab-services/bin\");from environment import environment;e=environment(\"/srv/workspaces/homelab-services\");e[\"PATH\"]=\"/usr/bin:/bin\";r=subprocess.check_output([\"/usr/bin/docker\",\"compose\",\"--env-file\",\"/srv/workspaces/homelab-services/.env\",\"config\",\"--environment\"],env=e,text=True);print(json.dumps(dict(line.split(\"=\",1) for line in r.splitlines() if \"=\" in line)))"
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "services",
+                    "environment",
+                    "compose"
                 ]
             }
         }
@@ -1757,9 +1770,10 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "/srv/workspaces/homelab-tools/bin/environment.py",
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "tools",
+                    "environment",
                     "json"
                 ]
             }
@@ -1796,9 +1810,10 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "/srv/workspaces/homelab-tools/bin/environment.py",
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "tools",
+                    "environment",
                     "json"
                 ]
             }
@@ -1835,9 +1850,10 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "/srv/workspaces/homelab-tools/bin/environment.py",
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "tools",
+                    "environment",
                     "json"
                 ]
             }
@@ -1874,9 +1890,10 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "/srv/workspaces/homelab-tools/bin/environment.py",
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "tools",
+                    "environment",
                     "json"
                 ]
             }
@@ -1913,9 +1930,10 @@
                     "-u",
                     "rajohan",
                     "--",
-                    "/usr/bin/python3",
-                    "-B",
-                    "/srv/workspaces/homelab-tools/bin/environment.py",
+                    "/usr/local/libexec/homelab-host",
+                    "stack",
+                    "tools",
+                    "environment",
                     "json"
                 ]
             }
