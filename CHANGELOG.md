@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.5.0](https://github.com/rajohan/homelab/compare/v1.4.0...v1.5.0) (2026-12-08)
+
+
+### Features
+
+* **host:** enable, restart and retire units and accounts with the host files ([#431](https://github.com/rajohan/homelab/issues/431)) ([6f00625](https://github.com/rajohan/homelab/commit/6f0062565720c253d0fdd08c3c976b46227e3fd7))
+* **host:** keep the remaining Homelab units and drop-ins in the host files ([#421](https://github.com/rajohan/homelab/issues/421)) ([1b8e59a](https://github.com/rajohan/homelab/commit/1b8e59a46bca780a30f4abb824a65343494f285c))
+* **host:** keep the service SSH keys and the AdGuard web rules as guarded host files ([#432](https://github.com/rajohan/homelab/issues/432)) ([c11cbee](https://github.com/rajohan/homelab/commit/c11cbeef6cd3b4ee295ae55459b87583031d200d))
+* **host:** prepare a rebuilt host with one bootstrap command ([#439](https://github.com/rajohan/homelab/issues/439)) ([a41cff2](https://github.com/rajohan/homelab/commit/a41cff2ccaf72dda9468de3bcb87a5686841e679))
+* **host:** replace the database provisioning and backup scripts with host verbs ([#427](https://github.com/rajohan/homelab/issues/427)) ([d127480](https://github.com/rajohan/homelab/commit/d127480f73d9189591d00dc2be14f061cdd76f5f))
+* **host:** replace the small host scripts with host tool verbs ([#424](https://github.com/rajohan/homelab/issues/424)) ([338b339](https://github.com/rajohan/homelab/commit/338b3395f1efe6160e496340448c72306f5dc67b))
+* **host:** run the backup and recovery jobs as host tool verbs ([#430](https://github.com/rajohan/homelab/issues/430)) ([f955c55](https://github.com/rajohan/homelab/commit/f955c555f40ba1c132c43bf7ef7fa1e27cb5a77a))
+* **host:** run the monitoring collectors with homelab-host ([#428](https://github.com/rajohan/homelab/issues/428)) ([263b42a](https://github.com/rajohan/homelab/commit/263b42a29a532bc92d2e0064344cf4c6ff5c1c83))
+* **host:** run the network guard and Edge DDNS from homelab-host ([#425](https://github.com/rajohan/homelab/issues/425)) ([80510b2](https://github.com/rajohan/homelab/commit/80510b2d4dff0564ad4024f428968d9ac712b1eb))
+* **host:** run the upssched timer handler from homelab-host ([#434](https://github.com/rajohan/homelab/issues/434)) ([5bc14d3](https://github.com/rajohan/homelab/commit/5bc14d3c88a3c7e43320443cf8e4d3ff22a0bded))
+* **updates:** keep Sentinel's patched NUT packages under version control and out of APT's reach ([#436](https://github.com/rajohan/homelab/issues/436)) ([5835761](https://github.com/rajohan/homelab/commit/5835761675de0923079cd5a0e7a617073240b619))
+* **updates:** read update targets and host inventory from the repository ([#437](https://github.com/rajohan/homelab/issues/437)) ([2fc8eb5](https://github.com/rajohan/homelab/commit/2fc8eb5075fed3c64a291303cca2856c9de8bfd7))
+* **updates:** show host configuration drift and confirm changes from the dashboard ([#438](https://github.com/rajohan/homelab/issues/438)) ([9cf487e](https://github.com/rajohan/homelab/commit/9cf487e1d5ba92e22f93db99fa06d2f2b95b99a6))
+* **updates:** start Alloy, Loki, Traefik and the smartctl exporter by a stable path ([#433](https://github.com/rajohan/homelab/issues/433)) ([fdeca93](https://github.com/rajohan/homelab/commit/fdeca939a375bcdc51e4299d597e3a790da864cb))
+
+
+### Bug Fixes
+
+* **updates:** install Debian and Ubuntu kernel updates without manual review ([#422](https://github.com/rajohan/homelab/issues/422)) ([a8ea54e](https://github.com/rajohan/homelab/commit/a8ea54e3c41f83cbaedf2beca3e42432db5ae4d4))
+
 ## [1.4.0](https://github.com/rajohan/homelab/compare/v1.3.0...v1.4.0) (2026-12-07)
 
 
