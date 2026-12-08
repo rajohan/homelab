@@ -164,6 +164,11 @@
         "label": "Read application logs",
         "description": "Read bounded log history for configured applications."
     },
+    "logs:read": {
+        "group": "Logs",
+        "label": "Read collected logs",
+        "description": "Read bounded, redacted log history from every host and service."
+    },
     "applications:start": {
         "group": "Applications",
         "label": "Start applications",
