@@ -110,6 +110,7 @@ async fn run() -> Result<()> {
         [verb, options @ ..] if verb == "app-health" => {
             return app_health::run(options).await;
         }
+        [verb] if verb == "nextcloud-ready" => return app_health::ready().await,
         [verb] if verb == "adguard-check" => return doh::check_local().await,
         [verb] if verb == "doh-metrics" => return doh::publish_metrics().await,
         [verb] if verb == "docker-access-health" => {
