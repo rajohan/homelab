@@ -172,6 +172,7 @@ async fn expire_logins(pool: &PgPool, worker: Uuid) -> Result<(), Error> {
 
 /// Run only against the explicitly configured Mira profile. A session lock prevents two coordinators owning it.
 pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Error> {
+    super::codex::images::serve(path);
     let providers = Providers {
         codex: Codex::load(path).await?,
         claude: super::claude::Runtime::configured()?,

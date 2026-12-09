@@ -80,7 +80,9 @@ impl Runtime {
         skills: &super::Selections,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
+        // Codex makes images itself, so the tool that asks it to is not offered here.
         let tools = tools::offered(claim, principal)
+            .filter(|tool| tool.name != super::images::TOOL)
             .map(|tool| json!({
                 "type": "function", "name": tool.name, "description": tool.description,
                 "inputSchema": tool.input_schema, "deferLoading": true

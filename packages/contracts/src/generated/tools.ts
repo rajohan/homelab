@@ -2232,6 +2232,10 @@ export interface ToolContracts {
         input: Empty;
         output: ArrayOf_HostSummary;
     };
+    mira_images_generate: {
+        input: Request4;
+        output: Made;
+    };
     mira_improvement_status: {
         input: Empty;
         output: Status2;
@@ -2345,7 +2349,7 @@ export interface ToolContracts {
         output: ResultData11;
     };
     mira_moltbook_publish: {
-        input: Request4;
+        input: Request5;
         output: Submission1 | Submission2;
     };
     mira_moltbook_submissions: {
@@ -2405,7 +2409,7 @@ export interface ToolContracts {
         output: Detail1;
     };
     mira_request_user_input: {
-        input: Request5;
+        input: Request6;
         output: Asked;
     };
     mira_runs_cancel: {
@@ -2433,11 +2437,11 @@ export interface ToolContracts {
         output: RuntimeStatus;
     };
     mira_service_restart_propose: {
-        input: Request6;
+        input: Request7;
         output: Awaiting;
     };
     mira_skill_update_plan: {
-        input: Request7;
+        input: Request8;
         output: Output;
     };
     mira_skills_list: {
@@ -5224,6 +5228,18 @@ export interface Inspect1 {
     number?: number | null;
     target: string;
 }
+export interface Request4 {
+    /**
+     * What the image should show.
+     */
+    description: string;
+}
+export interface Made {
+    /**
+     * Images attached to the reply.
+     */
+    images: number;
+}
 export interface Status2 {
     attempt: {
         id: string;
@@ -5726,7 +5742,7 @@ export interface ResultData11 {
     };
     trust: "untrusted_social_content";
 }
-export interface Request4 {
+export interface Request5 {
     content:
         | {
               community: string;
@@ -6038,7 +6054,7 @@ export interface Detail1 {
     title: string;
     version: number;
 }
-export interface Request5 {
+export interface Request6 {
     /**
      * @minItems 1
      * @maxItems 3
@@ -6207,11 +6223,11 @@ export interface RuntimeStatus {
     ready: boolean;
     version: string | null;
 }
-export interface Request6 {
+export interface Request7 {
     revision: string;
     target: string;
 }
-export interface Request7 {
+export interface Request8 {
     commit: string;
     editsId?: string | null;
     /**

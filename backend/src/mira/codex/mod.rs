@@ -2,6 +2,7 @@ mod activity;
 mod children;
 mod generated;
 mod history;
+pub(in crate::mira) mod images;
 mod maintenance;
 mod native_skills;
 use native_skills::{Installed, Selections};

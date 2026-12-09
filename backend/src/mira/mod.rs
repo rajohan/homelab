@@ -116,6 +116,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
         .chain(agents::OPS)
+        .chain(codex::images::OPS)
         .chain(reports::OPS)
         .chain(operations::OPS)
         .chain(files::OPS)
@@ -300,6 +301,9 @@ pub async fn call(
     if op == "mira_agents_delegate" {
         return agents::delegate(pool, &active_run()?, input).await;
     }
+    if op == codex::images::TOOL {
+        return codex::images::generate(pool, &active_run()?, input).await;
+    }
     if op == "mira_code_workspace_open" {
         let principal = active_run()?;
         return codex::worktree::open(&principal, input).await;
@@ -440,6 +444,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_history_read"
             | "mira_request_user_input"
             | "mira_agents_delegate"
+            | "mira_images_generate"
     )
 }
 
