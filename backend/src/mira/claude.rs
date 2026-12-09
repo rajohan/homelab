@@ -278,14 +278,10 @@ impl Runtime {
         // Every run rebuilds the conversation from the dashboard's record, so a long one
         // is compacted here first. A summary that cannot be written costs the run
         // nothing but the older replies, which stay retrievable.
-        if let Some(due) = input::due(pool, claim, &principal).await? {
-            match self.summarize(&claim.model, &due.request).await {
-                Ok(written) => input::compacted(pool, claim, &due, &written).await?,
-                Err(_) => tracing::warn!(
-                    "Claude did not summarize a long conversation; older replies are left out"
-                ),
-            }
-        }
+        input::compact(pool, claim, &principal, async |request: &str| {
+            self.summarize(&claim.model, request).await
+        })
+        .await?;
         let prepared = input::prepare(pool, &self.home, claim, &principal, true).await?;
         let prompt = message(&prepared.items, &claim.files).await?;
         let instructions = instructions(&self.home, claim, search, images)?;

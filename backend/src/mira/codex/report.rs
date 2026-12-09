@@ -103,19 +103,14 @@ impl Runtime {
         let resumed = session.resume(rpc, &spec).await?;
         // A thread that starts from the dashboard's record gets the same compaction as
         // any other provider's. Afterwards Codex compacts the thread itself.
-        if resumed.is_none()
-            && let Some(due) =
-                crate::mira::runtime::input::due(pool, claim, principal).await?
-        {
-            match self.summarize(&claim.model, &due.request).await {
-                Ok(written) => {
-                    crate::mira::runtime::input::compacted(pool, claim, &due, &written)
-                        .await?
-                }
-                Err(_) => tracing::warn!(
-                    "Codex did not summarize a long conversation; older replies are left out"
-                ),
-            }
+        if resumed.is_none() {
+            crate::mira::runtime::input::compact(
+                pool,
+                claim,
+                principal,
+                async |request: &str| self.summarize(&claim.model, request).await,
+            )
+            .await?;
         }
         let mut prepared: super::ClaimInput = crate::mira::runtime::input::prepare(
             pool,

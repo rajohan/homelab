@@ -171,7 +171,8 @@ isolated synthetic preview before production deployment.
   first compacts: the model that carries the run writes a new summary of the earlier
   summary and all but the most recent half of the budget, in a request of its own
   without tools, and the summary and the last reply it covers are stored on the
-  conversation. Later runs restore the summary and what followed it. If the summary
+  conversation. Replies are summarized oldest first in batches of at most 300,000
+  characters, and a run writes up to eight summaries until what is left fits. Later runs restore the summary and what followed it. If the summary
   cannot be written the run continues with the recent replies, the request the
   conversation began with and up to 20 outcomes of actions earlier runs took. A Codex
   thread that is resumed compacts itself as before. Deleting a conversation removes

@@ -135,16 +135,58 @@ async fn summary(
 
 /// The older part of a conversation that has outgrown what a rebuilt thread restores,
 /// as the request for the model that summarizes it.
-pub(in crate::mira) struct Compaction {
-    pub request: String,
+struct Compaction {
+    request: String,
     previous: Option<Uuid>,
     through: Uuid,
 }
 
+/// Longest excerpt of one reply, for restoring it and for measuring what restoring costs.
+const REPLY: i32 = 48_000;
+/// Summaries one run writes at most before it restores what is left.
+const ROUNDS: usize = 8;
+
+/// Compact the conversation until what a rebuilt thread restores fits its budget.
+/// `summarize` is the provider's own request without tools. A summary that cannot be
+/// written ends the attempt: the run then restores the recent replies and leaves the
+/// older ones out, which stay retrievable.
+///
+/// @param pool Database the conversation is stored in.
+/// @param claim The run about to assemble its input.
+/// @param p The run's authority.
+/// @param summarize Writes a summary from the request it is given.
+pub(in crate::mira) async fn compact<F>(
+    pool: &PgPool,
+    claim: &Claim,
+    p: &RunPrincipal,
+    summarize: F,
+) -> Result<(), Error>
+where
+    F: AsyncFn(&str) -> Result<String, Error>,
+{
+    for _ in 0..ROUNDS {
+        let Some(compaction) = due(pool, claim, p).await? else {
+            return Ok(());
+        };
+        let Ok(written) = summarize(&compaction.request).await else {
+            tracing::warn!(
+                "A long conversation could not be summarized; older replies are left out"
+            );
+            return Ok(());
+        };
+        if !compacted(pool, claim, &compaction, &written).await? {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
 /// Whether the conversation needs compacting before this run's input is assembled. The
-/// replies since the stored summary are kept whole until they exceed the budget; then all
-/// but the most recent half of it are handed over to be summarized.
-pub(in crate::mira) async fn due(
+/// replies since the stored summary are kept whole until they exceed the budget; then the
+/// most recent half of it stays and the replies before that are handed over to be
+/// summarized, oldest first and one bounded batch at a time, so the summary never moves
+/// past a reply it did not cover.
+async fn due(
     pool: &PgPool,
     claim: &Claim,
     p: &RunPrincipal,
@@ -154,29 +196,32 @@ pub(in crate::mira) async fn due(
     }
     let (stored, previous) = summary(pool, claim).await?;
     let budget = budget(pool, claim).await?;
-    let rows = history::excerpts(pool, p, None, None, previous, 400, 16_000).await?;
-    let mut encoded = Vec::with_capacity(rows.len());
-    for row in &rows {
-        encoded.push(serde_json::to_string(row)?);
+    // Measured exactly as `prepare` restores them, newest first.
+    let recent = history::excerpts(pool, p, None, None, previous, 400, REPLY).await?;
+    let mut sizes = Vec::with_capacity(recent.len());
+    for row in &recent {
+        sizes.push(serde_json::to_string(row)?.len());
     }
-    let total: usize = encoded.iter().map(String::len).sum();
-    if rows.len() <= PARTS && total <= budget {
+    if recent.len() <= PARTS && sizes.iter().sum::<usize>() <= budget {
         return Ok(None);
     }
-    // Rows arrive newest first. The newest stay as they are.
     let mut kept = 0;
     let mut size = 0;
-    while kept < rows.len().min(PARTS / 2) && size + encoded[kept].len() <= budget / 2 {
-        size += encoded[kept].len();
+    while kept < recent.len().min(PARTS / 2) && size + sizes[kept] <= budget / 2 {
+        size += sizes[kept];
         kept += 1;
     }
+    let boundary = kept.checked_sub(1).map(|oldest| recent[oldest].message_id);
     let mut transcript = String::new();
     let mut through = None;
-    for (row, record) in rows.iter().zip(&encoded).skip(kept).rev() {
-        if transcript.len() + record.len() > TRANSCRIPT {
+    for row in history::oldest(pool, p, previous, boundary, 400, REPLY).await? {
+        let mut record = serde_json::to_string(&row)?;
+        if transcript.is_empty() && record.len() > TRANSCRIPT {
+            record = record.chars().take(TRANSCRIPT / 4).collect();
+        } else if transcript.len() + record.len() > TRANSCRIPT {
             break;
         }
-        transcript.push_str(record);
+        transcript.push_str(&record);
         transcript.push(char::from(10));
         through = Some(row.message_id);
     }
@@ -195,19 +240,20 @@ pub(in crate::mira) async fn due(
     }))
 }
 
-/// Store the summary a model wrote for `compaction`. Nothing is stored when the
-/// conversation was compacted by another run in the meantime.
-pub(in crate::mira) async fn compacted(
+/// Store the summary a model wrote for `compaction`. Nothing is stored, and `false` is
+/// returned, when the summary is empty or the conversation was compacted by another run
+/// in the meantime.
+async fn compacted(
     pool: &PgPool,
     claim: &Claim,
     compaction: &Compaction,
     written: &str,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let written = written.trim().chars().take(SUMMARY).collect::<String>();
     if written.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
-    sqlx::query(
+    let stored = sqlx::query(
         "UPDATE mira_conversations SET summary=$3,summary_through=$4
          WHERE id=$1 AND owner=$2 AND deleted_at IS NULL
            AND summary_through IS NOT DISTINCT FROM $5",
@@ -219,7 +265,7 @@ pub(in crate::mira) async fn compacted(
     .bind(compaction.previous)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(stored.rows_affected() > 0)
 }
 
 /// Assemble the input of a claimed run. `restore_history` adds the conversation's earlier
@@ -244,7 +290,7 @@ pub(in crate::mira) async fn prepare(
         0
     };
     let mut history = if restore {
-        history::excerpts(pool, p, None, None, through, PARTS as i64 + 1, 48_000).await?
+        history::excerpts(pool, p, None, None, through, PARTS as i64 + 1, REPLY).await?
     } else {
         vec![]
     };
