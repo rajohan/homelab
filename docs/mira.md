@@ -243,6 +243,13 @@ isolated synthetic preview before production deployment.
   wrote it. A name that matches no agent is ordinary text. A
   message sent while a run is active guides that run, so one that addresses an agent
   is refused until the reply is finished.
+- An open chat follows its conversation over a WebSocket at
+  `/api/mira/chat/changes`, under the same sign-in and origin checks as the
+  dashboard's other browser connections. The server sends only the fact that the
+  conversation changed, at most five times a second while a run is active, and the
+  chat then reads it through `mira_conversations_read` as before. The connection is
+  closed after ten minutes and opened again, which checks the session again. Without
+  the connection the chat reads on its timer, every 750 ms during a run.
 - In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
   agent and an assignment. The assignment runs as an ordinary run in a conversation
   of its own, which carries the asking run and stays out of the conversation list, and

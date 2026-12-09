@@ -65,6 +65,7 @@ import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { SubagentPanel } from "./SubagentPanel";
 import { useAgents } from "./useAgents";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
+import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
 import { MiraVoiceConnection } from "./voiceConnection";
@@ -120,15 +121,19 @@ export function ChatPanel({
     const voiceState = useSyncExternalStore(voice.subscribe, voice.snapshot);
     const [expanded, setExpanded] = useState(false);
     const queryKey = ["operations", "mira", "conversation", id];
+    const live = useChatChanges(id);
     const query = useQuery({
         queryKey,
         queryFn: ({ signal }) =>
             readChatUpdate(id, client.getQueryData(queryKey), signal),
-        refetchInterval: (current) =>
-            current.state.data?.run &&
-            ["queued", "running"].includes(current.state.data.run.state)
-                ? 750
-                : 5000,
+        // With change notices the timer only covers what they do not report.
+        refetchInterval: (current) => {
+            const running =
+                current.state.data?.run &&
+                ["queued", "running"].includes(current.state.data.run.state);
+            if (!running) return 5000;
+            return live ? 3000 : 750;
+        },
     });
     const latest = query.data;
     const browserQuery = useBrowserAccess(id);
