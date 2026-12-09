@@ -230,6 +230,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_files_changes"
             | "mira_files_metadata"
             | "mira_agents_list"
+            | "mira_agents_read"
             | "mira_agents_save"
             | "mira_agents_delete"
             | "mira_memory_list"

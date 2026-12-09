@@ -343,6 +343,7 @@ export function ChatPanel({
     const stored = conversation.settings ?? miraDefaultChatSettings;
     const agent = agents.data?.find((entry) => entry.id === stored.agent);
     // A run takes the agent's model and thinking level when the conversation chose neither.
+    // That is shown, never saved: the editors work on what the conversation itself chose.
     const settings =
         agent?.model && !stored.model && !stored.effort
             ? { ...stored, model: agent.model, effort: agent.effort }
@@ -426,7 +427,7 @@ export function ChatPanel({
                                             id,
                                             version: conversation.version,
                                         }}
-                                        settings={settings}
+                                        settings={stored}
                                         models={catalog.data?.models ?? []}
                                         defaultModel={catalog.data?.defaultModel ?? null}
                                         fresh={fresh}
@@ -640,7 +641,7 @@ export function ChatPanel({
                     <ChatSettings
                         voice={voice}
                         destination={{ id, version: conversation.version }}
-                        settings={settings}
+                        settings={stored}
                         models={catalog.data?.models ?? []}
                         defaultModel={catalog.data?.defaultModel ?? null}
                         fresh={fresh}

@@ -1,24 +1,13 @@
 import type { MiraAgent } from "@homelab/contracts/mira";
-import {
-    ActionGroup,
-    Button,
-    ErrorNotice,
-    FormField,
-    Input,
-    Modal,
-    Select,
-    Textarea,
-} from "@homelab/ui";
-import { Ban, Save } from "lucide-react";
-import { useState } from "react";
+import { ErrorNotice, LoadingState, Modal } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
-import { useOperation } from "../operations/useOperation";
-import { useChatModels } from "./useChatModels";
+import { AgentForm } from "./AgentForm";
 
 /**
  * Write a specialist agent: what it is for, how it works and the model it runs on.
- * @returns A version-checked editor using shared form controls.
+ * @returns A version-checked editor, once an existing agent's instructions are read.
  */
 export function AgentEditor({
     agent,
@@ -27,159 +16,22 @@ export function AgentEditor({
     readonly agent?: MiraAgent | undefined;
     readonly onClose: () => void;
 }) {
-    const [name, setName] = useState(agent?.name ?? "");
-    const [role, setRole] = useState(agent?.role ?? "");
-    const [instructions, setInstructions] = useState(agent?.instructions ?? "");
-    const [model, setModel] = useState(agent?.model ?? null);
-    const [effort, setEffort] = useState(agent?.effort ?? null);
-    const catalog = useChatModels();
-    const models = catalog.data?.models ?? [];
-    const fresh = !catalog.isError && !!catalog.data?.fresh;
-    const selected = models.find((entry) => entry.model === model);
-    const modelChanged =
-        model !== (agent?.model ?? null) || effort !== (agent?.effort ?? null);
-    const save = useOperation(() =>
-        api.mira.agents.save.mutate({
-            ...(agent ? { id: agent.id, version: agent.version } : {}),
-            name,
-            role,
-            instructions,
-            model,
-            effort,
-        })
-    );
-    const modelOptions = [
-        { value: "", label: "The conversation's model" },
-        ...models.map((entry) => ({
-            value: entry.model,
-            label: entry.displayName || entry.model,
-        })),
-    ];
-    if (model && !selected)
-        modelOptions.push({ value: model, label: `${model} (unavailable)` });
+    const profile = useQuery({
+        queryKey: ["operations", "mira", "agents", agent?.id, agent?.version],
+        queryFn: ({ signal }) =>
+            api.mira.agents.read.query({ id: agent?.id ?? "" }, { signal }),
+        enabled: !!agent,
+        gcTime: 0,
+    });
+    if (!agent) return <AgentForm onClose={onClose} />;
+    if (profile.data) return <AgentForm agent={profile.data} onClose={onClose} />;
     return (
-        <Modal
-            title={agent ? "Edit agent" : "New agent"}
-            onClose={onClose}
-            dismissible={!save.isPending}
-        >
-            <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    void save
-                        .mutateAsync(undefined)
-                        .then(onClose)
-                        .catch(() => {});
-                }}
-            >
-                <FormField label="Name" description="One word, such as Researcher.">
-                    <Input
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        required
-                        maxLength={32}
-                    />
-                </FormField>
-                <FormField label="Role" description="One line on what the agent is for.">
-                    <Input
-                        value={role}
-                        onChange={(event) => setRole(event.target.value)}
-                        required
-                        maxLength={200}
-                    />
-                </FormField>
-                <FormField
-                    label="Instructions"
-                    description="How the agent works. Added to Mira's own instructions; it cannot widen what Mira is permitted to do."
-                >
-                    <Textarea
-                        value={instructions}
-                        onChange={(event) => setInstructions(event.target.value)}
-                        required
-                        rows={10}
-                        maxLength={8000}
-                    />
-                </FormField>
-                {!fresh && (
-                    <p className="text-sm text-primary-300">
-                        Reconnect Mira to change the model of an agent.
-                    </p>
-                )}
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <FormField label="Model">
-                        <Select
-                            label="Agent model"
-                            value={model ?? ""}
-                            disabled={!fresh || save.isPending}
-                            options={modelOptions}
-                            onChange={(next) => {
-                                const entry = models.find((item) => item.model === next);
-                                setModel(next || null);
-                                setEffort(
-                                    entry?.supportedReasoningEfforts.some(
-                                        (item) => item.reasoningEffort === effort
-                                    )
-                                        ? effort
-                                        : null
-                                );
-                            }}
-                        />
-                    </FormField>
-                    {selected && selected.supportedReasoningEfforts.length > 0 && (
-                        <FormField label="Thinking">
-                            <Select
-                                label="Agent thinking level"
-                                value={effort ?? ""}
-                                disabled={!fresh || save.isPending}
-                                options={[
-                                    {
-                                        value: "",
-                                        label: selected.defaultReasoningEffort
-                                            ? `Default (${selected.defaultReasoningEffort})`
-                                            : "Default",
-                                    },
-                                    ...selected.supportedReasoningEfforts.map(
-                                        (entry) => ({
-                                            value: entry.reasoningEffort,
-                                            label:
-                                                entry.reasoningEffort
-                                                    .charAt(0)
-                                                    .toUpperCase() +
-                                                entry.reasoningEffort.slice(1),
-                                        })
-                                    ),
-                                ]}
-                                onChange={(next) => setEffort(next || null)}
-                            />
-                        </FormField>
-                    )}
-                </div>
-                {save.error && <ErrorNotice error={save.error} />}
-                <ActionGroup>
-                    <Button
-                        icon={Ban}
-                        variant="secondary"
-                        disabled={save.isPending}
-                        onClick={onClose}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        icon={Save}
-                        type="submit"
-                        busy={save.isPending}
-                        disabled={
-                            !name.trim() ||
-                            !role.trim() ||
-                            !instructions.trim() ||
-                            (modelChanged && !!model && !fresh)
-                        }
-                    >
-                        Save agent
-                    </Button>
-                </ActionGroup>
-            </form>
+        <Modal title="Edit agent" onClose={onClose}>
+            {profile.error ? (
+                <ErrorNotice error={profile.error} />
+            ) : (
+                <LoadingState label="Loading agent…" />
+            )}
         </Modal>
     );
 }

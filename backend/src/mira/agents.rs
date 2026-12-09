@@ -7,8 +7,12 @@ const LIMIT: i64 = 24;
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
         "mira_agents_list",
-        "List the specialist agents the operator has set up.",
+        "List the specialist agents the operator has set up, by name and role.",
         "mira:runs:read",
+    ),
+    Operation::operator::<Record>(
+        "mira_agents_read",
+        "Read a specialist agent with its instructions.",
     ),
     Operation::operator::<AgentProfile>(
         "mira_agents_save",
@@ -53,11 +57,24 @@ pub(super) struct Agent {
     id: Uuid,
     name: String,
     role: String,
-    instructions: String,
     model: Option<String>,
     effort: Option<String>,
     version: i32,
     updated_at: String,
+}
+
+/// An agent as its editor needs it. The instructions are the operator's own text, so only
+/// the operator reads them back.
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Profile {
+    id: Uuid,
+    name: String,
+    role: String,
+    instructions: String,
+    model: Option<String>,
+    effort: Option<String>,
+    version: i32,
 }
 
 /// What a run needs from the agent its conversation is given.
@@ -153,7 +170,7 @@ pub(super) async fn call(
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Agent>>(
                 r#"
                 SELECT to_jsonb(a) FROM (
-                    SELECT id,name,role,instructions,model,effort,version,
+                    SELECT id,name,role,model,effort,version,
                         updated_at::text AS "updatedAt"
                     FROM mira_agents WHERE owner=$1 ORDER BY lower(name)
                 ) a"#,
@@ -162,6 +179,21 @@ pub(super) async fn call(
             .fetch_all(pool)
             .await?;
             Ok(json!(rows.into_iter().map(|row| row.0).collect::<Vec<_>>()))
+        }
+        "mira_agents_read" => {
+            let q: Record = serde_json::from_value(input)?;
+            let row = sqlx::query_scalar::<_, sqlx::types::Json<Profile>>(
+                "SELECT to_jsonb(a) FROM (
+                    SELECT id,name,role,instructions,model,effort,version
+                    FROM mira_agents WHERE owner=$1 AND id=$2
+                ) a",
+            )
+            .bind(owner)
+            .bind(q.id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| Error::missing("Agent not found."))?;
+            Ok(json!(row.0))
         }
         "mira_agents_save" => {
             let q: AgentProfile = serde_json::from_value(input)?;
@@ -172,16 +204,29 @@ pub(super) async fn call(
                 return Err(Error::bad("Choose a model with the thinking level."));
             }
             let mut tx = pool.begin().await?;
-            if q.model.is_some() {
-                let pair = json!({"model":q.model,"effort":q.effort,"serviceTier":null});
-                settings::validate(&mut tx, &serde_json::from_value(pair)?, true).await?;
-            }
             sqlx::query(
                 "SELECT pg_advisory_xact_lock(hashtextextended('mira:agents:' || $1,0))",
             )
             .bind(owner)
             .execute(&mut *tx)
             .await?;
+            // A model already saved stays valid to keep: the name, role and instructions
+            // can be edited while Mira is disconnected or the model is unavailable.
+            let kept = match q.id {
+                Some(id) => sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                    "SELECT model,effort FROM mira_agents WHERE owner=$1 AND id=$2",
+                )
+                .bind(owner)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_some_and(|saved| saved == (q.model.clone(), q.effort.clone())),
+                None => false,
+            };
+            if q.model.is_some() && !kept {
+                let pair = json!({"model":q.model,"effort":q.effort,"serviceTier":null});
+                settings::validate(&mut tx, &serde_json::from_value(pair)?, true).await?;
+            }
             let taken = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM mira_agents WHERE owner=$1
                      AND lower(name)=lower($2) AND id IS DISTINCT FROM $3)",

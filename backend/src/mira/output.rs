@@ -74,6 +74,7 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_proposals_answer" => serialized_schema::<questions::Answered>(),
         "mira_controls_list" => serialized_schema::<Vec<automations::controls::Switch>>(),
         "mira_agents_list" => serialized_schema::<Vec<agents::Agent>>(),
+        "mira_agents_read" => serialized_schema::<agents::Profile>(),
         "mira_memory_list" => serialized_schema::<Page<memory::Memory>>(),
         "mira_memory_search" => serialized_schema::<memory::Found>(),
         "mira_reports_list" => serialized_schema::<Page<reports::Report>>(),

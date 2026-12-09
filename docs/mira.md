@@ -173,8 +173,9 @@ isolated synthetic preview before production deployment.
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither.
   The agent is read when a run starts, so an edit applies from the next run, and a
-  conversation whose agent was deleted continues as Mira. Mira can list agents but
-  only the operator can create, change or delete them.
+  conversation whose agent was deleted continues as Mira. Mira and automation clients
+  that may read runs can list agents by name, role and model. Only the operator can
+  read an agent's instructions back, or create, change or delete one.
   Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private
