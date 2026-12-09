@@ -557,6 +557,15 @@ fn names(text: &str) -> Vec<String> {
     let mut before = None::<char>;
     let mut at = 0;
     while let Some(c) = text[at..].chars().next() {
+        if c == '\\'
+            && let Some(escaped) = text[at + 1..].chars().next()
+            && escaped.is_ascii_punctuation()
+        {
+            // An escaped character is literal: it opens no code and names no one.
+            before = Some(escaped);
+            at += 1 + escaped.len_utf8();
+            continue;
+        }
         if c == '`' {
             // Code runs from a run of backticks to the next run of as many.
             let run = text[at..].bytes().take_while(|b| *b == b'`').count();
