@@ -107,7 +107,22 @@ const QUIET_CHATS: &str = "SELECT c.owner,c.id,last.id,prior.through,tried.made
     ORDER BY last.created_at,c.id LIMIT 20";
 
 /// Records a `chat_idle` event for each conversation that is due a memory review.
+/// What a finished review's request is replaced with.
+const REVIEWED_NOTE: &str = "The reviewed messages were removed after the review ended.";
+
+// A review is handed a copy of another conversation's messages. Once the review has ended,
+// however it ended, the copy is removed, so deleting the source conversation or turning its
+// history off leaves no second copy that a later run could read.
+const FORGET_REVIEWED: &str = "UPDATE mira_messages m SET content=$1
+    FROM mira_runs r JOIN mira_event_deliveries d ON d.run_id=r.id
+    JOIN mira_events e ON e.id=d.event_id AND e.kind='chat_idle'
+    WHERE m.id=r.user_message_id AND r.state NOT IN ('queued','running') AND m.content<>$1";
+
 async fn quiet_chats(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
+    sqlx::query(FORGET_REVIEWED)
+        .bind(REVIEWED_NOTE)
+        .execute(&mut **tx)
+        .await?;
     let chats = sqlx::query_as::<_, (String, Uuid, Uuid, Option<Uuid>, i64)>(QUIET_CHATS)
         .bind(now)
         .bind(QUIET_MINUTES)

@@ -198,6 +198,7 @@ isolated synthetic preview before production deployment.
   left out. A review that fails or is interrupted is started again, up to three times
   for the same stretch of conversation. Turning memory or history off, or deleting the
   conversation, before a queued review starts stops it and removes the copied messages.
+  The copy is also removed as soon as a review ends, so none outlives the review.
   Only a memory automation can use this trigger. New installations include this as the paused **Memory review** preset.
   An existing installation gets it by creating a Memory automation with that trigger.
 - Interval, daily/cron, once and event automations share durable state. Each has its
