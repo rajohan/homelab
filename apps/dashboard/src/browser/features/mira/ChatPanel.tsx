@@ -43,6 +43,7 @@ import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatChanges } from "./ChatChanges";
 import { ChatComposer } from "./ChatComposer";
+import { ChatContextMeter } from "./ChatContextMeter";
 import { readChatDisplay, saveChatDisplay } from "./chatDisplay";
 import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
@@ -413,6 +414,7 @@ export function ChatPanel({
                                     />
                                 )}
                             </ChatModelControl>
+                            <ChatContextMeter context={latest?.context} />
                             <ProviderQuota
                                 quotas={catalog.data?.quotas ?? []}
                                 fresh={fresh}

@@ -4328,6 +4328,19 @@ export interface Read {
     id: string;
 }
 export interface Transcript1 {
+    /**
+     * How full the model's context was in the latest turn that reported it.
+     */
+    context: {
+        /**
+         * Tokens the conversation held in the last model request.
+         */
+        tokens: number;
+        /**
+         * The model's context window in tokens, when the runtime reports one.
+         */
+        window: number | null;
+    } | null;
     conversation: {
         archivedAt: string | null;
         createdAt: string;

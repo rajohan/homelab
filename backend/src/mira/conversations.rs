@@ -168,12 +168,23 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
         Vec::new()
     };
     tools.reverse();
+    let context = sqlx::query_scalar::<_, Json<output::Context>>(
+        "SELECT jsonb_build_object('tokens',(usage->>'contextTokens')::bigint,
+             'window',(usage->>'contextWindow')::bigint)
+         FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND usage IS NOT NULL
+         ORDER BY id DESC LIMIT 1",
+    )
+    .bind(owner)
+    .bind(q.id)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(json!(output::Transcript {
         conversation: conversation.0,
         tools: tools.into_iter().map(|r| r.0).collect(),
         messages: messages.into_iter().map(|r| r.0).collect(),
         run: run.map(|r| r.0),
+        context: context.map(|r| r.0),
         next_cursor
     }))
 }

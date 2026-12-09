@@ -159,6 +159,9 @@ isolated synthetic preview before production deployment.
   chunks with `mira_history_read`. This remains available when cross-conversation
   history is off, but not in restricted improvement or assessment runs. Retrieval
   stops before the current turn's user message and rechecks the owned live lease.
+  The chat header shows how full the model's context is: the tokens the conversation
+  held in its latest model request against the model's context window, both as the
+  runtime reports them for each turn. Nothing is shown before a turn has reported it.
   Provider recovery supplies at most 32 recent messages and 48,000 characters, with
   message IDs, dates and explicit omissions. Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
