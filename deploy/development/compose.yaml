@@ -1,6 +1,7 @@
 services:
     postgres:
-        image: postgres:19
+        # PostgreSQL with the pgvector extension, which the dashboard schema uses.
+        image: pgvector/pgvector:pg19
         pull_policy: daily
         environment:
             POSTGRES_USER: homelab_dev

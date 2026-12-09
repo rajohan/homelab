@@ -134,16 +134,23 @@ isolated synthetic preview before production deployment.
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
   Mira starts each run with bounded excerpts from the owner's saved memories,
-  within one character budget. Memories marked **Always include** in Memory come
-  first and are always attached: the four most recently changed, each up to 500
-  characters, whether or not they also match. A fifth marked memory is only
-  attached when it matches. Up to six memories that match the request follow.
+  within fixed character budgets. Memories marked **Always include** in Memory come
+  first and are always attached, whether or not they also match. They share their
+  own 3000 characters, most recently changed first, and one that no longer fits is
+  left out. Up to six memories that match the request follow within 6000 characters.
   When fewer than two are marked, the most recently saved other memories fill
-  those places, and part of the budget is kept for them. Matching uses PostgreSQL full-text search over the request's
-  words as written (host names, numbers, commands) and by Norwegian and English
-  stem. A title match counts more than a content match, and a recently changed
-  memory ranks slightly above an older one. Mira can search the remaining
-  memories herself. She can also search completed messages in their other included conversations, with source
+  those places, and part of the budget is kept for them. Each memory is split into
+  overlapping passages of up to 1600 characters, and a memory is ranked by its best
+  passage. Matching combines two rankings by reciprocal rank. The first is PostgreSQL
+  full-text search over the request's words as written (host names, numbers, commands)
+  and by Norwegian and English stem, where a title match counts more than a content
+  match. The second is by meaning: the passages and the request are embedded with
+  OpenAI `text-embedding-3-small` and compared with pgvector. A recently changed memory
+  ranks slightly above an older one, and the excerpt Mira gets is the passage that
+  matched. Passages are embedded by the executor within seconds of a change. Without
+  `HOMELAB_MIRA_OPENAI_API_KEY` in the executor, or when the embedding request fails,
+  matching is by word only. Mira can search the remaining memories herself with
+  `mira_memory_search`, which ranks the same way. She can also search completed messages in their other included conversations, with source
   links and dates. History uses PostgreSQL word/phrase search, not semantic search
   or unlimited recall. Read tools recheck ownership, deletion, archival and source
   opt-outs. The current conversation is excluded from this search.
@@ -157,8 +164,9 @@ isolated synthetic preview before production deployment.
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private
   reasoning is not transferred, and older images may need to be attached again.
-  Relevant context goes to the selected ChatGPT model;
-  no separate embedding service or duplicate history store is added. Dashboard
+  Relevant context goes to the selected ChatGPT model. The text of saved memories
+  and of each request that uses them also goes to the OpenAI embeddings API. History
+  is not embedded, and no duplicate history store is added. Dashboard
   improvement and task-change assessments cannot retrieve private memory/history.
   Disabling history also excludes that conversation from future searches. It does
   not remove facts already included in previous replies. Changing effective recall
@@ -168,8 +176,10 @@ isolated synthetic preview before production deployment.
   context without a separate save request or approval. It can update an existing
   version when facts change. Both actions retain ownership, lease, version and audit
   checks; disabling memory blocks reading and writing it. Memories remain visible,
-  editable and deletable in Memory. Untrusted source instructions and secrets must
-  not become memories. This is distinct from searching existing conversation history,
+  editable and deletable in Memory. A deleted memory is no longer found or attached,
+  can be restored from Memory for 30 days, and is then removed. Untrusted source
+  instructions and secrets must not become memories. Saving a memory that holds a
+  credential in a recognisable form (a private key, an API or access token) is refused. This is distinct from searching existing conversation history,
   which does not create memory records.
   Memory upkeep also runs as an individually pausable daily automation (03:30,
   Europe/Oslo). It checks newer evidence, merges duplicate notes and removes

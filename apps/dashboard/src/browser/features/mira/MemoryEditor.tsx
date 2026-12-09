@@ -73,7 +73,7 @@ export function MemoryEditor({
                 />
                 <Switch
                     label="Always include"
-                    description="Mira gets the first 500 characters in every run, not only when it matches the request. Only the four most recently changed memories with this on are included."
+                    description="Mira gets this memory in every run, not only when it matches the request. The memories with this on share 3000 characters, most recently changed first."
                     checked={general}
                     onChange={setGeneral}
                 />

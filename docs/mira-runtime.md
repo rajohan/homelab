@@ -23,7 +23,8 @@ Mira uses ChatGPT/Codex exclusively. The executor refreshes its native model cat
 and reported quota. An unavailable selection waits without advancing an automation's
 occurrence; an explicitly available model can still run when the deployment default
 is unavailable. Automation preferences are copied into conversations and queued runs.
-There is no alternate provider or subscription credential in the executor.
+There is no alternate provider or subscription credential for inference in the
+executor. Its OpenAI API key is used for memory embeddings only.
 
 The removal migration resets retired provider model/effort/speed preferences to the
 ChatGPT default in conversations, automation definitions and queued runs, preserving
@@ -354,7 +355,8 @@ Direct manual Chat enables Codex's native `image_generation` when the attachment
 store is configured, and enables interruptible `sleep_tool`. Both remain disabled
 for connection probes, tasks and automations. The current pinned Codex
 runtime supports these features; image generation uses the existing ChatGPT login
-and allowance. `HOMELAB_MIRA_OPENAI_API_KEY` belongs to voice and is never forwarded
+and allowance. `HOMELAB_MIRA_OPENAI_API_KEY` belongs to voice and to memory
+embeddings. The executor uses it for embeddings only; it is never forwarded
 to the Codex child or used as an image fallback.
 
 Matching completed image items are imported through the normal owner-scoped

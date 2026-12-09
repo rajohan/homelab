@@ -2283,6 +2283,14 @@ export interface ToolContracts {
         input: List2;
         output: Page13;
     };
+    mira_memory_restore: {
+        input: Versioned;
+        output: Record;
+    };
+    mira_memory_search: {
+        input: Find;
+        output: Found;
+    };
     mira_memory_update: {
         input: Update2;
         output: Record;
@@ -5419,12 +5427,20 @@ export interface Create2 {
 export interface List2 {
     archived?: boolean;
     before?: string | null;
+    /**
+     * List the deleted memories that can still be restored instead.
+     */
+    deleted?: boolean;
     search?: string;
 }
 export interface Page13 {
     nextCursor: string | null;
     rows: {
         content: string;
+        /**
+         * When it was deleted. A deleted memory can be restored for 30 days.
+         */
+        deletedAt: string | null;
         /**
          * Attached to every run that uses saved memory, whether or not it matches.
          */
@@ -5433,6 +5449,29 @@ export interface Page13 {
         title: string;
         updatedAt: string;
         version: number;
+    }[];
+}
+export interface Find {
+    /**
+     * What to look for, in ordinary words. Matches by meaning as well as by word.
+     */
+    query: string;
+}
+export interface Found {
+    /**
+     * Best match first.
+     *
+     * Items: One memory found by a search, with the passage that matched best.
+     */
+    rows: {
+        /**
+         * The best matching passage, cut at 1000 characters.
+         */
+        excerpt: string;
+        general: boolean;
+        id: string;
+        title: string;
+        updatedAt: string;
     }[];
 }
 export interface Update2 {

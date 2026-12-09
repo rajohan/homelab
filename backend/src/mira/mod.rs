@@ -226,6 +226,8 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_files_changes"
             | "mira_files_metadata"
             | "mira_memory_list"
+            | "mira_memory_search"
+            | "mira_memory_restore"
             | "mira_memory_update"
             | "mira_memory_create"
             | "mira_memory_delete"
