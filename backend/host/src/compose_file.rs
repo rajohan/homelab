@@ -35,6 +35,15 @@ pub(crate) fn replace_images(
 /// Environment names per service.
 pub(crate) type Names = BTreeMap<String, std::collections::BTreeSet<String>>;
 
+/// A mapping header without its trailing comment: `environment: # from the store`
+/// gives `environment:`.
+fn header(text: &str) -> &str {
+    match text.find(" #").or_else(|| text.find("\t#")) {
+        Some(at) => text[..at].trim_end_matches([' ', '\t']),
+        None => text,
+    }
+}
+
 fn indent(line: &str) -> usize {
     line.len() - line.trim_start_matches([' ', '\t']).len()
 }
@@ -85,7 +94,7 @@ fn environments(lines: &[&str]) -> BTreeMap<String, Block> {
             open = None;
         }
         if depth == 0 {
-            services = text == "services:";
+            services = header(text) == "services:";
             (level, service) = (None, None);
             continue;
         }
@@ -93,7 +102,7 @@ fn environments(lines: &[&str]) -> BTreeMap<String, Block> {
             continue;
         }
         if *level.get_or_insert(depth) == depth {
-            service = text
+            service = header(text)
                 .strip_suffix(':')
                 .map(|name| (name.trim_matches(['"', '\'']).to_owned(), None));
             continue;
@@ -101,7 +110,7 @@ fn environments(lines: &[&str]) -> BTreeMap<String, Block> {
         let Some((name, child)) = &mut service else {
             continue;
         };
-        if *child.get_or_insert(depth) == depth && text == "environment:" {
+        if *child.get_or_insert(depth) == depth && header(text) == "environment:" {
             found.entry(name.clone()).or_insert(Block {
                 end: number + 1,
                 entries: BTreeMap::new(),

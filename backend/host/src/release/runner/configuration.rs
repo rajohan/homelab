@@ -89,9 +89,10 @@ pub(super) struct Environment {
 }
 impl Recipe {
     /// The names the Compose sources inside an image pass through, by service. An image
-    /// from before they were included has none.
-    async fn declared(&self, image: &str) -> Names {
-        let listed = command::capture_in(
+    /// from before they were included gives `None`. A read that fails is an error, so
+    /// the preparation is tried again instead of leaving the release's names out.
+    async fn declared(&self, image: &str) -> Result<Option<Names>> {
+        let (status, text) = command::capture_in(
             "/usr/bin/docker",
             [
                 "run",
@@ -101,19 +102,17 @@ impl Recipe {
                 "--entrypoint=/bin/sh",
                 image,
                 "-c",
-                "cat /app/deploy/compose*.yaml",
+                "ls /app/deploy/compose*.yaml >/dev/null 2>&1 || exit 0; cat /app/deploy/compose*.yaml",
             ],
             false,
             Duration::from_secs(60),
             Some(&self.directory),
         )
-        .await;
-        match listed {
-            Ok((status, text)) if status.success() => {
-                crate::compose_file::passed_through(&text)
-            }
-            _ => Names::new(),
+        .await?;
+        if !status.success() {
+            return Err("environment_names_unreadable".into());
         }
+        Ok((!text.trim().is_empty()).then(|| crate::compose_file::passed_through(&text)))
     }
 }
 impl Environment {
@@ -121,8 +120,9 @@ impl Environment {
     /// that the running release did not is added, and a name the running release passed
     /// through that it no longer does is removed. Everything else in the file is the
     /// operator's and stays, including a name the operator chose to leave out. A running
-    /// release from before its sources were in the image gives no changes.
-    pub async fn plan(t: &Recipe, release: &Release<'_>, config: &Value) -> Self {
+    /// release from before its sources were in the image gives no changes. A service
+    /// whose sources have no `environment` mapping passes nothing through.
+    pub async fn plan(t: &Recipe, release: &Release<'_>, config: &Value) -> Result<Self> {
         let running = t
             .services
             .iter()
@@ -130,16 +130,18 @@ impl Environment {
             .and_then(|s| config["services"][&s.name]["image"].as_str());
         let (Some(running), Some(next)) = (running, release.images.get("dashboard"))
         else {
-            return Self::default();
+            return Ok(Self::default());
         };
-        let before = t.declared(running).await;
-        let wanted = t.declared(next).await;
+        let (Some(before), Some(wanted)) =
+            (t.declared(running).await?, t.declared(next).await?)
+        else {
+            return Ok(Self::default());
+        };
+        let none = std::collections::BTreeSet::new();
         let mut plan = Self::default();
         for s in &t.services {
-            let (Some(before), Some(wanted)) = (before.get(&s.name), wanted.get(&s.name))
-            else {
-                continue;
-            };
+            let before = before.get(&s.name).unwrap_or(&none);
+            let wanted = wanted.get(&s.name).unwrap_or(&none);
             let present = config["services"][&s.name]["environment"].as_object();
             let has = |name: &String| present.is_some_and(|map| map.contains_key(name));
             let add = wanted.difference(before).filter(|name| !has(name));
@@ -148,7 +150,7 @@ impl Environment {
             plan.remove
                 .insert(s.name.clone(), remove.cloned().collect());
         }
-        plan
+        Ok(plan)
     }
     /// Writes the plan into the Compose text. Afterwards the plan holds what changed.
     pub fn apply(&mut self, source: &[u8]) -> Result<Vec<u8>> {

@@ -191,7 +191,7 @@ impl<'a> Change<'a> {
         let docs = Documents::capture(target, dir, approval)?;
         let (compose, desired) =
             replace_images(&docs.files["compose"].original, &config, target, release)?;
-        let mut names = Environment::plan(target, release, &config).await;
+        let mut names = Environment::plan(target, release, &config).await?;
         let compose = names.apply(&compose)?;
         eprintln!(
             "{}",
