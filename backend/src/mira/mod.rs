@@ -7,6 +7,7 @@ mod automations;
 #[cfg(unix)]
 pub(crate) mod browser_host;
 pub(crate) mod changes;
+mod channels;
 mod claude;
 #[cfg(unix)]
 pub(crate) mod code_host;
@@ -143,6 +144,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(questions::OPS)
         .chain(proposals::OPS)
         .chain(conversations::OPS)
+        .chain(channels::OPS)
         .chain(skills::OPS)
         .chain(activity::OPS)
         .chain(automations::OPS)
@@ -228,6 +230,13 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_conversations_create"
             | "mira_conversations_change"
             | "mira_conversations_rename"
+            | "mira_conversations_file"
+            | "mira_channels_list"
+            | "mira_channels_save"
+            | "mira_channels_delete"
+            | "mira_folders_list"
+            | "mira_folders_save"
+            | "mira_folders_delete"
             | "mira_files_list"
             | "mira_files_changes"
             | "mira_files_metadata"
@@ -412,6 +421,11 @@ pub async fn call(
         }
         name if name.starts_with("mira_files_") => {
             files::call(pool, owner, op, input).await
+        }
+        name if name.starts_with("mira_channels_")
+            || name.starts_with("mira_folders_") =>
+        {
+            channels::call(pool, owner, op, input).await
         }
         name if name.starts_with("mira_conversations_") => {
             conversations::call(pool, owner, op, input).await

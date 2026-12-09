@@ -11,6 +11,10 @@ pub(super) struct Summary {
     pub id: Uuid,
     title: String,
     version: i32,
+    /// The channel the conversation is a thread of.
+    channel_id: Option<Uuid>,
+    /// The folder the conversation is filed in.
+    folder_id: Option<Uuid>,
     archived_at: Option<String>,
     created_at: String,
     pub updated_at: String,

@@ -22,6 +22,8 @@ pub(in crate::mira) struct Claim {
     pub delegated: bool,
     /// The agent that wrote the request, when another agent's turn passed it here.
     pub sender: Option<String>,
+    /// What the run is told about the channel its conversation is a thread of.
+    pub channel: Option<String>,
     pub title: String,
     pub kind: String,
     pub budget: u64,
@@ -283,6 +285,8 @@ pub(super) async fn claim(
         settings["effort"] = json!(effort);
     }
     let persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
+    let channel =
+        crate::mira::channels::brief(&mut tx, &owner, r.get("conversation_id")).await?;
     let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
     sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)) || CASE WHEN $8::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('effort',$8::text) END,effective_settings=$7 WHERE id=$1")
       // The inherited thinking level is stored with the resolved model, so a run that
@@ -319,6 +323,7 @@ pub(super) async fn claim(
         persona,
         delegated: r.get("delegated"),
         sender: r.get("sender"),
+        channel,
         budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
     }))
 }

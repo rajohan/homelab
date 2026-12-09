@@ -31,6 +31,11 @@ pub(super) const OPS: &[Operation] = &[
         "Rename a conversation at a known version.",
         WRITE,
     ),
+    Operation::new::<FileInput>(
+        "mira_conversations_file",
+        "File a versioned conversation in one of the operator's folders, or take it out of its folder.",
+        WRITE,
+    ),
     Operation::new::<super::lifecycle::Change>(
         "mira_conversations_change",
         "Archive, restore or delete a versioned conversation once its work has finished.",
@@ -98,6 +103,21 @@ struct List {
     search: String,
     #[serde(default)]
     archived: bool,
+    /// Only the threads of this channel.
+    channel: Option<Uuid>,
+    /// Only the conversations of this agent outside any channel.
+    agent: Option<Uuid>,
+    /// Only the conversations filed in this folder.
+    folder: Option<Uuid>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FileInput {
+    id: Uuid,
+    #[schemars(range(min = 1))]
+    version: i32,
+    /// The folder. Leave out to take the conversation out of its folder.
+    folder: Option<Uuid>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -130,7 +150,8 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     let conversation = sqlx::query_scalar::<_, Json<output::Details>>(
         r#"
         SELECT to_jsonb(c) FROM (
-            SELECT id,title,version,settings,archived_at::text AS "archivedAt",
+            SELECT id,title,version,settings,channel_id AS "channelId",folder_id AS "folderId",
+                archived_at::text AS "archivedAt",
                 created_at::text AS "createdAt",updated_at::text AS "updatedAt"
             FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL
         ) c"#,
@@ -199,7 +220,8 @@ pub(super) async fn call(
         "mira_conversations_list" => {
             let q: List = serde_json::from_value(input)?;
             let rows=sqlx::query_scalar::<_,Json<output::Summary>>(r#"SELECT to_jsonb(s) FROM (
-                SELECT c.id,c.title,c.version,c.archived_at::text AS "archivedAt",c.created_at::text AS "createdAt",
+                SELECT c.id,c.title,c.version,c.channel_id AS "channelId",c.folder_id AS "folderId",
+                    c.archived_at::text AS "archivedAt",c.created_at::text AS "createdAt",
                     to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
                 FROM mira_conversations c WHERE c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2
                     AND c.parent_run_id IS NULL
@@ -207,9 +229,13 @@ pub(super) async fn call(
                         OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))
                     AND ($3::uuid IS NULL OR (c.updated_at,c.id)<($4::timestamptz,$3))
                     AND (strpos(lower(c.title),lower($5))>0 OR EXISTS(SELECT 1 FROM mira_messages m WHERE m.conversation_id=c.id AND strpos(lower(m.content),lower($5))>0))
+                    AND ($6::uuid IS NULL OR c.channel_id=$6)
+                    AND ($7::uuid IS NULL OR (c.channel_id IS NULL AND c.settings->>'agent'=$7::text))
+                    AND ($8::uuid IS NULL OR c.folder_id=$8)
                 ORDER BY c.updated_at DESC,c.id DESC LIMIT 30) s"#)
                 .bind(owner).bind(q.archived).bind(q.before.as_ref().map(|c| c.id))
-                .bind(q.before.as_ref().map(|c| c.updated_at)).bind(bounded(&q.search,0,160)?).fetch_all(pool).await?;
+                .bind(q.before.as_ref().map(|c| c.updated_at)).bind(bounded(&q.search,0,160)?)
+                .bind(q.channel).bind(q.agent).bind(q.folder).fetch_all(pool).await?;
             let next_cursor =
                 rows.last()
                     .filter(|_| rows.len() == 30)
@@ -240,6 +266,36 @@ pub(super) async fn call(
             }
             tx.commit().await?;
             Ok(json!({"id":id}))
+        }
+        "mira_conversations_file" => {
+            let q: FileInput = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            if let Some(folder) = q.folder
+                && !sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM mira_folders WHERE id=$1 AND owner=$2)",
+                )
+                .bind(folder)
+                .bind(owner)
+                .fetch_one(&mut *tx)
+                .await?
+            {
+                return Err(Error::missing("Folder not found."));
+            }
+            // Filing is no activity, so the conversation keeps its place in the list.
+            let changed = sqlx::query(
+                "UPDATE mira_conversations SET folder_id=$4,version=version+1
+                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL",
+            )
+            .bind(q.id)
+            .bind(owner)
+            .bind(q.version)
+            .bind(q.folder)
+            .execute(&mut *tx)
+            .await?;
+            require_changed(changed.rows_affected())?;
+            crate::event(&mut tx, owner, "conversation.filed", &q.id.to_string()).await?;
+            tx.commit().await?;
+            Ok(Value::Null)
         }
         "mira_conversations_rename" => {
             let q: Rename = serde_json::from_value(input)?;

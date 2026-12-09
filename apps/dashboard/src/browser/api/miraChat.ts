@@ -19,8 +19,19 @@ export const miraChat = {
         create: mutation("mira_conversations_create"),
         read: query("mira_conversations_read"),
         rename: mutation("mira_conversations_rename"),
+        file: mutation("mira_conversations_file"),
         change: mutation("mira_conversations_change"),
         send: mutation("mira_chat_send"),
+    },
+    channels: {
+        list: query("mira_channels_list"),
+        save: mutation("mira_channels_save"),
+        delete: mutation("mira_channels_delete"),
+    },
+    folders: {
+        list: query("mira_folders_list"),
+        save: mutation("mira_folders_save"),
+        delete: mutation("mira_folders_delete"),
     },
     runs: {
         read: query("mira_runs_read"),
