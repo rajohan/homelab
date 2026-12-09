@@ -57,6 +57,32 @@ impl Progress {
                 _ => {}
             },
             "item/agentMessage/delta" => self.stage("replying", None),
+            // Sub-agent threads report their own usage under their own turns.
+            "thread/tokenUsage/updated" if params["turnId"] == turn => {
+                let usage = &params["tokenUsage"];
+                let count = |value: &Value| value.as_i64().filter(|tokens| *tokens >= 0);
+                let (Some(context), Some(thread)) = (
+                    count(&usage["last"]["totalTokens"]),
+                    count(&usage["total"]["totalTokens"]),
+                ) else {
+                    return Ok(());
+                };
+                let usage = json!({
+                    "contextTokens": context,
+                    "contextWindow": count(&usage["modelContextWindow"]),
+                    "threadTokens": thread,
+                });
+                sqlx::query(
+                    "UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
+                     AND state='running'",
+                )
+                .bind(usage)
+                .bind(claim.id)
+                .bind(&claim.owner)
+                .bind(claim.token)
+                .execute(pool)
+                .await?;
+            }
             "item/completed" if params["item"]["type"] == "contextCompaction" => {
                 self.stage("working", None)
             }

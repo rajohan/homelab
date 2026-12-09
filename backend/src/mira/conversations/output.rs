@@ -187,7 +187,18 @@ pub(super) struct Transcript {
     pub tools: Vec<Receipt>,
     pub messages: Vec<Message>,
     pub run: Option<Run>,
+    /// How full the model's context was in the latest turn that reported it.
+    pub context: Option<Context>,
     pub next_cursor: Option<Uuid>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Context {
+    /// Tokens the conversation held in the last model request.
+    tokens: i64,
+    /// The model's context window in tokens, when the runtime reports one.
+    window: Option<i64>,
 }
 
 #[derive(Serialize, JsonSchema)]
