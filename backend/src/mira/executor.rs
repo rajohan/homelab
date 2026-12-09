@@ -96,7 +96,7 @@ async fn heartbeat(
 ) -> Result<bool, Error> {
     let mut tx = pool.begin().await?;
     let current = sqlx::query(
-        "SELECT model,models,quotas FROM mira_runtime_status WHERE id=1 FOR UPDATE",
+        "SELECT model,chosen_model,models,quotas FROM mira_runtime_status WHERE id=1 FOR UPDATE",
     )
     .fetch_optional(&mut *tx)
     .await?;
@@ -112,8 +112,17 @@ async fn heartbeat(
     let previous = current
         .as_ref()
         .and_then(|r| r.get::<Option<String>, _>("model"));
+    let chosen = current
+        .as_ref()
+        .and_then(|r| r.get::<Option<String>, _>("chosen_model"));
     let model = runtime
         .configured_model()
+        .or_else(|| {
+            // The operator's choice, while the account still offers it.
+            chosen
+                .as_deref()
+                .filter(|m| available.iter().any(|v| v["model"] == *m))
+        })
         .or_else(|| {
             previous
                 .as_deref()

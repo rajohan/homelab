@@ -17,7 +17,23 @@ pub(super) const OPS: &[Operation] = &[
         "mira_runtime_settings",
         "Save chat preferences and permission to use memory and history.",
     ),
+    Operation::operator::<Preferred>(
+        "mira_runtime_default",
+        "Choose the model and thinking level for work that names neither, or clear the choice.",
+    ),
 ];
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Preferred {
+    /// The default model. `null` leaves the choice to the provider.
+    #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
+    model: Option<String>,
+    /// The thinking level used with that model. `null` uses the model's own default.
+    #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
+    effort: Option<String>,
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
@@ -128,6 +144,12 @@ struct Model {
     service_tiers: Vec<Tier>,
     #[serde(default = "modalities")]
     input_modalities: Vec<Modality>,
+    /// Whose subscription carries the model: `chatgpt` or `claude`.
+    #[serde(default = "chatgpt")]
+    provider: String,
+}
+fn chatgpt() -> String {
+    "chatgpt".into()
 }
 impl Model {
     fn valid(&self) -> bool {
@@ -196,15 +218,21 @@ pub(super) struct Catalog {
     models: Vec<Model>,
     quotas: Vec<Quota>,
     default_model: Option<String>,
+    /// The default model the operator chose, when they chose one.
+    chosen_model: Option<String>,
+    /// The thinking level used with the chosen default model.
+    chosen_effort: Option<String>,
     fresh: bool,
 }
 async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
-    let entry=sqlx::query("SELECT models,quotas,model,ready AND heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(conn).await?;
+    let entry=sqlx::query("SELECT models,quotas,model,chosen_model,chosen_effort,ready AND heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(conn).await?;
     let Some(row) = entry else {
         return Ok(Catalog {
             models: vec![],
             quotas: vec![],
             default_model: None,
+            chosen_model: None,
+            chosen_effort: None,
             fresh: false,
         });
     };
@@ -227,6 +255,8 @@ async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
         models,
         quotas,
         default_model: row.try_get("model")?,
+        chosen_model: row.try_get("chosen_model")?,
+        chosen_effort: row.try_get("chosen_effort")?,
         fresh: row.try_get("fresh")?,
     })
 }
@@ -329,6 +359,55 @@ pub(super) async fn call(
                 &q.id.to_string(),
             )
             .await?;
+            tx.commit().await?;
+            Ok(Value::Null)
+        }
+        "mira_runtime_default" => {
+            let q: Preferred = serde_json::from_value(input)?;
+            let mut tx = pool.begin().await?;
+            let data = catalog(&mut tx).await?;
+            if let Some(model) = &q.model {
+                if !data.fresh {
+                    return Err(Error::precondition(
+                        "Reconnect Mira before changing the default model.",
+                    ));
+                }
+                let selected = data
+                    .models
+                    .iter()
+                    .find(|entry| entry.model == *model)
+                    .ok_or_else(|| Error::bad("Choose an available model."))?;
+                if q.effort.as_ref().is_some_and(|effort| {
+                    !selected
+                        .supported_reasoning_efforts
+                        .iter()
+                        .any(|entry| entry.reasoning_effort == *effort)
+                }) {
+                    return Err(Error::bad(
+                        "Choose a thinking level supported by this model.",
+                    ));
+                }
+            } else if q.effort.is_some() {
+                return Err(Error::bad(
+                    "Choose a default model to set its thinking level.",
+                ));
+            }
+            // Only the choice is stored. The executor's next heartbeat resolves the
+            // default from it, after a model the deployment pins. Clearing the choice
+            // also clears a default that was this choice, so the heartbeat falls back
+            // to the provider's own instead of keeping it.
+            sqlx::query(
+                "UPDATE mira_runtime_status SET
+                    model=CASE WHEN $1::text IS NULL AND model=chosen_model THEN NULL
+                        ELSE model END,
+                    chosen_model=$1,chosen_effort=$2
+                 WHERE id=1",
+            )
+            .bind(&q.model)
+            .bind(&q.effort)
+            .execute(&mut *tx)
+            .await?;
+            crate::event(&mut tx, owner, "runtime.default_changed", "1").await?;
             tx.commit().await?;
             Ok(Value::Null)
         }

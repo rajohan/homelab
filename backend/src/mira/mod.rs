@@ -250,6 +250,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_runtime_models"
             | "mira_runtime_status"
             | "mira_runtime_settings"
+            | "mira_runtime_default"
             | "mira_skills_list"
             | "mira_dashboard_state"
             | "mira_source_offer"

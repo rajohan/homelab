@@ -137,7 +137,8 @@ pub(super) async fn claim(
     let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,
       EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) AND coalesce(v->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image') AS images,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
-      COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated FROM mira_runs r
+      COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,
+      CASE WHEN s.model=s.chosen_model THEN s.chosen_effort END AS default_effort FROM mira_runs r
       LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
       LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
       JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=r.conversation_id AND m.role='user'
@@ -264,11 +265,21 @@ pub(super) async fn claim(
     } else {
         Some(notifications::fingerprint(&mut tx, &owner, id).await?)
     };
-    let settings: Value = r.get("settings");
+    let mut settings: Value = r.get("settings");
+    // Work that chose neither a model nor a thinking level runs on the operator's
+    // default model with the thinking level chosen for it.
+    let inherited = (settings["model"].is_null() && settings["effort"].is_null())
+        .then(|| r.get::<Option<String>, _>("default_effort"))
+        .flatten();
+    if let Some(effort) = &inherited {
+        settings["effort"] = json!(effort);
+    }
     let persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
     let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
-    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
-      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
+    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)) || CASE WHEN $8::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('effort',$8::text) END,effective_settings=$7 WHERE id=$1")
+      // The inherited thinking level is stored with the resolved model, so a run that
+      // returns to the queue keeps both.
+      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).bind(inherited).execute(&mut *tx).await?;
     let assistant: Uuid = r.get("assistant_message_id");
     sqlx::query("UPDATE mira_messages SET state='streaming' WHERE id=$1")
         .bind(assistant)

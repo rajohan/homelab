@@ -13,6 +13,7 @@ import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
 import { FileLibrary } from "../features/mira/FileLibrary";
 import { MemoryLibrary } from "../features/mira/MemoryLibrary";
+import { ModelLibrary } from "../features/mira/ModelLibrary";
 import { useChatgptConnection } from "../features/mira/useChatgptConnection";
 
 /** Keep chat, its history and the live browser within the dashboard workspace.
@@ -32,7 +33,7 @@ export function Mira() {
         }
     }, [rail]);
     const [library, setLibrary] = useState<
-        "files" | "memory" | "agents" | "connection"
+        "files" | "memory" | "agents" | "models" | "connection"
     >();
     const auth = useChatgptConnection();
     if (
@@ -142,6 +143,9 @@ export function Mira() {
             {library === "files" && <FileLibrary onClose={() => setLibrary(undefined)} />}
             {library === "agents" && (
                 <AgentLibrary onClose={() => setLibrary(undefined)} />
+            )}
+            {library === "models" && (
+                <ModelLibrary onClose={() => setLibrary(undefined)} />
             )}
             {library === "memory" && (
                 <MemoryLibrary onClose={() => setLibrary(undefined)} />

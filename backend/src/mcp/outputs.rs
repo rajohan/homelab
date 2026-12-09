@@ -49,6 +49,7 @@ pub(super) fn schema(op: &str) -> Option<Value> {
         | "mira_reports_change"
         | "mira_runs_cancel"
         | "mira_runtime_settings"
+        | "mira_runtime_default"
         | "mira_social_cancel" => Some(json!({"type":"null"})),
         _ => crate::mira::output::schema(op),
     }

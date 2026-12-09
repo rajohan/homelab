@@ -218,6 +218,14 @@ isolated synthetic preview before production deployment.
   The copy is also removed as soon as a review ends, so none outlives the review.
   Only a memory automation can use this trigger. New installations include this as the paused **Memory review** preset.
   An existing installation gets it by creating a Memory automation with that trigger.
+- Models in the conversation menu lists every model with whose subscription carries
+  it, whether it reads images, and its thinking levels and speeds. The operator
+  chooses a default model and a thinking level for it there. Tasks, reminders,
+  automations and conversations that chose no model run on the default, and those that
+  also chose no thinking level use the default's. A model pinned in the deployment
+  configuration wins over the choice, and a chosen model the account no longer offers
+  is passed over until it returns. The choice takes effect at the executor's next
+  heartbeat, within seconds, and clearing it returns to the provider's own default.
 - Specialist agents are profiles the operator writes under Agents in the conversation
   menu: a one-word name, a one-line role, instructions and optionally a model with a
   thinking level. An owner keeps at most 24. Chat settings give a conversation an

@@ -185,7 +185,7 @@ impl Runtime {
                         "reasoningEffort": level, "description": what,
                     })).collect::<Vec<_>>(),
                     "defaultServiceTier": null, "serviceTiers": [],
-                    "inputModalities": ["text", "image"],
+                    "inputModalities": ["text", "image"], "provider": "claude",
                 }))
             })
             .collect()
