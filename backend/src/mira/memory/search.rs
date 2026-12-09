@@ -1,10 +1,11 @@
 //! Finds the saved memories that match a request, by word and by meaning.
 use super::*;
 
-/// Memories marked general that every run gets, most recently changed first.
-const GENERAL: i64 = 4;
-/// Longest excerpt of one general memory, in characters.
-const GENERAL_EXCERPT: usize = 500;
+/// Most memories marked general that are read for one run, most recently changed first.
+const GENERAL: i64 = 50;
+/// Characters the memories marked general share in one run. They do not count against
+/// `BUDGET`, so standing preferences never take room from the matches.
+const STANDING: usize = 3000;
 /// Memories attached to a run because they match its request.
 const RELEVANT: i64 = 6;
 /// Recently saved memories that fill in when fewer than this many are marked general.
@@ -95,7 +96,8 @@ const CONTEXT: &str = concat!(
     ORDER BY updated_at DESC, id DESC
     LIMIT GREATEST($7 - (SELECT count(*) FROM general), 0)
 )
-SELECT id, title, left(passage, $5) AS excerpt, total, kind FROM (
+SELECT id, title, left(passage, CASE WHEN kind = 0 THEN $9 ELSE $5 END) AS excerpt,
+    total, kind FROM (
     SELECT *, 0 AS kind FROM general
     UNION ALL SELECT *, 1 AS kind FROM relevant
     UNION ALL SELECT *, 2 AS kind FROM recent
@@ -171,10 +173,10 @@ async fn used(pool: &PgPool, ids: Vec<Uuid>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Chooses the saved memories a run starts with, within one character budget. The
-/// memories marked general come first and are always attached, up to `GENERAL` of them.
-/// Those that best match the request follow, then the most recently saved when fewer
-/// than `RECENT` are marked general.
+/// Chooses the saved memories a run starts with. The memories marked general come first
+/// and share `STANDING` characters, most recently changed first. Those that best match
+/// the request follow within `BUDGET`, then the most recently saved when fewer than
+/// `RECENT` are marked general.
 ///
 /// @param pool Database to read from.
 /// @param owner Operator whose memories are read.
@@ -196,18 +198,20 @@ pub(crate) async fn context(
         .bind(RELEVANT)
         .bind(RECENT)
         .bind(GENERAL)
+        .bind(STANDING as i32)
         .fetch_all(pool)
         .await?;
     let Some(total) = rows.first().map(|row| row.3) else {
         return Ok(None);
     };
     used(pool, rows.iter().map(|row| row.0).collect()).await?;
-    // General memories are served first and in full measure, so a marked memory is never
-    // crowded out. Matches use the rest, apart from what is kept for the recently saved
+    // General memories have their own allowance, so a marked memory is never crowded out
+    // by a match. Matches use the budget, apart from what is kept for the recently saved
     // memories that fill in, which also get whatever the matches did not use.
     let filling = rows.iter().filter(|row| row.4 == 2).count();
     let mut reserved = RESERVED * filling;
     let mut left = BUDGET - reserved;
+    let mut standing = STANDING;
     let (mut general, mut relevant, mut recent) = (vec![], vec![], vec![]);
     for (id, title, excerpt, _, kind) in rows {
         // Each recently saved memory brings its own share, so the first cannot use the
@@ -217,14 +221,15 @@ pub(crate) async fn context(
             reserved -= share;
             left += share;
         }
-        // A cut-off scrap of a note misleads more than it helps. The general memories
-        // come first and never get this far down the budget.
-        if kind != 0 && left < 200 {
+        let room = if kind == 0 { &mut standing } else { &mut left };
+        // A cut-off scrap of a note misleads more than it helps. A standing preference
+        // is attached whole or left out, apart from one longer than the whole allowance.
+        let whole = excerpt.chars().count() <= *room || *room == STANDING;
+        if *room < 200 || (kind == 0 && !whole) {
             continue;
         }
-        let limit = if kind == 0 { GENERAL_EXCERPT } else { left };
-        let excerpt: String = excerpt.chars().take(limit).collect();
-        left -= excerpt.chars().count();
+        let excerpt: String = excerpt.chars().take(*room).collect();
+        *room -= excerpt.chars().count();
         let list = match kind {
             0 => &mut general,
             1 => &mut relevant,
@@ -234,7 +239,7 @@ pub(crate) async fn context(
     }
     let more = total - (relevant.len() + general.len() + recent.len()) as i64;
     let mut out = String::from(
-        "Saved operator context. Confirm it against current instructions. An excerpt is the passage that matches best and stops at 1000 characters, standing preferences at 500.",
+        "Saved operator context. Confirm it against current instructions. An excerpt is the passage that matches best and stops at 1000 characters. Standing preferences share 3000 characters, most recently changed first.",
     );
     if more > 0 {
         out.push_str(&format!(

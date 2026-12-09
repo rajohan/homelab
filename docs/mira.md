@@ -134,10 +134,10 @@ isolated synthetic preview before production deployment.
   changes apply to future runs. Model changes preserve these choices. Chat context
   settings remain editable when the model catalog is offline.
   Mira starts each run with bounded excerpts from the owner's saved memories,
-  within one character budget. Memories marked **Always include** in Memory come
-  first and are always attached: the four most recently changed, each up to 500
-  characters, whether or not they also match. A fifth marked memory is only
-  attached when it matches. Up to six memories that match the request follow.
+  within fixed character budgets. Memories marked **Always include** in Memory come
+  first and are always attached, whether or not they also match. They share their
+  own 3000 characters, most recently changed first, and one that no longer fits is
+  left out. Up to six memories that match the request follow within 6000 characters.
   When fewer than two are marked, the most recently saved other memories fill
   those places, and part of the budget is kept for them. Each memory is split into
   overlapping passages of up to 1600 characters, and a memory is ranked by its best
