@@ -180,7 +180,18 @@ async fn write_reviewed(
         }
         reports::create_in(&mut tx, owner, input.clone(), Some(run.id())).await?
     } else {
-        apply(&mut tx, owner, op, input.clone()).await?
+        let result = apply(&mut tx, owner, op, input.clone()).await?;
+        if op == "mira_memory_create" {
+            // Records which run saved the memory, so the operator can trace it.
+            sqlx::query(
+                "UPDATE mira_memory SET source_run=$2 WHERE id=($1->>'id')::uuid",
+            )
+            .bind(&result)
+            .bind(run.id())
+            .execute(&mut *tx)
+            .await?;
+        }
+        result
     };
     let activity = run.manual_activity().then(|| {
         super::activity::evidence::summarize(&op.replace('.', "_"), &input, &result)

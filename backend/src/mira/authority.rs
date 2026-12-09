@@ -157,7 +157,7 @@ impl RunPrincipal {
             | "mira_reports_list" | "mira_runs_list" => true,
             "calendar.list" | "calendar.get" | "mira_reports_read"
             | "mira_skills_read" | "mira_skills_list" => self.contextual,
-            "mira_memory_list" => self.memory,
+            "mira_memory_list" | "mira_memory_search" => self.memory,
             // Publishing the produced report is a service action, not a grant to edit arbitrary reports.
             _ => false,
         }

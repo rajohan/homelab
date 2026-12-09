@@ -34,6 +34,7 @@ export const miraWork = {
         create: mutation("mira_memory_create"),
         update: mutation("mira_memory_update"),
         delete: mutation("mira_memory_delete"),
+        restore: mutation("mira_memory_restore"),
     },
     improvements: {
         resolve: mutation("mira_improvements_resolve"),

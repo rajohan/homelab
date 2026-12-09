@@ -74,10 +74,12 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_proposals_answer" => serialized_schema::<questions::Answered>(),
         "mira_controls_list" => serialized_schema::<Vec<automations::controls::Switch>>(),
         "mira_memory_list" => serialized_schema::<Page<memory::Memory>>(),
+        "mira_memory_search" => serialized_schema::<memory::Found>(),
         "mira_reports_list" => serialized_schema::<Page<reports::Report>>(),
         "mira_reports_read" => serialized_schema::<reports::Detail>(),
         "mira_memory_create"
         | "mira_memory_update"
+        | "mira_memory_restore"
         | "mira_reports_create"
         | "mira_automations_create"
         | "mira_automations_update"

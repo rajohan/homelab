@@ -279,6 +279,9 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
             if let Err(error) = integrations.cycle(pool).await {
                 tracing::warn!(error = %error.1, "Mira integration dispatch could not complete");
             }
+            if let Err(error) = super::memory::index(pool).await {
+                tracing::warn!(error = %error.1, "Mira will retry indexing saved memory");
+            }
         }
     };
     let archives = async {
@@ -307,14 +310,15 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
 }
 
 async fn cleanup(pool: &PgPool, runtime: &Runtime) -> Result<(), Error> {
-    let (files, devices, threads, events, proposals, scratch, browser) = tokio::join!(
+    let (files, devices, threads, events, proposals, scratch, browser, memory) = tokio::join!(
         crate::attachments::cleanup(pool),
         crate::companion::cleanup(pool),
         runtime.purge_threads(pool),
         super::automations::events::cleanup(pool),
         sqlx::query("UPDATE mira_tool_receipts SET proposal=NULL,state='expired',message='The proposed change expired without approval.',finished_at=now() WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'").execute(pool),
         runtime.cleanup_scratch(pool),
-        crate::browser::grants::cleanup(pool)
+        crate::browser::grants::cleanup(pool),
+        super::memory::purge(pool)
     );
     files?;
     devices?;
@@ -323,5 +327,6 @@ async fn cleanup(pool: &PgPool, runtime: &Runtime) -> Result<(), Error> {
     proposals?;
     scratch?;
     browser?;
+    memory?;
     Ok(())
 }

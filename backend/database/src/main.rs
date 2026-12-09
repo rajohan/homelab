@@ -34,6 +34,11 @@ const MIGRATIONS: &[Migration] = &[
             "../../sql/migrations/dashboard/0004-memory-general-task-authors.sql"
         ),
     },
+    Migration {
+        component: "dashboard",
+        revision: 5,
+        sql: include_str!("../../sql/migrations/dashboard/0005-memory-search.sql"),
+    },
 ];
 
 #[derive(Deserialize)]
@@ -189,6 +194,31 @@ async fn migrate(
     Ok((revision, hash))
 }
 
+/// Make sure the pgvector types the dashboard schema uses exist in the `vectors` schema.
+/// Only a superuser can create the extension. A development or CI database connects as
+/// one, so it is created here. In production the database owner is not a superuser and
+/// the error says what to run on the database host first.
+async fn vectors(db: &mut PgConnection) -> Result<()> {
+    let present: bool =
+        sqlx::query_scalar("SELECT to_regtype('vectors.halfvec') IS NOT NULL")
+            .fetch_one(&mut *db)
+            .await?;
+    if present {
+        return Ok(());
+    }
+    let superuser: bool =
+        sqlx::query_scalar("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+            .fetch_one(&mut *db)
+            .await?;
+    if !superuser {
+        return Err("The pgvector extension is missing. Install the pgvector package for this PostgreSQL version on the database host, then run as a superuser in this database: CREATE SCHEMA vectors; CREATE EXTENSION vector WITH SCHEMA vectors; GRANT USAGE ON SCHEMA vectors TO the database owner.".into());
+    }
+    sqlx::raw_sql("CREATE SCHEMA IF NOT EXISTS vectors; CREATE EXTENSION vector WITH SCHEMA vectors;")
+        .execute(&mut *db)
+        .await?;
+    Ok(())
+}
+
 async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
     let signatures: BTreeMap<String, Signature> = serde_json::from_str(SIGNATURES)?;
     let sig = signatures
@@ -297,6 +327,9 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
             _=>return Err("Choose inspect, init or adopt.".into()),
         }
     };
+    if kind == "dashboard" {
+        vectors(&mut tx).await?;
+    }
     let start = fingerprint(&mut tx).await?;
     let (reached, after) = migrate(kind, sig, revision, start, &mut tx).await?;
     if reached != sig.revision || !sig.valid(reached, &after, Some(&after)) {

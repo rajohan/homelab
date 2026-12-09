@@ -10,9 +10,10 @@ import {
     Modal,
     SearchInput,
     SectionHeader,
+    Switch,
 } from "@homelab/ui";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Brain, Pencil, Plus, Trash2 } from "lucide-react";
+import { Brain, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -25,21 +26,26 @@ import { MemoryEditor } from "./MemoryEditor";
  */
 export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
     const [search, setSearch] = useState("");
+    const [deleted, setDeleted] = useState(false);
     const [editing, setEditing] = useState<MiraMemory | "new">();
     const [deleting, setDeleting] = useState<MiraMemory>();
     const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "memory", search],
+        queryKey: ["operations", "mira", "memory", search, deleted],
         initialPageParam: undefined as string | undefined,
         queryFn: ({ pageParam }) =>
             api.mira.memory.list.query({
                 search,
                 archived: false,
+                deleted,
                 ...(pageParam ? { before: pageParam } : {}),
             }),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
     });
     const remove = useOperation((memory: MiraMemory) =>
         api.mira.memory.delete.mutate({ id: memory.id, version: memory.version })
+    );
+    const restore = useOperation((memory: MiraMemory) =>
+        api.mira.memory.restore.mutate({ id: memory.id, version: memory.version })
     );
     return (
         <Modal title="Mira memory" onClose={onClose} size="wide">
@@ -55,6 +61,12 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
                     }
                 />
                 <SearchInput label="Search memory" value={search} onChange={setSearch} />
+                <Switch
+                    label="Show deleted"
+                    description="A deleted memory can be restored for 30 days."
+                    checked={deleted}
+                    onChange={setDeleted}
+                />
                 {query.isPending && <LoadingState label="Loading memory…" />}
                 {query.data?.pages
                     .flatMap((page) => page.rows)
@@ -67,21 +79,35 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
                                 actions={
                                     <DropdownMenu
                                         label={`Actions for ${memory.title}`}
-                                        actions={[
-                                            {
-                                                id: "edit",
-                                                label: "Edit",
-                                                icon: Pencil,
-                                                onSelect: () => setEditing(memory),
-                                            },
-                                            {
-                                                id: "delete",
-                                                label: "Delete",
-                                                icon: Trash2,
-                                                danger: true,
-                                                onSelect: () => setDeleting(memory),
-                                            },
-                                        ]}
+                                        actions={
+                                            memory.deletedAt
+                                                ? [
+                                                      {
+                                                          id: "restore",
+                                                          label: "Restore",
+                                                          icon: RotateCcw,
+                                                          onSelect: () =>
+                                                              restore.mutate(memory),
+                                                      },
+                                                  ]
+                                                : [
+                                                      {
+                                                          id: "edit",
+                                                          label: "Edit",
+                                                          icon: Pencil,
+                                                          onSelect: () =>
+                                                              setEditing(memory),
+                                                      },
+                                                      {
+                                                          id: "delete",
+                                                          label: "Delete",
+                                                          icon: Trash2,
+                                                          danger: true,
+                                                          onSelect: () =>
+                                                              setDeleting(memory),
+                                                      },
+                                                  ]
+                                        }
                                     />
                                 }
                             />
@@ -116,7 +142,7 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
             {deleting && (
                 <ConfirmDialog
                     title="Delete memory"
-                    description="Remove this memory from Mira's tools. Previous conversation messages remain in their own history."
+                    description="Remove this memory from Mira's tools. It can be restored for 30 days. Previous conversation messages remain in their own history."
                     confirmLabel="Delete memory"
                     onClose={() => setDeleting(undefined)}
                     onConfirm={async () => {
