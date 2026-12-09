@@ -5,6 +5,12 @@
 durable state, scheduling and explicit product tools; see [Mira](mira.md). The runtime's stdio connection is private, and auth and dashboard builds remain
 independent. This document describes the runtime and its qualification procedure.
 
+The executor reaches a model provider only through the `Runtime` contract in
+`backend/src/mira/runtime.rs`: inspect the account, advance a requested sign-in, carry
+one claimed run to an outcome, and clean up provider state. Queueing, leases, budgets,
+tool authority and the stored conversation stay in Mira. Codex is the one
+implementation today.
+
 ## Operator workspaces on Main
 
 Chat and operator-initiated tasks use Codex's native web search. When repository work needs a terminal or file edits, Mira opens the conversation's isolated checkout with `mira_code_workspace_open`. The same provider thread continues with its native tools bound exclusively to the workspace on Main. A delegated coding agent uses the same isolated checkout and Codex terminal as its parent. File assignments coordinate edits within that checkout. The parent checks the combined result and keeps the credentials and publication tools. Ordinary messages and read-only reports leave the workspace asleep. The host prepares the repository and its dependencies before disconnecting the guest from the network. Official-source readers can supply additional upstream release material.

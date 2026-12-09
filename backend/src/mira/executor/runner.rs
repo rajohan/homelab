@@ -6,7 +6,7 @@ use crate::{
     Error,
     mira::{
         authority::RunPrincipal,
-        codex::{Reply, Runtime},
+        runtime::{Reply, Runtime},
     },
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -16,7 +16,11 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 #[tracing::instrument(name = "mira_run", skip_all, fields(run_id = %claim.id))]
-async fn execute(pool: &PgPool, runtime: &Runtime, claim: Claim) -> Result<(), Error> {
+async fn execute(
+    pool: &PgPool,
+    runtime: &impl Runtime,
+    claim: Claim,
+) -> Result<(), Error> {
     let mut reply = Reply::default();
     const LEASE: Duration = Duration::from_secs(30);
     const EVERY: Duration = Duration::from_secs(8);
@@ -157,7 +161,7 @@ fn settled(
 
 pub(super) async fn run(
     pool: &PgPool,
-    runtime: &Runtime,
+    runtime: &impl Runtime,
     worker: Uuid,
     once: bool,
 ) -> Result<(), Error> {

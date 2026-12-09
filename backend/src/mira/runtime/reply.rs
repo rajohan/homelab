@@ -17,14 +17,16 @@ pub(in crate::mira) struct Reply {
     pub dirty: bool,
 }
 impl Reply {
-    pub(super) fn update(
+    pub(in crate::mira) fn update(
         &mut self,
         id: &str,
         text: &str,
         completed: bool,
     ) -> Result<(), Error> {
         if id.is_empty() || id.len() > 256 {
-            return Err(Error::bad("Invalid Codex message identifier."));
+            return Err(Error::bad(
+                "The provider sent an invalid message identifier.",
+            ));
         }
         let index = if let Some(i) = self.parts.iter().position(|p| p.provider_id == id) {
             i
@@ -66,7 +68,7 @@ impl Reply {
         self.dirty = true;
         Ok(())
     }
-    pub(super) fn mark_commentary(&mut self, id: &str) {
+    pub(in crate::mira) fn mark_commentary(&mut self, id: &str) {
         if let Some(part) = self.parts.iter_mut().find(|p| p.provider_id == id) {
             part.commentary = true
         }
@@ -94,10 +96,10 @@ impl Reply {
         }
         (output, json!(parts))
     }
-    pub(super) fn parts_len(&self) -> usize {
+    pub(in crate::mira) fn parts_len(&self) -> usize {
         self.parts.len()
     }
-    pub(super) fn verified_from(&self, start: usize) -> bool {
+    pub(in crate::mira) fn verified_from(&self, start: usize) -> bool {
         let current = &self.parts[start..];
         current.iter().any(|p| !p.text.trim().is_empty())
             && current.iter().all(|p| p.complete)

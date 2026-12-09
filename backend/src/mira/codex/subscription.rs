@@ -1,6 +1,6 @@
 use super::super::settings::provider_model;
 use super::*;
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat};
 use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -89,22 +89,6 @@ fn quota(raw: Value) -> Result<Vec<Value>, Error> {
         }
     }
     Ok(out)
-}
-pub(in crate::mira) struct Inspection {
-    pub state: &'static str,
-    pub at: DateTime<Utc>,
-    pub models: Vec<Value>,
-    pub quotas: Vec<Value>,
-}
-impl Inspection {
-    fn new(state: &'static str) -> Self {
-        Self {
-            state,
-            at: Utc::now(),
-            models: vec![],
-            quotas: vec![],
-        }
-    }
 }
 impl Runtime {
     pub(in crate::mira) async fn inspect(&self) -> Inspection {

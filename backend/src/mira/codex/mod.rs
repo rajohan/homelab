@@ -10,24 +10,22 @@ use native_skills::{Installed, Selections};
 mod progress;
 mod qualification;
 pub(crate) use qualification::qualify;
-mod reply;
 struct ClaimInput {
     items: Vec<Value>,
     _files: Option<tempfile::TempDir>,
 }
+mod config;
 mod report;
 mod scratch;
 mod steering;
 mod threads;
-pub(super) use reply::Reply;
-mod config;
 pub(in crate::mira) use config::read_regular;
 mod subscription;
-pub(super) use subscription::Inspection;
 mod transport;
 mod web_search;
 pub(in crate::mira) mod worktree;
 use crate::Error;
+use crate::mira::runtime::{Inspection, Reply};
 use config::{Config, Manifest, invalid, invalid_skills};
 use serde_json::{Value, json};
 use std::{
@@ -217,4 +215,34 @@ pub(crate) async fn probe(path: &Path) -> Result<Value, Error> {
     }.await;
     rpc.close().await?;
     result
+}
+
+impl crate::mira::runtime::Runtime for Runtime {
+    fn configured_model(&self) -> Option<&str> {
+        Self::configured_model(self)
+    }
+    async fn inspect(&self) -> Inspection {
+        Self::inspect(self).await
+    }
+    async fn login_next(
+        &self,
+        pool: &sqlx::PgPool,
+        worker: uuid::Uuid,
+    ) -> Result<bool, Error> {
+        Self::login_next(self, pool, worker).await
+    }
+    async fn report(
+        &self,
+        pool: &sqlx::PgPool,
+        claim: &crate::mira::executor::leases::Claim,
+        reply: &mut Reply,
+    ) -> Result<crate::mira::executor::leases::Outcome, Error> {
+        Self::report(self, pool, claim, reply).await
+    }
+    async fn cleanup(&self, pool: &sqlx::PgPool) -> Result<(), Error> {
+        let (threads, scratch) =
+            tokio::join!(self.purge_threads(pool), self.cleanup_scratch(pool));
+        threads?;
+        scratch
+    }
 }
