@@ -13,11 +13,11 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
+    Ban,
     CheckCheck as CheckCheckIcon,
     Download,
     ExternalLink,
     GitPullRequest,
-    X,
 } from "lucide-react";
 
 import { api } from "../../api/client";
@@ -121,7 +121,7 @@ export function CodeReview({
                 <ActionGroup>
                     {["draft", "queued"].includes(draft.state) && (
                         <Button
-                            icon={X}
+                            icon={Ban}
                             variant="danger"
                             busy={cancel.isPending}
                             disabled={approve.isPending}

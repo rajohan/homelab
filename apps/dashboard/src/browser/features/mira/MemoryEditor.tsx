@@ -9,7 +9,7 @@ import {
     Modal,
     Switch,
 } from "@homelab/ui";
-import { Save, X } from "lucide-react";
+import { Ban, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -80,7 +80,7 @@ export function MemoryEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={X}
+                        icon={Ban}
                         variant="secondary"
                         disabled={save.isPending}
                         onClick={onClose}

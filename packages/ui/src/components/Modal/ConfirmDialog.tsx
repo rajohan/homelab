@@ -1,4 +1,4 @@
-import { Check, X } from "lucide-react";
+import { Ban, Check } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { ErrorNotice } from "../Alert/ErrorNotice";
@@ -46,7 +46,7 @@ export function ConfirmDialog({
             footer={
                 <ActionGroup>
                     <Button
-                        icon={X}
+                        icon={Ban}
                         variant="secondary"
                         onClick={onClose}
                         disabled={pending}
