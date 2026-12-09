@@ -31,7 +31,8 @@ export function RefreshButton({
                 aria-hidden="true"
                 className={pending ? "shrink-0 motion-safe:animate-spin" : "shrink-0"}
             />
-            <span className="inline-grid place-items-center">
+            {/* The width the pending label needs is kept free after the text, not around it. */}
+            <span className="inline-grid items-center justify-items-start">
                 <span className={`col-start-1 row-start-1 ${pending ? "invisible" : ""}`}>
                     {children}
                 </span>

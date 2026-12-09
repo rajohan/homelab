@@ -1,6 +1,19 @@
 import { Badge, Button, formatDateTime, HeadingLabel } from "@homelab/ui";
-import { Server } from "lucide-react";
-import { useId } from "react";
+import {
+    ChevronRight,
+    FileCheck,
+    FilePen,
+    FileQuestion,
+    History,
+    RotateCw,
+    Server,
+    ShieldAlert,
+    ShieldCheck,
+    TriangleAlert,
+    Undo2,
+    UserX,
+} from "lucide-react";
+import { useId, useState } from "react";
 
 import type { ConfigurationChange } from "./configurationChange";
 import { ConfigurationItems } from "./ConfigurationItems";
@@ -44,35 +57,64 @@ export function ConfigurationHost({
     // A guarded file that is in place but has an earlier copy can still be put back.
     const restorable =
         report?.restorable.filter((path) => !report.guarded.includes(path)) ?? [];
+    // Every host starts closed: the statuses beside its name say whether it needs opening.
+    const [open, setOpen] = useState(false);
+    const details = Boolean(host.error) || (report && (!clear || restorable.length > 0));
     return (
-        <section aria-labelledby={heading} className="min-w-0">
-            <header className="flex flex-wrap items-center gap-2 border-b border-primary-700 bg-surface-heading px-3 py-2.5 sm:px-4">
-                <h3 id={heading} className="min-w-0 font-semibold">
-                    <HeadingLabel icon={Server}>{host.label}</HeadingLabel>
-                </h3>
-                {host.error && <Badge tone="danger">Check failed</Badge>}
-                {!report && !host.error && <Badge>Not checked</Badge>}
-                {outdated.length > 0 && (
-                    <Badge tone="warning">Configuration outdated</Badge>
-                )}
-                {report && report.missing.length > 0 && (
-                    <Badge tone="warning">Configuration missing</Badge>
-                )}
-                {report && report.guarded.length > 0 && (
-                    <Badge tone="warning">Manual approval required</Badge>
-                )}
-                {report && report.restartRequired.length > 0 && (
-                    <Badge tone="warning">Service restart required</Badge>
-                )}
-                {report && report.retiredAccounts.length > 0 && (
-                    <Badge tone="warning">Retired account</Badge>
-                )}
-                {clear && !host.error && <Badge tone="positive">Up to date</Badge>}
+        <section aria-labelledby={heading} className="@container/configuration min-w-0">
+            <header className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 bg-surface-heading px-3 py-2 sm:px-4">
+                {/* The statuses follow the name and wrap under it when the row is full. */}
+                <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <h3 id={heading} className="min-w-0 font-semibold">
+                        {details ? (
+                            <button
+                                type="button"
+                                aria-expanded={open}
+                                aria-controls={`${heading}-details`}
+                                onClick={() => setOpen(!open)}
+                                className="flex min-h-9 cursor-pointer items-center gap-2 rounded text-left hover:text-accent-300 focus-visible:outline-2 focus-visible:outline-accent-300"
+                            >
+                                <ChevronRight
+                                    size={16}
+                                    aria-hidden="true"
+                                    className={`shrink-0 text-primary-400 transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
+                                />
+                                <HeadingLabel icon={Server}>{host.label}</HeadingLabel>
+                            </button>
+                        ) : (
+                            <span className="flex min-h-9 items-center gap-2 pl-6">
+                                <HeadingLabel icon={Server}>{host.label}</HeadingLabel>
+                            </span>
+                        )}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {host.error && <Badge tone="danger">Check failed</Badge>}
+                        {!report && !host.error && <Badge>Not checked</Badge>}
+                        {outdated.length > 0 && (
+                            <Badge tone="warning">Configuration outdated</Badge>
+                        )}
+                        {report && report.missing.length > 0 && (
+                            <Badge tone="warning">Configuration missing</Badge>
+                        )}
+                        {report && report.guarded.length > 0 && (
+                            <Badge tone="warning">Manual approval required</Badge>
+                        )}
+                        {report && report.restartRequired.length > 0 && (
+                            <Badge tone="warning">Service restart required</Badge>
+                        )}
+                        {report && report.retiredAccounts.length > 0 && (
+                            <Badge tone="warning">Retired account</Badge>
+                        )}
+                        {clear && !host.error && (
+                            <Badge tone="positive">Up to date</Badge>
+                        )}
+                    </div>
+                </div>
                 {outdated.length > 0 && (
                     <Button
-                        className="ml-auto"
+                        className="w-full @min-[30rem]/configuration:ml-auto @min-[30rem]/configuration:w-auto"
+                        icon={FileCheck}
                         size="sm"
-                        variant="secondary"
                         disabled={locked}
                         aria-label={`Apply configuration on ${host.label}`}
                         onClick={() => change("apply")()}
@@ -81,81 +123,109 @@ export function ConfigurationHost({
                     </Button>
                 )}
             </header>
-            <div className="space-y-3 p-3 sm:px-4">
-                <p className="text-xs text-primary-400">
-                    {host.checkedAt
-                        ? `Checked ${formatDateTime(host.checkedAt)}.`
-                        : "Not checked yet."}
-                    {host.error && ` ${host.error}`}
-                    {host.error &&
-                        host.reportedAt &&
-                        ` Showing the report from ${formatDateTime(host.reportedAt)}.`}
-                </p>
-                {report && (
-                    <>
-                        <ConfigurationItems
-                            title="Configuration outdated"
-                            note="Apply writes these files, removes the retired ones and enables the units."
-                            items={outdated}
-                            disabled={locked}
-                        />
-                        <ConfigurationItems
-                            title="Configuration missing"
-                            note="These files do not exist on the host yet."
-                            items={report.missing}
-                            disabled={locked}
-                        />
-                        <ConfigurationItems
-                            title="Manual approval required"
-                            note="Firewall, SSH, sudo and database access files are installed one at a time."
-                            items={report.guarded}
-                            disabled={locked}
-                            actions={[
-                                {
-                                    label: "Approve and install",
-                                    onSelect: change("applyGuarded"),
-                                },
-                                {
-                                    label: "Restore previous",
-                                    available: (path) => report.restorable.includes(path),
-                                    onSelect: change("restore"),
-                                },
-                            ]}
-                        />
-                        <ConfigurationItems
-                            title="Installed guarded files"
-                            note="The content from before the last install is kept."
-                            items={restorable}
-                            disabled={locked}
-                            actions={[
-                                {
-                                    label: "Restore previous",
-                                    onSelect: change("restore"),
-                                },
-                            ]}
-                        />
-                        <ConfigurationItems
-                            title="Service restart required"
-                            note="These units still run with the files of an earlier release."
-                            items={report.restartRequired}
-                            disabled={locked}
-                            actions={[{ label: "Restart", onSelect: change("restart") }]}
-                        />
-                        <ConfigurationItems
-                            title="Retired accounts"
-                            note="No release uses these accounts any more."
-                            items={report.retiredAccounts}
-                            disabled={locked}
-                            actions={[
-                                {
-                                    label: "Remove account",
-                                    onSelect: change("retireAccount"),
-                                },
-                            ]}
-                        />
-                    </>
-                )}
-            </div>
+            {details && open && (
+                <div
+                    id={`${heading}-details`}
+                    className="divide-y divide-primary-700/70 border-t border-primary-700/70 bg-primary-800/65 p-3 sm:px-4"
+                >
+                    {host.error && (
+                        <p className="flex items-start gap-2 py-3 text-sm text-red-200 first:pt-0 last:pb-0">
+                            <TriangleAlert
+                                size={16}
+                                aria-hidden="true"
+                                className="mt-0.5 shrink-0 text-red-300"
+                            />
+                            <span>
+                                {host.error}
+                                {host.reportedAt &&
+                                    ` Showing the report from ${formatDateTime(host.reportedAt)}; actions are locked until a check succeeds.`}
+                            </span>
+                        </p>
+                    )}
+                    {report && (
+                        <>
+                            <ConfigurationItems
+                                title="Configuration outdated"
+                                icon={FilePen}
+                                note="Apply writes these files, removes the retired ones and enables the units."
+                                items={outdated}
+                                disabled={locked}
+                            />
+                            <ConfigurationItems
+                                title="Configuration missing"
+                                icon={FileQuestion}
+                                note="These files do not exist on the host yet."
+                                items={report.missing}
+                                disabled={locked}
+                            />
+                            <ConfigurationItems
+                                title="Manual approval required"
+                                icon={ShieldAlert}
+                                note="Firewall, SSH, sudo and database access files are installed one at a time."
+                                items={report.guarded}
+                                disabled={locked}
+                                actions={[
+                                    {
+                                        label: "Approve and install",
+                                        icon: ShieldCheck,
+                                        onSelect: change("applyGuarded"),
+                                    },
+                                    {
+                                        label: "Restore previous",
+                                        icon: Undo2,
+                                        available: (path) =>
+                                            report.restorable.includes(path),
+                                        onSelect: change("restore"),
+                                    },
+                                ]}
+                            />
+                            <ConfigurationItems
+                                title="Service restart required"
+                                icon={RotateCw}
+                                note="These units still run with the files of an earlier release."
+                                items={report.restartRequired}
+                                disabled={locked}
+                                actions={[
+                                    {
+                                        label: "Restart",
+                                        icon: RotateCw,
+                                        onSelect: change("restart"),
+                                    },
+                                ]}
+                            />
+                            <ConfigurationItems
+                                title="Retired accounts"
+                                icon={UserX}
+                                note="No release uses these accounts any more."
+                                items={report.retiredAccounts}
+                                disabled={locked}
+                                actions={[
+                                    {
+                                        label: "Remove account",
+                                        icon: UserX,
+                                        onSelect: change("retireAccount"),
+                                    },
+                                ]}
+                            />
+                            <ConfigurationItems
+                                title="Installed guarded files"
+                                icon={History}
+                                quiet
+                                note="In place and current. The content from before the last install can be put back."
+                                items={restorable}
+                                disabled={locked}
+                                actions={[
+                                    {
+                                        label: "Restore previous",
+                                        icon: Undo2,
+                                        onSelect: change("restore"),
+                                    },
+                                ]}
+                            />
+                        </>
+                    )}
+                </div>
+            )}
         </section>
     );
 }
