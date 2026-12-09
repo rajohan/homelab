@@ -1,6 +1,6 @@
 import type { HttpContracts } from "@homelab/contracts/generated/http";
 import { ActionGroup, Button, Modal } from "@homelab/ui";
-import { Check, Download, Info, RefreshCw, WifiOff, X } from "lucide-react";
+import { Check, Download, EyeOff, Info, RefreshCw, WifiOff, X } from "lucide-react";
 
 type DesktopDialogState = Exclude<
     NonNullable<HttpContracts["desktopDialog"]["output"]>,
@@ -9,7 +9,7 @@ type DesktopDialogState = Exclude<
 
 const actions = {
     offer: { icon: X, label: "Later", headingIcon: Download },
-    progress: { icon: X, label: "Hide", headingIcon: Download },
+    progress: { icon: EyeOff, label: "Hide", headingIcon: Download },
     notice: { icon: Check, label: "Done", headingIcon: Info },
     recovery: { icon: RefreshCw, label: "Try again", headingIcon: Info },
 } as const;
