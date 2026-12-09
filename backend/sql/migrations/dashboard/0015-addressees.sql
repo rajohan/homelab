@@ -9,6 +9,7 @@ CREATE TABLE mira_addressees (
     message_id uuid NOT NULL,
     agent uuid,
     "position" integer NOT NULL,
+    source_computer text,
     state text DEFAULT 'pending' NOT NULL,
     run_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,

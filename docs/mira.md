@@ -253,9 +253,11 @@ isolated synthetic preview before production deployment.
   matches no agent is ordinary text, and no agent can be named Mira or All. The
   turns still waiting are dropped when a run is stopped or the conversation is
   archived or deleted, and an addressee whose agent was deleted meanwhile is passed
-  over. A message sent while a run is active guides that run, so one that addresses
-  an agent is refused until the reply is finished; a message sent between two
-  addressees' turns waits for the next of them.
+  over. Every turn keeps the computer the message came from. A background check an
+  addressee started brings it back to the result once the last of them has
+  answered. A message sent while a run is active guides that run, so one that
+  addresses an agent is refused until the reply is finished; a message sent between
+  two addressees' turns waits for the next of them.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back

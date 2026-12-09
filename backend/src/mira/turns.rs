@@ -256,7 +256,7 @@ pub(super) async fn enqueue_for(
         .execute(&mut **tx).await?;
     for (position, other) in others.iter().enumerate() {
         sqlx::query(
-            "INSERT INTO mira_addressees(id,owner,conversation_id,message_id,agent,position) VALUES($1,$2,$3,$4,$5,$6)",
+            "INSERT INTO mira_addressees(id,owner,conversation_id,message_id,agent,position,source_computer) VALUES($1,$2,$3,$4,$5,$6,$7)",
         )
         .bind(Uuid::now_v7())
         .bind(owner)
@@ -264,6 +264,7 @@ pub(super) async fn enqueue_for(
         .bind(user)
         .bind(other.agent)
         .bind(position as i32)
+        .bind(turn.device)
         .execute(&mut **tx)
         .await?;
     }

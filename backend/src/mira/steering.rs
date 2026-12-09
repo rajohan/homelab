@@ -161,11 +161,10 @@ async fn next_addressee(
     // Addressees that cannot answer are passed over, so the next one answers before
     // anything the operator sent meanwhile.
     loop {
-        // Each turn keeps the computer the message came from, as its first turn did.
+        // Each turn keeps the computer the message came from, as its first turn did:
+        // guidance sent meanwhile from elsewhere moves only the running turn.
         let row = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, String, Value, Option<String>)>(
-            "SELECT q.id,q.message_id,q.agent,m.content,m.attachment_ids,
-                 (SELECT w.source_computer FROM mira_runs w WHERE w.owner=q.owner
-                      AND w.user_message_id=q.message_id ORDER BY w.id LIMIT 1)
+            "SELECT q.id,q.message_id,q.agent,m.content,m.attachment_ids,q.source_computer
              FROM mira_addressees q
              JOIN mira_messages m ON m.id=q.message_id AND m.conversation_id=q.conversation_id
              WHERE q.owner=$1 AND q.conversation_id=$2 AND q.state='pending'
