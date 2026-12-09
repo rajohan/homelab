@@ -148,8 +148,13 @@ Codex's web search. The search runs at Anthropic and is covered by the subscript
 `WebFetch` stays off: it fetches from the Mira host, which would let a page's text
 steer requests at the private network.
 
-Current limits: text only (no attached images or screen observation), no code
-workspace, image generation or subagents, no reasoning-effort choice,
+Attached images go to the process as image content in its one user message: PNG, JPEG,
+GIF and WebP up to 5 MB each. Claude models are therefore offered as reading images,
+which also offers them the screen and browser observation tools; a picture a tool
+returns reaches the model as image content. The thinking level chosen for the run is
+passed on as low, medium or high.
+
+Current limits: no code workspace, image generation or subagents,
 no live activity trail, and no allowance display. A message sent while a Claude run is
 working is not delivered into that run. Claude models are offered only while ChatGPT is
 connected, because readiness still follows the ChatGPT sign-in. Running a conversation
