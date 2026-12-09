@@ -117,6 +117,7 @@ export type ArrayOf_Assignment = {
     state: string;
 }[];
 export type ArrayOf_Agent = {
+    changes: boolean;
     effort: string | null;
     id: string;
     model: string | null;
@@ -3671,6 +3672,7 @@ export interface Versioned {
  * the operator reads them back.
  */
 export interface Profile {
+    changes: boolean;
     effort: string | null;
     id: string;
     instructions: string;
@@ -3680,6 +3682,11 @@ export interface Profile {
     version: number;
 }
 export interface AgentProfile {
+    /**
+     * Whether an assignment Mira delegates to the agent may change tasks, appointments
+     * and reports. Leave out to let it only read.
+     */
+    changes?: boolean;
     /**
      * The thinking level for that model.
      */

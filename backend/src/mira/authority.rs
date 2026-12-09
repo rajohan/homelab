@@ -22,8 +22,11 @@ pub(crate) struct RunPrincipal {
     history: bool,
     memory: bool,
     memory_upkeep: bool,
-    /// The run works on an assignment another run delegated, and may only read.
+    /// The run works on an assignment another run delegated. It may read, and change
+    /// only what `working` allows.
     delegated: bool,
+    /// The delegated run's agent is one the operator lets change things.
+    working: bool,
     dashboard: Option<Machine>,
     endpoint: Option<homelab_mcp_client::Dashboard>,
 }
@@ -53,7 +56,10 @@ impl RunPrincipal {
         if self.reminder {
             return operation == "calendar.get";
         }
-        if self.delegated && !delegated_read(operation) {
+        if self.delegated
+            && !delegated_read(operation)
+            && !(self.working && delegated_change(operation))
+        {
             return false;
         }
         if self.repository_skills_only {
@@ -243,7 +249,8 @@ impl RunPrincipal {
                 AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useMemory'='false')) AS memory,
             (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
                 AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useHistory'='false')) AS history,
-            c.parent_run_id IS NOT NULL AS delegated
+            c.parent_run_id IS NOT NULL AS delegated,
+            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change) AS working
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
@@ -318,11 +325,28 @@ impl RunPrincipal {
             reminder,
             memory,
             delegated: row.get("delegated"),
+            working: row.get("working"),
             memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,
         })
     }
+}
+
+/// What a delegated run may change when its agent is allowed to: the operator's own
+/// records. Files, memory, publishing, sending, approvals, the browser and the code workspace
+/// stay with the run that delegated.
+fn delegated_change(op: &str) -> bool {
+    matches!(
+        op,
+        "tasks.create"
+            | "tasks.update"
+            | "tasks.addProgress"
+            | "calendar.create"
+            | "calendar.update"
+            | "calendar.delete"
+            | "mira_reports_create"
+    )
 }
 
 /// Parent authorization is checked separately. Only product reads can cross the delegation boundary.

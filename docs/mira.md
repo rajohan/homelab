@@ -236,7 +236,8 @@ isolated synthetic preview before production deployment.
   takes the agent's model and thinking level when the conversation chose neither.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
-  that may read runs can list agents by name, role and model. Only the operator can
+  that may read runs can list agents by name, role, model and whether delegated work
+  may change things. Only the operator can
   read an agent's instructions back, or create, change or delete one.
 - A message that opens with `@Name` gives that one turn to the named agent, whatever
   agent the conversation has: the run carries that agent's instructions and runs on
@@ -256,9 +257,13 @@ isolated synthetic preview before production deployment.
 - In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
   agent and an assignment. The assignment runs as an ordinary run in a conversation
   of its own, which carries the asking run and stays out of the conversation list, and
-  Mira waits for the answer in the same tool call. Such a run may only read: it cannot
-  change anything, ask the operator, delegate further, start Codex subagents or make
-  images. It recalls no more memory or history than the asking conversation, also when that
+  Mira waits for the answer in the same tool call. Such a run reads, and when the
+  operator ticked "Let delegated work change things" on the agent it may also create
+  and update tasks, appointments and reports. The setting is read on every call, so
+  clearing it takes effect at once. No delegated run can ask the operator, delegate
+  further, start Codex subagents, make images or files, save memories, use the browser
+  or the code workspace, or publish, send or approve anything: those stay with the run
+  that asked. It recalls no more memory or history than the asking conversation, also when that
   conversation's setting is turned off while the agent works. One run
   delegates at most eight assignments, each stopped after 15 minutes. The agent's run
   is claimed and keeps its access only while the asking run is running, and is stopped

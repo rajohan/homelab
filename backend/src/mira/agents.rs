@@ -28,7 +28,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Delegate>(
         "mira_agents_delegate",
-        "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read but not change anything, and cannot ask the operator. Find agents with mira_agents_list.",
+        "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read, and an agent the operator lets change things can also create and update tasks, appointments and reports. It cannot ask the operator, publish or send anything. Find agents with mira_agents_list.",
     ),
 ];
 
@@ -333,6 +333,10 @@ struct AgentProfile {
     model: Option<String>,
     /// The thinking level for that model.
     effort: Option<String>,
+    /// Whether an assignment Mira delegates to the agent may change tasks, appointments
+    /// and reports. Leave out to let it only read.
+    #[serde(default)]
+    changes: bool,
 }
 
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
@@ -341,6 +345,7 @@ pub(super) struct Agent {
     id: Uuid,
     name: String,
     role: String,
+    changes: bool,
     model: Option<String>,
     effort: Option<String>,
     version: i32,
@@ -358,6 +363,7 @@ pub(super) struct Profile {
     instructions: String,
     model: Option<String>,
     effort: Option<String>,
+    changes: bool,
     version: i32,
 }
 
@@ -365,6 +371,8 @@ pub(super) struct Profile {
 pub(in crate::mira) struct Persona {
     pub name: String,
     pub instructions: String,
+    /// Whether a delegated assignment may change things.
+    pub changes: bool,
 }
 
 fn handle(name: &str) -> Result<&str, Error> {
@@ -459,14 +467,18 @@ pub(in crate::mira) async fn persona(
     let Some(id) = chosen(settings) else {
         return Ok(None);
     };
-    Ok(sqlx::query_as::<_, (String, String)>(
-        "SELECT name,instructions FROM mira_agents WHERE owner=$1 AND id=$2",
+    Ok(sqlx::query_as::<_, (String, String, bool)>(
+        "SELECT name,instructions,may_change FROM mira_agents WHERE owner=$1 AND id=$2",
     )
     .bind(owner)
     .bind(id)
     .fetch_optional(db)
     .await?
-    .map(|(name, instructions)| Persona { name, instructions }))
+    .map(|(name, instructions, changes)| Persona {
+        name,
+        instructions,
+        changes,
+    }))
 }
 
 /// Gives a new run its agent's model and thinking level when the conversation chose
@@ -512,7 +524,7 @@ pub(super) async fn call(
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Agent>>(
                 r#"
                 SELECT to_jsonb(a) FROM (
-                    SELECT id,name,role,model,effort,version,
+                    SELECT id,name,role,may_change AS changes,model,effort,version,
                         updated_at::text AS "updatedAt"
                     FROM mira_agents WHERE owner=$1 ORDER BY lower(name)
                 ) a"#,
@@ -566,7 +578,8 @@ pub(super) async fn call(
             let q: Record = serde_json::from_value(input)?;
             let row = sqlx::query_scalar::<_, sqlx::types::Json<Profile>>(
                 "SELECT to_jsonb(a) FROM (
-                    SELECT id,name,role,instructions,model,effort,version
+                    SELECT id,name,role,instructions,model,effort,
+                        may_change AS changes,version
                     FROM mira_agents WHERE owner=$1 AND id=$2
                 ) a",
             )
@@ -627,7 +640,7 @@ pub(super) async fn call(
                 })?;
                 let changed = sqlx::query(
                     "UPDATE mira_agents SET name=$4,role=$5,instructions=$6,model=$7,effort=$8,
-                         version=version+1,updated_at=now()
+                         may_change=$9,version=version+1,updated_at=now()
                      WHERE id=$1 AND owner=$2 AND version=$3",
                 )
                 .bind(id)
@@ -638,6 +651,7 @@ pub(super) async fn call(
                 .bind(instructions)
                 .bind(&q.model)
                 .bind(&q.effort)
+                .bind(q.changes)
                 .execute(&mut *tx)
                 .await?;
                 require_changed(changed.rows_affected())?;
@@ -656,8 +670,8 @@ pub(super) async fn call(
                 }
                 let id = Uuid::now_v7();
                 sqlx::query(
-                    "INSERT INTO mira_agents(id,owner,name,role,instructions,model,effort)
-                     VALUES($1,$2,$3,$4,$5,$6,$7)",
+                    "INSERT INTO mira_agents(id,owner,name,role,instructions,model,effort,may_change)
+                     VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
                 )
                 .bind(id)
                 .bind(owner)
@@ -666,6 +680,7 @@ pub(super) async fn call(
                 .bind(instructions)
                 .bind(&q.model)
                 .bind(&q.effort)
+                .bind(q.changes)
                 .execute(&mut *tx)
                 .await?;
                 (id, "agent.created")
