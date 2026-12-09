@@ -477,8 +477,13 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
         work
     };
     let work = if claim.kind == "chat" && !claim.delegated {
+        let channel = claim
+            .channel
+            .as_deref()
+            .map(|brief| format!("\n{brief}"))
+            .unwrap_or_default();
         format!(
-            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the conversation's own agent, or Mira. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on."
+            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the conversation's own agent, or Mira. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on.{channel}"
         )
     } else {
         work

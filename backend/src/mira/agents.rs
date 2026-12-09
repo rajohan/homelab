@@ -572,9 +572,9 @@ fn names(text: &str) -> Vec<String> {
     found
 }
 
-/// Who `@all` stands for in a conversation: its own responder first, then every agent
-/// that has answered in it, and Mira when she is its responder or has answered. None is
-/// Mira.
+/// Who `@all` stands for in a conversation: its own responder first, then in a channel's
+/// thread the channel's members, or elsewhere every agent that has answered in it, and
+/// Mira when she is its responder or, outside a channel, has answered. None is Mira.
 async fn everyone(
     db: &mut PgConnection,
     owner: &str,
@@ -584,8 +584,8 @@ async fn everyone(
     let (own, answered) = sqlx::query_as::<_, (Option<Uuid>, bool)>(
         "SELECT (SELECT a.id FROM mira_agents a WHERE a.owner=c.owner
                      AND a.id::text=c.settings->>'agent'),
-             EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=c.owner AND r.conversation_id=c.id
-                 AND r.manual AND r.settings->>'agent' IS NULL)
+             c.channel_id IS NULL AND EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=c.owner
+                 AND r.conversation_id=c.id AND r.manual AND r.settings->>'agent' IS NULL)
          FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2",
     )
     .bind(owner)
@@ -594,8 +594,13 @@ async fn everyone(
     .await?
     .unwrap_or((None, false));
     let agents: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT a.id FROM mira_agents a WHERE a.owner=$1 AND EXISTS(SELECT 1 FROM mira_runs r
-             WHERE r.owner=a.owner AND r.conversation_id=$2 AND r.settings->>'agent'=a.id::text)
+        "SELECT a.id FROM mira_agents a
+         JOIN mira_conversations c ON c.owner=a.owner AND c.id=$2
+         WHERE a.owner=$1 AND CASE WHEN c.channel_id IS NOT NULL
+             THEN EXISTS(SELECT 1 FROM mira_channel_members m
+                 WHERE m.channel_id=c.channel_id AND m.agent_id=a.id)
+             ELSE EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=a.owner
+                 AND r.conversation_id=$2 AND r.settings->>'agent'=a.id::text) END
          ORDER BY lower(a.name)",
     )
     .bind(owner)

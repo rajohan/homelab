@@ -381,6 +381,17 @@ export type Status =
           placement: "server" | "windows";
           state: "ready";
       };
+export type ArrayOf_Channel = {
+    id: string;
+    /**
+     * The member who answers a message that names no one. None is Mira.
+     */
+    leader: string | null;
+    members: string[];
+    name: string;
+    purpose: string;
+    version: number;
+}[];
 export type Input4 =
     | {
           action: "click";
@@ -471,6 +482,11 @@ export type ArrayOf_Metadata = {
     id: string;
     mediaType: string;
     name: string;
+}[];
+export type ArrayOf_Folder = {
+    id: string;
+    name: string;
+    version: number;
 }[];
 export type ArrayOf_HostSummary = {
     commands: false;
@@ -2024,6 +2040,18 @@ export interface ToolContracts {
         input: Wait;
         output: Status;
     };
+    mira_channels_delete: {
+        input: Versioned;
+        output: null;
+    };
+    mira_channels_list: {
+        input: Empty;
+        output: ArrayOf_Channel;
+    };
+    mira_channels_save: {
+        input: ChannelInput;
+        output: Record1;
+    };
     mira_chat_send: {
         input: Send;
         output: Record1;
@@ -2152,6 +2180,10 @@ export interface ToolContracts {
         input: Create1;
         output: Record1;
     };
+    mira_conversations_file: {
+        input: FileInput;
+        output: null;
+    };
     mira_conversations_list: {
         input: List1;
         output: Page7;
@@ -2191,6 +2223,18 @@ export interface ToolContracts {
     mira_files_metadata: {
         input: Metadata;
         output: ArrayOf_Metadata;
+    };
+    mira_folders_delete: {
+        input: Versioned;
+        output: null;
+    };
+    mira_folders_list: {
+        input: Empty;
+        output: ArrayOf_Folder;
+    };
+    mira_folders_save: {
+        input: FolderInput;
+        output: Record1;
     };
     mira_github_create_pr: {
         input: Request2;
@@ -3362,6 +3406,10 @@ export interface Scope {
     runId?: string | null;
 }
 export interface Open {
+    /**
+     * The channel a conversation created here is a thread of, with initial settings.
+     */
+    channelId?: string | null;
     conversationId: string;
     initialSettings?: unknown;
     resumeFrom?: string | null;
@@ -3930,12 +3978,46 @@ export interface Location {
 export interface Wait {
     waitSeconds?: number | null;
 }
+export interface ChannelInput {
+    /**
+     * Leave out to create a channel.
+     */
+    id?: string | null;
+    /**
+     * The member who answers a message that names no one. Leave out for Mira.
+     */
+    leader?: string | null;
+    /**
+     * The agents in the channel.
+     *
+     * @maxItems 7
+     */
+    members?: string[];
+    name: string;
+    /**
+     * What the channel is for, as its agents are told.
+     */
+    purpose?: string;
+    /**
+     * The version of the channel being updated.
+     */
+    version?: number | null;
+}
 export interface Send {
     /**
      * @maxItems 8
      */
     attachmentIds?: string[];
+    /**
+     * The channel a new conversation is a thread of. Its leader answers a message
+     * that names no one.
+     */
+    channelId?: string | null;
     conversationId: string;
+    /**
+     * The folder a new conversation is filed in.
+     */
+    folderId?: string | null;
     initialSettings?: Settings2 | null;
     requestId: string;
     sourceComputer?: string | null;
@@ -4495,9 +4577,29 @@ export interface Create1 {
     id?: string | null;
     title: string;
 }
+export interface FileInput {
+    /**
+     * The folder. Leave out to take the conversation out of its folder.
+     */
+    folder?: string | null;
+    id: string;
+    version: number;
+}
 export interface List1 {
+    /**
+     * Only the conversations of this agent outside any channel.
+     */
+    agent?: string | null;
     archived?: boolean;
     before?: Cursor | null;
+    /**
+     * Only the threads of this channel.
+     */
+    channel?: string | null;
+    /**
+     * Only the conversations filed in this folder.
+     */
+    folder?: string | null;
     search?: string;
 }
 export interface Cursor {
@@ -4511,7 +4613,15 @@ export interface Page7 {
     } | null;
     rows: {
         archivedAt: string | null;
+        /**
+         * The channel the conversation is a thread of.
+         */
+        channelId: string | null;
         createdAt: string;
+        /**
+         * The folder the conversation is filed in.
+         */
+        folderId: string | null;
         id: string;
         title: string;
         updatedAt: string;
@@ -4538,7 +4648,15 @@ export interface Transcript1 {
     } | null;
     conversation: {
         archivedAt: string | null;
+        /**
+         * The channel the conversation is a thread of.
+         */
+        channelId: string | null;
         createdAt: string;
+        /**
+         * The folder the conversation is filed in.
+         */
+        folderId: string | null;
         id: string;
         settings: {
             /**
@@ -4791,6 +4909,17 @@ export interface Metadata {
      * @maxItems 100
      */
     ids: string[];
+}
+export interface FolderInput {
+    /**
+     * Leave out to create a folder.
+     */
+    id?: string | null;
+    name: string;
+    /**
+     * The version of the folder being renamed.
+     */
+    version?: number | null;
 }
 export interface Request2 {
     body: string;

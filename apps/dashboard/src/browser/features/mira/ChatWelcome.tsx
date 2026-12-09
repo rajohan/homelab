@@ -2,7 +2,7 @@ import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contrac
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, Brain, Cpu, Files, Globe, Network, UsersRound } from "lucide-react";
+import { Bot, Brain, Cpu, Files, Globe, Hash, Network, UsersRound } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -15,19 +15,27 @@ import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibrary } from "./FileLibrary";
 import { ProposedChanges } from "./ProposedChanges";
-import { useOpenChatBrowser } from "./useBrowserAccess";
+import { useAgents } from "./useAgents";
+import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
+import { useChannels } from "./useChannels";
 import { useChatDraft } from "./useChatDraft";
 
 /** Start typing before a conversation exists, with an explicit path to its model, voice and attachment controls.
  * @returns A first-message composer that retains its draft and request identity after an error.
  */
 export function ChatWelcome({
+    channel,
+    agent,
     renderHistoryControl,
     connectionControl,
     connectionNotice,
     setLibrary,
     onBrowser,
 }: {
+    /** The channel the new conversation is a thread of. */
+    readonly channel?: string | undefined;
+    /** The agent the new conversation is with, outside any channel. */
+    readonly agent?: string | undefined;
     readonly renderHistoryControl: (paneOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
@@ -54,7 +62,8 @@ export function ChatWelcome({
                 search: {},
             });
         },
-        true
+        true,
+        { channel, agent }
     );
     const draft = useChatDraft(conversationId);
     const { text, setText } = draft;
@@ -67,6 +76,18 @@ export function ChatWelcome({
     }
     const trigger = useRef<HTMLButtonElement>(null);
     const [showSettings, setShowSettings] = useState(false);
+    const room = useChannels().data?.find((entry) => entry.id === channel);
+    const person = useAgents().data?.find((entry) => entry.id === agent);
+    let title = "New chat";
+    let heading = "How can Mira help?";
+    if (room) {
+        title = `New thread in #${room.name}`;
+        heading = `#${room.name}`;
+    } else if (person) {
+        title = `New chat with ${person.name}`;
+        heading = `How can ${person.name} help?`;
+    }
+    const settings = draft.settings ?? miraDefaultChatSettings;
 
     const start = useOperation(async (_input: undefined, signal) => {
         const source = await chatMessageSource(signal);
@@ -77,7 +98,8 @@ export function ChatWelcome({
                 requestId: conversationId,
                 text,
                 attachmentIds: draft.attachments.map((file) => file.id),
-                initialSettings: draft.settings ?? miraDefaultChatSettings,
+                initialSettings: chatStart(settings, { channel, agent }),
+                ...(channel ? { channelId: channel } : {}),
             },
             { signal }
         );
@@ -102,7 +124,7 @@ export function ChatWelcome({
                 className={`min-h-0 min-w-0 flex-col ${tab ? "chat-split:flex chat-split:flex-[0_0_var(--chat-share,40%)] hidden" : "flex flex-1"}`}
             >
                 <ChatHeader
-                    title="New chat"
+                    title={title}
                     historyControl={renderHistoryControl(Boolean(tab))}
                 >
                     {connectionControl}
@@ -156,11 +178,20 @@ export function ChatWelcome({
                         <div className="w-full">
                             <div className="mb-6 flex flex-col items-center gap-3 text-center sm:mb-8 [@media(max-height:20rem)]:sr-only [@media(max-height:28rem)]:mb-2">
                                 <div className="grid size-12 place-items-center rounded-2xl border border-accent-400/20 bg-accent-400/10 text-accent-300 [@media(max-height:28rem)]:hidden">
-                                    <Bot size={26} aria-hidden="true" />
+                                    {room ? (
+                                        <Hash size={26} aria-hidden="true" />
+                                    ) : (
+                                        <Bot size={26} aria-hidden="true" />
+                                    )}
                                 </div>
                                 <h2 className="text-3xl font-semibold tracking-tight text-primary-50 sm:text-4xl">
-                                    How can Mira help?
+                                    {heading}
                                 </h2>
+                                {room?.purpose && (
+                                    <p className="max-w-prose text-sm text-primary-300">
+                                        {room.purpose}
+                                    </p>
+                                )}
                             </div>
                             <ChatComposer
                                 text={text}
@@ -186,7 +217,7 @@ export function ChatWelcome({
                             {showSettings && (
                                 <DraftChatSettings
                                     id={conversationId}
-                                    settings={draft.settings ?? miraDefaultChatSettings}
+                                    settings={settings}
                                     onSave={draft.setSettings}
                                     onClose={() => setShowSettings(false)}
                                 />

@@ -66,7 +66,16 @@ export function createDashboardRouter(history?: RouterHistory) {
     return createRouter({
         defaultErrorComponent: RouteError,
         routeTree: root.addChildren([
-            createRoute({ getParentRoute: () => root, path: "/mira", component: Mira }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/mira",
+                // A new thread can start in a channel or with an agent.
+                validateSearch: (raw): { channel?: string; agent?: string } => ({
+                    ...(typeof raw.channel === "string" ? { channel: raw.channel } : {}),
+                    ...(typeof raw.agent === "string" ? { agent: raw.agent } : {}),
+                }),
+                component: Mira,
+            }),
             createRoute({
                 getParentRoute: () => root,
                 path: "/calendar",

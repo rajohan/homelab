@@ -23,6 +23,11 @@ struct Send {
     attachment_ids: Vec<Uuid>,
     source_computer: Option<String>,
     initial_settings: Option<Settings>,
+    /// The channel a new conversation is a thread of. Its leader answers a message
+    /// that names no one.
+    channel_id: Option<Uuid>,
+    /// The folder a new conversation is filed in.
+    folder_id: Option<Uuid>,
 }
 
 // Existing queued requests use the JSON field order of the original product wire format.
@@ -313,6 +318,8 @@ pub(super) async fn send_response(
             attachment_ids: vec![],
             source_computer: None,
             initial_settings: None,
+            channel_id: None,
+            folder_id: None,
         },
     )
     .await
@@ -417,9 +424,23 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         to: turns::To::Mentions,
     };
     if let Some(settings) = q.initial_settings {
-        let options = super::settings::validate(tx, &settings, false).await?;
-        let created=sqlx::query("INSERT INTO mira_conversations(id,owner,title,settings) VALUES($1,$2,'New conversation',$3) ON CONFLICT(id) DO NOTHING")
-            .bind(q.conversation_id).bind(owner).bind(&options).execute(&mut **tx).await?;
+        let mut options = super::settings::validate(tx, &settings, false).await?;
+        if let Some(channel) = q.channel_id {
+            super::channels::lead(tx, owner, channel, &mut options).await?;
+        }
+        if let Some(folder) = q.folder_id
+            && !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM mira_folders WHERE id=$1 AND owner=$2)",
+            )
+            .bind(folder)
+            .bind(owner)
+            .fetch_one(&mut **tx)
+            .await?
+        {
+            return Err(Error::missing("Folder not found."));
+        }
+        let created=sqlx::query("INSERT INTO mira_conversations(id,owner,title,settings,channel_id,folder_id) VALUES($1,$2,'New conversation',$3,$4,$5) ON CONFLICT(id) DO NOTHING")
+            .bind(q.conversation_id).bind(owner).bind(&options).bind(q.channel_id).bind(q.folder_id).execute(&mut **tx).await?;
         if created.rows_affected() == 1 {
             crate::event(
                 tx,
@@ -436,9 +457,9 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
             .bind(q.conversation_id)
             .fetch_optional(&mut **tx)
             .await?;
-            let draft=sqlx::query("UPDATE mira_conversations c SET settings=$3 WHERE c.owner=$1 AND c.id=$2 AND c.archived_at IS NULL AND c.deleted_at IS NULL
+            let draft=sqlx::query("UPDATE mira_conversations c SET settings=$3,channel_id=$4,folder_id=$5 WHERE c.owner=$1 AND c.id=$2 AND c.archived_at IS NULL AND c.deleted_at IS NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_runs WHERE conversation_id=c.id) AND EXISTS(SELECT 1 FROM mira_browser_access WHERE conversation_id=c.id AND owner=c.owner)")
-                .bind(owner).bind(q.conversation_id).bind(options).execute(&mut **tx).await?;
+                .bind(owner).bind(q.conversation_id).bind(options).bind(q.channel_id).bind(q.folder_id).execute(&mut **tx).await?;
             if draft.rows_affected() != 1 {
                 return Err(Error::conflict(
                     "This chat already exists. Open it from history.",
@@ -447,6 +468,11 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         }
         let id = turns::enqueue(tx, owner, &actor, turn).await?;
         return Ok(json!(Record { id }));
+    }
+    if q.channel_id.is_some() || q.folder_id.is_some() {
+        return Err(Error::bad(
+            "Choose the channel and folder when the conversation starts.",
+        ));
     }
     sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(q.conversation_id).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;

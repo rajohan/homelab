@@ -62,6 +62,15 @@ export function Mira() {
         useSearch({ strict: false })
     ).success;
     const conversationId = parsed.success ? parsed.output.conversationId : undefined;
+    const start = v.safeParse(
+        v.object({
+            channel: v.optional(v.pipe(v.string(), v.uuid())),
+            agent: v.optional(v.pipe(v.string(), v.uuid())),
+        }),
+        useSearch({ strict: false })
+    );
+    const channel = start.success ? start.output.channel : undefined;
+    const agent = start.success && !channel ? start.output.agent : undefined;
     const renderHistoryControl = (workspaceOpen = false) => (
         <>
             <IconButton
@@ -112,6 +121,9 @@ export function Mira() {
                     />
                 ) : (
                     <ChatWelcome
+                        key={channel ?? agent ?? "mira"}
+                        channel={channel}
+                        agent={agent}
                         renderHistoryControl={renderHistoryControl}
                         connectionControl={connectionControl}
                         connectionNotice={connectionNotice}
