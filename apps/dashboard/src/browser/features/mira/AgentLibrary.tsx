@@ -45,8 +45,9 @@ export function AgentLibrary({ onClose }: { readonly onClose: () => void }) {
                 <p className="text-sm text-primary-300">
                     An agent is Mira with a role: its own instructions and, if you choose,
                     its own model. Give a conversation an agent in its chat settings, or
-                    start a message with @ and the name to have that agent answer one
-                    turn.
+                    write @ and the name anywhere in a message to have that agent answer
+                    it. Several names get an answer from each, and @all from everyone in
+                    the conversation.
                 </p>
                 {agents.isPending && <LoadingState label="Loading agents…" />}
                 {agents.error && <ErrorNotice error={agents.error} />}

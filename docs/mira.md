@@ -257,7 +257,9 @@ isolated synthetic preview before production deployment.
   addressee started brings it back to the result once the last of them has
   answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, so one that
   addresses an agent is refused until the reply is finished; a message sent between
-  two addressees' turns waits for the next of them.
+  two addressees' turns waits for the next of them. In the chat composer, @ suggests
+  `@all`, `@Mira` and the agents by name and role besides the dates it offers
+  everywhere, and the names that address someone are marked while typing.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
