@@ -143,8 +143,13 @@ served to the process by a loopback MCP endpoint that exists only for that run a
 requires a random bearer token; each call goes through the same authority check and
 receipt as a Codex tool call. The reply is read from the relayed model stream.
 
+Chat runs and reports get Claude Code's own `WebSearch` tool, the same runs that get
+Codex's web search. The search runs at Anthropic and is covered by the subscription.
+`WebFetch` stays off: it fetches from the Mira host, which would let a page's text
+steer requests at the private network.
+
 Current limits: text only (no attached images or screen observation), no code
-workspace, image generation, live web search or subagents, no reasoning-effort choice,
+workspace, image generation or subagents, no reasoning-effort choice,
 no live activity trail, and no allowance display. A message sent while a Claude run is
 working is not delivered into that run. Claude models are offered only while ChatGPT is
 connected, because readiness still follows the ChatGPT sign-in. Running a conversation
