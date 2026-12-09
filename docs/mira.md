@@ -163,7 +163,10 @@ isolated synthetic preview before production deployment.
   held in its latest model request against the model's context window, both as the
   runtime reports them for each turn. Nothing is shown before a turn has reported it.
   Provider recovery supplies at most 32 recent messages and 48,000 characters, with
-  message IDs, dates and explicit omissions. Older text stays in the database and
+  message IDs, dates and explicit omissions. When the conversation is longer than
+  that, the request it began with and up to 20 outcomes of actions earlier runs took
+  are supplied as well, so a rebuilt thread keeps the goal and does not repeat work.
+  Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private
   reasoning is not transferred, and older images may need to be attached again.
