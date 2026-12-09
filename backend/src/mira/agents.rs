@@ -97,7 +97,8 @@ pub(super) async fn pass(
                 "This conversation belongs to the agent {default}, which answers messages without a name. Pass to {default} instead."
             )));
         }
-        ("Mira".to_owned(), message.to_owned())
+        // Named like any addressee, so nothing the message opens with is read as one.
+        ("Mira".to_owned(), format!("@Mira {message}"))
     } else {
         let name = sqlx::query_scalar::<_, String>(
             "SELECT name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",

@@ -248,7 +248,8 @@ isolated synthetic preview before production deployment.
   is refused until the reply is finished.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
-  shown in the conversation under its writer's name and waits until the current reply
+  shown in the conversation under its writer's name, with external images held back
+  as in any reply a model wrote, and waits until the current reply
   is finished; the addressed agent then answers in a turn of its own, as it would a
   message of the operator's that opens with its name. It is never delivered into the
   running turn. One turn passes the conversation on once, and one request of the

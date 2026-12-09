@@ -219,7 +219,9 @@ pub(super) async fn pass(
     .execute(&mut **tx)
     .await?;
     sqlx::query(
-        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff) VALUES($1,$2,$3,$4,$5,$6,true)",
+        // The next turn keeps the computer the request came from.
+        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff,source_computer)
+         SELECT $1,$2,$3,$4,$5,$6,true,source_computer FROM mira_runs WHERE id=$4 AND owner=$2",
     )
     .bind(id)
     .bind(owner)
