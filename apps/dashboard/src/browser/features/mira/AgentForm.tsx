@@ -2,6 +2,7 @@ import type { MiraAgentProfile } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     Button,
+    Checkbox,
     ErrorNotice,
     FormField,
     Input,
@@ -32,6 +33,7 @@ export function AgentForm({
     const [instructions, setInstructions] = useState(agent?.instructions ?? "");
     const [model, setModel] = useState(agent?.model ?? null);
     const [effort, setEffort] = useState(agent?.effort ?? null);
+    const [changes, setChanges] = useState(agent?.changes ?? false);
     const catalog = useChatModels();
     const models = catalog.data?.models ?? [];
     const fresh = !catalog.isError && !!catalog.data?.fresh;
@@ -46,6 +48,7 @@ export function AgentForm({
             instructions,
             model,
             effort,
+            changes,
         })
     );
     const modelOptions = [
@@ -154,6 +157,22 @@ export function AgentForm({
                             />
                         </FormField>
                     )}
+                </div>
+                <div className="flex items-start gap-3 text-sm">
+                    <Checkbox
+                        checked={changes}
+                        disabled={save.isPending}
+                        onChange={setChanges}
+                        label="Let delegated work change things"
+                    />
+                    <span>
+                        Let delegated work change things
+                        <span className="block text-primary-300">
+                            When Mira delegates to this agent it may create and update
+                            tasks, appointments and reports. Publishing, sending and
+                            approvals stay with Mira.
+                        </span>
+                    </span>
                 </div>
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
