@@ -436,6 +436,7 @@ fn start() -> Result<(), Box<dyn StdError>> {
         transports.extend(browser::transports());
         transports.extend(terminal::transports());
         transports.push(mira::proposal_questions_transport());
+        transports.push(mira::changes::transport());
         serde_json::to_writer(std::io::stdout().lock(), &transports)?;
         return Ok(());
     }

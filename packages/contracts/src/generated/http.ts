@@ -560,6 +560,10 @@ export type ControlMessage =
           type: "terminated";
           [k: string]: unknown;
       };
+export type ChatNotice = {
+    type: "changed";
+    [k: string]: unknown;
+};
 export type Completion = Empty | Decision;
 export type Reply1 =
     | {
@@ -1092,6 +1096,10 @@ export interface HttpContracts {
     eventUnsubscribe: {
         input: Unsubscribe;
         output: TransportEventUnsubscribeOutput;
+    };
+    miraChatChanges: {
+        query: ChatWatched;
+        server: ChatNotice;
     };
     oidcInteraction: {
         input: Completion;
@@ -1895,6 +1903,12 @@ export interface Unsubscribe {
 export interface TransportEventUnsubscribeOutput {
     resultType?: "complete";
 }
+export interface ChatWatched {
+    /**
+     * The conversation to follow.
+     */
+    id: string;
+}
 export interface Decision {
     accountId: string;
     decision: "approve" | "deny";
@@ -2288,6 +2302,13 @@ export const httpOperations = {
         extension: "io.modelcontextprotocol/events",
         method: "events/unsubscribe",
         transport: "mcp-extension",
+    },
+    miraChatChanges: {
+        method: "GET",
+        path: "/api/mira/chat/changes",
+        payloadProtocol: "json",
+        subprotocol: "homelab-mira-chat",
+        transport: "websocket",
     },
     oidcInteraction: { method: "POST", path: "/sign-in/complete" },
     proposalQuestions: {

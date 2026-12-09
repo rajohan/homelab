@@ -387,10 +387,13 @@ async fn browser_identity(
         return Err(Failure::forbidden());
     }
     let session = identity.session(request.headers())?;
-    let active = request
-        .headers()
-        .get("x-homelab-passive")
-        .is_none_or(|h| h != "1");
+    // The chat's change connection is opened by the page, not by the operator, and a
+    // browser cannot mark a WebSocket request as passive itself.
+    let active = request.uri().path() != crate::mira::changes::PATH
+        && request
+            .headers()
+            .get("x-homelab-passive")
+            .is_none_or(|h| h != "1");
     let owner = principal(identity.endpoint(), &session.token, false, active).await?;
     request
         .extensions_mut()
@@ -543,6 +546,7 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
     let browsers = Router::new()
         .merge(crate::browser::router(pool.clone()))
         .merge(crate::terminal::router(pool.clone()))
+        .merge(crate::mira::changes::router(pool.clone()))
         .merge(crate::mcp::route("/api/mcp", state, Some(&identity.origin)))
         .route_layer(middleware::from_fn_with_state(
             identity.clone(),

@@ -624,6 +624,17 @@ export declare const eventUnsubscribe: {
     readonly checkInput: typeof checkEventUnsubscribeInput;
     readonly checkOutput: typeof checkEventUnsubscribeOutput;
 };
+export declare function checkMiraChatChangesQuery(
+    value: unknown
+): value is HttpContracts["miraChatChanges"]["query"];
+export declare function checkMiraChatChangesServer(
+    value: unknown
+): value is HttpContracts["miraChatChanges"]["server"];
+export declare const miraChatChanges: {
+    readonly name: "miraChatChanges";
+    readonly checkQuery: typeof checkMiraChatChangesQuery;
+    readonly checkServer: typeof checkMiraChatChangesServer;
+};
 export declare function checkOidcInteractionInput(
     value: unknown
 ): value is HttpContracts["oidcInteraction"]["input"];

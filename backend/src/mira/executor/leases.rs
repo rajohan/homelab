@@ -123,6 +123,11 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
     Ok(())
 }
 
+/// A delegated assignment is claimed only in the `delegated` lane, which admits eight of
+/// them beside the other lanes. The run that asked holds its own slot while it waits, so an
+/// assignment that needed a slot in the same lanes could never start once those were full
+/// of runs waiting this way.
+///
 /// Select only the modality that this dispatcher can execute. Freeze settings and fence writes
 /// inside the same transaction. In particular, a disabled automation does not acquire a lease.
 pub(super) async fn claim(
@@ -147,8 +152,9 @@ pub(super) async fn claim(
       WHERE r.state='queued' AND NOT r.cancel_requested
       AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
-      AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<4
-      AND ($2='general' OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
+      AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<CASE WHEN $2='delegated' THEN 8 ELSE 4 END
+      AND ($2='delegated')=(c.parent_run_id IS NOT NULL)
+      AND ($2 IN ('general','delegated') OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
       AND NOT EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')
       AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested))
