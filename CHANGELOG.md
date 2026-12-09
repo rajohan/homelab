@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.12.0](https://github.com/rajohan/homelab/compare/v1.11.0...v1.12.0) (2026-12-09)
+
+
+### Features
+
+* **maintenance:** pick the bus recipe on the host and add Edge and Mesh ([#496](https://github.com/rajohan/homelab/issues/496)) ([6598a5f](https://github.com/rajohan/homelab/commit/6598a5f3475cd451106e700343bbcf9783ca97c7))
+* **mira:** add specialist agents a conversation can run as ([#487](https://github.com/rajohan/homelab/issues/487)) ([9a0c792](https://github.com/rajohan/homelab/commit/9a0c79243e0cec0d1893dfedf71ac5139828dde3))
+* **mira:** address an agent with @Name and show delegated assignments ([#493](https://github.com/rajohan/homelab/issues/493)) ([ae6def2](https://github.com/rajohan/homelab/commit/ae6def2e08c1aea7d88040563a31ee4dec5a8237))
+* **mira:** carry the goal and earlier actions into a rebuilt thread ([#481](https://github.com/rajohan/homelab/issues/481)) ([ed1f952](https://github.com/rajohan/homelab/commit/ed1f9522656f4c5c1735ccf7e96825603abf515f))
+* **mira:** compact a long conversation the same way for every provider ([#491](https://github.com/rajohan/homelab/issues/491)) ([681a7aa](https://github.com/rajohan/homelab/commit/681a7aa42b8bc4ee164779c193e658ba7379a63e))
+* **mira:** find saved memories by meaning as well as by word ([#477](https://github.com/rajohan/homelab/issues/477)) ([ccc602c](https://github.com/rajohan/homelab/commit/ccc602ca875de40a5f5dd7cb782b72a1d7947668))
+* **mira:** give Claude runs web search, image input and a thinking level ([#489](https://github.com/rajohan/homelab/issues/489)) ([01cc03c](https://github.com/rajohan/homelab/commit/01cc03c3026e619e97541652bcfaa084e6b7b729))
+* **mira:** let Claude runs make images through Codex ([#490](https://github.com/rajohan/homelab/issues/490)) ([3e11be8](https://github.com/rajohan/homelab/commit/3e11be8f2d3e94727e7a05209e31c851de8e1f76))
+* **mira:** let Mira delegate an assignment to a specialist agent ([#488](https://github.com/rajohan/homelab/issues/488)) ([4c6ee00](https://github.com/rajohan/homelab/commit/4c6ee0010c3ee5a9049b93d42c0bf26a5bc6e171))
+* **mira:** let the operator choose the default model and see what each model can do ([#492](https://github.com/rajohan/homelab/issues/492)) ([c496fd2](https://github.com/rajohan/homelab/commit/c496fd27f791edc0cd9e5f9b26c8c151db5db1c8))
+* **mira:** review a conversation for memories once it goes quiet ([#478](https://github.com/rajohan/homelab/issues/478)) ([2707c0e](https://github.com/rajohan/homelab/commit/2707c0e63caff28b620958d90d571993b7a4c136))
+* **mira:** run a conversation on Claude through Claude Code ([#485](https://github.com/rajohan/homelab/issues/485)) ([2c6c89d](https://github.com/rajohan/homelab/commit/2c6c89d6dc74f819aac47f0214ef6fabd74e15f0))
+* **mira:** show how full the model's context is in the chat ([#480](https://github.com/rajohan/homelab/issues/480)) ([786f87c](https://github.com/rajohan/homelab/commit/786f87c0c27dfb1a2b4d710942b1675a5b35ab49))
+* **mira:** tell an open chat when its conversation changed ([#494](https://github.com/rajohan/homelab/issues/494)) ([eee4740](https://github.com/rajohan/homelab/commit/eee47400949590f194f3233ccd588095b1f77d52))
+
+
+### Bug Fixes
+
+* **updates:** upgrade a package's pinned siblings with it ([#495](https://github.com/rajohan/homelab/issues/495)) ([7277cdc](https://github.com/rajohan/homelab/commit/7277cdcb3c79bcb8364292a567c77484ca6484c8))
+
 ## [1.11.0](https://github.com/rajohan/homelab/compare/v1.10.0...v1.11.0) (2026-12-09)
 
 
