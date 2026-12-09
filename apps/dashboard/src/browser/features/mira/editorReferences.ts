@@ -1,6 +1,8 @@
 import { type MarkdownMention, markdownMentions } from "@homelab/markdown/mentions";
 import { $getRoot, type LexicalEditor, type TextNode } from "lexical";
 
+import { AGENT_MENTION } from "./chatAgents";
+
 export interface EditorReference extends MarkdownMention {
     range: StaticRange;
 }
@@ -35,6 +37,19 @@ export function isReferenceProse(node: TextNode) {
     );
 }
 
+/** The DOM text Lexical committed for a prose node, outside links, code and citations.
+ * @param editor - Current Markdown editor, inside a Lexical read.
+ * @param node - Editor text node.
+ * @returns The rendered text, or null when it is not ordinary prose or not yet rendered.
+ */
+function committedText(editor: LexicalEditor, node: TextNode): Node | null {
+    if (!isReferenceProse(node)) return null;
+    const el = editor.getElementByKey(node.getKey());
+    if (!el || el.closest("a,pre,code,[data-markdown-citation]")) return null;
+    const text = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+    return text?.textContent === node.getTextContent() ? text : null;
+}
+
 /** Anchor references to committed text nodes, including when the scroll viewport reparents them.
  * @param editor - Current Markdown editor, inside a Lexical read.
  * @returns References in committed editor text.
@@ -45,12 +60,8 @@ export function editorReferences(editor: LexicalEditor): EditorReference[] {
         if (!isReferenceProse(node)) continue;
         const matches = markdownMentions(node.getTextContent());
         if (matches.length === 0) continue;
-        const el = editor.getElementByKey(node.getKey());
-        if (!el || el.closest("a,pre,code,[data-markdown-citation]")) continue;
-        const text = el.ownerDocument
-            .createTreeWalker(el, NodeFilter.SHOW_TEXT)
-            .nextNode();
-        if (!text || text.textContent !== node.getTextContent()) continue;
+        const text = committedText(editor, node);
+        if (!text) continue;
         for (const mention of matches) {
             const range = new StaticRange({
                 startContainer: text,
@@ -59,6 +70,36 @@ export function editorReferences(editor: LexicalEditor): EditorReference[] {
                 endOffset: mention.end,
             });
             result.push({ ...mention, range });
+        }
+    }
+    return result;
+}
+
+/** Find the agents a chat message addresses, as the server reads them.
+ * @param editor - Current Markdown editor, inside a Lexical read.
+ * @param names - Lower-case names the message's Markdown addresses, with all and mira.
+ * @returns The ranges of each @name in committed editor text.
+ */
+export function editorAgentMentions(
+    editor: LexicalEditor,
+    names: ReadonlySet<string>
+): StaticRange[] {
+    const result: StaticRange[] = [];
+    for (const node of $getRoot().getAllTextNodes()) {
+        const content = node.getTextContent();
+        if (!content.includes("@")) continue;
+        const text = committedText(editor, node);
+        if (!text) continue;
+        for (const match of content.matchAll(AGENT_MENTION)) {
+            if (!names.has(match[1]!.toLowerCase())) continue;
+            result.push(
+                new StaticRange({
+                    startContainer: text,
+                    startOffset: match.index,
+                    endContainer: text,
+                    endOffset: match.index + match[0].length,
+                })
+            );
         }
     }
     return result;

@@ -15,38 +15,49 @@ import {
     COMMAND_PRIORITY_CRITICAL,
     type RangeSelection,
 } from "lexical";
-import { CalendarDays, ListTodo } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Bot, CalendarDays, ListTodo, UserRound, UsersRound } from "lucide-react";
+import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api } from "../../api/client";
+import { type AddressableAgent, ChatAgentsContext } from "./chatAgents";
 import { isReferenceProse } from "./editorReferences";
 import { referenceCardPosition } from "./referenceCardPosition";
 import { ReferenceSuggestionList } from "./ReferenceSuggestionList";
 import { taskByNumber } from "./taskByNumber";
 import { useReferenceQuery } from "./useReferenceQuery";
 
-const trigger: TriggerFn = (text) => {
-    const s = $getSelection();
-    if (!$isRangeSelection(s) || !s.isCollapsed()) return null;
-    const node = s.anchor.getNode();
-    if (
-        !$isTextNode(node) ||
-        !isReferenceProse(node) ||
-        /(?:\bpr|\bpull\s+request)\s*#[\w-]*$/i.test(text)
-    )
-        return null;
-    const m =
-        /(?:^|[\s(])(#[\p{L}\p{N}_-]{0,65}|@(?:dat[eo]?|da|d)?|\d{1,2}[./]\s*\d{1,2}[./]|\d{1,2}\.?\s+\p{L}{2,9})$/iu.exec(
-            text
-        );
-    if (!m?.[1]) return null;
-    return {
-        leadOffset: text.length - m[1].length,
-        matchingString: m[1],
-        replaceableString: m[1],
+/** What completes after @: a date anywhere, and in the chat also an agent's name. */
+const DATE_WORD = /^@(?:dat[eo]?|da|d)?$/iu;
+
+/** Find the text a suggestion would replace.
+ * @param chat - Whether @ also completes agents' names.
+ * @returns Lexical's trigger for the reference menu.
+ */
+const triggerFor =
+    (chat: boolean): TriggerFn =>
+    (text) => {
+        const s = $getSelection();
+        if (!$isRangeSelection(s) || !s.isCollapsed()) return null;
+        const node = s.anchor.getNode();
+        if (
+            !$isTextNode(node) ||
+            !isReferenceProse(node) ||
+            /(?:\bpr|\bpull\s+request)\s*#[\w-]*$/i.test(text)
+        )
+            return null;
+        const m = (
+            chat
+                ? /(?:^|[\s([{])(#[\p{L}\p{N}_-]{0,65}|@[\p{L}\p{N}_-]{0,32}|\d{1,2}[./]\s*\d{1,2}[./]|\d{1,2}\.?\s+\p{L}{2,9})$/iu
+                : /(?:^|[\s(])(#[\p{L}\p{N}_-]{0,65}|@(?:dat[eo]?|da|d)?|\d{1,2}[./]\s*\d{1,2}[./]|\d{1,2}\.?\s+\p{L}{2,9})$/iu
+        ).exec(text);
+        if (!m?.[1]) return null;
+        return {
+            leadOffset: text.length - m[1].length,
+            matchingString: m[1],
+            replaceableString: m[1],
+        };
     };
-};
 
 const suggestionPosition = {
     ...referenceCardPosition,
@@ -64,28 +75,61 @@ const suggestionPosition = {
     ],
 };
 
-function dateOptions(part: string) {
-    if (!part || part.startsWith("#")) return [];
+interface Suggestion {
+    readonly key: string;
+    readonly title: string;
+    readonly icon: ReactNode;
+}
+
+/** The agents an @ in the chat can name, by what follows it.
+ * @param part - The text after the last white space, starting with @.
+ * @param agents - The operator's agents.
+ * @returns Everyone in the conversation, Mira and the matching agents.
+ */
+function agentOptions(part: string, agents: readonly AddressableAgent[]): Suggestion[] {
+    const term = part.slice(1).toLowerCase();
+    return [
+        {
+            key: "@all",
+            title: "@all · everyone in the conversation",
+            icon: <UsersRound aria-hidden size={16} />,
+        },
+        { key: "@Mira", title: "@Mira", icon: <Bot aria-hidden size={16} /> },
+        ...agents.map((agent) => ({
+            key: "@" + agent.name,
+            title: "@" + agent.name + " · " + agent.role,
+            icon: <UserRound aria-hidden size={16} />,
+        })),
+    ].filter((option) => option.key.slice(1).toLowerCase().startsWith(term));
+}
+
+function dateOptions(part: string): Suggestion[] {
+    if (!part || part.startsWith("#") || (part.startsWith("@") && !DATE_WORD.test(part)))
+        return [];
     const today = new Date();
+    const icon = <CalendarDays aria-hidden size={16} />;
     if (part.startsWith("@"))
         return ["Today", "Tomorrow"].map((label, index) => {
             const key = format(addDays(today, index), "dd.MM.yyyy");
-            return { key, title: label + " · " + key };
+            return { key, title: label + " · " + key, icon };
         });
     const year = today.getFullYear();
     return [year, year + 1].flatMap((y) => {
         const ref = markdownMentions(part + (/[./]$/.test(part) ? "" : " ") + y)[0];
         if (ref?.kind !== "day" || !isCalendarDay(ref.value)) return [];
         const key = ref.value.split("-").toReversed().join(".");
-        return [{ key, title: key }];
+        return [{ key, title: key, icon }];
     });
 }
 
-/** Complete owned tasks by number or search text and insert explicit calendar dates.
+/** Complete owned tasks by number or search text, insert explicit calendar dates and,
+ * in the chat, name the agents a message addresses.
  * @returns Lexical's focus-preserving keyboard and pointer menu.
  */
 export function ReferenceSuggestions() {
     const [editor] = useLexicalComposerContext();
+    const agents = useContext(ChatAgentsContext);
+    const trigger = triggerFor(agents !== null);
     const [query, setQuery] = useState<string | null>(null);
     const dismissed = useRef<{ text: string; caret: RangeSelection } | null>(null);
     const findMatch: TriggerFn = (text, instance) => {
@@ -124,7 +168,10 @@ export function ReferenceSuggestions() {
         ...(numeric && exact.data ? [exact.data] : []),
         ...(matches.data?.rows ?? []),
     ];
-    let items = dateOptions(input);
+    let items = [
+        ...(agents && input.startsWith("@") ? agentOptions(input, agents) : []),
+        ...dateOptions(input),
+    ];
     if (task && settled === term)
         items = rows
             .filter(
@@ -136,16 +183,10 @@ export function ReferenceSuggestions() {
             .map((row) => ({
                 key: "#" + row.number,
                 title: "#" + row.number + " · " + row.title,
+                icon: <ListTodo aria-hidden size={16} />,
             }));
     const options = items.map((item) =>
-        Object.assign(new MenuOption(item.key), {
-            title: item.title,
-            icon: task ? (
-                <ListTodo aria-hidden size={16} />
-            ) : (
-                <CalendarDays aria-hidden size={16} />
-            ),
-        })
+        Object.assign(new MenuOption(item.key), { title: item.title, icon: item.icon })
     );
     const visible = options.length > 0 && query !== null;
     const { floatingStyles, isPositioned, refs, update } = useFloating({

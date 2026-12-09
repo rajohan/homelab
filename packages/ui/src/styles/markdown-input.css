@@ -430,6 +430,10 @@
     color: var(--homelab-link);
     text-decoration: underline;
 }
+.markdown-input ::highlight(dashboard-agent) {
+    color: var(--homelab-link);
+    background-color: color-mix(in srgb, var(--homelab-link) 16%, transparent);
+}
 .markdown-reference-menu {
     z-index: 85;
     width: max-content;

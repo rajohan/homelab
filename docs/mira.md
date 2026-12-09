@@ -240,8 +240,9 @@ isolated synthetic preview before production deployment.
   that may read runs can list agents by name, role, model and whether delegated work
   may change things or edit code. Only the operator can
   read an agent's instructions back, or create, change or delete one.
-- A message addresses agents with `@Name` anywhere in it, where the name opens the
-  text or follows white space or an opening bracket. The named agent answers in a
+- A message addresses agents with `@Name` anywhere in it outside code, where the
+  name opens the text or follows white space, an opening bracket or an emphasis
+  marker such as `**`. The named agent answers in a
   turn of its own, whatever agent the conversation has: the run carries that agent's
   instructions and runs on its model when it has one. A message that names several
   has each answer the same message in the order named, one turn after the other, so
@@ -257,7 +258,10 @@ isolated synthetic preview before production deployment.
   addressee started brings it back to the result once the last of them has
   answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, so one that
   addresses an agent is refused until the reply is finished; a message sent between
-  two addressees' turns waits for the next of them.
+  two addressees' turns waits for the next of them. In the chat composer, @ suggests
+  `@all`, `@Mira` and the agents by name and role besides the dates it offers
+  everywhere, and the names that address someone are marked while typing, read
+  from the Markdown the message sends.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back

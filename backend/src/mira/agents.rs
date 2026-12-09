@@ -549,14 +549,34 @@ impl Mention {
 /// How many addressees one message can have.
 const ADDRESSED: usize = 8;
 
-/// The names a message addresses: every `@word` that opens the text or follows white
-/// space or an opening bracket, lower-cased, in order and once each.
+/// The names a message addresses: every `@word` outside code that opens the text or
+/// follows white space, an opening bracket or an emphasis marker, lower-cased, in order
+/// and once each. The chat composer marks the names it finds the same way.
 fn names(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut before = None::<char>;
-    for (at, c) in text.char_indices() {
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        if c == '\\'
+            && let Some(escaped) = text[at + 1..].chars().next()
+            && escaped.is_ascii_punctuation()
+        {
+            // An escaped character is literal: it opens no code and names no one.
+            before = Some(escaped);
+            at += 1 + escaped.len_utf8();
+            continue;
+        }
+        if c == '`' {
+            // Code runs from a run of backticks to the next run of as many.
+            let run = text[at..].bytes().take_while(|b| *b == b'`').count();
+            at += run + code_end(&text[at + run..], run).unwrap_or(0);
+            before = Some(c);
+            continue;
+        }
         if c == '@'
-            && before.is_none_or(|b| b.is_whitespace() || matches!(b, '(' | '[' | '{'))
+            && before.is_none_or(|b| {
+                b.is_whitespace() || matches!(b, '(' | '[' | '{' | '*' | '~')
+            })
         {
             let name: String = text[at + 1..]
                 .chars()
@@ -568,8 +588,24 @@ fn names(text: &str) -> Vec<String> {
             }
         }
         before = Some(c);
+        at += c.len_utf8();
     }
     found
+}
+
+/// Where code opened by `run` backticks ends: the length of the text through the next
+/// run of exactly as many, or None when nothing closes it.
+fn code_end(text: &str, run: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        let ticks = bytes[at..].iter().take_while(|b| **b == b'`').count();
+        if ticks == run {
+            return Some(at + ticks);
+        }
+        at += ticks.max(1);
+    }
+    None
 }
 
 /// Who `@all` stands for in a conversation: its own responder first, then in a channel's

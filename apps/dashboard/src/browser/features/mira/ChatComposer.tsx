@@ -4,11 +4,15 @@ import { SlidersHorizontal, Square } from "lucide-react";
 import { useRef } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
+import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
 import { MiraVoice } from "./MiraVoice";
 import { SendMessageButton } from "./SendMessageButton";
+import { useAgents } from "./useAgents";
 import type { MiraVoiceConnection } from "./voiceConnection";
+
+const NO_AGENTS: readonly never[] = [];
 
 /**
  * Keep drafting, attachments and send/stop actions together at the foot of the chat workspace.
@@ -52,6 +56,7 @@ export function ChatComposer({
     readonly onBrowse: () => void;
 }) {
     const field = useRef<MarkdownFieldHandle>(null);
+    const agents = useAgents();
     const placeholder = active ? "Add guidance while Mira works…" : "Message Mira…";
     // Cancellation remains part of a terminal run's history, not a composer lock.
     const blocked = active && (stopping || stopPending || !steerable);
@@ -125,21 +130,25 @@ export function ChatComposer({
                         </>
                     }
                 >
-                    <MarkdownField
-                        label="Message Mira"
-                        chat
-                        maxLength={32_000}
-                        ref={field}
-                        value={text}
-                        onChange={onText}
-                        canSubmitOnEnter={canSend}
-                        disabled={sending}
-                        placeholder={
-                            blocked
-                                ? "Draft a message for when this run finishes…"
-                                : placeholder
-                        }
-                    />
+                    <ChatAgentsContext value={agents.data ?? NO_AGENTS}>
+                        <ChatDraftContext value={text}>
+                            <MarkdownField
+                                label="Message Mira"
+                                chat
+                                maxLength={32_000}
+                                ref={field}
+                                value={text}
+                                onChange={onText}
+                                canSubmitOnEnter={canSend}
+                                disabled={sending}
+                                placeholder={
+                                    blocked
+                                        ? "Draft a message for when this run finishes…"
+                                        : placeholder
+                                }
+                            />
+                        </ChatDraftContext>
+                    </ChatAgentsContext>
                 </AttachmentPicker>
             </ComposerSurface>
         </form>
