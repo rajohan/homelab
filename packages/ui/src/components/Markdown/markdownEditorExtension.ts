@@ -154,6 +154,7 @@ export const markdownEditorExtension = defineExtension({
         code: "markdown-code-block",
         codeHighlight: codeHighlightClasses,
         link: "text-accent-300 underline",
+        tableScrollableWrapper: "overflow-x-auto",
     },
     register(editor) {
         return mergeRegister(
