@@ -166,16 +166,6 @@ isolated synthetic preview before production deployment.
   message IDs, dates and explicit omissions. When the conversation is longer than
   that, the request it began with and up to 20 outcomes of actions earlier runs took
   are supplied as well, so a rebuilt thread keeps the goal and does not repeat work.
-- Specialist agents are profiles the operator writes under Agents in the conversation
-  menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level. An owner keeps at most 24. Chat settings give a conversation an
-  agent, and its runs then carry the agent's instructions after Mira's own; they
-  narrow how Mira works and never widen her permissions, tools or approvals. A run
-  takes the agent's model and thinking level when the conversation chose neither.
-  The agent is read when a run starts, so an edit applies from the next run, and a
-  conversation whose agent was deleted continues as Mira. Mira and automation clients
-  that may read runs can list agents by name, role and model. Only the operator can
-  read an agent's instructions back, or create, change or delete one.
   Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private
@@ -217,6 +207,16 @@ isolated synthetic preview before production deployment.
   The copy is also removed as soon as a review ends, so none outlives the review.
   Only a memory automation can use this trigger. New installations include this as the paused **Memory review** preset.
   An existing installation gets it by creating a Memory automation with that trigger.
+- Specialist agents are profiles the operator writes under Agents in the conversation
+  menu: a one-word name, a one-line role, instructions and optionally a model with a
+  thinking level. An owner keeps at most 24. Chat settings give a conversation an
+  agent, and its runs then carry the agent's instructions after Mira's own; they
+  narrow how Mira works and never widen her permissions, tools or approvals. A run
+  takes the agent's model and thinking level when the conversation chose neither.
+  The agent is read when a run starts, so an edit applies from the next run, and a
+  conversation whose agent was deleted continues as Mira. Mira and automation clients
+  that may read runs can list agents by name, role and model. Only the operator can
+  read an agent's instructions back, or create, change or delete one.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.
