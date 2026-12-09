@@ -393,7 +393,12 @@ impl Window {
                 SetPropW(hwnd, NOTICE.as_ptr(), 1usize as HANDLE);
             }
             if !shell.child {
-                shell.frame = Some(Frame::attach(hwnd, !notice, !notice)?);
+                let frame = Frame::attach(hwnd, !notice, !notice)?;
+                if !notice {
+                    // The dashboard shows the name and mark directly under the caption.
+                    frame.bare();
+                }
+                shell.frame = Some(frame);
                 if notice {
                     // WM_GETMINMAXINFO also runs before CreateWindowExW returns,
                     // before the notice-specific minimum is available.
