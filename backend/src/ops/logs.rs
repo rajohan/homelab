@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashMap};
 const SECOND: i64 = 1_000_000_000;
 /// Labels that identify a stream. Everything else Loki returns beside them is an
 /// identifier the log agents kept as structured metadata.
-const FIELDS: [&str; 7] = [
+const FIELDS: [&str; 9] = [
+    "method",
+    "status",
     "request_id",
     "job_id",
     "run_id",

@@ -346,7 +346,7 @@ add secrets, tokens, terminal or message content, request paths or personal data
 event.
 
 The log agents on Main and Edge reduce each event to its message and keep `request_id`,
-`job_id`, `run_id`, `action`, `outcome`, `operation` and `sqlstate` as structured
+`job_id`, `run_id`, `action`, `outcome`, `operation`, `sqlstate`, `method` and `status` as structured
 metadata in Loki for the dashboard, its worker and Auth. Other fields, including
 `error`, are not forwarded. A new identifier must be added to both agent
 configurations before it can be searched.

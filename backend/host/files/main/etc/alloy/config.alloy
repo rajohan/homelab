@@ -363,10 +363,10 @@ loki.process "compose_apps" {
   stage.match {
     selector = "{service=~\"app-(?:dashboard|worker)\"} |~ \"^[[:space:]]*[{]\""
     stage.json {
-      expressions = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = ""}
+      expressions = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = "", method = "", status = ""}
     }
     stage.structured_metadata {
-      values = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = ""}
+      values = {request_id = "", job_id = "", run_id = "", action = "", outcome = "", operation = "", sqlstate = "", method = "", status = ""}
     }
   }
   // Worker emits only registered actions and classified outcomes, never job payloads.

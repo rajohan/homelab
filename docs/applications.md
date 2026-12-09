@@ -184,7 +184,8 @@ days. `ops_logs_query` reads lines by host, service, level, literal text and one
 identifier (`request_id`, `job_id`, `run_id`, `action`, `outcome`, `operation` or
 `sqlstate`). The browser sends names only: the server validates them and builds the query,
 and both tools use `query_range`, the one path the log proxy exposes. Pages, time windows
-and limits are those of application logs. A job run links to its own lines. Routine
+and limits are those of application logs. A failed request also shows its method and status,
+which are displayed but cannot be filtered on. A job run links to its own lines. Routine
 events are sampled by the log agents, so a successful run often has none.
 
 ## Job activity
