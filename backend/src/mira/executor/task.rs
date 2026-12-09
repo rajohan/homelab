@@ -76,7 +76,7 @@ impl Claim {
             AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
             AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
             AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
-            AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs i WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id AND i.state IN ('pending','sending') AND i.id<a.id)")
+            AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs i WHERE i.owner=r.owner AND i.conversation_id=r.conversation_id AND i.state IN ('pending','sending') AND NOT i.handoff AND i.id<a.id)")
             .bind(self.id).bind(self.token).fetch_optional(pool).await?)
     }
 

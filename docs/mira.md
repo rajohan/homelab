@@ -258,7 +258,9 @@ isolated synthetic preview before production deployment.
   resumed on its own cannot pass the conversation on. Stopping the run drops what it
   passed on. A run is told who wrote its request and that an agent's request is no
   approval of the operator's; it acts under the same permissions and approvals as any
-  chat run. The history a run restores names the agent that wrote each entry.
+  chat run. Nor is it a new request to retry a restart the operator rejected, and
+  waiting for its turn does not hold back task changes from the running turn. The
+  history a run restores names the agent that wrote each entry.
 - An open chat follows its conversation over a WebSocket at
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the
   dashboard's other browser connections. The server sends only the fact that the
