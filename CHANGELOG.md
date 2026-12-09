@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.12.1](https://github.com/rajohan/homelab/compare/v1.12.0...v1.12.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **database:** stop PgBouncer at once instead of waiting for its clients ([#498](https://github.com/rajohan/homelab/issues/498)) ([0300323](https://github.com/rajohan/homelab/commit/03003239b49575890b654569440cb532b1a29e48))
+* **maintenance:** let PackageKit stay connected when Main's bus restarts ([#500](https://github.com/rajohan/homelab/issues/500)) ([3bbd21c](https://github.com/rajohan/homelab/commit/3bbd21c832d22eb48bd3b4060d60959889ad8788))
+* **updates:** read an incomplete update inventory again instead of leaving it for a day ([#499](https://github.com/rajohan/homelab/issues/499)) ([37ab78c](https://github.com/rajohan/homelab/commit/37ab78c1420e74182ceac591b8f7066fbffc478a))
+
 ## [1.12.0](https://github.com/rajohan/homelab/compare/v1.11.0...v1.12.0) (2026-12-09)
 
 
