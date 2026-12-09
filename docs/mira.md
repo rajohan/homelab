@@ -210,8 +210,9 @@ isolated synthetic preview before production deployment.
   the scheduled run before it uses model quota.
   A memory automation can also use the **Conversation gone quiet** trigger. It runs
   when an operator conversation has had no new message for 15 minutes and holds at
-  least three operator messages since it was last reviewed. The run gets those
-  messages, newest first within 24,000 characters, as source material and saves or
+  least three operator messages since it was last reviewed; messages agents passed
+  on do not count. The run gets the conversation's messages, each with the agent that
+  wrote it, newest first within 24,000 characters, as source material and saves or
   updates what is worth remembering. Conversations with memory or history turned off
   are never reviewed, one review runs at a time, and automation conversations are
   left out. A review that fails or is interrupted is started again, up to three times
