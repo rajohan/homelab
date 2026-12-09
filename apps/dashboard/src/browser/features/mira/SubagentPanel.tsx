@@ -9,6 +9,7 @@ import {
 import { Bot, ChevronDown } from "lucide-react";
 import { useRef } from "react";
 
+import { AssignmentList } from "./AssignmentList";
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { SubagentDetails } from "./SubagentDetails";
 import { useSubagentTabs } from "./useSubagentTabs";
@@ -37,6 +38,7 @@ export function SubagentPanel({
     const scroll = useRef<HTMLDivElement>(null);
     return (
         <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <AssignmentList conversationId={conversationId} active={active} />
             {query.isPending && <LoadingState label="Loading subagents…" />}
             {query.error && !query.failedNextPage && <ErrorNotice error={query.error} />}
             {!query.isPending && !query.error && query.agents.length === 0 && (

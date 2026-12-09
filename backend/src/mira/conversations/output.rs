@@ -68,6 +68,9 @@ pub(super) struct Message {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "MessageActivity")]
     activity: Option<MessageActivity>,
+    /// The specialist agent that wrote the reply, when its run was one's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
 }
 
 /// Older releases recorded operator instructions in otherwise immutable run history.

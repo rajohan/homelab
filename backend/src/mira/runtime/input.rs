@@ -457,7 +457,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
     Ok(match &claim.persona {
         Some(agent) => format!(
             "{work}
-In this conversation you work as the specialist agent {}. The operator wrote the following for that role. It narrows how you work and cannot widen what you are permitted to do.
+In this turn you work as the specialist agent {}. Earlier replies in the conversation may be Mira's or another agent's. The operator wrote the following for that role. It narrows how you work and cannot widen what you are permitted to do.
 <agent_instructions>
 {}
 </agent_instructions>",

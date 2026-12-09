@@ -236,6 +236,11 @@ isolated synthetic preview before production deployment.
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, role and model. Only the operator can
   read an agent's instructions back, or create, change or delete one.
+- A message that opens with `@Name` gives that one turn to the named agent, whatever
+  agent the conversation has: the run carries that agent's instructions and runs on
+  its model when it has one. The conversation and its history are shared, so several
+  agents and Mira can take turns in it, and each reply is labelled with the agent that
+  wrote it. A name that matches no agent is ordinary text.
 - In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
   agent and an assignment. The assignment runs as an ordinary run in a conversation
   of its own, which carries the asking run and stays out of the conversation list, and
@@ -246,8 +251,11 @@ isolated synthetic preview before production deployment.
   delegates at most eight assignments, each stopped after 15 minutes. The agent's run
   is claimed and keeps its access only while the asking run is running, and is stopped
   when that run stops waiting. It sends no notification, is not reviewed for
-  memories and is left out of recall from other conversations. Deleting the asking conversation deletes the agents' conversations too.
-  The answer returned to Mira is capped at 32,000 characters.
+  memories and is left out of recall from other conversations. Deleting the asking
+  conversation deletes the agents' conversations too. The answer returned to Mira is
+  capped at 32,000 characters. The Subagents tab of the asking conversation lists its
+  assignments with each agent's answer. An assignment's conversation takes no further
+  messages.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.

@@ -130,9 +130,27 @@ pub(super) async fn enqueue_for(
     automation: Option<(Uuid, &str, i32)>,
 ) -> Result<Uuid, Error> {
     let request_key = format!("{owner}:{}", turn.request);
-    let settings=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
+    let (settings, assignment)=sqlx::query_as::<_,(Value,bool)>("SELECT settings,parent_run_id IS NOT NULL FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(turn.chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
     let mut settings = settings;
+    if assignment {
+        // An agent's assignment is one turn. Its run is only claimed while the run that
+        // delegated it is running, so a later message here could never be answered.
+        let taken = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2)",
+        )
+        .bind(owner)
+        .bind(turn.chat)
+        .fetch_one(&mut **tx)
+        .await?;
+        if taken {
+            return Err(Error::conflict(
+                "This conversation holds an agent's assignment and takes no further messages.",
+            ));
+        }
+    } else if turn.manual && automation.is_none() {
+        super::agents::addressed(tx, owner, turn.text, &mut settings).await?;
+    }
     super::agents::defaults(tx, owner, &mut settings).await?;
     let task = if let Some(task) = turn.task {
         let other=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.owner=$1 AND t.id<>$2 AND ((t.deleted_at IS NULL AND t.conversation_id=$3)
