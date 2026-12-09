@@ -68,7 +68,10 @@ pub(in crate::mira) async fn usage(
         "UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
          AND state='running'",
     )
-    .bind(json!({"contextTokens":context,"contextWindow":window,"threadTokens":thread}))
+    .bind(
+        json!({"contextTokens":context,"contextWindow":window,"threadTokens":thread,
+        "model":claim.model}),
+    )
     .bind(claim.id)
     .bind(&claim.owner)
     .bind(claim.token)

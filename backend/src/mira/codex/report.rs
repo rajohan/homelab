@@ -101,6 +101,17 @@ impl Runtime {
             tools,
         )?;
         let resumed = session.resume(rpc, &spec).await?;
+        // A thread that starts from the dashboard's record gets the same compaction as
+        // any other provider's. Afterwards Codex compacts the thread itself.
+        if resumed.is_none() {
+            crate::mira::runtime::input::compact(
+                pool,
+                claim,
+                principal,
+                async |request: &str| self.summarize(&claim.model, request).await,
+            )
+            .await?;
+        }
         let mut prepared: super::ClaimInput = crate::mira::runtime::input::prepare(
             pool,
             &self.config.codex_home,

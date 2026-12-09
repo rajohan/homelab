@@ -39,6 +39,7 @@ mod steering;
 mod threads;
 pub(in crate::mira) use config::read_regular;
 mod subscription;
+mod summary;
 mod transport;
 mod web_search;
 pub(in crate::mira) mod worktree;

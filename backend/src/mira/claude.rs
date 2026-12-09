@@ -207,6 +207,38 @@ impl Runtime {
         }
     }
 
+    /// One request without tools or a stored session, answered with a summary.
+    async fn summarize(&self, model: &str, request: &str) -> Result<String, Error> {
+        let mut child = self
+            .process()
+            .args(["-p", "--output-format", "text"])
+            .arg("--no-session-persistence")
+            .arg("--disable-slash-commands")
+            .arg("--strict-mcp-config")
+            .args(["--tools", ""])
+            .args(["--permission-mode", "dontAsk"])
+            .args(["--model", model])
+            .args(["--system-prompt", input::COMPACTION])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| unavailable())?;
+        let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
+        let output = tokio::time::timeout(Duration::from_secs(180), async {
+            stdin.write_all(request.as_bytes()).await?;
+            stdin.shutdown().await?;
+            drop(stdin);
+            child.wait_with_output().await
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
+        if !output.status.success() {
+            return Err(unavailable());
+        }
+        String::from_utf8(output.stdout).map_err(|_| unavailable())
+    }
+
     pub(super) async fn report(
         &self,
         pool: &PgPool,
@@ -243,6 +275,13 @@ impl Runtime {
         tokio::fs::create_dir_all(self.workspace())
             .await
             .map_err(|_| unavailable())?;
+        // Every run rebuilds the conversation from the dashboard's record, so a long one
+        // is compacted here first. A summary that cannot be written costs the run
+        // nothing but the older replies, which stay retrievable.
+        input::compact(pool, claim, &principal, async |request: &str| {
+            self.summarize(&claim.model, request).await
+        })
+        .await?;
         let prepared = input::prepare(pool, &self.home, claim, &principal, true).await?;
         let prompt = message(&prepared.items, &claim.files).await?;
         let instructions = instructions(&self.home, claim, search, images)?;

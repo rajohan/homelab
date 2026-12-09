@@ -50,12 +50,27 @@ pub(super) async fn excerpts(
     principal: &RunPrincipal,
     before: Option<Uuid>,
     search: Option<String>,
+    after: Option<Uuid>,
     limit: i64,
     len: i32,
 ) -> Result<Vec<output::Excerpt>, Error> {
     Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
-        FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id<$3) AND ($4::text IS NULL OR to_tsvector('simple',body) @@ websearch_to_tsquery('simple',$4)) ORDER BY id DESC LIMIT $5"#))
-        .bind(principal.id()).bind(principal.lease()).bind(before).bind(search).bind(limit).bind(len).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
+        FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id<$3) AND ($7::uuid IS NULL OR id>$7) AND ($4::text IS NULL OR to_tsvector('simple',body) @@ websearch_to_tsquery('simple',$4)) ORDER BY id DESC LIMIT $5"#))
+        .bind(principal.id()).bind(principal.lease()).bind(before).bind(search).bind(limit).bind(len).bind(after).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
+}
+/// Replies of the current conversation from the oldest on, strictly between two replies
+/// when those are given.
+pub(super) async fn oldest(
+    pool: &PgPool,
+    principal: &RunPrincipal,
+    after: Option<Uuid>,
+    before: Option<Uuid>,
+    limit: i64,
+    len: i32,
+) -> Result<Vec<output::Excerpt>, Error> {
+    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
+        FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id>$3) AND ($4::uuid IS NULL OR id<$4) ORDER BY id LIMIT $5"#))
+        .bind(principal.id()).bind(principal.lease()).bind(after).bind(before).bind(limit).bind(len).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
 }
 pub(super) async fn call(pool: &PgPool, op: &str, input: Value) -> Result<Value, Error> {
     let principal = super::active_run()?;
@@ -69,7 +84,8 @@ pub(super) async fn call(pool: &PgPool, op: &str, input: Value) -> Result<Value,
                 .transpose()?
                 .map(str::to_owned);
             let mut rows =
-                excerpts(pool, &principal, q.before_message_id, search, 9, 2400).await?;
+                excerpts(pool, &principal, q.before_message_id, search, None, 9, 2400)
+                    .await?;
             let more = rows.len() > 8;
             rows.truncate(8);
             let next = if more {
