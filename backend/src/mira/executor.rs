@@ -172,7 +172,51 @@ async fn expire_logins(pool: &PgPool, worker: Uuid) -> Result<(), Error> {
 
 /// Run only against the explicitly configured Mira profile. A session lock prevents two coordinators owning it.
 pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Error> {
-    serve(pool, &Codex::load(path).await?, once).await
+    let providers = Providers {
+        codex: Codex::load(path).await?,
+        claude: super::claude::Runtime::configured()?,
+    };
+    serve(pool, &providers, once).await
+}
+
+/// Every configured provider behind one runtime. Codex holds the sign-in the dashboard
+/// shows and decides readiness; Claude adds its models when its subscription is accepted.
+struct Providers {
+    codex: Codex,
+    claude: Option<super::claude::Runtime>,
+}
+impl Runtime for Providers {
+    fn configured_model(&self) -> Option<&str> {
+        self.codex.configured_model()
+    }
+    async fn inspect(&self) -> Inspection {
+        let mut observed = Runtime::inspect(&self.codex).await;
+        if let Some(claude) = &self.claude
+            && observed.state == "connected"
+        {
+            observed.models.extend(claude.inspect().await.models);
+        }
+        observed
+    }
+    async fn login_next(&self, pool: &PgPool, worker: Uuid) -> Result<bool, Error> {
+        Runtime::login_next(&self.codex, pool, worker).await
+    }
+    async fn report(
+        &self,
+        pool: &PgPool,
+        claim: &leases::Claim,
+        reply: &mut super::runtime::Reply,
+    ) -> Result<leases::Outcome, Error> {
+        match &self.claude {
+            Some(claude) if claude.runs(&claim.model) => {
+                claude.report(pool, claim, reply).await
+            }
+            _ => Runtime::report(&self.codex, pool, claim, reply).await,
+        }
+    }
+    async fn cleanup(&self, pool: &PgPool) -> Result<(), Error> {
+        self.codex.cleanup(pool).await
+    }
 }
 
 async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), Error> {

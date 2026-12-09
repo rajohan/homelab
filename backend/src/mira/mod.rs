@@ -5,6 +5,7 @@ pub(crate) mod authority;
 mod automations;
 #[cfg(unix)]
 pub(crate) mod browser_host;
+mod claude;
 #[cfg(unix)]
 pub(crate) mod code_host;
 mod code_job;

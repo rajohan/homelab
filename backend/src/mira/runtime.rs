@@ -2,6 +2,7 @@
 //! authority and the stored conversation belong to Mira; a runtime signs in, reports
 //! what the account can use, and carries one claimed run to an outcome.
 
+pub(in crate::mira) mod endpoint;
 pub(in crate::mira) mod input;
 mod reply;
 pub(in crate::mira) mod tools;
@@ -11,7 +12,7 @@ pub(in crate::mira) use reply::Reply;
 use super::executor::leases::{Claim, Outcome};
 use crate::Error;
 use chrono::{DateTime, Utc};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -51,4 +52,27 @@ pub(in crate::mira) trait Runtime {
     ) -> Result<Outcome, Error>;
     /// Remove provider state that no conversation or run refers to any longer.
     async fn cleanup(&self, pool: &PgPool) -> Result<(), Error>;
+}
+
+/// Record how full the model's context was in a run's latest model request. `window` is
+/// the model's context window and `thread` the provider's running total, when it reports
+/// them.
+pub(in crate::mira) async fn usage(
+    pool: &PgPool,
+    claim: &Claim,
+    context: i64,
+    window: Option<i64>,
+    thread: Option<i64>,
+) -> Result<(), Error> {
+    sqlx::query(
+        "UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
+         AND state='running'",
+    )
+    .bind(json!({"contextTokens":context,"contextWindow":window,"threadTokens":thread}))
+    .bind(claim.id)
+    .bind(&claim.owner)
+    .bind(claim.token)
+    .execute(pool)
+    .await?;
+    Ok(())
 }

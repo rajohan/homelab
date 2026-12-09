@@ -67,20 +67,13 @@ impl Progress {
                 ) else {
                     return Ok(());
                 };
-                let usage = json!({
-                    "contextTokens": context,
-                    "contextWindow": count(&usage["modelContextWindow"]),
-                    "threadTokens": thread,
-                });
-                sqlx::query(
-                    "UPDATE mira_runs SET usage=$1 WHERE id=$2 AND owner=$3 AND lease_token=$4
-                     AND state='running'",
+                crate::mira::runtime::usage(
+                    pool,
+                    claim,
+                    context,
+                    count(&usage["modelContextWindow"]),
+                    Some(thread),
                 )
-                .bind(usage)
-                .bind(claim.id)
-                .bind(&claim.owner)
-                .bind(claim.token)
-                .execute(pool)
                 .await?;
             }
             "item/completed" if params["item"]["type"] == "contextCompaction" => {
