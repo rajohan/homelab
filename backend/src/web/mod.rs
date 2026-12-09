@@ -19,7 +19,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{env, error::Error as StdError, path::PathBuf, sync::Arc};
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::{
+    compression::CompressionLayer,
+    services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
+};
 use uuid::Uuid;
 
 #[derive(Debug)]
@@ -457,6 +461,13 @@ async fn secure(
     response
 }
 
+/// Every build file under `/assets` is named by its content hash, so a browser can keep it.
+/// Errors keep the default `no-store`, so a file requested before a deploy finishes is fetched again.
+fn hashed_asset_cache(response: &Response) -> Option<HeaderValue> {
+    (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED)
+        .then(|| HeaderValue::from_static("public, max-age=31536000, immutable"))
+}
+
 fn development() -> bool {
     env::var("NODE_ENV").as_deref() != Ok("production")
         && env::var("HOMELAB_DASHBOARD_AUTH_DEVELOPMENT").as_deref() == Ok("true")
@@ -547,7 +558,11 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         .merge(crate::browser::router(pool.clone()))
         .merge(crate::terminal::router(pool.clone()))
         .merge(crate::mira::changes::router(pool.clone()))
-        .merge(crate::mcp::route("/api/mcp", state, Some(&identity.origin)))
+        // Pages poll large JSON results every few seconds; gzip makes them about a tenth of the size.
+        .merge(
+            crate::mcp::route("/api/mcp", state, Some(&identity.origin))
+                .layer(CompressionLayer::new()),
+        )
         .route_layer(middleware::from_fn_with_state(
             identity.clone(),
             browser_identity,
@@ -583,7 +598,16 @@ pub(super) async fn serve(pool: PgPool) -> Result<(), Box<dyn StdError>> {
         .merge(browsers)
         .merge(files)
         .merge(mail)
-        .nest_service("/assets", ServeDir::new(assets.join("assets")))
+        .nest_service(
+            "/assets",
+            Router::new()
+                .fallback_service(ServeDir::new(assets.join("assets")))
+                .layer(SetResponseHeaderLayer::if_not_present(
+                    header::CACHE_CONTROL,
+                    hashed_asset_cache,
+                ))
+                .layer(CompressionLayer::new()),
+        )
         .route_service("/app-icon.svg", ServeFile::new(assets.join("app-icon.svg")))
         .fallback(get(move |uri: Uri| {
             let index = index.clone();
