@@ -36,11 +36,11 @@ const SEND: Duration = Duration::from_secs(10);
 const LIFETIME: Duration = Duration::from_secs(600);
 
 /// What marks the conversation's visible state: its version, the latest messages with
-/// the length of their text, and the latest runs. The second column says whether a run
+/// a digest of their text and parts, and the latest runs. The second column says whether a run
 /// is queued or running. No row means the operator has no such conversation.
 const MARK: &str = "SELECT md5(concat_ws('|',c.version::text,c.updated_at::text,
-        (SELECT string_agg(concat_ws(':',m.id::text,m.state,length(m.content)::text,
-                jsonb_array_length(m.parts)::text),',')
+        (SELECT string_agg(concat_ws(':',m.id::text,m.state,md5(m.content),
+                md5(m.parts::text)),',')
             FROM (SELECT id,state,content,parts FROM mira_messages
                 WHERE conversation_id=c.id ORDER BY id DESC LIMIT 4) m),
         (SELECT string_agg(concat_ws(':',r.id::text,r.state,r.message,
