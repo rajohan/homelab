@@ -51,6 +51,8 @@ struct Scope {
 struct Open {
     conversation_id: Uuid,
     initial_settings: Option<Value>,
+    /// The channel a conversation created here is a thread of, with initial settings.
+    channel_id: Option<Uuid>,
     resume_from: Option<Uuid>,
 }
 #[derive(Deserialize, JsonSchema, PartialEq)]

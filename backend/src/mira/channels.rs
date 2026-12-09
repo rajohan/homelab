@@ -152,6 +152,36 @@ pub(in crate::mira) async fn brief(
     )))
 }
 
+/// Make a new conversation a thread of the channel: the leader's conversation, so the
+/// leader answers a message that names no one.
+///
+/// @param db Database to read the channel from.
+/// @param owner Owner of the conversation.
+/// @param channel The channel.
+/// @param settings The new conversation's validated settings, given the leader as agent.
+pub(in crate::mira) async fn lead(
+    db: &mut PgConnection,
+    owner: &str,
+    channel: Uuid,
+    settings: &mut Value,
+) -> Result<(), Error> {
+    let leader = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT leader FROM mira_channels WHERE owner=$1 AND id=$2",
+    )
+    .bind(owner)
+    .bind(channel)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(|| Error::missing("Channel not found."))?;
+    if let Some(fields) = settings.as_object_mut() {
+        match leader {
+            Some(leader) => fields.insert("agent".into(), json!(leader)),
+            None => fields.remove("agent"),
+        };
+    }
+    Ok(())
+}
+
 /// Fail unless every agent belongs to the operator.
 async fn require_agents(
     tx: &mut PgConnection,

@@ -426,22 +426,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     if let Some(settings) = q.initial_settings {
         let mut options = super::settings::validate(tx, &settings, false).await?;
         if let Some(channel) = q.channel_id {
-            let leader = sqlx::query_scalar::<_, Option<Uuid>>(
-                "SELECT leader FROM mira_channels WHERE owner=$1 AND id=$2",
-            )
-            .bind(owner)
-            .bind(channel)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(|| Error::missing("Channel not found."))?;
-            // A thread is the leader's conversation, so the leader answers a message
-            // that names no one.
-            if let Some(fields) = options.as_object_mut() {
-                match leader {
-                    Some(leader) => fields.insert("agent".into(), json!(leader)),
-                    None => fields.remove("agent"),
-                };
-            }
+            super::channels::lead(tx, owner, channel, &mut options).await?;
         }
         if let Some(folder) = q.folder_id
             && !sqlx::query_scalar::<_, bool>(

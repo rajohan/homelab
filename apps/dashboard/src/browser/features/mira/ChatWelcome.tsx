@@ -16,7 +16,7 @@ import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibrary } from "./FileLibrary";
 import { ProposedChanges } from "./ProposedChanges";
 import { useAgents } from "./useAgents";
-import { useOpenChatBrowser } from "./useBrowserAccess";
+import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatDraft } from "./useChatDraft";
 
@@ -62,7 +62,8 @@ export function ChatWelcome({
                 search: {},
             });
         },
-        true
+        true,
+        { channel, agent }
     );
     const draft = useChatDraft(conversationId);
     const { text, setText } = draft;
@@ -97,8 +98,7 @@ export function ChatWelcome({
                 requestId: conversationId,
                 text,
                 attachmentIds: draft.attachments.map((file) => file.id),
-                // A channel's thread belongs to its leader; the server sets the agent.
-                initialSettings: agent && !channel ? { ...settings, agent } : settings,
+                initialSettings: chatStart(settings, { channel, agent }),
                 ...(channel ? { channelId: channel } : {}),
             },
             { signal }

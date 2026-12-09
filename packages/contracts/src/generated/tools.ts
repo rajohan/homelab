@@ -3406,6 +3406,10 @@ export interface Scope {
     runId?: string | null;
 }
 export interface Open {
+    /**
+     * The channel a conversation created here is a thread of, with initial settings.
+     */
+    channelId?: string | null;
     conversationId: string;
     initialSettings?: unknown;
     resumeFrom?: string | null;
