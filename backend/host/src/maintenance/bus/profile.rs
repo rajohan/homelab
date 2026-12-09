@@ -14,6 +14,10 @@ pub(super) enum Health {
         source: Ipv4Addr,
         ups: BTreeSet<IpAddr>,
     },
+    Networkd {
+        device: String,
+        gateway: Ipv4Addr,
+    },
 }
 impl Health {
     pub fn covers(&self, before: &Self) -> bool {
@@ -62,12 +66,22 @@ impl Profile {
                 ("avahi-daemon.service", "org.freedesktop.Avahi"),
                 ("bluetooth.service", "org.bluez"),
             ],
+            // A Debian 13 guest as it is installed here: systemd's own network,
+            // resolver and clock services, and the unattended-upgrades shutdown helper.
+            Self::Networkd => &[
+                ("systemd-networkd.service", "org.freedesktop.network1"),
+                ("systemd-resolved.service", "org.freedesktop.resolve1"),
+                ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
+                ("unattended-upgrades.service", ""),
+            ],
         }
     }
     pub(super) fn required(self) -> &'static [&'static str] {
         match self {
             Self::Debian => &[],
-            Self::Main => &["systemd-networkd.service", "systemd-resolved.service"],
+            Self::Main | Self::Networkd => {
+                &["systemd-networkd.service", "systemd-resolved.service"]
+            }
             Self::Sentinel => &["NetworkManager.service", "nut-monitor.service"],
         }
     }
@@ -83,7 +97,7 @@ impl Profile {
             }
             let allowed: &[&str] = match (self, unit.as_str()) {
                 (Self::Main, "polkit.service") => &["ModemManager.service"],
-                (Self::Main, "systemd-networkd.service") => &[
+                (Self::Main | Self::Networkd, "systemd-networkd.service") => &[
                     "systemd-networkd-wait-online.service",
                     "systemd-networkd-persistent-storage.service",
                 ],
@@ -124,7 +138,7 @@ impl Profile {
         run("/usr/bin/ping", &["-n", "-I", &device, "-c1", "-W2", &gw])
             .await
             .map_err(|_| "network")?;
-        if self == Self::Main {
+        if self != Self::Sentinel {
             let link: Value = serde_json::from_str(
                 &run(
                     "/usr/bin/networkctl",
@@ -165,6 +179,9 @@ impl Profile {
                 }),
                 "network",
             )?;
+            if self == Self::Networkd {
+                return Ok(Health::Networkd { device, gateway });
+            }
             let dock =
                 properties("docker.service", &["ActiveState", "InvocationID"]).await?;
             require(
