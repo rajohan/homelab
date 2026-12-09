@@ -78,7 +78,12 @@ export function AutomationEditor({
                       }
                     : schedule,
             budgetSeconds: Number(budget),
-            kind: automation?.kind ?? ("custom" as const),
+            // A conversation review reads the conversation, which only a memory
+            // automation may do.
+            kind:
+                schedule.kind === "event" && schedule.event === "chat_idle"
+                    ? ("memory" as const)
+                    : (automation?.kind ?? ("custom" as const)),
         };
         return automation
             ? api.mira.automations.update.mutate({
@@ -220,10 +225,16 @@ export function AutomationEditor({
                                       ]
                                     : []),
                                 { value: "task_due", label: "Task due" },
-                                {
-                                    value: "chat_idle",
-                                    label: "Conversation gone quiet",
-                                },
+                                ...(!automation ||
+                                automation.kind === "custom" ||
+                                automation.kind === "memory"
+                                    ? [
+                                          {
+                                              value: "chat_idle" as const,
+                                              label: "Conversation gone quiet (memory review)",
+                                          },
+                                      ]
+                                    : []),
                                 {
                                     value: "task_changed",
                                     label: "Task created or changed",

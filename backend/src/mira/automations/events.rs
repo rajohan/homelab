@@ -67,25 +67,39 @@ pub(super) async fn observe(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), E
 const QUIET_MINUTES: i32 = 15;
 /// Operator messages since the last review that make a conversation worth another one.
 const NEW_MESSAGES: i64 = 3;
+/// Reviews started for the same stretch of a conversation before it is left alone.
+const ATTEMPTS: i64 = 3;
 /// Characters of conversation one review is given, newest messages first.
 const REVIEWED: usize = 24_000;
 
 // Operator conversations that went quiet with enough new messages since their last
-// review. Conversations with memory or recall turned off are left alone, as are those
+// completed review. A review that failed or was interrupted does not count, so the same
+// messages are reviewed again, up to `ATTEMPTS` times for one stretch of conversation. Conversations with memory or recall turned off are left alone, as are those
 // that only automations have written to.
-const QUIET_CHATS: &str = "SELECT c.owner,c.id,last.id,prior.through
+const QUIET_CHATS: &str = "SELECT c.owner,c.id,last.id,prior.through,tried.made
     FROM mira_conversations c
     JOIN LATERAL (SELECT m.id,m.created_at FROM mira_messages m
         WHERE m.conversation_id=c.id AND m.state='completed' ORDER BY m.id DESC LIMIT 1) last ON true
     LEFT JOIN LATERAL (SELECT (e.reference::jsonb->>'throughMessageId')::uuid AS through
-        FROM mira_events e WHERE e.owner=c.owner AND e.kind='chat_idle'
+        FROM mira_events e JOIN mira_event_deliveries d ON d.event_id=e.id
+        JOIN mira_runs r ON r.id=d.run_id AND r.state='completed'
+        WHERE e.owner=c.owner AND e.kind='chat_idle'
             AND e.source_key LIKE c.id::text||':%' ORDER BY e.id DESC LIMIT 1) prior ON true
+    JOIN LATERAL (SELECT count(DISTINCT e.id) AS made,
+            coalesce(bool_or(d.state='pending' OR r.state IN ('queued','running','completed')),false) AS live
+        FROM mira_events e LEFT JOIN mira_event_deliveries d ON d.event_id=e.id
+        LEFT JOIN mira_runs r ON r.id=d.run_id
+        WHERE e.owner=c.owner AND e.kind='chat_idle'
+            AND e.source_key LIKE c.id::text||':'||last.id::text||':%') tried ON true
     WHERE c.deleted_at IS NULL
         AND c.settings->>'useMemory' IS DISTINCT FROM 'false'
         AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
         AND last.created_at<=$1-make_interval(mins => $2) AND last.created_at>$1-interval '24 hours'
         AND EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=c.owner AND a.deleted_at IS NULL
-            AND a.kind='memory' AND a.schedule->>'kind'='event' AND a.schedule->>'event'='chat_idle')
+            AND a.kind='memory' AND a.schedule->>'kind'='event' AND a.schedule->>'event'='chat_idle'
+            AND EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner
+                AND s.key='automation:'||a.id::text AND s.enabled))
+        AND NOT tried.live AND tried.made<$4
         AND EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual AND r.automation_id IS NULL)
         AND NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.state IN ('queued','running'))
         AND (SELECT count(*) FROM mira_messages m WHERE m.conversation_id=c.id AND m.role='user'
@@ -94,13 +108,14 @@ const QUIET_CHATS: &str = "SELECT c.owner,c.id,last.id,prior.through
 
 /// Records a `chat_idle` event for each conversation that is due a memory review.
 async fn quiet_chats(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
-    let chats = sqlx::query_as::<_, (String, Uuid, Uuid, Option<Uuid>)>(QUIET_CHATS)
+    let chats = sqlx::query_as::<_, (String, Uuid, Uuid, Option<Uuid>, i64)>(QUIET_CHATS)
         .bind(now)
         .bind(QUIET_MINUTES)
         .bind(NEW_MESSAGES)
+        .bind(ATTEMPTS)
         .fetch_all(&mut **tx)
         .await?;
-    for (owner, chat, through, after) in chats {
+    for (owner, chat, through, after, made) in chats {
         if !super::try_controls(tx, &owner).await? {
             continue;
         }
@@ -116,7 +131,7 @@ async fn quiet_chats(tx: &mut Tx<'_>, now: DateTime<Utc>) -> Result<(), Error> {
             TaskEvent {
                 task: None,
                 kind: "chat_idle",
-                key: &format!("{chat}:{through}"),
+                key: &format!("{chat}:{through}:{}", made + 1),
                 reference: &reference,
                 at: now,
             },

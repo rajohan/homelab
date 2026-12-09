@@ -178,6 +178,33 @@ pub(super) async fn claim(
     if kind == "memory" && !r.get::<bool, _>("memory_enabled") {
         interrupted = Some("Saved memory is disabled for this automation.");
     }
+    // A conversation review was queued with the conversation's messages. The operator
+    // may have deleted that conversation or turned its memory or history off since.
+    if kind == "memory"
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_event_deliveries d
+                 JOIN mira_events e ON e.id=d.event_id AND e.owner=$2 AND e.kind='chat_idle'
+                 WHERE d.run_id=$1 AND NOT EXISTS(SELECT 1 FROM mira_conversations c
+                     WHERE c.owner=e.owner AND c.id=(e.reference::jsonb->>'conversationId')::uuid
+                     AND c.deleted_at IS NULL
+                     AND c.settings->>'useMemory' IS DISTINCT FROM 'false'
+                     AND c.settings->>'useHistory' IS DISTINCT FROM 'false'))",
+        )
+        .bind(id)
+        .bind(&owner)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        // The copied messages go as well, so nothing of the conversation stays behind.
+        sqlx::query(
+            "UPDATE mira_messages m SET content='The reviewed conversation is no longer available.'
+             FROM mira_runs r WHERE r.id=$1 AND m.id=r.user_message_id",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        interrupted = Some("The reviewed conversation is no longer available for memory.");
+    }
     if kind == "reminder" {
         let fresh = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM mira_calendar_events WHERE mira_reminder_run_id=$1 AND owner=$2 AND mira_reminder_until>clock_timestamp() FOR SHARE"
