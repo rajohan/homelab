@@ -238,8 +238,10 @@ impl RunPrincipal {
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
-            (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory,
-            (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history,
+            (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false'
+                AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useMemory'='false')) AS memory,
+            (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
+                AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useHistory'='false')) AS history,
             c.parent_run_id IS NOT NULL AS delegated
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL

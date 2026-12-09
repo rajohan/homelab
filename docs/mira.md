@@ -222,7 +222,8 @@ isolated synthetic preview before production deployment.
   of its own, which carries the asking run and stays out of the conversation list, and
   Mira waits for the answer in the same tool call. Such a run may only read: it cannot
   change anything, ask the operator, delegate further, start Codex subagents or make
-  images. It recalls no more memory or history than the asking conversation. One run
+  images. It recalls no more memory or history than the asking conversation, also when that
+  conversation's setting is turned off while the agent works. One run
   delegates at most eight assignments, each stopped after 15 minutes. The agent's run
   is claimed and keeps its access only while the asking run is running, and is stopped
   when that run stops waiting. It sends no notification, is not reviewed for
