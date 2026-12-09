@@ -77,7 +77,7 @@ export function editorReferences(editor: LexicalEditor): EditorReference[] {
 
 /** Find the agents a chat message addresses, as the server reads them.
  * @param editor - Current Markdown editor, inside a Lexical read.
- * @param names - Lower-case names that address someone, with all and mira.
+ * @param names - Lower-case names the message's Markdown addresses, with all and mira.
  * @returns The ranges of each @name in committed editor text.
  */
 export function editorAgentMentions(

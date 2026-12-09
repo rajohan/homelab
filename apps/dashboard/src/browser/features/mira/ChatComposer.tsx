@@ -4,7 +4,7 @@ import { SlidersHorizontal, Square } from "lucide-react";
 import { useRef } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
-import { ChatAgentsContext } from "./chatAgents";
+import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
 import { MiraVoice } from "./MiraVoice";
@@ -131,21 +131,23 @@ export function ChatComposer({
                     }
                 >
                     <ChatAgentsContext value={agents.data ?? NO_AGENTS}>
-                        <MarkdownField
-                            label="Message Mira"
-                            chat
-                            maxLength={32_000}
-                            ref={field}
-                            value={text}
-                            onChange={onText}
-                            canSubmitOnEnter={canSend}
-                            disabled={sending}
-                            placeholder={
-                                blocked
-                                    ? "Draft a message for when this run finishes…"
-                                    : placeholder
-                            }
-                        />
+                        <ChatDraftContext value={text}>
+                            <MarkdownField
+                                label="Message Mira"
+                                chat
+                                maxLength={32_000}
+                                ref={field}
+                                value={text}
+                                onChange={onText}
+                                canSubmitOnEnter={canSend}
+                                disabled={sending}
+                                placeholder={
+                                    blocked
+                                        ? "Draft a message for when this run finishes…"
+                                        : placeholder
+                                }
+                            />
+                        </ChatDraftContext>
                     </ChatAgentsContext>
                 </AttachmentPicker>
             </ComposerSurface>
