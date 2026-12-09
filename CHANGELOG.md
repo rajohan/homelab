@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.10.0](https://github.com/rajohan/homelab/compare/v1.9.0...v1.10.0) (2026-12-09)
+
+
+### Features
+
+* **dashboard:** refine the Logs, UPS and Configuration views ([#470](https://github.com/rajohan/homelab/issues/470)) ([3f7a196](https://github.com/rajohan/homelab/commit/3f7a19616c0c6e68c1268744246b39ad3b710628))
+* **logging:** keep the method and status of failed requests ([#469](https://github.com/rajohan/homelab/issues/469)) ([e30257e](https://github.com/rajohan/homelab/commit/e30257eaf75cc362c82f1afa8306653d7126183d))
+
+
+### Bug Fixes
+
+* **desktop:** frame the tray menu before it is shown ([#471](https://github.com/rajohan/homelab/issues/471)) ([19a51f7](https://github.com/rajohan/homelab/commit/19a51f787fcd789898ecbb254c20f87e2609b867))
+
 ## [1.9.0](https://github.com/rajohan/homelab/compare/v1.8.0...v1.9.0) (2026-12-08)
 
 
