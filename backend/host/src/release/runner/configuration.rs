@@ -1,4 +1,5 @@
 use super::*;
+use crate::compose_file::Names;
 
 pub(super) struct Document {
     pub original: Vec<u8>,
@@ -77,6 +78,121 @@ impl Documents {
             }
         }
         Ok(())
+    }
+}
+
+/// The environment names a release adds to and takes out of the Compose file.
+#[derive(Default)]
+pub(super) struct Environment {
+    add: Names,
+    remove: Names,
+}
+impl Recipe {
+    /// The names the Compose sources inside an image pass through, by service. An image
+    /// from before they were included has none.
+    async fn declared(&self, image: &str) -> Names {
+        let listed = command::capture_in(
+            "/usr/bin/docker",
+            [
+                "run",
+                "--rm",
+                "--network=none",
+                "--read-only",
+                "--entrypoint=/bin/sh",
+                image,
+                "-c",
+                "cat /app/deploy/compose*.yaml",
+            ],
+            false,
+            Duration::from_secs(60),
+            Some(&self.directory),
+        )
+        .await;
+        match listed {
+            Ok((status, text)) if status.success() => {
+                crate::compose_file::passed_through(&text)
+            }
+            _ => Names::new(),
+        }
+    }
+}
+impl Environment {
+    /// Only what the release itself changed is carried over: a name it passes through
+    /// that the running release did not is added, and a name the running release passed
+    /// through that it no longer does is removed. Everything else in the file is the
+    /// operator's and stays, including a name the operator chose to leave out. A running
+    /// release from before its sources were in the image gives no changes.
+    pub async fn plan(t: &Recipe, release: &Release<'_>, config: &Value) -> Self {
+        let running = t
+            .services
+            .iter()
+            .find(|s| s.app == "dashboard")
+            .and_then(|s| config["services"][&s.name]["image"].as_str());
+        let (Some(running), Some(next)) = (running, release.images.get("dashboard"))
+        else {
+            return Self::default();
+        };
+        let before = t.declared(running).await;
+        let wanted = t.declared(next).await;
+        let mut plan = Self::default();
+        for s in &t.services {
+            let (Some(before), Some(wanted)) = (before.get(&s.name), wanted.get(&s.name))
+            else {
+                continue;
+            };
+            let present = config["services"][&s.name]["environment"].as_object();
+            let has = |name: &String| present.is_some_and(|map| map.contains_key(name));
+            let add = wanted.difference(before).filter(|name| !has(name));
+            let remove = before.difference(wanted).filter(|name| has(name));
+            plan.add.insert(s.name.clone(), add.cloned().collect());
+            plan.remove
+                .insert(s.name.clone(), remove.cloned().collect());
+        }
+        plan
+    }
+    /// Writes the plan into the Compose text. Afterwards the plan holds what changed.
+    pub fn apply(&mut self, source: &[u8]) -> Result<Vec<u8>> {
+        let (text, removed) =
+            crate::compose_file::sync_environment(source, &self.add, &self.remove)?;
+        self.remove = removed;
+        Ok(text)
+    }
+    /// Whether the resolved configuration is the expected one apart from the planned
+    /// names, which must be there when added and gone when removed. Their values come
+    /// from the environment and are not compared.
+    pub fn matches(&self, actual: &Value, expected: &Value) -> bool {
+        let (mut actual, mut expected) = (actual.clone(), expected.clone());
+        for (names, added) in [(&self.add, true), (&self.remove, false)] {
+            for (service, names) in names {
+                for name in names {
+                    let found = actual["services"][service]["environment"].get(name);
+                    if found.is_some() != added {
+                        return false;
+                    }
+                    for config in [&mut actual, &mut expected] {
+                        let service = &mut config["services"][service];
+                        if let Some(map) = service["environment"].as_object_mut() {
+                            map.remove(name);
+                            if map.is_empty() {
+                                service.as_object_mut().map(|s| s.remove("environment"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for config in [&mut actual, &mut expected] {
+            for service in config["services"].as_object_mut().into_iter().flatten() {
+                if service.1["environment"].is_null() {
+                    service.1.as_object_mut().map(|s| s.remove("environment"));
+                }
+            }
+        }
+        actual == expected
+    }
+    /// The changes, for the journal's log line.
+    pub fn summary(&self) -> Value {
+        json!({"added":self.add,"removed":self.remove})
     }
 }
 

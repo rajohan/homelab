@@ -1,7 +1,7 @@
 use super::*;
 use std::{collections::BTreeSet, fs, io::Read};
 mod configuration;
-use configuration::{Documents, replace_images};
+use configuration::{Documents, Environment, replace_images};
 
 struct Journal<'a> {
     dir: &'a Path,
@@ -171,6 +171,7 @@ struct Change<'a> {
     config: Value,
     desired: Value,
     compose: Vec<u8>,
+    names: Environment,
     docs: Documents,
     bindings: Vec<browser::Binding>,
     runtimes: Value,
@@ -190,6 +191,12 @@ impl<'a> Change<'a> {
         let docs = Documents::capture(target, dir, approval)?;
         let (compose, desired) =
             replace_images(&docs.files["compose"].original, &config, target, release)?;
+        let mut names = Environment::plan(target, release, &config).await;
+        let compose = names.apply(&compose)?;
+        eprintln!(
+            "{}",
+            json!({"level":"info","message":"Environment names follow the release","names":names.summary()})
+        );
         let mut runtimes = docs.original_runtimes()?;
         let mut bindings = vec![];
         if runtimes.get("browser").is_some() {
@@ -215,6 +222,7 @@ impl<'a> Change<'a> {
             config,
             desired,
             compose,
+            names,
             docs,
             bindings,
             runtimes,
@@ -281,7 +289,10 @@ impl<'a> Change<'a> {
         j.phase("configuring", json!({}))?;
         self.docs.write("compose", &self.compose)?;
         self.docs.write_runtimes(&self.runtimes)?;
-        if self.target.config().await? != self.desired {
+        if !self
+            .names
+            .matches(&self.target.config().await?, &self.desired)
+        {
             return Err("configuration_changed".into());
         }
         j.phase("migrating", json!({"migrationStarted":true}))?;
@@ -292,7 +303,10 @@ impl<'a> Change<'a> {
         let mut runtimes = self.runtimes.clone();
         let observed = self.start(wanted, &mut runtimes).await?;
         j.phase("verifying", json!({}))?;
-        if self.target.config().await? != self.desired {
+        if !self
+            .names
+            .matches(&self.target.config().await?, &self.desired)
+        {
             return Err("configuration_changed".into());
         }
         Ok(observed)
