@@ -1,0 +1,493 @@
+//! Claude, through the Claude Code command line started once for each run.
+//!
+//! Mira owns the context: every run starts a fresh process and is given the
+//! conversation from the dashboard's own record, so no provider session is kept. The
+//! process gets no built-in tools. Its only tools are the run's own, served by a private
+//! MCP endpoint, and each call goes through the same receipts as any other provider's.
+use super::{
+    authority::RunPrincipal,
+    executor::leases::{Claim, Outcome},
+    runtime::{
+        self, Inspection, Reply,
+        endpoint::Endpoint,
+        input::{self, Item},
+        tools::{self, Invocation},
+    },
+};
+use crate::Error;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+};
+use uuid::Uuid;
+
+/// The name the run's tools are served under. Claude Code prefixes tool names with it.
+const SERVER: &str = "homelab";
+/// The models offered when the deployment does not list its own.
+const MODELS: &str =
+    "claude-fable-5-2,claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5";
+/// The longest line the process may write: one complete message.
+const LINE: usize = 16 * 1024 * 1024;
+const POLICY: &str = include_str!("codex/AGENTS.md");
+const LIMITS: &str = "In this runtime your only tools are the Homelab tools offered to you. Code workspaces, image generation, live web search, subagents and screen observation are unavailable here. Say so when a request needs one of them.";
+
+fn unavailable() -> Error {
+    Error::precondition("The Claude runtime is unavailable.")
+}
+fn unexpected() -> Error {
+    Error::precondition("Claude Code returned an unexpected message.")
+}
+
+pub(super) struct Runtime {
+    command: PathBuf,
+    home: PathBuf,
+    token: String,
+    models: Vec<String>,
+}
+
+impl Runtime {
+    /// `None` unless the deployment names the Claude Code executable. With it named,
+    /// the private state directory and the subscription token are required as well.
+    pub(super) fn configured() -> Result<Option<Self>, Error> {
+        let Some(command) = std::env::var_os("HOMELAB_MIRA_CLAUDE_COMMAND")
+            .filter(|value| !value.is_empty())
+        else {
+            return Ok(None);
+        };
+        let required = |key: &str| {
+            std::env::var(key)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| {
+                    Error::precondition(
+                        "HOMELAB_MIRA_CLAUDE_HOME and HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN are required when HOMELAB_MIRA_CLAUDE_COMMAND is set.",
+                    )
+                })
+        };
+        let command = PathBuf::from(command);
+        let home = PathBuf::from(required("HOMELAB_MIRA_CLAUDE_HOME")?);
+        if !command.is_absolute() || !home.is_absolute() {
+            return Err(Error::precondition(
+                "HOMELAB_MIRA_CLAUDE_COMMAND and HOMELAB_MIRA_CLAUDE_HOME must be absolute paths.",
+            ));
+        }
+        let models = std::env::var("HOMELAB_MIRA_CLAUDE_MODELS")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| MODELS.to_owned())
+            .split(',')
+            .map(|model| model.trim().to_owned())
+            .filter(|model| !model.is_empty())
+            .collect();
+        Ok(Some(Self {
+            command,
+            home,
+            token: required("HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN")?,
+            models,
+        }))
+    }
+
+    /// Whether this runtime, and not another provider's, runs `model`.
+    pub(super) fn runs(&self, model: &str) -> bool {
+        self.models.iter().any(|known| known == model)
+    }
+
+    fn workspace(&self) -> PathBuf {
+        self.home.join("workspace")
+    }
+
+    /// The process sees only its own state directory, an empty working directory and the
+    /// subscription token. It inherits nothing else from the executor.
+    fn process(&self) -> Command {
+        let mut command = Command::new(&self.command);
+        command
+            .current_dir(self.workspace())
+            .env_clear()
+            .env("HOME", &self.home)
+            .env("USERPROFILE", &self.home)
+            .env("CLAUDE_CONFIG_DIR", self.home.join("config"))
+            .env("CLAUDE_CODE_OAUTH_TOKEN", &self.token)
+            .env("DISABLE_UPDATES", "1")
+            .env("DISABLE_AUTOUPDATER", "1")
+            .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
+            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+            .env("CLAUDE_CODE_DISABLE_BUNDLED_SKILLS", "1");
+        for key in [
+            "PATH",
+            "SystemRoot",
+            "WINDIR",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+            "LANG",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        command.kill_on_drop(true).stderr(Stdio::null());
+        command
+    }
+
+    async fn signed_in(&self) -> Result<bool, Error> {
+        tokio::fs::create_dir_all(self.workspace())
+            .await
+            .map_err(|_| unavailable())?;
+        let output = tokio::time::timeout(
+            Duration::from_secs(15),
+            self.process()
+                .args(["auth", "status"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .output(),
+        )
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
+        let status: Value =
+            serde_json::from_slice(&output.stdout).map_err(|_| unavailable())?;
+        Ok(output.status.success()
+            && matches!(
+                status["authMethod"].as_str(),
+                Some("oauth_token" | "claude.ai")
+            ))
+    }
+
+    fn catalog(&self) -> Result<Vec<Value>, Error> {
+        self.models
+            .iter()
+            .map(|model| {
+                // Text only: attached images are not passed to the process yet.
+                super::settings::provider_model(json!({
+                    "model": model, "isDefault": false, "displayName": model,
+                    "description": "Claude, through the operator's Claude subscription.",
+                    "defaultReasoningEffort": null, "supportedReasoningEfforts": [],
+                    "defaultServiceTier": null, "serviceTiers": [],
+                    "inputModalities": ["text"],
+                }))
+            })
+            .collect()
+    }
+
+    /// Whether the subscription token is accepted, and the models it is offered with.
+    pub(super) async fn inspect(&self) -> Inspection {
+        match self.signed_in().await {
+            Ok(true) => match self.catalog() {
+                Ok(models) => {
+                    let mut status = Inspection::new("connected");
+                    status.models = models;
+                    status
+                }
+                Err(_) => Inspection::new("error"),
+            },
+            Ok(false) => Inspection::new("disconnected"),
+            Err(_) => Inspection::new("error"),
+        }
+    }
+
+    pub(super) async fn report(
+        &self,
+        pool: &PgPool,
+        claim: &Claim,
+        reply: &mut Reply,
+    ) -> Result<Outcome, Error> {
+        let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+        // Another provider's stored thread for this conversation will not hold this turn,
+        // and finishing a run marks whatever thread is stored as current. The thread is
+        // retired here, so that provider starts a new one from the dashboard's record and
+        // its cleanup deletes the old one.
+        sqlx::query(
+            "UPDATE mira_conversations SET
+                provider_retired_threads=CASE WHEN provider_thread IS NOT NULL
+                    AND NOT provider_retired_threads ? provider_thread
+                    THEN provider_retired_threads || to_jsonb(provider_thread)
+                    ELSE provider_retired_threads END,
+                provider_thread=NULL,provider_policy_hash=NULL,provider_context_ready=false,
+                provider_purge_retry_at=NULL
+             WHERE id=$1 AND owner=$2",
+        )
+        .bind(claim.chat)
+        .bind(&claim.owner)
+        .execute(pool)
+        .await?;
+        let offered: Vec<_> = tools::offered(claim, &principal).cloned().collect();
+        let allowed = allowed(&offered);
+        let mut endpoint = Endpoint::open(offered).await?;
+        tokio::fs::create_dir_all(self.workspace())
+            .await
+            .map_err(|_| unavailable())?;
+        let prepared = input::prepare(pool, &self.home, claim, &principal, true).await?;
+        let prompt = prepared
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Text(text) => Some(text.as_str()),
+                Item::Image(_) => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let instructions = instructions(&self.home, claim)?;
+        // The session identifier doubles as the turn the run records, which every tool
+        // receipt is checked against.
+        let turn = Uuid::new_v4().to_string();
+        claim.started(pool, &turn).await?;
+        let mut command = self.process();
+        arguments(
+            &mut command,
+            &endpoint,
+            &turn,
+            &claim.model,
+            instructions.path(),
+            &allowed,
+        );
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| unavailable())?;
+        let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
+        stdin
+            .write_all(prompt.as_bytes())
+            .await
+            .map_err(|_| unavailable())?;
+        stdin.shutdown().await.map_err(|_| unavailable())?;
+        drop(stdin);
+        let mut lines =
+            BufReader::new(child.stdout.take().ok_or_else(unavailable)?).lines();
+        let mut flush = tokio::time::interval(Duration::from_millis(400));
+        flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut stream = Stream::default();
+        let outcome = loop {
+            tokio::select! {
+                line = lines.next_line() => {
+                    let Some(line) = line.map_err(|_| unexpected())? else {
+                        // The process ended without reporting how the turn went.
+                        break Outcome::Unknown;
+                    };
+                    if line.len() > LINE {
+                        return Err(unexpected());
+                    }
+                    let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    match stream.observe(&message, reply)? {
+                        Seen::Usage(tokens) => {
+                            runtime::usage(pool, claim, tokens, None, None).await?
+                        }
+                        Seen::Ended(outcome, window) => {
+                            // Only the closing message says how large the model's window is.
+                            if let (Some(tokens), Some(window)) = (stream.context, window) {
+                                runtime::usage(pool, claim, tokens, Some(window), None)
+                                    .await?
+                            }
+                            break outcome;
+                        }
+                        Seen::Nothing => {}
+                    }
+                }
+                Some(call) = endpoint.call() => {
+                    let id = format!("mcp:{}", Uuid::now_v7());
+                    let result = tools::call(
+                        pool,
+                        claim,
+                        &principal,
+                        &turn,
+                        Invocation {
+                            id: &id,
+                            tool: &call.tool,
+                            arguments: &call.arguments,
+                            child: None,
+                        },
+                    )
+                    .await;
+                    call.answer(result);
+                }
+                _ = flush.tick() => {
+                    if reply.dirty {
+                        let (text, parts) = reply.snapshot();
+                        claim.checkpoint(pool, &text, &parts).await?;
+                        reply.dirty = false;
+                    }
+                }
+            }
+        };
+        let _ = child.kill().await;
+        Ok(match outcome {
+            Outcome::Completed if !reply.verified_from(0) => Outcome::Unknown,
+            outcome => outcome,
+        })
+    }
+}
+
+/// The permission rules that let the process call the run's tools without asking.
+fn allowed(tools: &[rmcp::model::Tool]) -> String {
+    tools
+        .iter()
+        .map(|tool| format!("mcp__{SERVER}__{}", tool.name))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// One non-interactive turn: no built-in tools, no stored session, only the run's own
+/// MCP endpoint, and a replaced system prompt. The endpoint's token travels in the
+/// environment and is expanded by the process, so it never appears in its arguments.
+fn arguments(
+    command: &mut Command,
+    endpoint: &Endpoint,
+    turn: &str,
+    model: &str,
+    instructions: &Path,
+    allowed: &str,
+) {
+    let servers = json!({"mcpServers":{SERVER:{
+        "type":"http","url":endpoint.url,
+        "headers":{"Authorization":"Bearer ${HOMELAB_RUN_TOKEN}"},
+    }}});
+    command
+        .env("HOMELAB_RUN_TOKEN", &endpoint.token)
+        .args(["-p", "--output-format", "stream-json", "--verbose"])
+        .arg("--include-partial-messages")
+        .arg("--no-session-persistence")
+        .arg("--disable-slash-commands")
+        .arg("--strict-mcp-config")
+        .args(["--mcp-config", &servers.to_string()])
+        .args(["--tools", ""])
+        .args(["--permission-mode", "dontAsk"])
+        .args(["--session-id", turn])
+        .args(["--model", model])
+        .arg("--system-prompt-file")
+        .arg(instructions);
+    if !allowed.is_empty() {
+        command.args(["--allowedTools", allowed]);
+    }
+}
+
+/// The system prompt for one run, in a file the process reads at start.
+fn instructions(home: &Path, claim: &Claim) -> Result<tempfile::NamedTempFile, Error> {
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!("mira-instructions-{}-", claim.id.simple()))
+        .tempfile_in(home)
+        .map_err(|_| unavailable())?;
+    write!(
+        file,
+        "{}\n{LIMITS}\n{}",
+        POLICY.trim_end(),
+        input::task(claim)?
+    )
+    .and_then(|()| file.flush())
+    .map_err(|_| unavailable())?;
+    Ok(file)
+}
+
+enum Seen {
+    Nothing,
+    /// Tokens the conversation held in the model request that just finished.
+    Usage(i64),
+    /// How the turn went, and the model's context window when the process reports it.
+    Ended(Outcome, Option<i64>),
+}
+
+/// The message being streamed. Claude Code relays the Messages API stream events of each
+/// model request, then a `result` when the turn is over.
+#[derive(Default)]
+struct Stream {
+    id: Option<String>,
+    text: String,
+    calls_tool: bool,
+    input: i64,
+    /// Tokens held in the latest finished model request.
+    context: Option<i64>,
+}
+impl Stream {
+    fn observe(&mut self, message: &Value, reply: &mut Reply) -> Result<Seen, Error> {
+        let count = |value: &Value| value.as_i64().filter(|tokens| *tokens >= 0);
+        match message["type"].as_str() {
+            Some("result") => {
+                let window = message["modelUsage"].as_object().and_then(|models| {
+                    models
+                        .values()
+                        .filter_map(|model| count(&model["contextWindow"]))
+                        .max()
+                });
+                return Ok(Seen::Ended(
+                    if message["subtype"] == "success" && message["is_error"] != true {
+                        Outcome::Completed
+                    } else {
+                        Outcome::Failed
+                    },
+                    window,
+                ));
+            }
+            // A subagent's stream carries the tool call that started it.
+            Some("stream_event") if message["parent_tool_use_id"].is_null() => {}
+            _ => return Ok(Seen::Nothing),
+        }
+        let event = &message["event"];
+        match event["type"].as_str() {
+            Some("message_start") => {
+                let start = &event["message"];
+                self.id = Some(start["id"].as_str().ok_or_else(unexpected)?.to_owned());
+                self.text.clear();
+                self.calls_tool = false;
+                let usage = &start["usage"];
+                self.input = [
+                    "input_tokens",
+                    "cache_creation_input_tokens",
+                    "cache_read_input_tokens",
+                ]
+                .iter()
+                .filter_map(|key| count(&usage[*key]))
+                .sum();
+            }
+            Some("content_block_start") => {
+                match event["content_block"]["type"].as_str() {
+                    Some("tool_use") => self.calls_tool = true,
+                    Some("text") if !self.text.is_empty() => self.push("\n\n", reply)?,
+                    _ => {}
+                }
+            }
+            Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+                let text = event["delta"]["text"].as_str().ok_or_else(unexpected)?;
+                self.push(text, reply)?;
+            }
+            Some("message_delta") => {
+                if event["delta"]["stop_reason"] == "tool_use" {
+                    self.calls_tool = true;
+                }
+                if let Some(output) = count(&event["usage"]["output_tokens"]) {
+                    self.context = Some(self.input + output);
+                    return Ok(Seen::Usage(self.input + output));
+                }
+            }
+            Some("message_stop") => {
+                if let Some(id) = self.id.take()
+                    && !self.text.trim().is_empty()
+                {
+                    reply.update(&id, &self.text, true)?;
+                    // What the model says before it calls a tool is not its answer.
+                    if self.calls_tool {
+                        reply.mark_commentary(&id);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(Seen::Nothing)
+    }
+
+    fn push(&mut self, text: &str, reply: &mut Reply) -> Result<(), Error> {
+        let id = self.id.as_deref().ok_or_else(unexpected)?;
+        self.text.push_str(text);
+        reply.update(id, text, false)
+    }
+}

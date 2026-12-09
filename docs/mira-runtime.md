@@ -119,6 +119,33 @@ creating a thread: any configured MCP server fails closed, even if disabled. An
 empty `mcp_servers={}` CLI override does not remove existing server entries in this
 runtime version and is not used as an isolation guarantee.
 
+## Claude through Claude Code
+
+Claude is an optional second provider. It is off unless `HOMELAB_MIRA_CLAUDE_COMMAND`
+names the Claude Code executable by absolute path. With it set, two more are required:
+`HOMELAB_MIRA_CLAUDE_HOME`, a private writable directory for the process's state, and
+`HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN`, the subscription token that `claude setup-token`
+prints. Claude Code documents no sign-in that a remote page can drive, so the operator
+runs that command on their own machine and stores the token as a secret; the dashboard
+has no Claude sign-in. `HOMELAB_MIRA_CLAUDE_MODELS` optionally replaces the offered
+model IDs, comma-separated.
+
+Each run starts one `claude -p` process with a cleared environment, its own state
+directory, an empty working directory, no built-in tools, no session persistence and a
+replaced system prompt. The conversation comes from the dashboard's own record on every
+run, so no provider session is kept and nothing has to be resumed. The run's tools are
+served to the process by a loopback MCP endpoint that exists only for that run and
+requires a random bearer token; each call goes through the same authority check and
+receipt as a Codex tool call. The reply is read from the relayed model stream.
+
+Current limits: text only (no attached images or screen observation), no code
+workspace, image generation, live web search or subagents, no reasoning-effort choice,
+no live activity trail, and no allowance display. A message sent while a Claude run is
+working is not delivered into that run. Claude models are offered only while ChatGPT is
+connected, because readiness still follows the ChatGPT sign-in. Running a conversation
+on Claude retires its stored Codex thread, so a later Codex turn starts a new thread
+from the dashboard's record and the old one is deleted by cleanup.
+
 ## What is exercised
 
 1. Initialize a fresh private stdio connection and inspect authentication without
