@@ -34,6 +34,7 @@ export function AgentForm({
     const [model, setModel] = useState(agent?.model ?? null);
     const [effort, setEffort] = useState(agent?.effort ?? null);
     const [changes, setChanges] = useState(agent?.changes ?? false);
+    const [code, setCode] = useState(agent?.code ?? false);
     const catalog = useChatModels();
     const models = catalog.data?.models ?? [];
     const fresh = !catalog.isError && !!catalog.data?.fresh;
@@ -49,6 +50,7 @@ export function AgentForm({
             model,
             effort,
             changes,
+            code,
         })
     );
     const modelOptions = [
@@ -171,6 +173,22 @@ export function AgentForm({
                             When Mira delegates to this agent it may create and update
                             tasks, appointments and reports. Publishing, sending and
                             approvals stay with Mira.
+                        </span>
+                    </span>
+                </div>
+                <div className="flex items-start gap-3 text-sm">
+                    <Checkbox
+                        checked={code}
+                        disabled={save.isPending}
+                        onChange={setCode}
+                        label="Let delegated work edit code"
+                    />
+                    <span>
+                        Let delegated work edit code
+                        <span className="block text-primary-300">
+                            When Mira delegates to this agent it may run commands and edit
+                            files in the code workspace Mira has open. Mira reviews and
+                            publishes the result.
                         </span>
                     </span>
                 </div>

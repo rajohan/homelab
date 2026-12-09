@@ -161,6 +161,9 @@ pub(super) struct Spec<'a> {
     tools: Vec<Value>,
     pub(super) persistent: bool,
     pub(super) hash: String,
+    /// The run works on a delegated assignment and starts no agents of its own, also
+    /// once it edits in the workspace.
+    solo: bool,
 }
 
 impl<'a> Spec<'a> {
@@ -207,6 +210,7 @@ impl<'a> Spec<'a> {
             tools,
             persistent: principal.manual_activity() && claim.files.is_empty(),
             hash: crate::ops::sha256(&fingerprint),
+            solo: claim.delegated,
         })
     }
 
@@ -218,14 +222,15 @@ impl<'a> Spec<'a> {
         ephemeral: bool,
     ) -> Result<String, Error> {
         let mut params = self.params.clone();
+        for key in ["features.shell_tool", "features.unified_exec"] {
+            params["config"][key] = json!(true);
+        }
         for key in [
-            "features.shell_tool",
-            "features.unified_exec",
             "features.multi_agent",
             "features.multi_agent_v2",
             "features.multi_agent_v2_dynamic_tools",
         ] {
-            params["config"][key] = json!(true);
+            params["config"][key] = json!(!self.solo);
         }
         // Ephemeral threads have no rollout to resume. Keep image-bearing continuations ephemeral.
         if ephemeral {

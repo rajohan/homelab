@@ -79,6 +79,10 @@ impl Worktree {
         if !p.manual_activity() || !matches!(claim.kind.as_str(), "chat" | "task") {
             return Ok(None);
         }
+        // A delegated run joins the asking run's checkout only when its agent may edit code.
+        if claim.delegated && !claim.persona.as_ref().is_some_and(|agent| agent.code) {
+            return Ok(None);
+        }
         let Some(hash) = main_binding::hash(&claim.owner)? else {
             return Ok(None);
         };

@@ -105,7 +105,10 @@ impl HostState {
                 Ok(Reply::Closed)
             };
         }
-        if matches!(&request.action, Action::Prepare) && self.live.is_none() {
+        if matches!(&request.action, Action::Prepare)
+            && self.live.is_none()
+            && grant.host.is_none()
+        {
             if sqlx::query_scalar::<_, Uuid>(crate::mira::executor::DRAIN)
                 .fetch_optional(&self.ctx.pool)
                 .await
@@ -140,8 +143,12 @@ impl HostState {
         let live = self
             .live
             .as_ref()
-            .filter(|s| s.authorized(key, &grant))
+            .filter(|s| s.authorized(key, &grant) || s.admits(&grant))
             .ok_or(BUSY)?;
+        // A delegated run edits in the workspace but cannot capture it for publication.
+        if grant.host.is_some() && matches!(&request.action, Action::Snapshot(_)) {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let mut revoked = live.cancelled();
         match &request.action {
             Action::Prepare => Ok(Reply::Json(
@@ -155,7 +162,17 @@ impl HostState {
                 let operate = async {
                     match action {
                         Action::Snapshot(base) => live.snapshot(&self.ctx, base).await,
-                        Action::Exec => live.connect().await.map(Reply::Channel),
+                        Action::Exec => live.connect().await.map(|mut channel| {
+                            if grant.host.is_some() {
+                                channel.stop = access::guest_stop(
+                                    &self.ctx,
+                                    key,
+                                    grant.clone(),
+                                    channel.stop,
+                                );
+                            }
+                            Reply::Channel(channel)
+                        }),
                         _ => unreachable!(),
                     }
                 };

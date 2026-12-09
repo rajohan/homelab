@@ -237,7 +237,7 @@ isolated synthetic preview before production deployment.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, role, model and whether delegated work
-  may change things. Only the operator can
+  may change things or edit code. Only the operator can
   read an agent's instructions back, or create, change or delete one.
 - A message that opens with `@Name` gives that one turn to the named agent, whatever
   agent the conversation has: the run carries that agent's instructions and runs on
@@ -259,10 +259,16 @@ isolated synthetic preview before production deployment.
   of its own, which carries the asking run and stays out of the conversation list, and
   Mira waits for the answer in the same tool call. Such a run reads, and when the
   operator ticked "Let delegated work change things" on the agent it may also create
-  and update tasks, appointments and reports. The setting is read on every call, so
-  clearing it takes effect at once. No delegated run can ask the operator, delegate
-  further, start Codex subagents, make images or files, save memories, use the browser
-  or the code workspace, or publish, send or approve anything: those stay with the run
+  and update tasks, appointments and reports. "Let delegated work edit code" is a
+  consent of its own and lets the agent edit in the code workspace. For that
+  the asking run must already have the workspace open: the agent's
+  `mira_code_workspace_open` joins that checkout, on the asking conversation, and never
+  opens, saves or closes one of its own. Its edits stay in the checkout for Mira to
+  review, capture and publish; the agent cannot capture them. Both settings are read on
+  every call, so clearing one takes effect at once, and clearing the code setting ends
+  the agent's connection to the workspace within seconds. No delegated run can ask the operator, delegate
+  further, start Codex subagents, make images or files, save memories, use the browser,
+  or publish, send or approve anything: those stay with the run
   that asked. It recalls no more memory or history than the asking conversation, also when that
   conversation's setting is turned off while the agent works. One run
   delegates at most eight assignments, each stopped after 15 minutes. The agent's run

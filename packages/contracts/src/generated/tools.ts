@@ -118,6 +118,7 @@ export type ArrayOf_Assignment = {
 }[];
 export type ArrayOf_Agent = {
     changes: boolean;
+    code: boolean;
     effort: string | null;
     id: string;
     model: string | null;
@@ -3673,6 +3674,7 @@ export interface Versioned {
  */
 export interface Profile {
     changes: boolean;
+    code: boolean;
     effort: string | null;
     id: string;
     instructions: string;
@@ -3687,6 +3689,11 @@ export interface AgentProfile {
      * and reports. Leave out to let it only read.
      */
     changes?: boolean;
+    /**
+     * Whether an assignment Mira delegates to the agent may edit in the code workspace
+     * Mira has open. Leave out to keep it out of the workspace.
+     */
+    code?: boolean;
     /**
      * The thinking level for that model.
      */
