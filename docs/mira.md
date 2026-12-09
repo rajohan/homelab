@@ -255,7 +255,7 @@ isolated synthetic preview before production deployment.
   archived or deleted, and an addressee whose agent was deleted meanwhile is passed
   over. Every turn keeps the computer the message came from. A background check an
   addressee started brings it back to the result once the last of them has
-  answered. A message sent while a run is active guides that run, so one that
+  answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, so one that
   addresses an agent is refused until the reply is finished; a message sent between
   two addressees' turns waits for the next of them.
 - Agents and Mira can give each other the turn in that conversation with
