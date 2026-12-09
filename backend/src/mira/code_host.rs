@@ -19,9 +19,14 @@ use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
-/// How long after the last successful lease renewal a failed one is retried. A renewal
-/// extends the lease by 90 seconds; the rest is left for the attempt itself.
-const RENEWAL_RETRY: Duration = Duration::from_secs(60);
+/// How long a claim or renewal in `journal` holds a job's lease.
+const LEASE: Duration = Duration::from_secs(90);
+/// How often a running check renews its lease.
+const RENEW_EVERY: Duration = Duration::from_secs(2);
+
+fn expired() -> Error {
+    Error::conflict("The local code lease could not be renewed in time.")
+}
 
 fn unavailable(_: std::io::Error) -> Error {
     Error::precondition(
@@ -46,6 +51,13 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         .validate_input(input.as_deref().map(str::as_bytes))
         .map_err(Error::bad)?;
     let input = Input { request, input };
+    // Confirm the lease before the container exists, so a renewal that never answers cannot
+    // leave a check running. The clock then bounds every later renewal.
+    let renewal = async { job.renew(pool).await.map(|()| true) };
+    let Some(mut clock) = crate::LeaseClock::confirm(LEASE, RENEW_EVERY, renewal).await?
+    else {
+        return Err(expired());
+    };
     engine
         .verify_slot(slot, None, None)
         .await
@@ -77,25 +89,24 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         .map_err(unavailable)?;
     let receiving = CheckStream::from(stream).execute(&input);
     let monitor = async {
-        let period = Duration::from_secs(2);
-        let mut tick = time::interval_at(time::Instant::now() + period, period);
+        let mut tick = time::interval_at(time::Instant::now() + RENEW_EVERY, RENEW_EVERY);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         // Other Mira work can hold the owner's controls lock for longer than a renewal waits
-        // for it. A renewal that fails that way is retried while the lease from the last one
-        // that succeeded still has time left.
-        let mut renewed: Option<time::Instant> = None;
+        // for it. A renewal that fails that way is retried, but no attempt runs past the
+        // lease from the last renewal that succeeded.
         loop {
             tick.tick().await;
             let sent = time::Instant::now();
-            match job.renew(pool).await {
-                Ok(()) => renewed = Some(sent),
-                Err(error)
-                    if error.transient()
-                        && renewed.is_some_and(|at| at.elapsed() < RENEWAL_RETRY) =>
-                {
+            match time::timeout(clock.remaining(), job.renew(pool)).await {
+                Ok(Ok(())) => clock.renewed(sent),
+                Ok(Err(error)) if error.transient() => {
                     tracing::warn!(error = %error.1, "Code job lease renewal will retry");
                 }
-                Err(error) => return Err(error),
+                Ok(Err(error)) => return Err(error),
+                Err(_) => return Err(expired()),
+            }
+            if !clock.outlasts(RENEW_EVERY) {
+                return Err(expired());
             }
             container
                 .verify_check_output(slot, &id)
