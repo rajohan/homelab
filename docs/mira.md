@@ -249,7 +249,7 @@ isolated synthetic preview before production deployment.
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the
   dashboard's other browser connections. The server sends only the fact that the
   conversation changed, at most five times a second while a run is active, and the
-  chat then reads it through `mira_conversations_read` as before. The connection is
+  chat then reads it through `mira_conversations_read` as before. One watcher reads a conversation for every chat and tab that follows it. An operator may have 16 conversations watched, with 32 connections on each. The connection is
   closed after ten minutes and opened again, which checks the session again
   without counting as activity, so an untouched chat still signs out when it is idle.
   Without the connection the chat reads on its timer, every 750 ms during a run.

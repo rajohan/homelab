@@ -17,8 +17,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::time::{Duration, Instant};
-use tokio::time::timeout;
+use std::{
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::{sync::watch, time::timeout};
 use uuid::Uuid;
 
 pub(crate) const PATH: &str = "/api/mira/chat/changes";
@@ -34,6 +38,11 @@ const SEND: Duration = Duration::from_secs(10);
 /// The connection is closed after this long. The chat connects again, which checks the
 /// operator's session again.
 const LIFETIME: Duration = Duration::from_secs(600);
+
+/// Conversations one operator may have watched at a time.
+const CONVERSATIONS: usize = 16;
+/// Connections that may follow one conversation.
+const FOLLOWERS: usize = 32;
 
 /// What marks the conversation's visible state: its version, the latest messages with
 /// a digest of their text and parts, and the latest runs. The second column says whether a run
@@ -84,6 +93,80 @@ pub(crate) fn transport() -> Value {
         "serverSchema":crate::mcp::serialized_schema::<ChatNotice>()})
 }
 
+/// What a conversation's watcher last saw.
+#[derive(Clone, PartialEq)]
+enum Seen {
+    /// Nothing yet.
+    Unread,
+    Mark(String),
+    /// The operator has no such conversation, or it could not be read.
+    Gone,
+}
+
+type Key = (String, Uuid);
+/// One watcher per conversation, shared by every connection that follows it, so the
+/// number of open chats and tabs does not multiply the reads.
+static WATCHERS: LazyLock<Mutex<HashMap<Key, watch::Sender<Seen>>>> =
+    LazyLock::new(Mutex::default);
+
+fn watchers() -> std::sync::MutexGuard<'static, HashMap<Key, watch::Sender<Seen>>> {
+    WATCHERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Follow the conversation's watcher, starting it for the first connection. `None` when
+/// the operator already watches as much as one operator may.
+fn subscribe(pool: &PgPool, key: Key) -> Option<watch::Receiver<Seen>> {
+    let mut all = watchers();
+    if let Some(sender) = all.get(&key) {
+        return (sender.receiver_count() < FOLLOWERS).then(|| sender.subscribe());
+    }
+    if all.keys().filter(|(owner, _)| *owner == key.0).count() >= CONVERSATIONS {
+        return None;
+    }
+    let (sender, receiver) = watch::channel(Seen::Unread);
+    all.insert(key.clone(), sender.clone());
+    tokio::spawn(observe(pool.clone(), key, sender));
+    Some(receiver)
+}
+
+/// Read the conversation's mark until no connection follows it or it is gone.
+async fn observe(pool: PgPool, key: Key, sender: watch::Sender<Seen>) {
+    loop {
+        let row = sqlx::query_as::<_, (String, bool)>(MARK)
+            .bind(key.1)
+            .bind(&key.0)
+            .fetch_optional(&pool)
+            .await;
+        let active = match row {
+            Ok(Some((mark, active))) => {
+                sender.send_if_modified(|seen| {
+                    let changed = *seen != Seen::Mark(mark.clone());
+                    if changed {
+                        *seen = Seen::Mark(mark);
+                    }
+                    changed
+                });
+                active
+            }
+            _ => {
+                watchers().remove(&key);
+                let _ = sender.send(Seen::Gone);
+                return;
+            }
+        };
+        tokio::time::sleep(if active { ACTIVE } else { IDLE }).await;
+        // Decided under the lock that `subscribe` takes, so no connection joins a watcher
+        // that is about to stop.
+        let mut all = watchers();
+        if sender.receiver_count() == 0 {
+            all.remove(&key);
+            return;
+        }
+    }
+}
+
 async fn open(
     Extension(caller): Extension<Caller>,
     Extension(pool): Extension<PgPool>,
@@ -93,47 +176,50 @@ async fn open(
     let Caller::Browser(who) = caller else {
         return StatusCode::FORBIDDEN.into_response();
     };
-    let owner = who.owner.clone();
+    let Some(seen) = subscribe(&pool, (who.owner.clone(), watched.id)) else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
     ws.protocols([PROTOCOL])
         .max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |ws| follow(ws, pool, owner, watched.id))
+        .on_upgrade(move |ws| follow(ws, seen))
 }
 
-/// Look at the conversation until the browser leaves, the conversation is gone or the
-/// connection has lived its time, and send a notice each time its mark differs.
-async fn follow(mut ws: WebSocket, pool: PgPool, owner: String, id: Uuid) {
+/// Send a notice each time the watcher sees a change, until the browser leaves, the
+/// conversation is gone or the connection has lived its time.
+async fn follow(mut ws: WebSocket, mut seen: watch::Receiver<Seen>) {
     let opened = Instant::now();
-    let mut pinged = Instant::now();
-    let mut last: Option<String> = None;
+    let mut heartbeat = tokio::time::interval(HEARTBEAT);
+    // What the watcher has already seen is not a change for this connection.
+    let mut known = seen.borrow_and_update().clone() != Seen::Unread;
     while opened.elapsed() < LIFETIME {
-        let row = sqlx::query_as::<_, (String, bool)>(MARK)
-            .bind(id)
-            .bind(&owner)
-            .fetch_optional(&pool)
-            .await;
-        let Ok(Some((mark, active))) = row else {
-            break;
-        };
-        if last.as_ref().is_some_and(|seen| *seen != mark) {
-            let Ok(text) = serde_json::to_string(&ChatNotice::Changed) else {
-                break;
-            };
-            if !sent(&mut ws, Message::Text(text.into())).await {
-                return;
+        tokio::select! {
+            changed = seen.changed() => {
+                if changed.is_err() || *seen.borrow_and_update() == Seen::Gone {
+                    break;
+                }
+                // The first mark only says what the conversation looks like now.
+                if !std::mem::replace(&mut known, true) {
+                    continue;
+                }
+                let Ok(text) = serde_json::to_string(&ChatNotice::Changed) else {
+                    break;
+                };
+                if !sent(&mut ws, Message::Text(text.into())).await {
+                    return;
+                }
             }
-        }
-        last = Some(mark);
-        if pinged.elapsed() >= HEARTBEAT {
-            pinged = Instant::now();
-            if !sent(&mut ws, Message::Ping(Default::default())).await {
-                return;
+            _ = heartbeat.tick() => {
+                if !sent(&mut ws, Message::Ping(Default::default())).await {
+                    return;
+                }
             }
-        }
-        // The wait also notices the browser leaving. The chat sends nothing itself.
-        match timeout(if active { ACTIVE } else { IDLE }, ws.recv()).await {
-            Err(_) | Ok(Some(Ok(Message::Pong(_) | Message::Ping(_)))) => {}
-            Ok(_) => return,
+            // The chat sends nothing itself, so anything but a pong means it left.
+            received = ws.recv() => {
+                if !matches!(received, Some(Ok(Message::Pong(_) | Message::Ping(_)))) {
+                    return;
+                }
+            }
         }
     }
     let _ = timeout(SEND, ws.send(Message::Close(None))).await;
