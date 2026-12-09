@@ -35,6 +35,9 @@ const IDLE: Duration = Duration::from_secs(1);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 /// A browser that takes this long to accept a message has gone away.
 const SEND: Duration = Duration::from_secs(10);
+/// How often the operator's session is checked again, without extending it. A sign-out
+/// or revocation ends the notices within this time.
+const RECHECK: Duration = Duration::from_secs(15);
 /// The connection is closed after this long. The chat connects again, which checks the
 /// operator's session again.
 const LIFETIME: Duration = Duration::from_secs(600);
@@ -182,14 +185,20 @@ async fn open(
     ws.protocols([PROTOCOL])
         .max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |ws| follow(ws, seen))
+        .on_upgrade(move |ws| follow(ws, seen, who))
 }
 
 /// Send a notice each time the watcher sees a change, until the browser leaves, the
 /// conversation is gone or the connection has lived its time.
-async fn follow(mut ws: WebSocket, mut seen: watch::Receiver<Seen>) {
+async fn follow(
+    mut ws: WebSocket,
+    mut seen: watch::Receiver<Seen>,
+    who: crate::web::Browser,
+) {
     let opened = Instant::now();
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
+    let mut recheck = tokio::time::interval(RECHECK);
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // What the watcher has already seen is not a change for this connection.
     let mut known = seen.borrow_and_update().clone() != Seen::Unread;
     while opened.elapsed() < LIFETIME {
@@ -212,6 +221,14 @@ async fn follow(mut ws: WebSocket, mut seen: watch::Receiver<Seen>) {
             _ = heartbeat.tick() => {
                 if !sent(&mut ws, Message::Ping(Default::default())).await {
                     return;
+                }
+            }
+            _ = recheck.tick() => {
+                // Only a refusal ends the connection. An Auth outage does not.
+                if let Ok(Err(error)) = timeout(SEND, who.revalidate(false)).await
+                    && matches!(error.0, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+                {
+                    break;
                 }
             }
             // The chat sends nothing itself, so anything but a pong means it left.

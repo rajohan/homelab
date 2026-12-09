@@ -11,7 +11,10 @@ use crate::{
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use sqlx::PgPool;
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -111,6 +114,27 @@ async fn execute(
         .await
 }
 
+/// Run a claim and keep `assignments` at the number of delegated assignments under way.
+/// They run beside the executor's capacity, so they must not be counted against it.
+fn counted<'a>(
+    pool: &'a PgPool,
+    runtime: &'a impl Runtime,
+    claim: Claim,
+    assignments: &'a AtomicUsize,
+) -> impl Future<Output = Result<(), Error>> + 'a {
+    let delegated = claim.delegated;
+    if delegated {
+        assignments.fetch_add(1, Ordering::Relaxed);
+    }
+    async move {
+        let result = execute(pool, runtime, claim).await;
+        if delegated {
+            assignments.fetch_sub(1, Ordering::Relaxed);
+        }
+        result
+    }
+}
+
 /// Reconcile leases, advance schedules and claim up to `capacity` runs. Each claim is handed
 /// over as soon as it is made: its lease is already running, and the next claim may wait on a
 /// lock for longer than that lease.
@@ -169,6 +193,8 @@ pub(super) async fn run(
     worker: Uuid,
     once: bool,
 ) -> Result<(), Error> {
+    // Declared first: the runs in `pending` borrow it.
+    let assignments = AtomicUsize::new(0);
     let mut pending = FuturesUnordered::new();
     let mut poll = timer(1);
     let mut tolerance = crate::Tolerance::new(Duration::from_secs(120));
@@ -186,19 +212,22 @@ pub(super) async fn run(
         // the scheduler waits for, and it can release that lock only while it is being driven.
         let started = std::time::Instant::now();
         let admitted = {
-            let capacity = 8usize.saturating_sub(pending.len());
+            let own = pending
+                .len()
+                .saturating_sub(assignments.load(Ordering::Relaxed));
+            let capacity = 8usize.saturating_sub(own);
             let admission = admit(pool, worker, capacity, &claimed);
             tokio::pin!(admission);
             loop {
                 tokio::select! {
                     admitted=&mut admission=>break admitted,
-                    Some(claim)=claims.recv()=>pending.push(execute(pool,runtime,claim)),
+                    Some(claim)=claims.recv()=>pending.push(counted(pool,runtime,claim,&assignments)),
                     Some(result)=pending.next(),if !pending.is_empty()=>settled(result,once,&mut failed)?,
                 }
             }
         };
         while let Ok(claim) = claims.try_recv() {
-            pending.push(execute(pool, runtime, claim))
+            pending.push(counted(pool, runtime, claim, &assignments))
         }
         if once {
             while let Some(result) = pending.next().await {
