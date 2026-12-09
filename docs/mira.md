@@ -288,10 +288,10 @@ isolated synthetic preview before production deployment.
   with their threads, each agent with the conversations it has outside a
   channel, and the operator's folders, which hold whichever conversations the
   operator files in them; each loads older conversations as its list scrolls to the
-  end. Deleting a channel or folder keeps its conversations, no
-  longer in it, and deleting an agent takes it out of every channel. Only the
-  operator can create, change or delete channels and folders or file conversations;
-  clients that may read conversations can list them.
+  end and keeps them while it refreshes. Deleting a channel or folder keeps its
+  conversations, no longer in it, and deleting an agent takes it out of every
+  channel. Only the operator can create, change or delete channels and folders or
+  file conversations; clients that may read conversations can list them.
 - An open chat follows its conversation over a WebSocket at
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the
   dashboard's other browser connections. The server sends only the fact that the

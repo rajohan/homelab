@@ -6,7 +6,7 @@ import {
     InfiniteScrollTrigger,
     queryRefresh,
 } from "@homelab/ui";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, type LucideIcon, SquarePen } from "lucide-react";
 import { useState } from "react";
@@ -21,7 +21,8 @@ export type ThreadFilter =
     | { readonly folder: string };
 
 /** A channel, agent or folder that opens to show its conversations, loading older ones
- * as the list scrolls to its end.
+ * as the list scrolls to its end. A refresh fetches every loaded page again from the
+ * newest, so the threads already shown stay when a new one arrives.
  * @returns A toggle with optional new-thread and action controls, and the threads once open.
  */
 export function ThreadGroup({
@@ -43,26 +44,10 @@ export function ThreadGroup({
     readonly onSelect?: (() => void) | undefined;
 }) {
     const [open, setOpen] = useState(false);
-    const [older, setOlder] = useState(false);
-    const threads = useQuery({
+    const threads = useInfiniteQuery({
         queryKey: ["operations", "mira", "conversations", "group", filter],
-        queryFn: ({ signal }) =>
-            api.mira.conversations.list.query({ ...filter, archived: false }, { signal }),
+        initialPageParam: undefined as MiraConversationCursor | undefined,
         enabled: open,
-        ...queryRefresh("fast"),
-    });
-    const history = useInfiniteQuery({
-        queryKey: [
-            "operations",
-            "mira",
-            "conversations",
-            "group",
-            filter,
-            "history",
-            threads.data?.nextCursor,
-        ],
-        initialPageParam: threads.data?.nextCursor as MiraConversationCursor | undefined,
-        enabled: open && older && !!threads.data?.nextCursor,
         queryFn: ({ pageParam, signal }) =>
             api.mira.conversations.list.query(
                 {
@@ -73,18 +58,13 @@ export function ThreadGroup({
                 { signal }
             ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
-        staleTime: Infinity,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
+        ...queryRefresh("fast"),
     });
-    const loaded = [
-        ...(threads.data?.rows ?? []),
-        ...(history.data?.pages.flatMap((page) => page.rows) ?? []),
-    ];
+    // A thread can move between pages while they are fetched again one after another.
+    const loaded = threads.data?.pages.flatMap((page) => page.rows) ?? [];
     const byId = new Map<string, (typeof loaded)[number]>();
     for (const chat of loaded) if (!byId.has(chat.id)) byId.set(chat.id, chat);
     const rows = [...byId.values()];
-    const hasMore = history.data ? history.hasNextPage : !!threads.data?.nextCursor;
     return (
         <div>
             <div className="flex items-center gap-0.5">
@@ -132,7 +112,7 @@ export function ThreadGroup({
                             No conversations yet.
                         </p>
                     )}
-                    {threads.error && (
+                    {threads.error && !threads.isFetchNextPageError && (
                         <p className="px-2.5 py-1 text-xs text-red-300">
                             The conversations could not be loaded.
                         </p>
@@ -149,17 +129,13 @@ export function ThreadGroup({
                     {threads.data && (
                         <InfiniteScrollTrigger
                             itemCount={rows.length}
-                            hasMore={hasMore}
-                            loading={history.isFetching}
-                            refreshing={threads.isFetching}
-                            error={history.error ?? undefined}
-                            onLoadMore={() => {
-                                if (history.isError) void history.refetch();
-                                else {
-                                    setOlder(true);
-                                    if (history.data) void history.fetchNextPage();
-                                }
-                            }}
+                            hasMore={threads.hasNextPage}
+                            loading={threads.isFetchingNextPage}
+                            refreshing={threads.isRefetching}
+                            error={
+                                threads.isFetchNextPageError ? threads.error : undefined
+                            }
+                            onLoadMore={() => void threads.fetchNextPage()}
                         />
                     )}
                 </div>
