@@ -274,12 +274,13 @@ isolated synthetic preview before production deployment.
   chat run. Nor is it a new request to retry a restart the operator rejected, and
   waiting for its turn does not hold back task changes from the running turn. The
   history a run restores names the agent that wrote each entry.
-- A channel is a named group of up to eight agents with a purpose and a leader, Mira
+- A channel is a named group of up to seven agents with a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it
-  stands for the leader, Mira included when she leads, and the channel's members. A run in a thread is
-  told the channel's name, purpose, members and leader. The chat sidebar lists the
-  channels with their threads, each agent with the conversations it has outside a
+  stands for the leader, Mira included when she leads, and the channel's members, so
+  it fits the eight turns a message can give. A run in a thread is told the
+  channel's name, purpose, members and leader. The chat sidebar lists the channels
+  with their threads, each agent with the conversations it has outside a
   channel, and the operator's folders, which hold whichever conversations the
   operator files in them. Deleting a channel or folder keeps its conversations, no
   longer in it, and deleting an agent takes it out of every channel. Only the

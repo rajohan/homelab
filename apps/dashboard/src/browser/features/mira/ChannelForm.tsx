@@ -17,8 +17,8 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { useAgents } from "./useAgents";
 
-/** As many agents as one message can address, so `@all` reaches every member. */
-const MEMBERS = 8;
+/** One fewer than a message can address, so `@all` reaches every member and the leader. */
+const MEMBERS = 7;
 
 /**
  * The fields of a channel: its name, what it is for, its agents and who leads it.
@@ -87,7 +87,8 @@ export function ChannelForm({
                         Members
                     </legend>
                     <p className="text-sm text-primary-300">
-                        Up to {MEMBERS} agents. @all in a thread names every member.
+                        Up to {MEMBERS} agents. @all in a thread names every member and
+                        the leader.
                     </p>
                     {available.length === 0 && (
                         <p className="text-sm text-primary-400">

@@ -31,10 +31,9 @@ pub(super) const OPS: &[Operation] = &[
         "Rename a conversation at a known version.",
         WRITE,
     ),
-    Operation::new::<FileInput>(
+    Operation::operator::<FileInput>(
         "mira_conversations_file",
         "File a versioned conversation in one of the operator's folders, or take it out of its folder.",
-        WRITE,
     ),
     Operation::new::<super::lifecycle::Change>(
         "mira_conversations_change",

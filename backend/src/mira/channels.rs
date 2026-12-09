@@ -7,8 +7,9 @@ use sqlx::PgConnection;
 use sqlx::types::Json;
 
 const READ: &str = "mira:conversations:read";
-/// The most agents one channel holds, as many as one message can address.
-const MEMBERS: usize = 8;
+/// The most agents one channel holds. With the thread's own responder, Mira or an
+/// agent no longer in the channel, `@all` still fits the eight turns one message has.
+const MEMBERS: usize = 7;
 /// The most channels, and the most folders, one operator keeps.
 const LIMIT: i64 = 64;
 pub(super) const OPS: &[Operation] = &[
@@ -60,7 +61,7 @@ struct ChannelInput {
     purpose: String,
     /// The agents in the channel.
     #[serde(default)]
-    #[schemars(length(max = 8))]
+    #[schemars(length(max = 7))]
     members: Vec<Uuid>,
     /// The member who answers a message that names no one. Leave out for Mira.
     leader: Option<Uuid>,
@@ -218,7 +219,7 @@ async fn save_channel(
         }
     }
     if members.len() > MEMBERS {
-        return Err(Error::bad("A channel holds at most eight agents."));
+        return Err(Error::bad("A channel holds at most seven agents."));
     }
     if q.leader.is_some_and(|leader| !members.contains(&leader)) {
         return Err(Error::bad("Choose the leader among the channel's members."));

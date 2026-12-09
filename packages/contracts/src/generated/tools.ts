@@ -3990,7 +3990,7 @@ export interface ChannelInput {
     /**
      * The agents in the channel.
      *
-     * @maxItems 8
+     * @maxItems 7
      */
     members?: string[];
     name: string;
