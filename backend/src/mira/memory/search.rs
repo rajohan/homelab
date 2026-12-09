@@ -70,7 +70,7 @@ WITH terms AS (
             FROM near) n USING (memory_id)
 ), scored AS (
     SELECT m.id, m.title, m.updated_at, m.general, count(*) OVER () AS total,
-        CASE WHEN m.general THEN m.content ELSE COALESCE(c.content, m.content) END AS passage,
+        m.content AS whole, COALESCE(c.content, m.content) AS passage,
         COALESCE(r.fused, 0) * (1 + 0.3 * exp(-GREATEST(
             extract(epoch FROM now() - m.updated_at), 0) / 7776000.0)) AS score
     FROM mira_memory m
@@ -96,8 +96,8 @@ const CONTEXT: &str = concat!(
     ORDER BY updated_at DESC, id DESC
     LIMIT GREATEST($7 - (SELECT count(*) FROM general), 0)
 )
-SELECT id, title, left(passage, CASE WHEN kind = 0 THEN $9 ELSE $5 END) AS excerpt,
-    total, kind FROM (
+SELECT id, title, CASE WHEN kind = 0 THEN left(whole, $9) ELSE left(passage, $5) END
+        AS excerpt, total, kind FROM (
     SELECT *, 0 AS kind FROM general
     UNION ALL SELECT *, 1 AS kind FROM relevant
     UNION ALL SELECT *, 2 AS kind FROM recent
@@ -225,7 +225,7 @@ pub(crate) async fn context(
         // A cut-off scrap of a note misleads more than it helps. A standing preference
         // is attached whole or left out, apart from one longer than the whole allowance.
         let whole = excerpt.chars().count() <= *room || *room == STANDING;
-        if *room < 200 || (kind == 0 && !whole) {
+        if (kind == 0 && !whole) || (kind != 0 && *room < 200) {
             continue;
         }
         let excerpt: String = excerpt.chars().take(*room).collect();
