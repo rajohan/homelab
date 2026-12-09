@@ -5,9 +5,10 @@ mod notifications;
 mod runner;
 pub(in crate::mira) mod task;
 use super::{
-    codex::{Inspection, Runtime},
+    codex::Runtime as Codex,
     connection,
     integration_records::mail::{outbox, poll, provider::Provider},
+    runtime::{Inspection, Runtime},
     skills,
 };
 use crate::Error;
@@ -89,7 +90,7 @@ impl Integrations {
 async fn heartbeat(
     pool: &PgPool,
     worker: Uuid,
-    runtime: &Runtime,
+    runtime: &impl Runtime,
     observed: &Inspection,
     integrations: &Integrations,
 ) -> Result<bool, Error> {
@@ -171,7 +172,10 @@ async fn expire_logins(pool: &PgPool, worker: Uuid) -> Result<(), Error> {
 
 /// Run only against the explicitly configured Mira profile. A session lock prevents two coordinators owning it.
 pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Error> {
-    let runtime = Runtime::load(path).await?;
+    serve(pool, &Codex::load(path).await?, once).await
+}
+
+async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), Error> {
     let integrations = Integrations {
         mail: Provider::configured()?,
         github: super::github::Provider::configured()?,
@@ -193,22 +197,22 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
     let worker = Uuid::now_v7();
     expire_logins(pool, worker).await?;
     let first = Arc::new(runtime.inspect().await);
-    let ready = heartbeat(pool, worker, &runtime, &first, &integrations).await?;
+    let ready = heartbeat(pool, worker, runtime, &first, &integrations).await?;
     if once {
         if runtime.login_next(pool, worker).await? {
             heartbeat(
                 pool,
                 worker,
-                &runtime,
+                runtime,
                 &runtime.inspect().await,
                 &integrations,
             )
             .await?;
         }
         integrations.cycle(pool).await?;
-        runner::run(pool, &runtime, worker, true).await?;
+        runner::run(pool, runtime, worker, true).await?;
         super::lifecycle::archive_completed(pool, None).await?;
-        cleanup(pool, &runtime).await?;
+        cleanup(pool, runtime).await?;
         session.close().await?;
         return Ok(());
     }
@@ -235,8 +239,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
             let beat = async {
                 let observation = inspect_rx.borrow().clone();
                 let ready =
-                    heartbeat(pool, worker, &runtime, &observation, &integrations)
-                        .await?;
+                    heartbeat(pool, worker, runtime, &observation, &integrations).await?;
                 health_tx.send_replace(ready.then(std::time::Instant::now));
                 Ok(())
             };
@@ -265,7 +268,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         let mut tick = timer(60);
         loop {
             tick.tick().await;
-            if let Err(error) = cleanup(pool, &runtime).await {
+            if let Err(error) = cleanup(pool, runtime).await {
                 tracing::warn!(error = %error.1, "Mira cleanup will retry");
             }
         }
@@ -298,7 +301,7 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
         }
     };
     let result = tokio::select! {
-      res=health::serve(listener,vec![(health_rx,Duration::from_secs(30))])=>res,res=persistence=>res,res=logins=>res,res=files=>res,res=runner::run(pool,&runtime,worker,false)=>res,
+      res=health::serve(listener,vec![(health_rx,Duration::from_secs(30))])=>res,res=persistence=>res,res=logins=>res,res=files=>res,res=runner::run(pool,runtime,worker,false)=>res,
       _=providers=>Err(Error::precondition("Mira integration polling stopped unexpectedly.")),
       _=archives=>Err(Error::precondition("Mira task chat archiving stopped unexpectedly.")),
       _=inspections=>Err(Error::precondition("Mira provider polling stopped unexpectedly.")),
@@ -309,23 +312,21 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
     result
 }
 
-async fn cleanup(pool: &PgPool, runtime: &Runtime) -> Result<(), Error> {
-    let (files, devices, threads, events, proposals, scratch, browser, memory) = tokio::join!(
+async fn cleanup(pool: &PgPool, runtime: &impl Runtime) -> Result<(), Error> {
+    let (files, devices, provider, events, proposals, browser, memory) = tokio::join!(
         crate::attachments::cleanup(pool),
         crate::companion::cleanup(pool),
-        runtime.purge_threads(pool),
+        runtime.cleanup(pool),
         super::automations::events::cleanup(pool),
         sqlx::query("UPDATE mira_tool_receipts SET proposal=NULL,state='expired',message='The proposed change expired without approval.',finished_at=now() WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'").execute(pool),
-        runtime.cleanup_scratch(pool),
         crate::browser::grants::cleanup(pool),
         super::memory::purge(pool)
     );
     files?;
     devices?;
-    threads?;
+    provider?;
     events?;
     proposals?;
-    scratch?;
     browser?;
     memory?;
     Ok(())
