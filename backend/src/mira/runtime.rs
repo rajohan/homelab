@@ -2,6 +2,7 @@
 //! authority and the stored conversation belong to Mira; a runtime signs in, reports
 //! what the account can use, and carries one claimed run to an outcome.
 
+pub(in crate::mira) mod input;
 mod reply;
 pub(in crate::mira) mod tools;
 pub(in crate::mira) mod visual;

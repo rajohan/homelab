@@ -2,7 +2,6 @@ mod activity;
 mod children;
 mod generated;
 mod history;
-mod input;
 mod maintenance;
 mod native_skills;
 use native_skills::{Installed, Selections};
@@ -12,6 +11,25 @@ pub(crate) use qualification::qualify;
 struct ClaimInput {
     items: Vec<Value>,
     _files: Option<tempfile::TempDir>,
+}
+impl From<crate::mira::runtime::input::Input> for ClaimInput {
+    /// The run's input as the items the app server takes.
+    fn from(input: crate::mira::runtime::input::Input) -> Self {
+        use crate::mira::runtime::input::Item;
+        Self {
+            items: input
+                .items
+                .into_iter()
+                .map(|item| match item {
+                    Item::Text(text) => {
+                        json!({"type":"text","text":text,"text_elements":[]})
+                    }
+                    Item::Image(path) => json!({"type":"localImage","path":path}),
+                })
+                .collect(),
+            _files: input.files,
+        }
+    }
 }
 mod config;
 mod report;

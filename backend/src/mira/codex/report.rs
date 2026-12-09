@@ -106,14 +106,15 @@ impl Runtime {
             tools,
         )?;
         let resumed = session.resume(rpc, &spec).await?;
-        let mut prepared = super::input::prepare(
+        let mut prepared: super::ClaimInput = crate::mira::runtime::input::prepare(
             pool,
-            &self.config,
+            &self.config.codex_home,
             claim,
             principal,
             resumed.is_none(),
         )
-        .await?;
+        .await?
+        .into();
         let durable = resumed.is_some()
             || spec.persistent
                 && !prepared.items.iter().any(|v| v["type"] == "localImage");
