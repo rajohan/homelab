@@ -572,25 +572,42 @@ fn names(text: &str) -> Vec<String> {
     found
 }
 
-/// The agents `@all` stands for in a conversation: its own agent and every agent that
-/// has answered in it.
+/// Who `@all` stands for in a conversation: its own responder first, then every agent
+/// that has answered in it, and Mira when she is its responder or has answered. None is
+/// Mira.
 async fn everyone(
     db: &mut PgConnection,
     owner: &str,
     chat: Uuid,
-) -> Result<Vec<Uuid>, Error> {
-    Ok(sqlx::query_scalar(
-        "SELECT a.id FROM mira_agents a WHERE a.owner=$1 AND (
-             EXISTS(SELECT 1 FROM mira_conversations c WHERE c.owner=a.owner AND c.id=$2
-                 AND c.settings->>'agent'=a.id::text)
-             OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=a.owner AND r.conversation_id=$2
-                 AND r.settings->>'agent'=a.id::text))
+) -> Result<Vec<Option<Uuid>>, Error> {
+    // A conversation whose agent was deleted is Mira's again.
+    let (own, answered) = sqlx::query_as::<_, (Option<Uuid>, bool)>(
+        "SELECT (SELECT a.id FROM mira_agents a WHERE a.owner=c.owner
+                     AND a.id::text=c.settings->>'agent'),
+             EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=c.owner AND r.conversation_id=c.id
+                 AND r.manual AND r.settings->>'agent' IS NULL)
+         FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2",
+    )
+    .bind(owner)
+    .bind(chat)
+    .fetch_optional(&mut *db)
+    .await?
+    .unwrap_or((None, false));
+    let agents: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT a.id FROM mira_agents a WHERE a.owner=$1 AND EXISTS(SELECT 1 FROM mira_runs r
+             WHERE r.owner=a.owner AND r.conversation_id=$2 AND r.settings->>'agent'=a.id::text)
          ORDER BY lower(a.name)",
     )
     .bind(owner)
     .bind(chat)
-    .fetch_all(db)
-    .await?)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut all = vec![own];
+    all.extend(agents.into_iter().filter(|id| Some(*id) != own).map(Some));
+    if own.is_some() && answered {
+        all.push(None);
+    }
+    Ok(all)
 }
 
 /// Everyone a message addresses, in the order it names them: agents by `@Name`, Mira
@@ -621,11 +638,7 @@ pub(in crate::mira) async fn mentioned(
     for name in names {
         let ids: Vec<Option<Uuid>> = match name.as_str() {
             "mira" => vec![None],
-            "all" => everyone(db, owner, chat)
-                .await?
-                .into_iter()
-                .map(Some)
-                .collect(),
+            "all" => everyone(db, owner, chat).await?,
             _ => agents
                 .iter()
                 .filter(|agent| agent.1 == name)

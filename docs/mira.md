@@ -246,7 +246,8 @@ isolated synthetic preview before production deployment.
   instructions and runs on its model when it has one. A message that names several
   has each answer the same message in the order named, one turn after the other, so
   each reads the replies before its own. `@Mira` names Mira herself, and `@all`
-  stands for the conversation's own agent and every agent that has answered in it.
+  stands for the conversation's own agent, or Mira, and every agent that has answered
+  in it, Mira included.
   One message has at most eight addressees. The conversation and its history are
   shared, and each reply is labelled with the agent that wrote it. A name that
   matches no agent is ordinary text, and no agent can be named Mira or All. The

@@ -161,8 +161,12 @@ async fn next_addressee(
     // Addressees that cannot answer are passed over, so the next one answers before
     // anything the operator sent meanwhile.
     loop {
-        let row = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, String, Value)>(
-            "SELECT q.id,q.message_id,q.agent,m.content,m.attachment_ids FROM mira_addressees q
+        // Each turn keeps the computer the message came from, as its first turn did.
+        let row = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, String, Value, Option<String>)>(
+            "SELECT q.id,q.message_id,q.agent,m.content,m.attachment_ids,
+                 (SELECT w.source_computer FROM mira_runs w WHERE w.owner=q.owner
+                      AND w.user_message_id=q.message_id ORDER BY w.id LIMIT 1)
+             FROM mira_addressees q
              JOIN mira_messages m ON m.id=q.message_id AND m.conversation_id=q.conversation_id
              WHERE q.owner=$1 AND q.conversation_id=$2 AND q.state='pending'
              ORDER BY q.message_id,q.position LIMIT 1 FOR UPDATE OF q",
@@ -171,7 +175,7 @@ async fn next_addressee(
         .bind(chat)
         .fetch_optional(&mut **tx)
         .await?;
-        let Some((id, message, agent, text, files)) = row else {
+        let Some((id, message, agent, text, files, computer)) = row else {
             return Ok(None);
         };
         if !carries_on {
@@ -191,7 +195,7 @@ async fn next_addressee(
                 text: &text,
                 hash: &hash,
                 files: &files,
-                device: None,
+                device: computer.as_deref(),
                 manual: true,
                 task: None,
                 existing_message: Some(turns::ExistingMessage::Confirmed(message)),
