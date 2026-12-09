@@ -18,6 +18,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
     Archive,
     Brain,
+    Cpu,
     Files,
     Globe,
     Monitor,
@@ -96,7 +97,7 @@ export function ChatPanel({
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly onLibrary: (library: "files" | "memory" | "agents") => void;
+    readonly onLibrary: (library: "files" | "memory" | "agents" | "models") => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -492,6 +493,12 @@ export function ChatPanel({
                                 label: "Agents",
                                 icon: UsersRound,
                                 onSelect: () => onLibrary("agents"),
+                            },
+                            {
+                                id: "models",
+                                label: "Models",
+                                icon: Cpu,
+                                onSelect: () => onLibrary("models"),
                             },
                             {
                                 id: "rename",

@@ -2424,6 +2424,10 @@ export interface ToolContracts {
         input: Read;
         output: Details;
     };
+    mira_runtime_default: {
+        input: Preferred;
+        output: null;
+    };
     mira_runtime_models: {
         input: Empty;
         output: Catalog;
@@ -6163,7 +6167,25 @@ export interface Details {
         title: string;
     };
 }
+export interface Preferred {
+    /**
+     * The thinking level used with that model. `null` uses the model's own default.
+     */
+    effort?: string | null;
+    /**
+     * The default model. `null` leaves the choice to the provider.
+     */
+    model?: string | null;
+}
 export interface Catalog {
+    /**
+     * The thinking level used with the chosen default model.
+     */
+    chosenEffort: string | null;
+    /**
+     * The default model the operator chose, when they chose one.
+     */
+    chosenModel: string | null;
     defaultModel: string | null;
     fresh: boolean;
     models: {
@@ -6174,6 +6196,10 @@ export interface Catalog {
         inputModalities: ("text" | "image")[];
         isDefault: boolean;
         model: string;
+        /**
+         * Whose subscription carries the model: `chatgpt` or `claude`.
+         */
+        provider: string;
         serviceTiers: {
             description: string;
             id: string;
