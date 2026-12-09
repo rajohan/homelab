@@ -63,11 +63,14 @@ pub(super) fn challenge() -> Result<(String, Vec<Value>), Error> {
         &encoder.finish().map_err(|_| super::failed())?,
     );
     chunk(&mut png, b"IEND", &[]);
-    let content = super::super::visual::content(
+    let content = crate::mira::runtime::visual::content(
         json!({
             "width": WIDTH, "height": HEIGHT, "content": [{"type":"image","mediaType":"image/png","data":STANDARD.encode(png)}]
         }),
         "mira_computer_observe",
-    )?;
+    )?
+    .into_iter()
+    .map(super::super::item)
+    .collect();
     Ok((answer, content))
 }

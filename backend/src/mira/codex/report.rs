@@ -12,9 +12,9 @@ use std::{
     collections::{HashSet, VecDeque},
     time::{Duration, Instant},
 };
-use uuid::Uuid;
 
 use super::threads::{Session, TOOL_NAMESPACE};
+use crate::mira::runtime::tools::{self, Invocation};
 fn invalid() -> Error {
     Error::precondition("Codex returned an unexpected report session.")
 }
@@ -80,9 +80,8 @@ impl Runtime {
         skills: &super::Selections,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
-        let tools = crate::mcp::catalog().iter()
-            .filter(|(op, _)| principal.allows(op) && (claim.images || !crate::companion::model::handles(op)))
-            .map(|(_, tool)| json!({
+        let tools = tools::offered(claim, principal)
+            .map(|tool| json!({
                 "type": "function", "name": tool.name, "description": tool.description,
                 "inputSchema": tool.input_schema, "deferLoading": true
             })).collect();
@@ -385,7 +384,7 @@ impl ActiveTurn<'_> {
                         let result = if child.is_none()
                             && self.images.due()
                             && crate::mcp::operation(tool)
-                                .is_some_and(super::visual::observation)
+                                .is_some_and(crate::mira::runtime::visual::observation)
                         {
                             Err(Error::precondition(
                                 "Finish this turn to compact the previous observations. A new observation can then be obtained.",
@@ -405,7 +404,7 @@ impl ActiveTurn<'_> {
                                 progress.stage("tool", Some(tool));
                                 progress.flush(pool, claim, turn).await?;
                             }
-                            call_tool(
+                            tools::call(
                                 pool,
                                 claim,
                                 principal,
@@ -420,7 +419,7 @@ impl ActiveTurn<'_> {
                             .await
                         };
                         let (success, mut items) = match result {
-                            Ok(v) => (true, v),
+                            Ok(v) => (true, v.into_iter().map(super::item).collect()),
                             Err(e) => {
                                 (false, vec![json!({"type":"inputText","text":e.1})])
                             }
@@ -548,156 +547,4 @@ fn quiet() -> String {
         "Every run needs a final answer. When there is nothing to report and no action failed, make the final answer exactly `{}`",
         crate::mira::executor::leases::QUIET
     )
-}
-
-struct Invocation<'a> {
-    id: &'a str,
-    tool: &'a str,
-    arguments: &'a Value,
-    child: Option<Uuid>,
-}
-
-async fn call_tool(
-    pool: &PgPool,
-    claim: &Claim,
-    principal: &RunPrincipal,
-    turn: &str,
-    invocation: Invocation<'_>,
-) -> Result<Vec<Value>, Error> {
-    let Invocation {
-        id: call,
-        tool,
-        arguments: input,
-        child,
-    } = invocation;
-    let operation = crate::mcp::operation(tool)
-        .filter(|op| principal.allows(op))
-        .ok_or_else(|| Error::forbidden("Tool unavailable for this run."))?;
-    if !claim.images && crate::companion::model::handles(operation) {
-        return Err(Error::forbidden(
-            "The selected model cannot observe a computer screen.",
-        ));
-    }
-    if child.is_some() && !crate::mira::authority::delegated_read(operation) {
-        return Err(Error::forbidden(
-            "This tool cannot be delegated to a subagent.",
-        ));
-    }
-    if !input.is_object() {
-        return Err(Error::bad("Tool arguments must be an object."));
-    }
-    let rid = Uuid::now_v7();
-    let native_command =
-        matches!(operation, "mira_computer_observe" | "mira_computer_input");
-    let transactional = native_command
-        || matches!(
-            operation,
-            "mira_request_user_input" | crate::mira::operations::PROPOSE
-        )
-        || crate::mira::product::change(operation);
-    let browser_mutation = crate::browser::model::handles(operation)
-        && !(matches!(operation, "mira_browser_observe" | "mira_browser_wait")
-            || operation == "mira_browser_tabs" && input["action"] == "list");
-    let dashboard_write =
-        crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
-    let read_only = operation == "mira_computer_observe"
-        || !dashboard_write
-            && !matches!(
-                operation,
-                crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
-            )
-            && !browser_mutation
-            && operation != "mira_computer_input"
-            && !(operation == "mira_computer_wait" && input.get("requestMode").is_some())
-            && !transactional
-            && !matches!(
-                operation,
-                "browser_request" | "browser_stop" | "mira_code_workspace_open"
-            );
-    let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only,agent_thread_id) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8,$9 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 AND ($9::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=mira_runs.id AND a.thread_id=$9 AND a.state='running')) ON CONFLICT(run_id,call_id) DO NOTHING")
-      .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).bind(child).execute(pool).await?;
-    if saved.rows_affected() != 1 {
-        return Err(Error::conflict(
-            "This receipt is already recorded or the run is no longer active.",
-        ));
-    }
-    // A lost reply can leave one effect uncertain. Fence that particular call,
-    // while allowing the continuation to inspect its destination and do other work.
-    let replay = !read_only && sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT FROM mira_audit a JOIN mira_runs resumed ON resumed.id=a.id AND resumed.owner=a.owner
-             JOIN LATERAL (SELECT id,assistant_message_id FROM mira_runs WHERE owner=resumed.owner
-                 AND conversation_id=resumed.conversation_id AND id<resumed.id ORDER BY id DESC LIMIT 1) previous
-                 ON resumed.request_key=resumed.owner||':'||previous.assistant_message_id::text
-             JOIN mira_tool_receipts old ON old.run_id=previous.id
-             JOIN mira_tool_receipts new ON new.id=$2 AND new.run_id=resumed.id AND new.tool=old.tool AND new.input_hash=old.input_hash
-             WHERE a.id=$1 AND a.actor='mira:scheduler' AND a.action='run.recovery_queued'
-                 AND NOT old.read_only AND old.state IN ('unknown','running','awaiting_approval'))"
-    ).bind(claim.id).bind(rid).fetch_one(pool).await?;
-    let result = if replay {
-        Err(Error::conflict(
-            "This action was already requested and its outcome is unresolved. Inspect the existing action or destination before continuing.",
-        ))
-    } else {
-        crate::mira::RECEIPT
-            .scope(
-                rid,
-                crate::dispatch_run(pool, principal, tool, input.clone()),
-            )
-            .await
-    };
-    if !transactional || result.is_err() {
-        let current = principal.refresh_for(pool, operation).await?;
-        let allowed = current.allows(operation);
-        let (state, message) = match &result {
-            Ok(_) => ("succeeded", None),
-            Err(e) => ("failed", Some(e.1.as_str())),
-        };
-        let detail = (allowed && current.manual_activity()).then(|| {
-            let failed = json!({"state":state});
-            crate::mira::activity::evidence::summarize(
-                tool,
-                input,
-                result.as_ref().unwrap_or(&failed),
-            )
-        });
-        let saved=sqlx::query("UPDATE mira_tool_receipts t SET state=$2,message=$3,command_record=COALESCE(command_record,$5),finished_at=clock_timestamp()
-            FROM mira_runs r WHERE t.id=$1 AND t.run_id=r.id AND t.state='running' AND r.state='running'
-               AND NOT r.cancel_requested AND r.lease_token=$4 AND r.lease_expires_at>clock_timestamp() AND r.provider_turn=$6")
-            .bind(rid).bind(state).bind(message).bind(claim.token).bind(detail).bind(turn).execute(pool).await?;
-        if saved.rows_affected() != 1 {
-            if (native_command
-                || dashboard_write
-                || matches!(
-                    operation,
-                    crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
-                ))
-                && let Err(err) = result
-            {
-                return Err(err);
-            }
-            return Err(Error::conflict("The run no longer owns this receipt."));
-        }
-        if !allowed {
-            return Err(Error::forbidden("Access to this result was withdrawn."));
-        }
-    }
-    let result = result?;
-    if super::visual::observation(operation) {
-        return super::visual::content(result, operation);
-    }
-    let result = if crate::ops::read_only(operation) {
-        crate::ops::projection::for_model(result)?
-    } else {
-        result
-    };
-    let text = serde_json::to_string(&result)?;
-    if text.len() > 256_000 {
-        return Err(Error::bad(
-            "This result exceeds the tool response size. Narrow the query.",
-        ));
-    }
-    if operation == "mira_code_workspace_open" {
-        super::worktree::Worktree::confirm_open(claim.id);
-    }
-    Ok(vec![json!({"type":"inputText","text":text})])
 }

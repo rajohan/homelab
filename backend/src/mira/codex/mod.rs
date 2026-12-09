@@ -5,7 +5,6 @@ mod history;
 mod input;
 mod maintenance;
 mod native_skills;
-mod visual;
 use native_skills::{Installed, Selections};
 mod progress;
 mod qualification;
@@ -36,6 +35,17 @@ use std::{
 };
 use tokio::{io::AsyncReadExt, time::timeout};
 use transport::Connection;
+
+/// A tool result item as the app server takes it.
+fn item(content: crate::mira::runtime::tools::Content) -> Value {
+    use crate::mira::runtime::tools::Content;
+    match content {
+        Content::Text(text) => json!({"type":"inputText","text":text}),
+        Content::Image { media_type, data } => {
+            json!({"type":"inputImage","imageUrl":format!("data:{media_type};base64,{data}")})
+        }
+    }
+}
 
 fn same_path(value: &Value, expected: &Path) -> bool {
     value

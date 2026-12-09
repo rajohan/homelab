@@ -36,7 +36,7 @@ pub(in crate::mira) const OPS: &[Operation] = &[
 
 tokio::task_local! { pub(super) static CURRENT: Option<Arc<Worktree>>; }
 
-pub(super) struct Worktree {
+pub(in crate::mira) struct Worktree {
     run: Uuid,
     chat: Uuid,
     requested: AtomicBool,
@@ -120,7 +120,7 @@ impl Worktree {
     pub(super) fn active(&self) -> bool {
         self.active.load(Ordering::Acquire)
     }
-    pub(super) fn confirm_open(run: Uuid) {
+    pub(in crate::mira) fn confirm_open(run: Uuid) {
         CURRENT.with(|worktree| {
             if let Some(w) = worktree.as_ref().filter(|w| w.run == run) {
                 w.requested.store(true, Ordering::Release);
