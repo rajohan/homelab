@@ -3597,7 +3597,7 @@ export interface Definition {
                     kind: "once";
                 }
               | {
-                    event: "agentmail" | "task_due" | "task_changed";
+                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
                     kind: "event";
                 }
           );
@@ -3651,7 +3651,7 @@ export interface Page3 {
                         kind: "once";
                     }
                   | {
-                        event: "agentmail" | "task_due" | "task_changed";
+                        event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
                         kind: "event";
                     }
               );
@@ -3704,7 +3704,7 @@ export interface Update1 {
                     kind: "once";
                 }
               | {
-                    event: "agentmail" | "task_due" | "task_changed";
+                    event: ("agentmail" | "task_due" | "task_changed") | "chat_idle";
                     kind: "event";
                 }
           );

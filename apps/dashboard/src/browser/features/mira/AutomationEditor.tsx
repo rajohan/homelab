@@ -221,6 +221,10 @@ export function AutomationEditor({
                                     : []),
                                 { value: "task_due", label: "Task due" },
                                 {
+                                    value: "chat_idle",
+                                    label: "Conversation gone quiet",
+                                },
+                                {
                                     value: "task_changed",
                                     label: "Task created or changed",
                                 },
