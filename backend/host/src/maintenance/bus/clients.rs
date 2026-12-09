@@ -121,9 +121,10 @@ impl Clients {
             let (what, who, uid) = match (p, unit.as_str()) {
                 (Profile::Main, "ModemManager.service") => ("sleep", "ModemManager", 0),
                 (Profile::Main, "upower.service") => ("sleep", "UPower", 0),
-                (Profile::Main | Profile::Networkd, "unattended-upgrades.service") => {
-                    ("shutdown", "Unattended Upgrades Shutdown", 0)
-                }
+                (
+                    Profile::Main | Profile::Networkd | Profile::Edge | Profile::Mesh,
+                    "unattended-upgrades.service",
+                ) => ("shutdown", "Unattended Upgrades Shutdown", 0),
                 (Profile::Sentinel, "NetworkManager.service") => {
                     ("sleep", "NetworkManager", 0)
                 }

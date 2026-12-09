@@ -187,8 +187,18 @@ Admission requires a routable uplink, a reachable gateway, an uncached DNS looku
 the dashboard, free package locks and no stop dependencies beyond the network
 service's own wait-online and storage units. The runner restarts a client that does
 not reconnect on its own and checks the uplink, gateway, DNS, login interface and the
-shutdown inhibitor afterwards. Edge, Mesh and NAS have further clients (Docker,
-NordVPN, Samba) and stay manual.
+shutdown inhibitor afterwards.
+
+Edge and Mesh use that profile with one more client each. On Edge the Docker daemon
+may be connected. It runs without live restore, so the runner never restarts it and
+requires the same daemon, outside a swarm, before and after. On Mesh the NordVPN
+daemon may be connected, with no stop dependency beyond its own socket. The runner
+restarts the daemon when it does not reconnect on its own, which interrupts the VPN
+until it is back. NAS has a further client (Samba) and stays manual.
+
+Each host picks its recipe from its own name, so a release carries a new or changed
+recipe to the host with `homelab-host`. The profile a recipe names is not part of
+what the host compares with its registered recipes.
 All restart paths retain the shared Sentinel and Adguard maintenance locks.
 
 Automation tokens are refused even if assigned that capability. Each restart has
