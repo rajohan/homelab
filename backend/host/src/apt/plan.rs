@@ -25,6 +25,9 @@ pub struct Change {
 pub struct Plan {
     #[serde(skip)]
     pub(super) archives: Vec<super::install::Archive>,
+    /// The exact packages to name on APT's command line.
+    #[serde(skip)]
+    pub(super) named: Vec<String>,
     pub changes: Vec<Change>,
     pub automatic: bool,
     pub reason: Option<&'static str>,
@@ -33,6 +36,7 @@ impl Plan {
     fn review(changes: Vec<Change>, reason: &'static str) -> Self {
         Self {
             archives: Vec::new(),
+            named: Vec::new(),
             changes,
             automatic: false,
             reason: Some(reason),
@@ -262,6 +266,49 @@ fn required_libraries(
     seen
 }
 
+async fn simulate(named: &[String]) -> Result<Vec<Change>> {
+    let mut args = vec![
+        "--simulate",
+        "--no-remove",
+        "--no-install-recommends",
+        "install",
+    ];
+    args.extend(named.iter().map(String::as_str));
+    changes(&command::run("/usr/bin/apt-get", args).await?)
+}
+/// The other installed packages built from the selected package's source at the
+/// same version, each at the version the selected package moves to.
+async fn siblings(req: &Request) -> Result<Vec<String>> {
+    let Some((_, _, source)) = installed(&req.name).await? else {
+        return Ok(Vec::new());
+    };
+    let (root, _) = package_id(&req.name)?;
+    let all = command::run(
+        "/usr/bin/dpkg-query",
+        [
+            "--show",
+            "--showformat=${db:Status-Status}\t${Package}\t${Architecture}\t${Version}\t${source:Package}\n",
+        ],
+    )
+    .await?;
+    Ok(all
+        .lines()
+        .filter_map(|line| match *line.split('\t').collect::<Vec<_>>() {
+            ["installed", name, arch, v, src]
+                if src == source
+                    && v == req.installed
+                    && name != root
+                    && package(name)
+                    && platform(arch) =>
+            {
+                Some(format!("{name}:{arch}={}", req.available))
+            }
+            _ => None,
+        })
+        .take(64)
+        .collect())
+}
+
 pub async fn inspect(req: Request) -> Result<Plan> {
     resolve(&req, true).await
 }
@@ -271,19 +318,23 @@ pub(super) async fn resolve(req: &Request, automatic: bool) -> Result<Plan> {
     if !version(&req.installed) || !version(&req.available) {
         return Err("Invalid package version".into());
     }
-    let fixed = format!("{}={}", req.name, req.available);
-    let simulation = command::run(
-        "/usr/bin/apt-get",
-        [
-            "--simulate",
-            "--no-remove",
-            "--no-install-recommends",
-            "install",
-            fixed.as_str(),
-        ],
-    )
-    .await?;
-    let changes = changes(&simulation)?;
+    let mut named = vec![format!("{}={}", req.name, req.available)];
+    let mut changes = simulate(&named).await?;
+    // A package that pins its source's other packages to one version, as
+    // dbus-user-session does with `dbus-daemon (= V) | dbus-broker`, makes APT
+    // satisfy the alternative with a new package when one of them moves alone.
+    // Moving the installed packages of that source together needs nothing new.
+    if changes.iter().any(|c| c.installed.is_none()) {
+        let mut together = named.clone();
+        together.extend(siblings(req).await?);
+        if together.len() > 1
+            && let Ok(joint) = simulate(&together).await
+            && joint.iter().all(|c| c.installed.is_some())
+        {
+            named = together;
+            changes = joint;
+        }
+    }
     if !changes.iter().any(|c| {
         c.name == root
             && (c.arch == arch || c.arch == "all")
@@ -418,6 +469,7 @@ pub(super) async fn resolve(req: &Request, automatic: bool) -> Result<Plan> {
     Ok(Plan {
         changes,
         archives,
+        named,
         automatic: true,
         reason: None,
     })

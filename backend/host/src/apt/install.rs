@@ -1,5 +1,6 @@
 //! Run APT's own transaction and compare its final plan while it holds the
-//! package-manager lock. Only the selected package is named on the command line.
+//! package-manager lock. The command line names the selected package and, when the
+//! plan needs them, the packages of its source that have to move with it.
 use super::plan::{self, Request};
 use crate::{Result, command, files, maintenance::report};
 use serde::{Deserialize, Serialize};
@@ -111,7 +112,7 @@ pub fn preinstall(token: &str) -> Result<()> {
 
 pub async fn apply(req: Install) -> Result<Value> {
     let item = req.item;
-    let (name, arch) = plan::package_id(&item.name)?;
+    let (_, arch) = plan::package_id(&item.name)?;
     if !plan::version(&item.installed) || !plan::version(&item.available) {
         return Err("invalid_version".into());
     }
@@ -151,10 +152,24 @@ pub async fn apply(req: Install) -> Result<Value> {
         guard.path().join("archives.json"),
         serde_json::to_vec(&plan.archives)?,
     )?;
-    let exact = format!("{}={}", item.name, item.available);
     let hook = format!("DPkg::Pre-Install-Pkgs::={EXECUTABLE} apt-preinstall {token}");
     let version = format!("DPkg::Tools::Options::{EXECUTABLE}::Version=3");
-    let was_auto = command::run("/usr/bin/apt-mark", ["showauto", &item.name]).await?;
+    // Naming a package marks it as manually installed, so keep each one's mark.
+    let mut auto = Vec::new();
+    for named in &plan.named {
+        let Some((id, _)) = named.split_once('=') else {
+            continue;
+        };
+        let (base, arch) = id.split_once(':').unwrap_or((id, ""));
+        // Ask for one architecture at a time: a bare name in the full list only
+        // speaks for the native package. An architecture-independent package has
+        // no qualified name of its own.
+        let query = if arch == "all" { base } else { id };
+        let listed = command::run("/usr/bin/apt-mark", ["showauto", query]).await?;
+        if listed.lines().any(|s| s == query || s == base) {
+            auto.push(query);
+        }
+    }
     let mut args = vec![
         "--assume-yes",
         "--no-remove",
@@ -170,24 +185,36 @@ pub async fn apply(req: Install) -> Result<Value> {
         "-o",
         &version,
     ];
-    if was_auto.lines().any(|s| s == item.name || s == name) {
+    if auto.len() == plan.named.len() {
         args.push("--mark-auto");
     }
-    args.extend(["install", &exact]);
+    args.push("install");
+    args.extend(plan.named.iter().map(String::as_str));
     let before = report::service_snapshot().await;
-    let (result, _) = command::capture_with_timeout(
+    let outcome = command::capture_with_timeout(
         "/usr/bin/apt-get",
         args,
         false,
         Duration::from_secs(1200),
     )
-    .await?;
+    .await;
+    // APT records the manual marks even when dpkg fails afterwards, so put the
+    // automatic ones back before any error returns.
+    let marked = if !auto.is_empty() && auto.len() != plan.named.len() {
+        let mut args = vec!["auto"];
+        args.extend(&auto);
+        command::run("/usr/bin/apt-mark", args).await.map(drop)
+    } else {
+        Ok(())
+    };
+    let (result, _) = outcome?;
     if !result.success() {
         return Err("apt_install_failed".into());
     }
     if !guard.path().join("checked").try_exists()? {
         return Err("apt_transaction_unconfirmed".into());
     }
+    marked?;
     for a in plan.archives {
         let full = format!("{}:{}", a.name, a.arch);
         if plan::installed(&full)
