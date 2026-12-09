@@ -31,6 +31,8 @@ pub(super) enum Profile {
     Main,
     #[serde(rename = "debian-sentinel")]
     Sentinel,
+    #[serde(rename = "debian-networkd")]
+    Networkd,
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct Baseline {

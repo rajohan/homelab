@@ -36,6 +36,7 @@
     },
     {
         "id": "db-host",
+        "systemBusProfile": "debian-networkd",
         "connection": "db-apt",
         "label": "DB",
         "impact": "PostgreSQL, connection pooling and pgAdmin will be unavailable. Applications using the database, including Auth and dashboard jobs, will be interrupted.",
@@ -126,6 +127,7 @@
     },
     {
         "id": "monitor-host",
+        "systemBusProfile": "debian-networkd",
         "connection": "monitor-apt",
         "label": "Monitor",
         "impact": "Metrics, logs, Grafana and alert delivery will be unavailable. Dashboard monitoring panels may show temporary collection failures.",
@@ -164,6 +166,7 @@
     },
     {
         "id": "nextcloud-host",
+        "systemBusProfile": "debian-networkd",
         "connection": "nextcloud-apt",
         "label": "Nextcloud",
         "impact": "Nextcloud, PHP, web serving and its cache will be unavailable. Active uploads and synchronization may be interrupted.",

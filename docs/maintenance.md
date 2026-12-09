@@ -179,7 +179,17 @@ local resolver, a reachable gateway and a live APC UPS on mains. The runner
 recovers previously connected clients and checks the original management address,
 route, DNS service, UPS monitor connections and sleep inhibitors. The worker
 checks local DNS and the cleared Linux report over a new SSH connection.
-All three restart paths retain the shared Sentinel and Adguard maintenance locks.
+
+DB, Monitor and Nextcloud use a Debian 13 profile for guests that run systemd's own
+network, resolver and clock services and the unattended-upgrades shutdown helper.
+Those four may be connected to the bus; any other client keeps the restart manual.
+Admission requires a routable uplink, a reachable gateway, an uncached DNS lookup for
+the dashboard, free package locks and no stop dependencies beyond the network
+service's own wait-online and storage units. The runner restarts a client that does
+not reconnect on its own and checks the uplink, gateway, DNS, login interface and the
+shutdown inhibitor afterwards. Edge, Mesh and NAS have further clients (Docker,
+NordVPN, Samba) and stay manual.
+All restart paths retain the shared Sentinel and Adguard maintenance locks.
 
 Automation tokens are refused even if assigned that capability. Each restart has
 one attempt, an audit history and ordinary job notifications. A host request may

@@ -116,10 +116,9 @@ impl Recipe {
                 regex!(r"^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,150}\.service$").is_match(s)
             })
             && (self.restart_reported_services.is_none() || self.kind == Kind::Host)
-            && self
-                .system_bus_profile
-                .as_deref()
-                .is_none_or(|s| matches!(s, "ubuntu-main" | "debian-sentinel"))
+            && self.system_bus_profile.as_deref().is_none_or(|s| {
+                matches!(s, "ubuntu-main" | "debian-sentinel" | "debian-networkd")
+            })
             && self.physical_node.is_none_or(|v| {
                 v && self.kind == Kind::Host
                     && !self.worker_independent
