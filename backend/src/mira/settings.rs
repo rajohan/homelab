@@ -50,6 +50,17 @@ pub(super) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "preference_schema")]
     use_history: Option<bool>,
+    /// The specialist agent this conversation runs as. Leave out for Mira herself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "agent_schema")]
+    agent: Option<Uuid>,
+}
+fn agent_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    if generator.contract().is_serialize() {
+        Uuid::json_schema(generator)
+    } else {
+        Option::<Uuid>::json_schema(generator)
+    }
 }
 fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     if generator.contract().is_serialize() {

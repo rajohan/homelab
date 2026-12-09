@@ -4,7 +4,9 @@ import {
     ActivityPanel,
     Button,
     ErrorNotice,
+    FormField,
     Modal,
+    Select,
     Switch,
 } from "@homelab/ui";
 import { Ban, Cpu, Save } from "lucide-react";
@@ -15,6 +17,7 @@ import { useOperation } from "../operations/useOperation";
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
+import { useAgents } from "./useAgents";
 import type { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceSettings } from "./VoiceSettings";
 
@@ -50,6 +53,16 @@ export function ChatSettings({
 )) {
     const [original] = useState({ settings, destination });
     const [draft, setDraft] = useState(settings);
+    const agents = useAgents();
+    const agentOptions = [
+        { value: "", label: "Mira" },
+        ...(agents.data ?? []).map((agent) => ({
+            value: agent.id,
+            label: `${agent.name} · ${agent.role}`,
+        })),
+    ];
+    if (draft.agent && agents.data && !agents.data.some((a) => a.id === draft.agent))
+        agentOptions.push({ value: draft.agent, label: "Deleted agent" });
     const modelChanged =
         draft.model !== original.settings.model ||
         draft.effort !== original.settings.effort ||
@@ -104,6 +117,23 @@ export function ChatSettings({
             />
             {!options.modelOnly && (
                 <>
+                    {agentOptions.length > 1 && (
+                        <FormField
+                            label="Agent"
+                            description="Who answers in this conversation. An agent's model applies when no model is chosen above."
+                        >
+                            <Select
+                                label="Conversation agent"
+                                value={draft.agent ?? ""}
+                                disabled={save.isPending}
+                                options={agentOptions}
+                                onChange={(agent) => {
+                                    const { agent: _, ...rest } = draft;
+                                    setDraft(agent ? { ...rest, agent } : rest);
+                                }}
+                            />
+                        </FormField>
+                    )}
                     <VoiceSettings voice={options.voice} />
                     <RecallSettings
                         hideLegend

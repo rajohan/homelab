@@ -132,6 +132,8 @@ pub(super) async fn enqueue_for(
     let request_key = format!("{owner}:{}", turn.request);
     let settings=sqlx::query_scalar::<_,Value>("SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(turn.chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
+    let mut settings = settings;
+    super::agents::defaults(tx, owner, &mut settings).await?;
     let task = if let Some(task) = turn.task {
         let other=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.owner=$1 AND t.id<>$2 AND ((t.deleted_at IS NULL AND t.conversation_id=$3)
             OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=$3 AND r.owner=$1 AND r.task_id=t.id)))")

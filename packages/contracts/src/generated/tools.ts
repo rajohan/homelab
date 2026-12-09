@@ -98,6 +98,16 @@ export type ArrayOf_Computer = {
     state: "paired" | "pending";
     version: number;
 }[];
+export type ArrayOf_Agent = {
+    effort: string | null;
+    id: string;
+    instructions: string;
+    model: string | null;
+    name: string;
+    role: string;
+    updatedAt: string;
+    version: number;
+}[];
 export type Attached1 =
     | {
           message: "Images are supplied with their message. Ask the operator to reattach an older image when its pixels are needed.";
@@ -1915,6 +1925,18 @@ export interface ToolContracts {
         input: Agents;
         output: Page2;
     };
+    mira_agents_delete: {
+        input: Versioned;
+        output: null;
+    };
+    mira_agents_list: {
+        input: Empty;
+        output: ArrayOf_Agent;
+    };
+    mira_agents_save: {
+        input: AgentProfile;
+        output: Record;
+    };
     mira_attachment_read: {
         input: Attached;
         output: Attached1;
@@ -3567,6 +3589,43 @@ export interface Page2 {
         state: string;
     }[];
 }
+export interface Versioned {
+    id: string;
+    version: number;
+}
+export interface AgentProfile {
+    /**
+     * The thinking level for that model.
+     */
+    effort?: string | null;
+    /**
+     * The agent to update. Leave out to create one.
+     */
+    id?: string | null;
+    /**
+     * How the agent works, added to Mira's own instructions.
+     */
+    instructions: string;
+    /**
+     * The model the agent runs on. Leave out to use the conversation's or the default.
+     */
+    model?: string | null;
+    /**
+     * A single word the agent is addressed by, such as `Researcher`.
+     */
+    name: string;
+    /**
+     * One line on what the agent is for.
+     */
+    role: string;
+    /**
+     * The version being replaced. Required with `id`.
+     */
+    version?: number | null;
+}
+export interface Record {
+    id: string;
+}
 export interface Attached {
     id: string;
     offset?: number;
@@ -3605,18 +3664,15 @@ export interface Definition {
     title: string;
 }
 export interface Settings {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useMemory?: boolean | null;
-}
-export interface Record {
-    id: string;
-}
-export interface Versioned {
-    id: string;
-    version: number;
 }
 export interface List {
     before?: string | null;
@@ -3656,6 +3712,10 @@ export interface Page3 {
                     }
               );
         settings: {
+            /**
+             * The specialist agent this conversation runs as. Leave out for Mira herself.
+             */
+            agent?: string;
             effort: string | null;
             model: string | null;
             serviceTier: string | null;
@@ -3714,6 +3774,10 @@ export interface Update1 {
     [k: string]: unknown;
 }
 export interface Settings1 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -3754,6 +3818,10 @@ export interface Send {
     text: string;
 }
 export interface Settings2 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -4346,6 +4414,10 @@ export interface Transcript1 {
         createdAt: string;
         id: string;
         settings: {
+            /**
+             * The specialist agent this conversation runs as. Leave out for Mira herself.
+             */
+            agent?: string;
             effort: string | null;
             model: string | null;
             serviceTier: string | null;
@@ -6065,6 +6137,10 @@ export interface Edit {
     version: number;
 }
 export interface Settings3 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;

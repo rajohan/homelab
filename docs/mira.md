@@ -166,6 +166,15 @@ isolated synthetic preview before production deployment.
   message IDs, dates and explicit omissions. When the conversation is longer than
   that, the request it began with and up to 20 outcomes of actions earlier runs took
   are supplied as well, so a rebuilt thread keeps the goal and does not repeat work.
+- Specialist agents are profiles the operator writes under Agents in the conversation
+  menu: a one-word name, a one-line role, instructions and optionally a model with a
+  thinking level. An owner keeps at most 24. Chat settings give a conversation an
+  agent, and its runs then carry the agent's instructions after Mira's own; they
+  narrow how Mira works and never widen her permissions, tools or approvals. A run
+  takes the agent's model and thinking level when the conversation chose neither.
+  The agent is read when a run starts, so an edit applies from the next run, and a
+  conversation whose agent was deleted continues as Mira. Mira can list agents but
+  only the operator can create, change or delete them.
   Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private

@@ -2,7 +2,7 @@ import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contrac
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, Brain, Files, Globe, Network } from "lucide-react";
+import { Bot, Brain, Files, Globe, Network, UsersRound } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -31,7 +31,7 @@ export function ChatWelcome({
     readonly renderHistoryControl: (paneOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly setLibrary: (value: "files" | "memory") => void;
+    readonly setLibrary: (value: "files" | "memory" | "agents") => void;
     readonly onBrowser: (value: { chat: string; grant: string }) => void;
 }) {
     const client = useQueryClient();
@@ -128,6 +128,12 @@ export function ChatWelcome({
                                 label: "Memory",
                                 icon: Brain,
                                 onSelect: () => setLibrary("memory"),
+                            },
+                            {
+                                id: "agents",
+                                label: "Agents",
+                                icon: UsersRound,
+                                onSelect: () => setLibrary("agents"),
                             },
                             {
                                 id: "files",

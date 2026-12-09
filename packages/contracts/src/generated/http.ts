@@ -1650,6 +1650,7 @@ export interface Event1 {
         | "calendar"
         | "conversation"
         | "memory"
+        | "agent"
         | "report"
         | "file"
         | "jobs"
@@ -1693,6 +1694,7 @@ export interface Definitions {
             | "calendar"
             | "conversation"
             | "memory"
+            | "agent"
             | "report"
             | "file"
             | "jobs"
@@ -1736,6 +1738,7 @@ export interface Poll {
         | "calendar"
         | "conversation"
         | "memory"
+        | "agent"
         | "report"
         | "file"
         | "jobs"
@@ -1776,6 +1779,7 @@ export interface PollResult {
             | "calendar"
             | "conversation"
             | "memory"
+            | "agent"
             | "report"
             | "file"
             | "jobs"
@@ -1799,6 +1803,7 @@ export interface PollResult {
     [k: string]: unknown;
 }
 export interface TransportEventPositionsOutput {
+    agent?: string;
     alerts?: string;
     applications?: string;
     automation?: string;
@@ -1855,6 +1860,7 @@ export interface Subscribe {
         | "calendar"
         | "conversation"
         | "memory"
+        | "agent"
         | "report"
         | "file"
         | "jobs"
@@ -2256,6 +2262,7 @@ export const httpOperations = {
             "calendar",
             "conversation",
             "memory",
+            "agent",
             "report",
             "file",
             "jobs",

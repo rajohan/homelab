@@ -1,4 +1,5 @@
 mod activity;
+mod agents;
 pub(crate) mod dashboard;
 pub(crate) use activity::record::tool as tool_evidence;
 pub(crate) mod authority;
@@ -114,6 +115,7 @@ impl Operation {
 fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
+        .chain(agents::OPS)
         .chain(reports::OPS)
         .chain(operations::OPS)
         .chain(files::OPS)
@@ -227,6 +229,9 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_files_list"
             | "mira_files_changes"
             | "mira_files_metadata"
+            | "mira_agents_list"
+            | "mira_agents_save"
+            | "mira_agents_delete"
             | "mira_memory_list"
             | "mira_memory_search"
             | "mira_memory_restore"
@@ -381,6 +386,9 @@ pub async fn call(
         }
         name if name.starts_with("mira_skills_") => {
             skills::call(pool, owner, op, input).await
+        }
+        name if name.starts_with("mira_agents_") => {
+            agents::call(pool, owner, op, input).await
         }
         name if name.starts_with("mira_memory_") => {
             memory::call(pool, owner, op, input).await
