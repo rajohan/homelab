@@ -165,7 +165,10 @@ checks the gateway and an uncached DNS lookup for the dashboard, and identifies
 the connected services and their normal sleep or shutdown inhibitors. Unknown
 clients, active package installations, interactive sessions and unreviewed stop
 dependencies prevent admission. Headless SSH sessions without an allocated
-terminal may remain connected on Main. The preflight identifies their systemd
+terminal may remain connected on Main. So may PackageKit, which APT starts after an
+installation and which quits on its own after five idle minutes. It is not
+recovered, since the bus starts it again on demand. A held package lock or an
+inhibitor of its own still prevents admission. The preflight identifies their systemd
 user managers by unit, executable and PID and checks each manager after recovery.
 The host reconnects its managers and recovers
 the previously active client services as needed. It verifies the original uplink,

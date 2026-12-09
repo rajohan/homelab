@@ -51,10 +51,12 @@ pub(super) async fn bind(
     })
 }
 impl Clients {
+    /// Docker keeps running without the bus, and PackageKit is started again by the
+    /// bus when something asks for it, so neither has to reconnect.
     pub fn recoverable(&self) -> Names {
         self.ready
             .iter()
-            .filter(|u| u.as_str() != "docker.service")
+            .filter(|u| !matches!(u.as_str(), "docker.service" | "packagekit.service"))
             .cloned()
             .collect()
     }
