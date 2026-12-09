@@ -33,6 +33,24 @@ pub(super) enum Profile {
     Sentinel,
     #[serde(rename = "debian-networkd")]
     Networkd,
+    #[serde(rename = "debian-edge")]
+    Edge,
+    #[serde(rename = "debian-mesh")]
+    Mesh,
+}
+impl Profile {
+    /// The recipe for the host this runs on. The release carries it, so a new
+    /// recipe needs no change to the operator's own files on the host.
+    pub(super) fn local() -> Result<Self> {
+        Ok(match crate::software::host()?.as_str() {
+            "main" => Self::Main,
+            "sentinel" => Self::Sentinel,
+            "db" | "monitor" | "nextcloud" => Self::Networkd,
+            "edge" => Self::Edge,
+            "mesh" => Self::Mesh,
+            _ => Self::Debian,
+        })
+    }
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct Baseline {
@@ -382,11 +400,11 @@ pub(super) fn registered_profile() -> Result<Profile> {
     crate::files::trusted_ancestors(file)?;
     let recipes: Vec<super::Recipe> =
         serde_json::from_slice(&crate::files::read(file, 512_000)?)?;
-    let mut profiles = recipes
-        .iter()
-        .filter(|r| r.kind == "host" && r.restart_reported_services && !r.home_assistant)
-        .map(|r| r.system_bus_profile.unwrap_or_default());
-    let one = profiles.next().ok_or("unavailable")?;
-    require(profiles.all(|p| p == one), "unavailable")?;
-    Ok(one)
+    require(
+        recipes.iter().any(|r| {
+            r.kind == "host" && r.restart_reported_services && !r.home_assistant
+        }),
+        "unavailable",
+    )?;
+    Profile::local()
 }

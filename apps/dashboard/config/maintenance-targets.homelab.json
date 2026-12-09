@@ -117,6 +117,7 @@
     },
     {
         "id": "mesh-host",
+        "systemBusProfile": "debian-mesh",
         "connection": "mesh-apt",
         "label": "Mesh",
         "impact": "Meshnet and VPN access through this host will disconnect until it returns. The dashboard worker uses a separate LAN connection.",
@@ -142,6 +143,7 @@
     },
     {
         "id": "edge-host",
+        "systemBusProfile": "debian-edge",
         "connection": "edge-apt",
         "label": "Edge",
         "impact": "Auth, public application routing and new sign-ins will be unavailable until Edge returns. The worker and database remain running.",

@@ -117,7 +117,14 @@ impl Recipe {
             })
             && (self.restart_reported_services.is_none() || self.kind == Kind::Host)
             && self.system_bus_profile.as_deref().is_none_or(|s| {
-                matches!(s, "ubuntu-main" | "debian-sentinel" | "debian-networkd")
+                matches!(
+                    s,
+                    "ubuntu-main"
+                        | "debian-sentinel"
+                        | "debian-networkd"
+                        | "debian-edge"
+                        | "debian-mesh"
+                )
             })
             && self.physical_node.is_none_or(|v| {
                 v && self.kind == Kind::Host

@@ -74,12 +74,28 @@ impl Profile {
                 ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
                 ("unattended-upgrades.service", ""),
             ],
+            // The same guest with Docker, which keeps running without the bus.
+            Self::Edge => &[
+                ("systemd-networkd.service", "org.freedesktop.network1"),
+                ("systemd-resolved.service", "org.freedesktop.resolve1"),
+                ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
+                ("unattended-upgrades.service", ""),
+                ("docker.service", ""),
+            ],
+            // The same guest with the NordVPN daemon and its socket.
+            Self::Mesh => &[
+                ("systemd-networkd.service", "org.freedesktop.network1"),
+                ("systemd-resolved.service", "org.freedesktop.resolve1"),
+                ("systemd-timesyncd.service", "org.freedesktop.timesync1"),
+                ("unattended-upgrades.service", ""),
+                ("nordvpnd.service", ""),
+            ],
         }
     }
     pub(super) fn required(self) -> &'static [&'static str] {
         match self {
             Self::Debian => &[],
-            Self::Main | Self::Networkd => {
+            Self::Main | Self::Networkd | Self::Edge | Self::Mesh => {
                 &["systemd-networkd.service", "systemd-resolved.service"]
             }
             Self::Sentinel => &["NetworkManager.service", "nut-monitor.service"],
@@ -92,23 +108,26 @@ impl Profile {
         }
         system::package_locks()?;
         for unit in connected {
-            if self == Self::Main && unit == "docker.service" {
+            if matches!(self, Self::Main | Self::Edge) && unit == "docker.service" {
                 continue;
             }
             let allowed: &[&str] = match (self, unit.as_str()) {
                 (Self::Main, "polkit.service") => &["ModemManager.service"],
-                (Self::Main | Self::Networkd, "systemd-networkd.service") => &[
+                (
+                    Self::Main | Self::Networkd | Self::Edge | Self::Mesh,
+                    "systemd-networkd.service",
+                ) => &[
                     "systemd-networkd-wait-online.service",
                     "systemd-networkd-persistent-storage.service",
                 ],
                 (Self::Sentinel, "NetworkManager.service") => {
                     &["NetworkManager-wait-online.service"]
                 }
-                (Self::Sentinel, "nordvpnd.service") => &["nordvpnd.socket"],
+                (Self::Sentinel | Self::Mesh, "nordvpnd.service") => &["nordvpnd.socket"],
                 _ => &[],
             };
             policy(unit, allowed).await?;
-            if self == Self::Sentinel {
+            if matches!(self, Self::Sentinel | Self::Mesh) {
                 for &dependent in allowed {
                     policy(
                         dependent,
@@ -158,7 +177,13 @@ impl Profile {
                     "--cache=no",
                     "--synthesize=no",
                     "--zone=no",
-                    "--search=no",
+                    // systemd 257 refuses this flag for a record lookup. The name
+                    // is fully qualified, so no search domain applies either way.
+                    if self == Self::Main {
+                        "--search=no"
+                    } else {
+                        "--search=yes"
+                    },
                     "--protocol=dns",
                     "--type=A",
                     "--legend=no",
@@ -179,7 +204,7 @@ impl Profile {
                 }),
                 "network",
             )?;
-            if self == Self::Networkd {
+            if matches!(self, Self::Networkd | Self::Mesh) {
                 return Ok(Health::Networkd { device, gateway });
             }
             let dock =
@@ -199,7 +224,13 @@ impl Profile {
                     )
                     .await
                     .map_err(|_| "workloads")?
-                        == "true inactive",
+                        // Edge runs Docker without live restore. Its daemon is never
+                        // restarted here and must still be the same one afterwards.
+                        == if self == Self::Main {
+                            "true inactive"
+                        } else {
+                            "false inactive"
+                        },
                 "workloads",
             )?;
             return Ok(Health::Main {

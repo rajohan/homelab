@@ -48,8 +48,6 @@ struct Recipe {
     #[serde(default)]
     physical_node: bool,
     #[serde(default)]
-    system_bus_profile: Option<bus::Profile>,
-    #[serde(default)]
     restart_reported_services: bool,
     proxmox: Option<Guest>,
     service: Option<String>,
@@ -291,10 +289,19 @@ impl Intent {
             files::trusted_ancestors(file)?;
             serde_json::from_slice(&files::read(file, 512_000)?)?
         };
+        // The host picks its own bus recipe, so the profile a recipe names is not
+        // part of what the operator registered here.
+        let registered = |v: &Value| {
+            let mut v = v.clone();
+            if let Some(fields) = v.as_object_mut() {
+                fields.remove("systemBusProfile");
+            }
+            v
+        };
         let mut matches = policies.iter().filter(|p| p["id"] == self.authority["id"]);
         let raw = matches
             .next()
-            .filter(|p| **p == self.authority)
+            .filter(|p| registered(p) == registered(&self.authority))
             .ok_or("unregistered_maintenance_recipe")?;
         if matches.next().is_some() {
             return Err("ambiguous_maintenance_recipe".into());
@@ -485,7 +492,7 @@ impl Approved {
         }
         let guests = if self.system_bus() {
             let snapshot = bus::inspect(
-                self.recipe.system_bus_profile.unwrap_or_default(),
+                bus::Profile::local()?,
                 operator.ok_or("missing_bus_operator")?,
             )
             .await?;
