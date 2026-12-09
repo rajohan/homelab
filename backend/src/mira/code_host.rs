@@ -19,6 +19,10 @@ use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
+/// How long after the last successful lease renewal a failed one is retried. A renewal
+/// extends the lease by 90 seconds; the rest is left for the attempt itself.
+const RENEWAL_RETRY: Duration = Duration::from_secs(60);
+
 fn unavailable(_: std::io::Error) -> Error {
     Error::precondition(
         "The Main code container or isolated network could not be verified.",
@@ -76,9 +80,23 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         let period = Duration::from_secs(2);
         let mut tick = time::interval_at(time::Instant::now() + period, period);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        // Other Mira work can hold the owner's controls lock for longer than a renewal waits
+        // for it. A renewal that fails that way is retried while the lease from the last one
+        // that succeeded still has time left.
+        let mut renewed: Option<time::Instant> = None;
         loop {
             tick.tick().await;
-            job.renew(pool).await?;
+            let sent = time::Instant::now();
+            match job.renew(pool).await {
+                Ok(()) => renewed = Some(sent),
+                Err(error)
+                    if error.transient()
+                        && renewed.is_some_and(|at| at.elapsed() < RENEWAL_RETRY) =>
+                {
+                    tracing::warn!(error = %error.1, "Code job lease renewal will retry");
+                }
+                Err(error) => return Err(error),
+            }
             container
                 .verify_check_output(slot, &id)
                 .await
