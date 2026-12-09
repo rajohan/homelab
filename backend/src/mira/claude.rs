@@ -212,11 +212,7 @@ impl Runtime {
         .execute(pool)
         .await?;
         let offered: Vec<_> = tools::offered(claim, &principal).cloned().collect();
-        let allowed = offered
-            .iter()
-            .map(|tool| format!("mcp__{SERVER}__{}", tool.name))
-            .collect::<Vec<_>>()
-            .join(",");
+        let allowed = allowed(&offered);
         let mut endpoint = Endpoint::open(offered).await?;
         tokio::fs::create_dir_all(self.workspace())
             .await
@@ -236,28 +232,15 @@ impl Runtime {
         // receipt is checked against.
         let turn = Uuid::new_v4().to_string();
         claim.started(pool, &turn).await?;
-        let servers = json!({"mcpServers":{SERVER:{
-            "type":"http","url":endpoint.url,
-            "headers":{"Authorization":"Bearer ${HOMELAB_RUN_TOKEN}"},
-        }}});
         let mut command = self.process();
-        command
-            .env("HOMELAB_RUN_TOKEN", &endpoint.token)
-            .args(["-p", "--output-format", "stream-json", "--verbose"])
-            .arg("--include-partial-messages")
-            .arg("--no-session-persistence")
-            .arg("--disable-slash-commands")
-            .arg("--strict-mcp-config")
-            .args(["--mcp-config", &servers.to_string()])
-            .args(["--tools", ""])
-            .args(["--permission-mode", "dontAsk"])
-            .args(["--session-id", &turn])
-            .args(["--model", &claim.model])
-            .arg("--system-prompt-file")
-            .arg(instructions.path());
-        if !allowed.is_empty() {
-            command.args(["--allowedTools", &allowed]);
-        }
+        arguments(
+            &mut command,
+            &endpoint,
+            &turn,
+            &claim.model,
+            instructions.path(),
+            &allowed,
+        );
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -292,7 +275,14 @@ impl Runtime {
                         Seen::Usage(tokens) => {
                             runtime::usage(pool, claim, tokens, None, None).await?
                         }
-                        Seen::Ended(outcome) => break outcome,
+                        Seen::Ended(outcome, window) => {
+                            // Only the closing message says how large the model's window is.
+                            if let (Some(tokens), Some(window)) = (stream.context, window) {
+                                runtime::usage(pool, claim, tokens, Some(window), None)
+                                    .await?
+                            }
+                            break outcome;
+                        }
                         Seen::Nothing => {}
                     }
                 }
@@ -330,6 +320,49 @@ impl Runtime {
     }
 }
 
+/// The permission rules that let the process call the run's tools without asking.
+fn allowed(tools: &[rmcp::model::Tool]) -> String {
+    tools
+        .iter()
+        .map(|tool| format!("mcp__{SERVER}__{}", tool.name))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// One non-interactive turn: no built-in tools, no stored session, only the run's own
+/// MCP endpoint, and a replaced system prompt. The endpoint's token travels in the
+/// environment and is expanded by the process, so it never appears in its arguments.
+fn arguments(
+    command: &mut Command,
+    endpoint: &Endpoint,
+    turn: &str,
+    model: &str,
+    instructions: &Path,
+    allowed: &str,
+) {
+    let servers = json!({"mcpServers":{SERVER:{
+        "type":"http","url":endpoint.url,
+        "headers":{"Authorization":"Bearer ${HOMELAB_RUN_TOKEN}"},
+    }}});
+    command
+        .env("HOMELAB_RUN_TOKEN", &endpoint.token)
+        .args(["-p", "--output-format", "stream-json", "--verbose"])
+        .arg("--include-partial-messages")
+        .arg("--no-session-persistence")
+        .arg("--disable-slash-commands")
+        .arg("--strict-mcp-config")
+        .args(["--mcp-config", &servers.to_string()])
+        .args(["--tools", ""])
+        .args(["--permission-mode", "dontAsk"])
+        .args(["--session-id", turn])
+        .args(["--model", model])
+        .arg("--system-prompt-file")
+        .arg(instructions);
+    if !allowed.is_empty() {
+        command.args(["--allowedTools", allowed]);
+    }
+}
+
 /// The system prompt for one run, in a file the process reads at start.
 fn instructions(home: &Path, claim: &Claim) -> Result<tempfile::NamedTempFile, Error> {
     let mut file = tempfile::Builder::new()
@@ -351,7 +384,8 @@ enum Seen {
     Nothing,
     /// Tokens the conversation held in the model request that just finished.
     Usage(i64),
-    Ended(Outcome),
+    /// How the turn went, and the model's context window when the process reports it.
+    Ended(Outcome, Option<i64>),
 }
 
 /// The message being streamed. Claude Code relays the Messages API stream events of each
@@ -362,17 +396,27 @@ struct Stream {
     text: String,
     calls_tool: bool,
     input: i64,
+    /// Tokens held in the latest finished model request.
+    context: Option<i64>,
 }
 impl Stream {
     fn observe(&mut self, message: &Value, reply: &mut Reply) -> Result<Seen, Error> {
+        let count = |value: &Value| value.as_i64().filter(|tokens| *tokens >= 0);
         match message["type"].as_str() {
             Some("result") => {
+                let window = message["modelUsage"].as_object().and_then(|models| {
+                    models
+                        .values()
+                        .filter_map(|model| count(&model["contextWindow"]))
+                        .max()
+                });
                 return Ok(Seen::Ended(
                     if message["subtype"] == "success" && message["is_error"] != true {
                         Outcome::Completed
                     } else {
                         Outcome::Failed
                     },
+                    window,
                 ));
             }
             // A subagent's stream carries the tool call that started it.
@@ -380,7 +424,6 @@ impl Stream {
             _ => return Ok(Seen::Nothing),
         }
         let event = &message["event"];
-        let count = |value: &Value| value.as_i64().filter(|tokens| *tokens >= 0);
         match event["type"].as_str() {
             Some("message_start") => {
                 let start = &event["message"];
@@ -409,7 +452,11 @@ impl Stream {
                 self.push(text, reply)?;
             }
             Some("message_delta") => {
+                if event["delta"]["stop_reason"] == "tool_use" {
+                    self.calls_tool = true;
+                }
                 if let Some(output) = count(&event["usage"]["output_tokens"]) {
+                    self.context = Some(self.input + output);
                     return Ok(Seen::Usage(self.input + output));
                 }
             }
