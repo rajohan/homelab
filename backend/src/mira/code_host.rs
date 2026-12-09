@@ -92,8 +92,9 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         let mut tick = time::interval_at(time::Instant::now() + RENEW_EVERY, RENEW_EVERY);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         // Other Mira work can hold the owner's controls lock for longer than a renewal waits
-        // for it. A renewal that fails that way is retried, but no attempt runs past the
-        // lease from the last renewal that succeeded.
+        // for it. A renewal that fails that way is retried. Neither a renewal nor the
+        // container check after it runs past the lease from the last renewal that succeeded,
+        // and the lease must outlast the wait for the next renewal.
         loop {
             tick.tick().await;
             let sent = time::Instant::now();
@@ -105,19 +106,32 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
                 Ok(Err(error)) => return Err(error),
                 Err(_) => return Err(expired()),
             }
+            let verified = container.verify_check_output(slot, &id);
+            match time::timeout(clock.remaining(), verified).await {
+                Ok(result) => result.map_err(unavailable)?,
+                Err(_) => return Err(expired()),
+            }
             if !clock.outlasts(RENEW_EVERY) {
                 return Err(expired());
             }
-            container
-                .verify_check_output(slot, &id)
-                .await
-                .map_err(unavailable)?;
         }
     };
-    let outcome = tokio::select! {
+    let finished = tokio::select! {
         biased;
-        result = receiving => result.map_err(unavailable)?,
-        error = monitor => return error,
+        result = receiving => result.map_err(unavailable),
+        error = monitor => error,
+    };
+    let outcome = match finished {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            // The result can no longer be used, so stop the check now. Cleanup removes the
+            // container as well, but it records each step in the database first, and the
+            // database may be what failed.
+            if container.remove(&id).await.is_err() {
+                tracing::warn!("A code check that failed could not be removed yet");
+            }
+            return Err(error);
+        }
     };
     container
         .verify_check_output(slot, &id)
