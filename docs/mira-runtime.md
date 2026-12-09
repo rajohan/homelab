@@ -8,7 +8,10 @@ independent. This document describes the runtime and its qualification procedure
 The executor reaches a model provider only through the `Runtime` contract in
 `backend/src/mira/runtime.rs`: inspect the account, advance a requested sign-in, carry
 one claimed run to an outcome, and clean up provider state. Queueing, leases, budgets,
-tool authority and the stored conversation stay in Mira. Codex is the one
+tool authority and the stored conversation stay in Mira. A tool call from any
+provider goes through `runtime/tools.rs`, which checks the run's authority, records
+the receipt, dispatches the call and returns the result in no provider's wire format;
+a runtime only translates the call and its result. Codex is the one
 implementation today.
 
 ## Operator workspaces on Main
