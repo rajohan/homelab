@@ -268,16 +268,18 @@ pub(super) async fn claim(
     let mut settings: Value = r.get("settings");
     // Work that chose neither a model nor a thinking level runs on the operator's
     // default model with the thinking level chosen for it.
-    if settings["model"].is_null()
-        && settings["effort"].is_null()
-        && let Some(effort) = r.get::<Option<String>, _>("default_effort")
-    {
+    let inherited = (settings["model"].is_null() && settings["effort"].is_null())
+        .then(|| r.get::<Option<String>, _>("default_effort"))
+        .flatten();
+    if let Some(effort) = &inherited {
         settings["effort"] = json!(effort);
     }
     let persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
     let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
-    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
-      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
+    sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)) || CASE WHEN $8::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('effort',$8::text) END,effective_settings=$7 WHERE id=$1")
+      // The inherited thinking level is stored with the resolved model, so a run that
+      // returns to the queue keeps both.
+      .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).bind(inherited).execute(&mut *tx).await?;
     let assistant: Uuid = r.get("assistant_message_id");
     sqlx::query("UPDATE mira_messages SET state='streaming' WHERE id=$1")
         .bind(assistant)

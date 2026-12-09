@@ -27,9 +27,11 @@ pub(super) const OPS: &[Operation] = &[
 struct Preferred {
     /// The default model. `null` leaves the choice to the provider.
     #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
     model: Option<String>,
     /// The thinking level used with that model. `null` uses the model's own default.
     #[serde(deserialize_with = "required_option")]
+    #[schemars(schema_with = "Option::<String>::json_schema")]
     effort: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -390,10 +392,15 @@ pub(super) async fn call(
                     "Choose a default model to set its thinking level.",
                 ));
             }
-            // Clearing the choice also clears the current default, so the executor's
-            // next heartbeat falls back to the provider's own default.
+            // Only the choice is stored. The executor's next heartbeat resolves the
+            // default from it, after a model the deployment pins. Clearing the choice
+            // also clears a default that was this choice, so the heartbeat falls back
+            // to the provider's own instead of keeping it.
             sqlx::query(
-                "UPDATE mira_runtime_status SET chosen_model=$1,chosen_effort=$2,model=$1
+                "UPDATE mira_runtime_status SET
+                    model=CASE WHEN $1::text IS NULL AND model=chosen_model THEN NULL
+                        ELSE model END,
+                    chosen_model=$1,chosen_effort=$2
                  WHERE id=1",
             )
             .bind(&q.model)

@@ -224,8 +224,8 @@ isolated synthetic preview before production deployment.
   automations and conversations that chose no model run on the default, and those that
   also chose no thinking level use the default's. A model pinned in the deployment
   configuration wins over the choice, and a chosen model the account no longer offers
-  is passed over until it returns. Clearing the choice returns to the provider's own
-  default.
+  is passed over until it returns. The choice takes effect at the executor's next
+  heartbeat, within seconds, and clearing it returns to the provider's own default.
 - Specialist agents are profiles the operator writes under Agents in the conversation
   menu: a one-word name, a one-line role, instructions and optionally a model with a
   thinking level. An owner keeps at most 24. Chat settings give a conversation an

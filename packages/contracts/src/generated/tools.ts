@@ -6171,11 +6171,11 @@ export interface Preferred {
     /**
      * The thinking level used with that model. `null` uses the model's own default.
      */
-    effort?: string | null;
+    effort: string | null;
     /**
      * The default model. `null` leaves the choice to the provider.
      */
-    model?: string | null;
+    model: string | null;
 }
 export interface Catalog {
     /**
