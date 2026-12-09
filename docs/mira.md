@@ -121,7 +121,9 @@ isolated synthetic preview before production deployment.
   external delivery still requires the operator's separate review and approval.
 - Independent conversations and automations execute concurrently; an active Chat
   does not occupy the capacity needed by a scheduled brief or another conversation.
-  Each lane admits up to four turns (eight total), including cleanup. At most two
+  Each lane admits up to four turns (eight total), including cleanup. Delegated
+  assignments run in a lane of their own that admits eight more, because the run that
+  asked keeps its slot while it waits. At most two
   general-lane slots accept new manual work, preserving two slots for automations
   and automatic task follow-up even during long chats. Foreground dispatch still
   prioritizes manual requests. Each conversation and task
@@ -248,8 +250,9 @@ isolated synthetic preview before production deployment.
   dashboard's other browser connections. The server sends only the fact that the
   conversation changed, at most five times a second while a run is active, and the
   chat then reads it through `mira_conversations_read` as before. The connection is
-  closed after ten minutes and opened again, which checks the session again. Without
-  the connection the chat reads on its timer, every 750 ms during a run.
+  closed after ten minutes and opened again, which checks the session again
+  without counting as activity, so an untouched chat still signs out when it is idle.
+  Without the connection the chat reads on its timer, every 750 ms during a run.
 - In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
   agent and an assignment. The assignment runs as an ordinary run in a conversation
   of its own, which carries the asking run and stays out of the conversation list, and

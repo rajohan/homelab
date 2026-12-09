@@ -387,10 +387,13 @@ async fn browser_identity(
         return Err(Failure::forbidden());
     }
     let session = identity.session(request.headers())?;
-    let active = request
-        .headers()
-        .get("x-homelab-passive")
-        .is_none_or(|h| h != "1");
+    // The chat's change connection is opened by the page, not by the operator, and a
+    // browser cannot mark a WebSocket request as passive itself.
+    let active = request.uri().path() != crate::mira::changes::PATH
+        && request
+            .headers()
+            .get("x-homelab-passive")
+            .is_none_or(|h| h != "1");
     let owner = principal(identity.endpoint(), &session.token, false, active).await?;
     request
         .extensions_mut()
