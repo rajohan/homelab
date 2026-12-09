@@ -40,6 +40,60 @@ fn vendor_dir() -> Result<PathBuf> {
     Err(format!("Install the locked native npm package {package}.").into())
 }
 
+/// The Claude Code executable from the locked platform package. Linux images run glibc.
+fn claude_binary() -> Result<PathBuf> {
+    let os = match env::consts::OS {
+        "windows" => "win32",
+        "linux" => "linux",
+        "macos" => "darwin",
+        _ => return Err("Unsupported Claude Code platform.".into()),
+    };
+    let arch = match env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return Err("Unsupported Claude Code architecture.".into()),
+    };
+    let package = format!("@anthropic-ai/claude-code-{os}-{arch}");
+    let binary = Path::new("node_modules")
+        .join(&package)
+        .join(format!("claude{}", env::consts::EXE_SUFFIX));
+    if !binary.is_file() {
+        return Err(format!("Install the locked native npm package {package}.").into());
+    }
+    Ok(binary)
+}
+
+/// The packaged executable must be the version package.json locks.
+async fn claude_version(output: &Path, version: &str) -> Result<()> {
+    let home = tempdir()?;
+    let mut command =
+        Command::new(output.join(format!("claude{}", env::consts::EXE_SUFFIX)));
+    command
+        .current_dir(home.path())
+        .env_clear()
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("CLAUDE_CONFIG_DIR", home.path().join("config"))
+        .env("DISABLE_UPDATES", "1")
+        .arg("--version")
+        .kill_on_drop(true);
+    for key in ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR"] {
+        if let Some(value) = env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    let check = timeout(Duration::from_secs(30), command.output()).await??;
+    if !check.status.success()
+        || std::str::from_utf8(&check.stdout)?
+            .split_whitespace()
+            .next()
+            != Some(version)
+    {
+        return Err("Packaged Claude Code version does not match package.json.".into());
+    }
+    Ok(())
+}
+
 pub(super) fn build(
     manifest: &Value,
     packages: &[Package],
@@ -66,6 +120,13 @@ pub(super) fn build(
         let name = format!("{name}{}", env::consts::EXE_SUFFIX);
         fs::copy(vendor.join(directory).join(&name), output.join(&name))?;
     }
+    fs::copy(
+        claude_binary()?,
+        output.join(format!("claude{}", env::consts::EXE_SUFFIX)),
+    )?;
+    let claude = manifest["dependencies"]["@anthropic-ai/claude-code"]
+        .as_str()
+        .ok_or("Missing locked Claude Code version.")?;
     let app_version = manifest["version"]
         .as_str()
         .ok_or("Missing release version.")?;
@@ -76,6 +137,7 @@ pub(super) fn build(
         .enable_all()
         .build()?
         .block_on(async {
+            claude_version(&output, claude).await?;
             system_skills(&output, app_version, version).await?;
             install_skills(&output, packages).await
         })?;
@@ -84,7 +146,7 @@ pub(super) fn build(
     }
     fs::rename(output, destination)?;
     println!(
-        "Packaged Codex {version} and {} verified Mira skills.",
+        "Packaged Codex {version}, Claude Code {claude} and {} verified Mira skills.",
         packages.len()
     );
     Ok(())

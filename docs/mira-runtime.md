@@ -122,7 +122,12 @@ runtime version and is not used as an isolation guarantee.
 ## Claude through Claude Code
 
 Claude is an optional second provider. It is off unless `HOMELAB_MIRA_CLAUDE_COMMAND`
-names the Claude Code executable by absolute path. With it set, two more are required:
+names the Claude Code executable by absolute path. The root `package.json` and
+`bun.lock` select the Claude Code version, as they do for Codex, and the Mira image
+carries that executable at `/app/mira/runtime/claude`. The image's root file system is
+read-only, so `HOMELAB_MIRA_CLAUDE_HOME` must be writable there; a directory under
+`/tmp` is enough, because the process keeps no session and gets its token from the
+environment. With it set, two more are required:
 `HOMELAB_MIRA_CLAUDE_HOME`, a private writable directory for the process's state, and
 `HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN`, the subscription token that `claude setup-token`
 prints. Claude Code documents no sign-in that a remote page can drive, so the operator
