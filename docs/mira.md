@@ -240,9 +240,10 @@ isolated synthetic preview before production deployment.
   that may read runs can list agents by name, role, model and whether delegated work
   may change things or edit code. Only the operator can
   read an agent's instructions back, or create, change or delete one.
-- A message addresses agents with `@Name` anywhere in it outside code, where the
-  name opens the text or follows white space, an opening bracket or an emphasis
-  marker such as `**`. The named agent answers in a
+- A message addresses agents with `@Name` anywhere in its text as GitHub-flavoured
+  Markdown reads it, so not in inline code, a fenced or indented code block, HTML or a
+  link's address, where the name opens the text or follows white space, an opening
+  bracket or an emphasis marker such as `**`. The named agent answers in a
   turn of its own, whatever agent the conversation has: the run carries that agent's
   instructions and runs on its model when it has one. A message that names several
   has each answer the same message in the order named, one turn after the other, so

@@ -29,6 +29,7 @@ imagesize.workspace = true
 indexmap.workspace = true
 jose-rs.workspace = true
 lopdf.workspace = true
+markdown.workspace = true
 openidconnect = { workspace = true, features = ["reqwest"] }
 percent-encoding.workspace = true
 regex.workspace = true

@@ -1,3 +1,5 @@
+import { parseMarkdown } from "@homelab/markdown/syntax";
+import type { Nodes } from "mdast";
 import { createContext } from "react";
 
 /** An agent a chat message can address by name. */
@@ -25,62 +27,25 @@ export const ChatDraftContext = createContext("");
 export const AGENT_MENTION =
     /(?<=^|[\p{White_Space}([{*~])@([\p{Alphabetic}\p{N}_-]{1,32})(?![\p{Alphabetic}\p{N}_-])/gu;
 
-/** ASCII punctuation, which a backslash makes literal in Markdown. */
-const ESCAPABLE = /[!-/:-@[-`{-~]/;
-
-/** Count the backticks in the run that starts at an index.
- * @param text - Markdown.
- * @param at - Where the run starts.
- * @returns How many backticks it has, or 0.
- */
-function ticks(text: string, at: number) {
-    let end = at;
-    while (text[end] === "`") end += 1;
-    return end - at;
-}
-
-/** Find where code opened by a run of backticks ends: after the next run of as many.
- * @param text - Markdown.
- * @param from - Where the code's content starts.
- * @param run - How many backticks opened it.
- * @returns The index after the closing run, or null when nothing closes it.
- */
-function codeEnd(text: string, from: number, run: number) {
-    let at = from;
-    while (at < text.length) {
-        const count = ticks(text, at);
-        if (count === run) return at + count;
-        at += Math.max(count, 1);
-    }
-    return null;
-}
-
 /** The names a message addresses, read from its Markdown as the server reads them:
- * every @name outside code where {@link AGENT_MENTION} finds one. An escaped
- * backtick or @ is literal, so it opens no code and names no one.
+ * every @name that {@link AGENT_MENTION} finds in its text, so not in code, HTML or a
+ * link's address. What comes before a stretch of text decides whether an @name opening
+ * it counts, even when that is the markup that opens it.
  * @param markdown - The message as it would be sent.
  * @returns The lower-case names.
  */
 export function addressedNames(markdown: string): ReadonlySet<string> {
-    // Code and escaped backticks or @ become an apostrophe, before which no @name counts.
-    let prose = "";
-    let at = 0;
-    while (at < markdown.length) {
-        const c = markdown[at]!;
-        const next = markdown[at + 1];
-        if (c === "\\" && next !== undefined && ESCAPABLE.test(next)) {
-            prose += c + (next === "`" || next === "@" ? "'" : next);
-            at += 2;
-        } else if (c === "`") {
-            const run = ticks(markdown, at);
-            at = codeEnd(markdown, at + run, run) ?? at + run;
-            prose += "'";
-        } else {
-            prose += c;
-            at += 1;
+    const names = new Set<string>();
+    const pending: Nodes[] = [parseMarkdown(markdown)];
+    for (let node = pending.pop(); node; node = pending.pop()) {
+        if (node.type === "text" && node.position) {
+            const start = node.position.start.offset ?? 0;
+            const from = Math.max(start - 1, 0);
+            const prose = markdown.slice(from, node.position.end.offset);
+            for (const match of prose.matchAll(AGENT_MENTION))
+                if (from + match.index >= start) names.add(match[1]!.toLowerCase());
         }
+        if ("children" in node) pending.push(...node.children.toReversed());
     }
-    return new Set(
-        Array.from(prose.matchAll(AGENT_MENTION), (match) => match[1]!.toLowerCase())
-    );
+    return names;
 }
