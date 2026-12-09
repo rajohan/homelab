@@ -23,10 +23,12 @@ pub(crate) struct RunPrincipal {
     memory: bool,
     memory_upkeep: bool,
     /// The run works on an assignment another run delegated. It may read, and change
-    /// only what `working` allows.
+    /// only what `working` and `coding` allow.
     delegated: bool,
     /// The delegated run's agent is one the operator lets change things.
     working: bool,
+    /// The delegated run's agent is one the operator lets edit in the code workspace.
+    coding: bool,
     dashboard: Option<Machine>,
     endpoint: Option<homelab_mcp_client::Dashboard>,
 }
@@ -59,6 +61,7 @@ impl RunPrincipal {
         if self.delegated
             && !delegated_read(operation)
             && !(self.working && delegated_change(operation))
+            && !(self.coding && operation == "mira_code_workspace_open")
         {
             return false;
         }
@@ -250,7 +253,8 @@ impl RunPrincipal {
             (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
                 AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useHistory'='false')) AS history,
             c.parent_run_id IS NOT NULL AS delegated,
-            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change) AS working
+            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change) AS working,
+            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code) AS coding
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
@@ -326,6 +330,7 @@ impl RunPrincipal {
             memory,
             delegated: row.get("delegated"),
             working: row.get("working"),
+            coding: row.get("coding"),
             memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,
@@ -334,9 +339,9 @@ impl RunPrincipal {
 }
 
 /// What a delegated run may change when its agent is allowed to: the operator's own
-/// records, without deleting any, and edits in the code workspace the asking run has
-/// open. Files, memory, publishing, sending, approvals, the browser and capturing the
-/// workspace's edits stay with the run that delegated.
+/// records, without deleting any. Editing in the code workspace the asking run has open
+/// is a consent of its own. Files, memory, publishing, sending, approvals, the browser
+/// and capturing the workspace's edits stay with the run that delegated.
 fn delegated_change(op: &str) -> bool {
     matches!(
         op,
@@ -346,7 +351,6 @@ fn delegated_change(op: &str) -> bool {
             | "calendar.create"
             | "calendar.update"
             | "mira_reports_create"
-            | "mira_code_workspace_open"
     )
 }
 

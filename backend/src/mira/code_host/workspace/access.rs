@@ -50,7 +50,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.lease_expires_at>clock_timestamp()
         AND r.state='running' AND NOT r.cancel_requested AND r.manual AND r.automation_id IS NULL
         AND c.archived_at IS NULL AND c.deleted_at IS NULL
-        AND (c.parent_run_id IS NULL OR (p.id IS NOT NULL AND EXISTS(SELECT FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change)))
+        AND (c.parent_run_id IS NULL OR (p.id IS NOT NULL AND EXISTS(SELECT FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code)))
         AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
         AND (r.task_id IS NULL OR (t.id IS NOT NULL AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)

@@ -448,11 +448,22 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             _ => format!("Follow the automation's instructions. Use mira_reports_create when they call for a report. {}", quiet()),
     };
     let work = if claim.delegated {
-        let may = if claim.persona.as_ref().is_some_and(|agent| agent.changes) {
-            "You can read, and you can create and update tasks, appointments and reports. If the assignment is to change code, call mira_code_workspace_open: it gives you the checkout Mira already works in, and fails when Mira has not opened one. Leave your edits there and describe them; Mira captures and publishes them. Anything else that changes, publishes or sends something is Mira's to do: say in your answer what is needed."
-        } else {
-            "You can read but not change anything."
+        let allowed = |ask: fn(&crate::mira::agents::Persona) -> bool| {
+            claim.persona.as_ref().is_some_and(ask)
         };
+        let records = if allowed(|agent| agent.changes) {
+            "You can read, and you can create and update tasks, appointments and reports."
+        } else {
+            "You can read but not change the operator's records."
+        };
+        let code = if allowed(|agent| agent.code) {
+            " To change code, call mira_code_workspace_open: it gives you the checkout Mira already works in, and fails when Mira has not opened one. Leave your edits there and describe them; Mira captures and publishes them."
+        } else {
+            ""
+        };
+        let may = format!(
+            "{records}{code} Anything else that changes, publishes or sends something is Mira's to do: say in your answer what is needed."
+        );
         format!(
             "{work}\nThis request is an assignment Mira delegated from another conversation, which you cannot see. {may} You cannot ask the operator. Your final answer goes back to Mira, so make it complete and self-contained, and say what you could not establish and what you changed."
         )
