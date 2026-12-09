@@ -66,6 +66,11 @@ const MIGRATIONS: &[Migration] = &[
         revision: 10,
         sql: include_str!("../../sql/migrations/dashboard/0010-default-model.sql"),
     },
+    Migration {
+        component: "dashboard",
+        revision: 11,
+        sql: include_str!("../../sql/migrations/dashboard/0011-memory-review-preset.sql"),
+    },
 ];
 
 #[derive(Deserialize)]
