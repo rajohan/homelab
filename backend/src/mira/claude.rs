@@ -202,10 +202,19 @@ impl Runtime {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
-        // Another provider's stored thread for this conversation will not hold this turn.
-        // Marking it stale makes that provider rebuild from the dashboard's record.
+        // Another provider's stored thread for this conversation will not hold this turn,
+        // and finishing a run marks whatever thread is stored as current. The thread is
+        // retired here, so that provider starts a new one from the dashboard's record and
+        // its cleanup deletes the old one.
         sqlx::query(
-            "UPDATE mira_conversations SET provider_context_ready=false WHERE id=$1 AND owner=$2",
+            "UPDATE mira_conversations SET
+                provider_retired_threads=CASE WHEN provider_thread IS NOT NULL
+                    AND NOT provider_retired_threads ? provider_thread
+                    THEN provider_retired_threads || to_jsonb(provider_thread)
+                    ELSE provider_retired_threads END,
+                provider_thread=NULL,provider_policy_hash=NULL,provider_context_ready=false,
+                provider_purge_retry_at=NULL
+             WHERE id=$1 AND owner=$2",
         )
         .bind(claim.chat)
         .bind(&claim.owner)

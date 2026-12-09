@@ -143,8 +143,8 @@ workspace, image generation, live web search or subagents, no reasoning-effort c
 no live activity trail, and no allowance display. A message sent while a Claude run is
 working is not delivered into that run. Claude models are offered only while ChatGPT is
 connected, because readiness still follows the ChatGPT sign-in. Running a conversation
-on Claude marks its stored Codex thread stale, so a later Codex turn rebuilds from the
-dashboard's record.
+on Claude retires its stored Codex thread, so a later Codex turn starts a new thread
+from the dashboard's record and the old one is deleted by cleanup.
 
 ## What is exercised
 
