@@ -150,6 +150,7 @@ impl RunPrincipal {
             "mira_attachment_read" => self.contextual,
             "mira_request_user_input" | "mira_dependency_package" => self.manual,
             "mira_agents_delegate" => self.manual,
+            "mira_images_generate" => self.manual && super::codex::images::available(),
             "browser_request" | "browser_stop" => self.browser,
             op if crate::browser::model::handles(op)
                 || crate::companion::model::handles(op) =>

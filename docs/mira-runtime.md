@@ -154,7 +154,17 @@ which also offers them the screen and browser observation tools; a picture a too
 returns reaches the model as image content. The thinking level chosen for the run is
 passed on as low, medium or high.
 
-Current limits: no code workspace, image generation or subagents,
+Claude makes no images itself. A chat run on Claude is offered `mira_images_generate`
+instead: the tool starts a short Codex turn of its own with only image generation
+enabled, so the image is made through the ChatGPT subscription and not the API key, and
+the finished image is attached to the Claude run's reply like any generated image. That
+turn gets the description and nothing else of the conversation, keeps no thread, and is
+given five minutes. It runs on `HOMELAB_MIRA_IMAGE_MODEL` when that is set, otherwise on
+the pinned Codex model or the subscription's default. The tool is not offered to Codex
+runs, which generate natively, to delegated assignments, or where generated files have
+no directory.
+
+Current limits: no code workspace or subagents,
 no live activity trail, and no allowance display. A message sent while a Claude run is
 working is not delivered into that run. Claude models are offered only while ChatGPT is
 connected, because readiness still follows the ChatGPT sign-in. Running a conversation
