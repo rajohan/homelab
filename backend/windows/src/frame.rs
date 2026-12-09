@@ -21,6 +21,7 @@ struct Inner {
     title: Cell<HWND>,
     buttons: [Cell<HWND>; 3],
     action: Cell<HWND>,
+    bare: Cell<bool>,
     system: bool,
     native_top_grip: Option<Cell<i32>>,
     alive: Cell<bool>,
@@ -77,6 +78,12 @@ unsafe extern "system" fn transparent(
     unsafe { DefSubclassProc(h, msg, w, l) }
 }
 impl Frame {
+    /// Leaves the caption empty for a window whose content already shows its name
+    /// and mark. The window keeps its title for the taskbar and assistive tools.
+    pub fn bare(&self) {
+        self.0.bare.set(true);
+        invalidate(self.0.title.get());
+    }
     /// The owner must keep this object on the window's creating thread.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn attach(hwnd: HWND, minimize: bool, maximize: bool) -> io::Result<Self> {
@@ -125,6 +132,7 @@ impl Frame {
                 title: Cell::new(null_mut()),
                 buttons: Default::default(),
                 action: Cell::new(null_mut()),
+                bare: Cell::new(false),
                 system,
                 native_top_grip: system_resize_border.then(Cell::default),
                 alive: Cell::new(true),
@@ -420,6 +428,14 @@ impl Inner {
         let height = r.bottom - r.top;
         if h == self.title.get() {
             fill(dc, r, base);
+            if self.bare.get() {
+                fill(
+                    dc,
+                    rect(0, height - 1, width, 1),
+                    color(BORDER, COLOR_WINDOWFRAME),
+                );
+                return true;
+            }
             let s = px(hwnd, 22);
             let x = px(hwnd, 8);
             unsafe {
