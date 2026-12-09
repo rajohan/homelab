@@ -4,6 +4,7 @@ import { History, PanelLeftOpen } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as v from "valibot";
 
+import { AgentLibrary } from "../features/mira/AgentLibrary";
 import { ChatConnectionNotice } from "../features/mira/ChatConnectionNotice";
 import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
 import { ChatgptConnection } from "../features/mira/ChatgptConnection";
@@ -30,7 +31,9 @@ export function Mira() {
             (rail ? hideHistory : showHistory).current?.focus({ preventScroll: true });
         }
     }, [rail]);
-    const [library, setLibrary] = useState<"files" | "memory" | "connection">();
+    const [library, setLibrary] = useState<
+        "files" | "memory" | "agents" | "connection"
+    >();
     const auth = useChatgptConnection();
     if (
         library === "connection" &&
@@ -137,6 +140,9 @@ export function Mira() {
                 />
             )}
             {library === "files" && <FileLibrary onClose={() => setLibrary(undefined)} />}
+            {library === "agents" && (
+                <AgentLibrary onClose={() => setLibrary(undefined)} />
+            )}
             {library === "memory" && (
                 <MemoryLibrary onClose={() => setLibrary(undefined)} />
             )}

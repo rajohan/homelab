@@ -29,6 +29,12 @@ export const miraWork = {
         create: mutation("mira_reports_create"),
         change: mutation("mira_reports_change"),
     },
+    agents: {
+        list: query("mira_agents_list"),
+        read: query("mira_agents_read"),
+        save: mutation("mira_agents_save"),
+        delete: mutation("mira_agents_delete"),
+    },
     memory: {
         list: query("mira_memory_list"),
         create: mutation("mira_memory_create"),

@@ -34,6 +34,8 @@ export type MiraTaskBoardCursor = Exclude<
     NonNullable<ToolContracts["tasks_list"]["input"]["before"]>,
     string
 >;
+export type MiraAgent = ToolContracts["mira_agents_list"]["output"][number];
+export type MiraAgentProfile = ToolContracts["mira_agents_read"]["output"];
 export type MiraMemory = ToolContracts["mira_memory_list"]["output"]["rows"][number];
 export type MiraAutomation =
     ToolContracts["mira_automations_list"]["output"]["rows"][number];

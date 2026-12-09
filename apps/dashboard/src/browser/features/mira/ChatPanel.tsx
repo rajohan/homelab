@@ -26,6 +26,7 @@ import {
     RotateCw,
     Settings2,
     Trash2,
+    UsersRound,
 } from "lucide-react";
 import {
     type ReactNode,
@@ -61,6 +62,7 @@ import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
 import { SubagentPanel } from "./SubagentPanel";
+import { useAgents } from "./useAgents";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
@@ -94,7 +96,7 @@ export function ChatPanel({
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly onLibrary: (library: "files" | "memory") => void;
+    readonly onLibrary: (library: "files" | "memory" | "agents") => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -259,6 +261,7 @@ export function ChatPanel({
         refetchOnReconnect: false,
     });
     const catalog = useChatModels();
+    const agents = useAgents();
     const send = useOperation(async (_input: undefined, signal) => {
         const contentKey = JSON.stringify({
             text,
@@ -337,7 +340,14 @@ export function ChatPanel({
             ].map((message) => [message.id, message])
         ).values(),
     ];
-    const settings = conversation.settings ?? miraDefaultChatSettings;
+    const stored = conversation.settings ?? miraDefaultChatSettings;
+    const agent = agents.data?.find((entry) => entry.id === stored.agent);
+    // A run takes the agent's model and thinking level when the conversation chose neither.
+    // That is shown, never saved: the editors work on what the conversation itself chose.
+    const settings =
+        agent?.model && !stored.model && !stored.effort
+            ? { ...stored, model: agent.model, effort: agent.effort }
+            : stored;
     const runSettings = active && run ? run : settings;
     const modelId =
         runSettings.model ??
@@ -389,6 +399,17 @@ export function ChatPanel({
                     historyControl={renderHistoryControl(paneOpen)}
                     details={
                         <>
+                            {agent && (
+                                <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-100">
+                                    <UsersRound
+                                        aria-hidden="true"
+                                        size={14}
+                                        className="shrink-0 text-primary-300"
+                                    />
+                                    <span className="sr-only">Agent</span>
+                                    <span className="truncate">{agent.name}</span>
+                                </span>
+                            )}
                             <ChatModelControl
                                 model={selectedModel}
                                 modelId={modelId}
@@ -406,7 +427,7 @@ export function ChatPanel({
                                             id,
                                             version: conversation.version,
                                         }}
-                                        settings={settings}
+                                        settings={stored}
                                         models={catalog.data?.models ?? []}
                                         defaultModel={catalog.data?.defaultModel ?? null}
                                         fresh={fresh}
@@ -465,6 +486,12 @@ export function ChatPanel({
                                 label: "Memory",
                                 icon: Brain,
                                 onSelect: () => onLibrary("memory"),
+                            },
+                            {
+                                id: "agents",
+                                label: "Agents",
+                                icon: UsersRound,
+                                onSelect: () => onLibrary("agents"),
                             },
                             {
                                 id: "rename",
@@ -614,7 +641,7 @@ export function ChatPanel({
                     <ChatSettings
                         voice={voice}
                         destination={{ id, version: conversation.version }}
-                        settings={settings}
+                        settings={stored}
                         models={catalog.data?.models ?? []}
                         defaultModel={catalog.data?.defaultModel ?? null}
                         fresh={fresh}

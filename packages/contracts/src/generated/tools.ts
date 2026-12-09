@@ -98,6 +98,15 @@ export type ArrayOf_Computer = {
     state: "paired" | "pending";
     version: number;
 }[];
+export type ArrayOf_Agent = {
+    effort: string | null;
+    id: string;
+    model: string | null;
+    name: string;
+    role: string;
+    updatedAt: string;
+    version: number;
+}[];
 export type Attached1 =
     | {
           message: "Images are supplied with their message. Ask the operator to reattach an older image when its pixels are needed.";
@@ -1915,13 +1924,29 @@ export interface ToolContracts {
         input: Agents;
         output: Page2;
     };
+    mira_agents_delete: {
+        input: Versioned;
+        output: null;
+    };
+    mira_agents_list: {
+        input: Empty;
+        output: ArrayOf_Agent;
+    };
+    mira_agents_read: {
+        input: Record;
+        output: Profile;
+    };
+    mira_agents_save: {
+        input: AgentProfile;
+        output: Record1;
+    };
     mira_attachment_read: {
         input: Attached;
         output: Attached1;
     };
     mira_automations_create: {
         input: Definition;
-        output: Record;
+        output: Record1;
     };
     mira_automations_delete: {
         input: Versioned;
@@ -1941,7 +1966,7 @@ export interface ToolContracts {
     };
     mira_automations_update: {
         input: Update1;
-        output: Record;
+        output: Record1;
     };
     mira_browser_download: {
         input: Download1;
@@ -1969,10 +1994,10 @@ export interface ToolContracts {
     };
     mira_chat_send: {
         input: Send;
-        output: Record;
+        output: Record1;
     };
     mira_chatgpt_cancel: {
-        input: Record1;
+        input: Record;
         output: null;
     };
     mira_chatgpt_login: {
@@ -2016,7 +2041,7 @@ export interface ToolContracts {
         output: Job2;
     };
     mira_code_jobs_input: {
-        input: Record1;
+        input: Record;
         output: Input2;
     };
     mira_code_jobs_list: {
@@ -2024,7 +2049,7 @@ export interface ToolContracts {
         output: Page5;
     };
     mira_code_jobs_read: {
-        input: Record1;
+        input: Record;
         output: Job2;
     };
     mira_code_jobs_save: {
@@ -2036,7 +2061,7 @@ export interface ToolContracts {
         output: Page6;
     };
     mira_code_read: {
-        input: Record1;
+        input: Record;
         output: Code;
     };
     mira_code_read_sources: {
@@ -2044,7 +2069,7 @@ export interface ToolContracts {
         output: Job | Job1;
     };
     mira_code_result: {
-        input: Record1;
+        input: Record;
         output: JobResult;
     };
     mira_code_save: {
@@ -2052,7 +2077,7 @@ export interface ToolContracts {
         output: Code;
     };
     mira_code_source: {
-        input: Record1;
+        input: Record;
         output: CheckedSource;
     };
     mira_code_workspace_open: {
@@ -2093,7 +2118,7 @@ export interface ToolContracts {
     };
     mira_conversations_create: {
         input: Create1;
-        output: Record;
+        output: Record1;
     };
     mira_conversations_list: {
         input: List1;
@@ -2196,7 +2221,7 @@ export interface ToolContracts {
         output: InspectionResult;
     };
     mira_homelab_resume: {
-        input: Record1;
+        input: Record;
         output: InspectionResult;
     };
     mira_homelab_targets: {
@@ -2216,7 +2241,7 @@ export interface ToolContracts {
         output: Permission;
     };
     mira_improvements_grant: {
-        input: Record1;
+        input: Record;
         output: Permission;
     };
     mira_improvements_resolve: {
@@ -2273,7 +2298,7 @@ export interface ToolContracts {
     };
     mira_memory_create: {
         input: Create2;
-        output: Record;
+        output: Record1;
     };
     mira_memory_delete: {
         input: Versioned;
@@ -2285,7 +2310,7 @@ export interface ToolContracts {
     };
     mira_memory_restore: {
         input: Versioned;
-        output: Record;
+        output: Record1;
     };
     mira_memory_search: {
         input: Find;
@@ -2293,7 +2318,7 @@ export interface ToolContracts {
     };
     mira_memory_update: {
         input: Update2;
-        output: Record;
+        output: Record1;
     };
     mira_moltbook_activity: {
         input: Empty;
@@ -2340,7 +2365,7 @@ export interface ToolContracts {
         output: DecisionResult;
     };
     mira_proposals_list: {
-        input: Record1;
+        input: Record;
         output: ArrayOf_Pending;
     };
     mira_publications_approve: {
@@ -2365,14 +2390,14 @@ export interface ToolContracts {
     };
     mira_reports_create: {
         input: Create3;
-        output: Record;
+        output: Record1;
     };
     mira_reports_list: {
         input: List3;
         output: Page17;
     };
     mira_reports_read: {
-        input: Record1;
+        input: Record;
         output: Detail1;
     };
     mira_request_user_input: {
@@ -2380,7 +2405,7 @@ export interface ToolContracts {
         output: Asked;
     };
     mira_runs_cancel: {
-        input: Record1;
+        input: Record;
         output: null;
     };
     mira_runs_list: {
@@ -2445,7 +2470,7 @@ export interface ToolContracts {
         output: StartedRun;
     };
     mira_source_offer: {
-        input: Record1;
+        input: Record;
         output: Nullable_Offer;
     };
     mira_source_prepare: {
@@ -3567,6 +3592,59 @@ export interface Page2 {
         state: string;
     }[];
 }
+export interface Versioned {
+    id: string;
+    version: number;
+}
+export interface Record {
+    id: string;
+}
+/**
+ * An agent as its editor needs it. The instructions are the operator's own text, so only
+ * the operator reads them back.
+ */
+export interface Profile {
+    effort: string | null;
+    id: string;
+    instructions: string;
+    model: string | null;
+    name: string;
+    role: string;
+    version: number;
+}
+export interface AgentProfile {
+    /**
+     * The thinking level for that model.
+     */
+    effort?: string | null;
+    /**
+     * The agent to update. Leave out to create one.
+     */
+    id?: string | null;
+    /**
+     * How the agent works, added to Mira's own instructions.
+     */
+    instructions: string;
+    /**
+     * The model the agent runs on. Leave out to use the conversation's or the default.
+     */
+    model?: string | null;
+    /**
+     * A single word the agent is addressed by, such as `Researcher`.
+     */
+    name: string;
+    /**
+     * One line on what the agent is for.
+     */
+    role: string;
+    /**
+     * The version being replaced. Required with `id`.
+     */
+    version?: number | null;
+}
+export interface Record1 {
+    id: string;
+}
 export interface Attached {
     id: string;
     offset?: number;
@@ -3605,18 +3683,15 @@ export interface Definition {
     title: string;
 }
 export interface Settings {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useMemory?: boolean | null;
-}
-export interface Record {
-    id: string;
-}
-export interface Versioned {
-    id: string;
-    version: number;
 }
 export interface List {
     before?: string | null;
@@ -3656,6 +3731,10 @@ export interface Page3 {
                     }
               );
         settings: {
+            /**
+             * The specialist agent this conversation runs as. Leave out for Mira herself.
+             */
+            agent?: string;
             effort: string | null;
             model: string | null;
             serviceTier: string | null;
@@ -3714,6 +3793,10 @@ export interface Update1 {
     [k: string]: unknown;
 }
 export interface Settings1 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -3754,14 +3837,15 @@ export interface Send {
     text: string;
 }
 export interface Settings2 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
     useMemory?: boolean | null;
-}
-export interface Record1 {
-    id: string;
 }
 export interface Requested {
     requestId: string;
@@ -4346,6 +4430,10 @@ export interface Transcript1 {
         createdAt: string;
         id: string;
         settings: {
+            /**
+             * The specialist agent this conversation runs as. Leave out for Mira herself.
+             */
+            agent?: string;
             effort: string | null;
             model: string | null;
             serviceTier: string | null;
@@ -6065,6 +6153,10 @@ export interface Edit {
     version: number;
 }
 export interface Settings3 {
+    /**
+     * The specialist agent this conversation runs as. Leave out for Mira herself.
+     */
+    agent?: string | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;

@@ -122,6 +122,12 @@ const STREAMS: &[(&str, &str, Scope, &str)] = &[
         "Changes to your saved memories.",
     ),
     (
+        "agent",
+        "mira_agents_list",
+        Scope::Operator,
+        "Changes to your specialist agents.",
+    ),
+    (
         "report",
         "mira_reports_list",
         Scope::Operator,

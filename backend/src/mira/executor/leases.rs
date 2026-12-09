@@ -16,6 +16,8 @@ pub(in crate::mira) struct Claim {
     pub images: bool,
     pub model: String,
     pub settings: Value,
+    /// The specialist agent the conversation runs as, when it has one.
+    pub persona: Option<crate::mira::agents::Persona>,
     pub title: String,
     pub kind: String,
     pub budget: u64,
@@ -260,6 +262,7 @@ pub(super) async fn claim(
         Some(notifications::fingerprint(&mut tx, &owner, id).await?)
     };
     let settings: Value = r.get("settings");
+    let persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
     let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});
     sqlx::query("UPDATE mira_runs SET state='running',message=NULL,worker_id=$2,lease_token=$3,lease_expires_at=clock_timestamp()+interval '30 seconds',lane=$4,started_at=NULL,observation_hash=$5,settings=jsonb_set(settings,'{model}',to_jsonb($6::text)),effective_settings=$7 WHERE id=$1")
       .bind(id).bind(worker).bind(token).bind(lane).bind(evidence).bind(&model).bind(effective).execute(&mut *tx).await?;
@@ -291,6 +294,7 @@ pub(super) async fn claim(
         files,
         images: r.get("images"),
         settings,
+        persona,
         budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
     }))
 }
