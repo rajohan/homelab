@@ -14,7 +14,7 @@ export function Logs() {
     const location = v.parse(logLocation, useSearch({ from: "/logs" }));
     const navigate = useNavigate({ from: "/logs" });
     return (
-        <div className="space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
             <PageHeader
                 icon={ScrollText}
                 title="Logs"

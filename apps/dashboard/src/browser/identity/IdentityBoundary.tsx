@@ -41,7 +41,7 @@ export function IdentityBoundary({
                     The identity service is unavailable. Your session has not been
                     verified.
                 </p>
-                <ActionGroup stretch={false}>
+                <ActionGroup>
                     <Button
                         icon={RotateCw}
                         onClick={() => {

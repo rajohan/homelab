@@ -21,6 +21,7 @@ export function ScrollList<T>({
     className,
     itemClassName,
     framed = false,
+    fill = false,
 }: {
     readonly label: string;
     readonly rows: readonly T[];
@@ -30,17 +31,25 @@ export function ScrollList<T>({
     readonly className?: string;
     readonly itemClassName?: string;
     readonly framed?: boolean;
+    /** Take the height of the surrounding layout instead of a fixed share of the window. */
+    readonly fill?: boolean;
 }) {
     const scrollRef = useRef<HTMLElement>(null);
     useOverlayScrollbars(scrollRef);
     return (
-        <div className="relative grid scroll-anchor-boundary">
+        <div
+            className={cn(
+                "relative grid scroll-anchor-boundary",
+                fill && "h-full min-h-0 grid-rows-[minmax(0,1fr)]"
+            )}
+        >
             <section
                 ref={scrollRef}
                 aria-label={label}
                 tabIndex={0}
                 className={cn(
-                    "max-h-[min(32.5rem,60dvh)] min-w-0 focus-visible:outline-2 focus-visible:outline-accent-500",
+                    fill ? "min-h-0" : "max-h-[min(32.5rem,60dvh)]",
+                    "min-w-0 focus-visible:outline-2 focus-visible:outline-accent-500",
                     framed && rows.length > 0
                         ? "scroll-frame bg-surface-card"
                         : "overflow-auto rounded-lg",

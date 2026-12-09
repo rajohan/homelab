@@ -32,7 +32,9 @@ export function Shell() {
     const chatWorkspace =
         location.pathname === "/mira" || location.pathname.startsWith("/mira/");
     const taskWorkspace = location.pathname === "/tasks";
-    const viewportWorkspace = chatWorkspace || taskWorkspace;
+    // The log list is the one scrolling region of its page.
+    const logWorkspace = location.pathname === "/logs";
+    const viewportWorkspace = chatWorkspace || taskWorkspace || logWorkspace;
     const nativeChat = chatWorkspace && usesNativeTouchScroll();
     const [navigationPath, setNavigationPath] = useState<string>();
     const [compactNavigation, setCompactNavigation] = useState(() => {
@@ -153,7 +155,7 @@ export function Shell() {
                         </div>
                     </header>
                     <main
-                        className={`mx-auto w-full min-w-0 flex-1 ${viewportWorkspace ? "flex min-h-0 flex-col" : ""} ${chatWorkspace ? "overflow-hidden sm:p-3 xl:p-5" : "max-w-400 p-4 sm:p-5"} ${taskWorkspace ? "overflow-y-auto" : ""}`}
+                        className={`mx-auto w-full min-w-0 flex-1 ${viewportWorkspace ? "flex min-h-0 flex-col" : ""} ${chatWorkspace ? "overflow-hidden sm:p-3 xl:p-5" : "max-w-400 p-4 sm:p-5"} ${taskWorkspace || logWorkspace ? "overflow-y-auto" : ""}`}
                         id="main-content"
                         tabIndex={-1}
                     >
