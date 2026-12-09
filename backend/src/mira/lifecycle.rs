@@ -121,6 +121,7 @@ async fn retire(
     for statement in [
         "UPDATE mira_runs SET approval_revoked_at=clock_timestamp() WHERE owner=$1 AND conversation_id=$2 AND approval_revoked_at IS NULL",
         "UPDATE mira_chat_inputs SET state='stopped',lease_token=NULL WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','sending')",
+        "UPDATE mira_addressees SET state='stopped' WHERE owner=$1 AND conversation_id=$2 AND state='pending'",
         "UPDATE mira_messages SET state='interrupted' WHERE conversation_id=$2 AND role='user' AND state='queued'
             AND EXISTS (SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL

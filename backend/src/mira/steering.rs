@@ -60,7 +60,7 @@ async fn continue_input(
     chat: Uuid,
     id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
-    let row=sqlx::query("SELECT m.content,i.source_computer,
+    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,
         m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available
         FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
         JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=$1 AND i.owner=$2 AND c.id=$3 AND i.state IN ('pending','sending')
@@ -100,6 +100,12 @@ async fn continue_input(
             manual: true,
             task: None,
             existing_message: Some(turns::ExistingMessage::Queued(id)),
+            // What one agent passes to another is for that agent alone.
+            to: if row.try_get::<bool, _>("handoff")? {
+                turns::To::Leading
+            } else {
+                turns::To::Mentions
+            },
         },
     )
     .await;
@@ -130,6 +136,139 @@ async fn continue_input(
         }
     }
 }
+/// Start the turn of the next agent a message addresses, when the turn before it has
+/// ended. The caller holds the conversation row and has found no active run in it.
+///
+/// @param tx The caller's transaction.
+/// @param owner Owner of the conversation.
+/// @param chat The conversation.
+async fn next_addressee(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    chat: Uuid,
+) -> Result<Option<Uuid>, Error> {
+    // A stopped or revoked turn ends the round: the others were asked the same thing.
+    let carries_on = sqlx::query_scalar::<_, bool>(
+        "SELECT state IN ('completed','failed','needs_attention') AND NOT cancel_requested
+             AND approval_revoked_at IS NULL
+         FROM mira_runs WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1",
+    )
+    .bind(owner)
+    .bind(chat)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false);
+    // Addressees that cannot answer are passed over, so the next one answers before
+    // anything the operator sent meanwhile.
+    loop {
+        // Each turn keeps the computer the message came from, as its first turn did:
+        // guidance sent meanwhile from elsewhere moves only the running turn.
+        let row = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, String, Value, Option<String>)>(
+            "SELECT q.id,q.message_id,q.agent,m.content,m.attachment_ids,q.source_computer
+             FROM mira_addressees q
+             JOIN mira_messages m ON m.id=q.message_id AND m.conversation_id=q.conversation_id
+             WHERE q.owner=$1 AND q.conversation_id=$2 AND q.state='pending'
+             ORDER BY q.message_id,q.position LIMIT 1 FOR UPDATE OF q",
+        )
+        .bind(owner)
+        .bind(chat)
+        .fetch_optional(&mut **tx)
+        .await?;
+        let Some((id, message, agent, text, files, computer)) = row else {
+            return Ok(None);
+        };
+        if !carries_on {
+            stop_addressees(tx, owner, chat).await?;
+            return Ok(None);
+        }
+        let files: Vec<Uuid> = serde_json::from_value(files)?;
+        let hash = hash(chat, id, &text, &files)?;
+        let mut save = tx.begin().await?;
+        let queued = turns::enqueue(
+            &mut save,
+            owner,
+            &format!("human:{owner}"),
+            Turn {
+                chat,
+                request: id,
+                text: &text,
+                hash: &hash,
+                files: &files,
+                device: computer.as_deref(),
+                manual: true,
+                task: None,
+                existing_message: Some(turns::ExistingMessage::Confirmed(message)),
+                to: turns::To::Agent(agent),
+            },
+        )
+        .await;
+        match queued {
+            Ok(run) => {
+                sqlx::query(
+                    "UPDATE mira_addressees SET state='started',run_id=$2 WHERE id=$1 AND owner=$3",
+                )
+                .bind(id)
+                .bind(run)
+                .bind(owner)
+                .execute(&mut *save)
+                .await?;
+                save.commit().await?;
+                return Ok(Some(run));
+            }
+            Err(e) => {
+                save.rollback().await?;
+                // A task that can no longer take turns ends the round, as it stops
+                // queued messages.
+                if matches!(e.0, StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED)
+                    && matches!(
+                        turns::linked_task(tx, owner, chat).await?,
+                        LinkedTask::Obsolete(_)
+                    )
+                {
+                    stop_addressees(tx, owner, chat).await?;
+                    return Ok(None);
+                }
+                if !matches!(
+                    e.0,
+                    StatusCode::BAD_REQUEST
+                        | StatusCode::NOT_FOUND
+                        | StatusCode::FORBIDDEN
+                ) {
+                    return Err(e);
+                }
+                // This addressee cannot answer, such as a deleted agent.
+                sqlx::query(
+                    "UPDATE mira_addressees SET state='stopped' WHERE id=$1 AND owner=$2",
+                )
+                .bind(id)
+                .bind(owner)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+    }
+}
+
+/// Drop the turns still queued for a message's other addressees.
+///
+/// @param tx The caller's transaction.
+/// @param owner Owner of the conversation.
+/// @param chat The conversation.
+pub(super) async fn stop_addressees(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    chat: Uuid,
+) -> Result<(), Error> {
+    sqlx::query(
+        "UPDATE mira_addressees SET state='stopped' WHERE owner=$1 AND conversation_id=$2 AND state='pending'",
+    )
+    .bind(owner)
+    .bind(chat)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 fn valid_source(input: &str) -> bool {
     input == "unavailable"
         || Uuid::parse_str(input)
@@ -275,6 +414,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         manual: true,
         task: None,
         existing_message: None,
+        to: turns::To::Mentions,
     };
     if let Some(settings) = q.initial_settings {
         let options = super::settings::validate(tx, &settings, false).await?;
@@ -313,6 +453,12 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     let mut active=sqlx::query_as::<_,(Uuid,bool)>("SELECT id,(manual AND automation_id IS NULL AND NOT cancel_requested) FROM mira_runs
         WHERE conversation_id=$1 AND owner=$2 AND state IN ('queued','running') FOR UPDATE")
         .bind(q.conversation_id).bind(owner).fetch_optional(&mut **tx).await?;
+    // An agent the last message addressed answers before anything sent since.
+    if active.is_none()
+        && let Some(run) = next_addressee(tx, owner, q.conversation_id).await?
+    {
+        active = Some((run, true));
+    }
     if active.is_none() {
         let pending=sqlx::query_scalar::<_,Uuid>("SELECT id FROM mira_chat_inputs WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','sending') ORDER BY id")
             .bind(owner).bind(q.conversation_id).fetch_all(&mut **tx).await?;
@@ -344,7 +490,10 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         return Err(reason);
     }
     // A message sent during a run is guidance for that run, which cannot change agent.
-    if super::agents::named(tx, owner, text).await?.is_some() {
+    if !super::agents::mentioned(tx, owner, q.conversation_id, text)
+        .await?
+        .is_empty()
+    {
         return Err(Error::conflict(
             "Wait for the current reply to finish before addressing an agent.",
         ));
@@ -374,12 +523,42 @@ pub(crate) async fn schedule(pool: &PgPool) -> Result<usize, Error> {
     if !ready {
         return Ok(0);
     }
+    let mut resumed = 0;
+    let addressed = sqlx::query_as::<_, (String, Uuid)>(
+        "SELECT DISTINCT q.owner,q.conversation_id FROM mira_addressees q WHERE q.state='pending'
+             AND NOT EXISTS(SELECT 1 FROM mira_runs active WHERE active.conversation_id=q.conversation_id
+                 AND active.state IN ('queued','running')) LIMIT 20",
+    )
+    .fetch_all(pool)
+    .await?;
+    for (owner, chat) in addressed {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 FOR UPDATE",
+        )
+        .bind(chat)
+        .bind(&owner)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let busy=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND state IN ('queued','running'))")
+            .bind(&owner).bind(chat).fetch_one(&mut *tx).await?;
+        if !busy {
+            match next_addressee(&mut tx, &owner, chat).await {
+                Ok(Some(_)) => resumed += 1,
+                // A full queue or a busy task is tried again at the next tick.
+                Ok(None) => (),
+                Err(err) if err.0.is_client_error() => (),
+                Err(err) => return Err(err),
+            }
+        }
+        tx.commit().await?;
+    }
     let pending=sqlx::query_as::<_,(Uuid,String,Uuid)>("SELECT i.id,i.owner,i.conversation_id FROM mira_chat_inputs i JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
-        WHERE i.state IN ('pending','sending') AND i.next_attempt_at<=clock_timestamp() AND NOT EXISTS(
+        WHERE i.state IN ('pending','sending') AND i.next_attempt_at<=clock_timestamp()
+        AND NOT EXISTS(SELECT 1 FROM mira_addressees q WHERE q.conversation_id=i.conversation_id AND q.state='pending') AND NOT EXISTS(
             SELECT 1 FROM mira_chat_inputs older WHERE older.conversation_id=i.conversation_id AND older.owner=i.owner AND older.state IN ('pending','sending') AND older.id<i.id)
         AND r.state NOT IN ('queued','running') AND NOT EXISTS(SELECT 1 FROM mira_runs active WHERE active.conversation_id=i.conversation_id AND active.state IN ('queued','running')) ORDER BY i.id LIMIT 20")
         .fetch_all(pool).await?;
-    let mut resumed = 0;
     for (id, owner, chat) in pending {
         let mut tx = pool.begin().await?;
         if !request_lock(&mut tx, &owner, id).await? {

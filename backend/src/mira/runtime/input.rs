@@ -352,12 +352,18 @@ pub(in crate::mira) async fn prepare(
     let mut followups = None;
     if p.manual_activity() || p.allows("mira_conversation_history") {
         // Recovery belongs to the same operator request even when chat history is off.
+        // It continues the run whose reply requested it, which other agents answering the
+        // same message may have followed.
         let prior = sqlx::query_scalar::<_, Value>(
             "WITH recovery AS (SELECT EXISTS(SELECT FROM mira_audit WHERE id=$3 AND owner=$1
                  AND actor='mira:scheduler' AND action='run.recovery_queued') AS active),
              previous AS (
-                 SELECT id,state FROM mira_runs WHERE owner=$1 AND conversation_id=$2 AND id<$3
-                 AND ($4 OR (SELECT active FROM recovery)) ORDER BY id DESC LIMIT 1
+                 SELECT o.id,o.state FROM mira_runs o WHERE o.owner=$1 AND o.conversation_id=$2 AND o.id<$3
+                 AND ($4 OR (SELECT active FROM recovery))
+                 AND (NOT (SELECT active FROM recovery) OR EXISTS(SELECT FROM mira_runs resumed
+                     WHERE resumed.id=$3 AND resumed.owner=o.owner
+                     AND resumed.request_key=o.owner||':'||o.assistant_message_id::text))
+                 ORDER BY o.id DESC LIMIT 1
              ) SELECT jsonb_build_object('run',p.id,'state',p.state,'recovering',recovery.active,'actions',(
                  SELECT coalesce(jsonb_agg(to_jsonb(a)),'[]'::jsonb) FROM (
                      SELECT id,tool,state FROM mira_tool_receipts WHERE run_id=p.id AND NOT read_only
@@ -472,7 +478,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
     };
     let work = if claim.kind == "chat" && !claim.delegated {
         format!(
-            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message that opens with @Name is for that agent and any other is for the conversation's own agent, or Mira; this one is yours to answer. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on."
+            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the conversation's own agent, or Mira. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on."
         )
     } else {
         work

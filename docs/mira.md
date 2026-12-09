@@ -240,19 +240,31 @@ isolated synthetic preview before production deployment.
   that may read runs can list agents by name, role, model and whether delegated work
   may change things or edit code. Only the operator can
   read an agent's instructions back, or create, change or delete one.
-- A message that opens with `@Name` gives that one turn to the named agent, whatever
-  agent the conversation has: the run carries that agent's instructions and runs on
-  its model when it has one. The conversation and its history are shared, so several
-  agents and Mira can take turns in it, and each reply is labelled with the agent that
-  wrote it. A name that matches no agent is ordinary text. A
-  message sent while a run is active guides that run, so one that addresses an agent
-  is refused until the reply is finished.
+- A message addresses agents with `@Name` anywhere in it, where the name opens the
+  text or follows white space or an opening bracket. The named agent answers in a
+  turn of its own, whatever agent the conversation has: the run carries that agent's
+  instructions and runs on its model when it has one. A message that names several
+  has each answer the same message in the order named, one turn after the other, so
+  each reads the replies before its own. `@Mira` names Mira herself, and `@all`
+  stands for the conversation's own agent, or Mira, and every agent that has answered
+  in it, Mira included.
+  One message has at most eight addressees. The conversation and its history are
+  shared, and each reply is labelled with the agent that wrote it. A name that
+  matches no agent is ordinary text, and no agent can be named Mira or All. The
+  turns still waiting are dropped when a run is stopped or the conversation is
+  archived or deleted, and an addressee whose agent was deleted meanwhile is passed
+  over. Every turn keeps the computer the message came from. A background check an
+  addressee started brings it back to the result once the last of them has
+  answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, so one that
+  addresses an agent is refused until the reply is finished; a message sent between
+  two addressees' turns waits for the next of them.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
   as in any reply a model wrote, and waits until the current reply
   is finished; the addressed agent then answers in a turn of its own, as it would a
-  message of the operator's that opens with its name. It is never delivered into the
+  message of the operator's that names it; other names in what an agent passes on
+  address no one. It is never delivered into the
   running turn. One turn passes the conversation on once, and one request of the
   operator's is passed on at most eight times, counted until the operator writes
   again, so agents cannot keep each other going. A task's turn that started or

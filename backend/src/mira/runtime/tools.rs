@@ -116,11 +116,12 @@ pub(in crate::mira) async fn call(
     }
     // A lost reply can leave one effect uncertain. Fence that particular call,
     // while allowing the continuation to inspect its destination and do other work.
+    // The continuation's request names the run it resumes, which need not be the latest.
     let replay = !read_only && sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT FROM mira_audit a JOIN mira_runs resumed ON resumed.id=a.id AND resumed.owner=a.owner
-             JOIN LATERAL (SELECT id,assistant_message_id FROM mira_runs WHERE owner=resumed.owner
-                 AND conversation_id=resumed.conversation_id AND id<resumed.id ORDER BY id DESC LIMIT 1) previous
-                 ON resumed.request_key=resumed.owner||':'||previous.assistant_message_id::text
+             JOIN mira_runs previous ON previous.owner=resumed.owner
+                 AND previous.conversation_id=resumed.conversation_id AND previous.id<resumed.id
+                 AND resumed.request_key=resumed.owner||':'||previous.assistant_message_id::text
              JOIN mira_tool_receipts old ON old.run_id=previous.id
              JOIN mira_tool_receipts new ON new.id=$2 AND new.run_id=resumed.id AND new.tool=old.tool AND new.input_hash=old.input_hash
              WHERE a.id=$1 AND a.actor='mira:scheduler' AND a.action='run.recovery_queued'

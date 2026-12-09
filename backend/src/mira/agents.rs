@@ -384,6 +384,7 @@ pub(super) async fn delegate(
             manual: true,
             task: None,
             existing_message: None,
+            to: turns::To::Mentions,
         },
     )
     .await?;
@@ -510,9 +511,10 @@ fn handle(name: &str) -> Result<&str, Error> {
         .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
         || !name.chars().next().is_some_and(char::is_alphanumeric)
         || name.eq_ignore_ascii_case("mira")
+        || name.eq_ignore_ascii_case("all")
     {
         return Err(Error::bad(
-            "An agent's name is one word of letters, digits, hyphens or underscores, and cannot be Mira.",
+            "An agent's name is one word of letters, digits, hyphens or underscores, and cannot be Mira or All.",
         ));
     }
     Ok(name)
@@ -524,41 +526,182 @@ fn chosen(value: &Value) -> Option<Uuid> {
         .and_then(|id| Uuid::parse_str(id).ok())
 }
 
-/// Give one turn to the agent its message addresses. A message that opens with `@Name`
-/// runs as that agent whatever the conversation's own agent is, and on the agent's model
-/// when it has one. Any other opening leaves the settings alone.
-///
-/// @param db Database to read the agent from.
-/// @param owner Owner of the conversation.
-/// @param text The operator's message.
-/// @param settings The turn's settings, changed in place.
-pub(in crate::mira) async fn addressed(
-    db: &mut PgConnection,
-    owner: &str,
-    text: &str,
-    settings: &mut Value,
-) -> Result<(), Error> {
-    if let Some((id, model, effort)) = named(db, owner, text).await? {
-        settings["agent"] = json!(id);
-        if model.is_some() {
-            settings["model"] = json!(model);
-            settings["effort"] = json!(effort);
+/// One addressee of a message, with the model its turn runs on. No agent is Mira herself.
+pub(in crate::mira) struct Mention {
+    pub agent: Option<Uuid>,
+    model: Option<String>,
+    effort: Option<String>,
+}
+impl Mention {
+    /// Give a turn to this addressee, on its model when it has one.
+    ///
+    /// @param settings The turn's settings, changed in place.
+    pub(in crate::mira) fn apply(&self, settings: &mut Value) {
+        settings["agent"] = json!(self.agent);
+        if self.model.is_some() {
+            settings["model"] = json!(self.model);
+            settings["effort"] = json!(self.effort);
             settings["serviceTier"] = Value::Null;
         }
     }
-    Ok(())
 }
 
-/// The agent a message opens by addressing, with its model and thinking level.
+/// How many addressees one message can have.
+const ADDRESSED: usize = 8;
+
+/// The names a message addresses: every `@word` that opens the text or follows white
+/// space or an opening bracket, lower-cased, in order and once each.
+fn names(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let mut before = None::<char>;
+    for (at, c) in text.char_indices() {
+        if c == '@'
+            && before.is_none_or(|b| b.is_whitespace() || matches!(b, '(' | '[' | '{'))
+        {
+            let name: String = text[at + 1..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            let lower = name.to_lowercase();
+            if !name.is_empty() && name.chars().count() <= 32 && !found.contains(&lower) {
+                found.push(lower);
+            }
+        }
+        before = Some(c);
+    }
+    found
+}
+
+/// Who `@all` stands for in a conversation: its own responder first, then every agent
+/// that has answered in it, and Mira when she is its responder or has answered. None is
+/// Mira.
+async fn everyone(
+    db: &mut PgConnection,
+    owner: &str,
+    chat: Uuid,
+) -> Result<Vec<Option<Uuid>>, Error> {
+    // A conversation whose agent was deleted is Mira's again.
+    let (own, answered) = sqlx::query_as::<_, (Option<Uuid>, bool)>(
+        "SELECT (SELECT a.id FROM mira_agents a WHERE a.owner=c.owner
+                     AND a.id::text=c.settings->>'agent'),
+             EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=c.owner AND r.conversation_id=c.id
+                 AND r.manual AND r.settings->>'agent' IS NULL)
+         FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2",
+    )
+    .bind(owner)
+    .bind(chat)
+    .fetch_optional(&mut *db)
+    .await?
+    .unwrap_or((None, false));
+    let agents: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT a.id FROM mira_agents a WHERE a.owner=$1 AND EXISTS(SELECT 1 FROM mira_runs r
+             WHERE r.owner=a.owner AND r.conversation_id=$2 AND r.settings->>'agent'=a.id::text)
+         ORDER BY lower(a.name)",
+    )
+    .bind(owner)
+    .bind(chat)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut all = vec![own];
+    all.extend(agents.into_iter().filter(|id| Some(*id) != own).map(Some));
+    if own.is_some() && answered {
+        all.push(None);
+    }
+    Ok(all)
+}
+
+/// Everyone a message addresses, in the order it names them: agents by `@Name`, Mira
+/// by `@Mira`, and the conversation's agents by `@all`. A name that matches nothing is
+/// ordinary text.
+///
+/// @param db Database to read the agents from.
+/// @param owner Owner of the conversation.
+/// @param chat The conversation, which decides who `@all` is.
+/// @param text The message.
+pub(in crate::mira) async fn mentioned(
+    db: &mut PgConnection,
+    owner: &str,
+    chat: Uuid,
+    text: &str,
+) -> Result<Vec<Mention>, Error> {
+    let names = names(text);
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let agents = sqlx::query_as::<_, (Uuid, String, Option<String>, Option<String>)>(
+        "SELECT id,lower(name),model,effort FROM mira_agents WHERE owner=$1",
+    )
+    .bind(owner)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut found: Vec<Mention> = Vec::new();
+    for name in names {
+        let ids: Vec<Option<Uuid>> = match name.as_str() {
+            "mira" => vec![None],
+            "all" => everyone(db, owner, chat).await?,
+            _ => agents
+                .iter()
+                .filter(|agent| agent.1 == name)
+                .map(|agent| Some(agent.0))
+                .collect(),
+        };
+        for id in ids {
+            if found.len() >= ADDRESSED || found.iter().any(|m| m.agent == id) {
+                continue;
+            }
+            let agent = agents.iter().find(|agent| Some(agent.0) == id);
+            found.push(Mention {
+                agent: id,
+                model: agent.and_then(|agent| agent.2.clone()),
+                effort: agent.and_then(|agent| agent.3.clone()),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// One addressee by its agent, for a turn that was queued for it. An agent deleted
+/// since gives none.
 ///
 /// @param db Database to read the agent from.
 /// @param owner Owner of the conversation.
-/// @param text The operator's message.
+/// @param agent The agent, or none for Mira.
+pub(in crate::mira) async fn addressee(
+    db: &mut PgConnection,
+    owner: &str,
+    agent: Option<Uuid>,
+) -> Result<Option<Mention>, Error> {
+    let Some(id) = agent else {
+        return Ok(Some(Mention {
+            agent: None,
+            model: None,
+            effort: None,
+        }));
+    };
+    Ok(sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "SELECT model,effort FROM mira_agents WHERE owner=$1 AND id=$2",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .map(|(model, effort)| Mention {
+        agent,
+        model,
+        effort,
+    }))
+}
+
+/// The agent a message opens by addressing, and no other it names.
+///
+/// @param db Database to read the agent from.
+/// @param owner Owner of the conversation.
+/// @param text The message.
 pub(in crate::mira) async fn named(
     db: &mut PgConnection,
     owner: &str,
     text: &str,
-) -> Result<Option<(Uuid, Option<String>, Option<String>)>, Error> {
+) -> Result<Option<Mention>, Error> {
     let Some(rest) = text.trim_start().strip_prefix('@') else {
         return Ok(None);
     };
@@ -566,20 +709,28 @@ pub(in crate::mira) async fn named(
         .chars()
         .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
         .collect();
-    let ends = rest[name.len()..]
-        .chars()
-        .next()
-        .is_none_or(|c| c.is_whitespace() || matches!(c, ':' | ','));
-    if name.is_empty() || name.chars().count() > 32 || !ends {
+    if name.is_empty() || name.chars().count() > 32 {
         return Ok(None);
     }
-    Ok(sqlx::query_as(
+    if name.eq_ignore_ascii_case("mira") {
+        return Ok(Some(Mention {
+            agent: None,
+            model: None,
+            effort: None,
+        }));
+    }
+    Ok(sqlx::query_as::<_, (Uuid, Option<String>, Option<String>)>(
         "SELECT id,model,effort FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
     )
     .bind(owner)
-    .bind(&name)
+    .bind(name)
     .fetch_optional(db)
-    .await?)
+    .await?
+    .map(|(id, model, effort)| Mention {
+        agent: Some(id),
+        model,
+        effort,
+    }))
 }
 
 /// The agent a run's settings name. A deleted agent gives none, and the run is Mira's own.

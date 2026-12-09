@@ -101,6 +101,18 @@ pub(super) enum ExistingMessage {
     Confirmed(Uuid),
 }
 
+/// Who a turn's message is for.
+#[derive(Clone, Copy)]
+pub(super) enum To {
+    /// Everyone the message names. The first answers in this turn and the others are
+    /// queued to answer the same message after it.
+    Mentions,
+    /// The agent the message opens with, and no other it names.
+    Leading,
+    /// One addressee a message's queue names: an agent, or Mira.
+    Agent(Option<Uuid>),
+}
+
 pub(super) struct Turn<'a> {
     pub chat: Uuid,
     pub request: Uuid,
@@ -111,6 +123,7 @@ pub(super) struct Turn<'a> {
     pub manual: bool,
     pub task: Option<Uuid>,
     pub existing_message: Option<ExistingMessage>,
+    pub to: To,
 }
 
 /// Admit a turn inside its caller's transaction. Request- and task-specific locks precede the chat row.
@@ -133,6 +146,7 @@ pub(super) async fn enqueue_for(
     let (settings, assignment)=sqlx::query_as::<_,(Value,bool)>("SELECT settings,parent_run_id IS NOT NULL FROM mira_conversations WHERE owner=$1 AND id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE")
         .bind(owner).bind(turn.chat).fetch_optional(&mut **tx).await?.ok_or_else(||Error::missing("Open an active conversation before sending."))?;
     let mut settings = settings;
+    let mut others = Vec::new();
     if assignment {
         // An agent's assignment is one turn. Its run is only claimed while the run that
         // delegated it is running, so a later message here could never be answered.
@@ -149,7 +163,31 @@ pub(super) async fn enqueue_for(
             ));
         }
     } else if turn.manual && automation.is_none() {
-        super::agents::addressed(tx, owner, turn.text, &mut settings).await?;
+        match turn.to {
+            To::Mentions => {
+                let mut all =
+                    super::agents::mentioned(tx, owner, turn.chat, turn.text).await?;
+                if !all.is_empty() {
+                    all.remove(0).apply(&mut settings);
+                    // A recovered turn answers a message whose others are already queued.
+                    if !matches!(
+                        turn.existing_message,
+                        Some(ExistingMessage::Confirmed(_))
+                    ) {
+                        others = all;
+                    }
+                }
+            }
+            To::Leading => {
+                if let Some(first) = super::agents::named(tx, owner, turn.text).await? {
+                    first.apply(&mut settings);
+                }
+            }
+            To::Agent(agent) => super::agents::addressee(tx, owner, agent)
+                .await?
+                .ok_or_else(|| Error::missing("The addressed agent was deleted."))?
+                .apply(&mut settings),
+        }
     }
     super::agents::defaults(tx, owner, &mut settings).await?;
     let task = if let Some(task) = turn.task {
@@ -216,6 +254,20 @@ pub(super) async fn enqueue_for(
         .bind(id).bind(owner).bind(request_key).bind(turn.hash).bind(turn.chat).bind(user).bind(assistant).bind(task)
         .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
         .execute(&mut **tx).await?;
+    for (position, other) in others.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO mira_addressees(id,owner,conversation_id,message_id,agent,position,source_computer) VALUES($1,$2,$3,$4,$5,$6,$7)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(owner)
+        .bind(turn.chat)
+        .bind(user)
+        .bind(other.agent)
+        .bind(position as i32)
+        .bind(turn.device)
+        .execute(&mut **tx)
+        .await?;
+    }
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
         .bind(owner).bind(turn.chat).execute(&mut **tx).await?;
     crate::event_as(tx, owner, actor, "run.queued", &id.to_string()).await?;

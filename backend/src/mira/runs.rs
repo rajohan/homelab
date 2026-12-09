@@ -228,6 +228,14 @@ pub(super) async fn call(
                     AND i.state IN ('pending','sending') RETURNING i.id
                 ) UPDATE mira_messages m SET state='interrupted' FROM stopped s WHERE m.id=s.id AND m.state='queued'")
                     .bind(q.id).bind(owner).execute(&mut *tx).await?;
+                sqlx::query(
+                    "UPDATE mira_addressees q SET state='stopped' FROM mira_runs r WHERE r.id=$1 AND r.owner=$2
+                         AND q.conversation_id=r.conversation_id AND q.owner=r.owner AND q.state='pending'",
+                )
+                .bind(q.id)
+                .bind(owner)
+                .execute(&mut *tx)
+                .await?;
                 if state == "queued" {
                     sqlx::query(
                         "UPDATE mira_messages SET state='interrupted' WHERE id=$1",
