@@ -74,8 +74,10 @@ WHERE e.actor='mira:executor' AND ((e.action='run.check_pending' AND r.state='co
     -- check one of them started still brings it back once the round has ended.
     AND NOT EXISTS (SELECT FROM mira_runs n WHERE n.owner=r.owner AND (n.conversation_id=c.id OR n.task_id=r.task_id)
         AND (n.id>r.id OR n.state IN ('queued','running'))
-        AND NOT (n.state IN ('completed','failed','needs_attention') AND EXISTS (SELECT FROM mira_addressees q
-            WHERE q.owner=r.owner AND q.run_id=n.id AND q.message_id=r.user_message_id)))
+        AND NOT (n.state IN ('completed','failed','needs_attention') AND n.user_message_id=r.user_message_id
+            AND (EXISTS (SELECT FROM mira_addressees q WHERE q.owner=r.owner AND q.run_id=n.id AND q.message_id=r.user_message_id)
+                OR EXISTS (SELECT FROM mira_audit a WHERE a.id=n.id AND a.owner=n.owner
+                    AND a.actor='mira:scheduler' AND a.action='run.recovery_queued' AND a.target=n.id::text))))
     AND NOT EXISTS (SELECT FROM mira_addressees q WHERE q.owner=r.owner AND q.conversation_id=c.id AND q.state='pending')
     AND NOT EXISTS (SELECT FROM mira_chat_inputs i WHERE i.owner=r.owner AND i.conversation_id=c.id
         AND (i.state IN ('pending','sending') OR (i.run_id=r.id AND i.state='stopped')))
