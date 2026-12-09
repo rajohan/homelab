@@ -225,8 +225,8 @@ isolated synthetic preview before production deployment.
   images. It recalls no more memory or history than the asking conversation. One run
   delegates at most eight assignments, each stopped after 15 minutes. The agent's run
   is claimed and keeps its access only while the asking run is running, and is stopped
-  when that run stops waiting. It sends no notification and is not reviewed for
-  memories. Deleting the asking conversation deletes the agents' conversations too.
+  when that run stops waiting. It sends no notification, is not reviewed for
+  memories and is left out of recall from other conversations. Deleting the asking conversation deletes the agents' conversations too.
   The answer returned to Mira is capped at 32,000 characters.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
