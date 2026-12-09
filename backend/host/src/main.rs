@@ -88,7 +88,25 @@ async fn run() -> Result<()> {
         return publish::under_doppler(source);
     }
     if matches!(args.as_slice(), [verb] if verb=="publish") {
-        publish::send(inventory::collect(true).await?).await?;
+        // A package installation that runs at the same moment leaves the reading
+        // incomplete, and the dashboard installs nothing from an incomplete source.
+        let mut report = inventory::collect(true).await?;
+        for _ in 0..3 {
+            if report["complete"] != false {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            report = inventory::collect(true).await?;
+        }
+        let complete = report["complete"] != false;
+        publish::send(report).await?;
+        if !complete {
+            // The unit starts a failed run again, so the source is not left
+            // incomplete until the next day's reading.
+            return Err(
+                "Update inventory delivered, but the reading was incomplete.".into(),
+            );
+        }
         println!("Update inventory delivered.");
         return Ok(());
     }
