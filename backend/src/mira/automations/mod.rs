@@ -267,6 +267,7 @@ async fn launch(
             manual,
             task: None,
             existing_message: None,
+            to: turns::To::Mentions,
         },
         Some((id, &kind, config.get("budget_seconds"))),
     )

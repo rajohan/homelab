@@ -163,6 +163,7 @@ async fn start(
             manual: true,
             task: Some(q.id),
             existing_message: None,
+            to: turns::To::Mentions,
         },
     )
     .await?;

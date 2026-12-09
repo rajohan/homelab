@@ -391,6 +391,7 @@ pub(super) async fn dispatch(
                             manual: false,
                             task,
                             existing_message: None,
+                            to: turns::To::Mentions,
                         },
                         Some((automation, &kind, budget)),
                     )
