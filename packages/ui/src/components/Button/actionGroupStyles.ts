@@ -18,8 +18,12 @@ export function actionGroupStyles(
         "flex flex-col items-stretch gap-2",
         align === "start" ? "justify-start" : "justify-end",
         !stacked && "@min-[20rem]/actions:flex-row @min-[20rem]/actions:flex-wrap",
-        !stacked &&
-            "@min-[20rem]/actions:@max-[26.5rem]/actions:has-[>:nth-child(3_of_button,a,span)]:*:basis-full",
+        // Three or more actions in a narrow row take a row each. Select the first of them and every control after it:
+        // the same rule as `:has()` made Chrome restyle the whole page on every DOM change, on every page.
+        !stacked && [
+            "@min-[20rem]/actions:@max-[26.5rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)]:basis-full",
+            "@min-[20rem]/actions:@max-[26.5rem]/actions:[&>:nth-child(1_of_button,a,span):nth-last-child(n+3_of_button,a,span)~*]:basis-full",
+        ],
         "[&>:is(button,a)]:min-h-form-control [&>:is(button,a)]:max-w-full [&>:is(button,a)]:min-w-0 [&>:is(button,a)]:px-3 [&>:is(button,a)]:py-2 [&>:is(button,a)]:text-sm [&>:is(button,a)]:leading-5 [&>:is(button,a)]:wrap-anywhere [&>:is(button,a)]:whitespace-normal",
         !stacked &&
             (stretch
