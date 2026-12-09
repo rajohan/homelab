@@ -357,14 +357,15 @@ async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), 
 }
 
 async fn cleanup(pool: &PgPool, runtime: &impl Runtime) -> Result<(), Error> {
-    let (files, devices, provider, events, proposals, browser, memory) = tokio::join!(
+    let (files, devices, provider, events, proposals, browser, memory, delegated) = tokio::join!(
         crate::attachments::cleanup(pool),
         crate::companion::cleanup(pool),
         runtime.cleanup(pool),
         super::automations::events::cleanup(pool),
         sqlx::query("UPDATE mira_tool_receipts SET proposal=NULL,state='expired',message='The proposed change expired without approval.',finished_at=now() WHERE state='awaiting_approval' AND created_at<=now()-interval '24 hours'").execute(pool),
         crate::browser::grants::cleanup(pool),
-        super::memory::purge(pool)
+        super::memory::purge(pool),
+        super::agents::recall(pool)
     );
     files?;
     devices?;
@@ -373,5 +374,6 @@ async fn cleanup(pool: &PgPool, runtime: &impl Runtime) -> Result<(), Error> {
     proposals?;
     browser?;
     memory?;
+    delegated?;
     Ok(())
 }

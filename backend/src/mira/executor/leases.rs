@@ -18,6 +18,8 @@ pub(in crate::mira) struct Claim {
     pub settings: Value,
     /// The specialist agent the conversation runs as, when it has one.
     pub persona: Option<crate::mira::agents::Persona>,
+    /// Another run delegated this one's request and waits for its answer.
+    pub delegated: bool,
     pub title: String,
     pub kind: String,
     pub budget: u64,
@@ -135,7 +137,7 @@ pub(super) async fn claim(
     let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,
       EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) AND coalesce(v->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image') AS images,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
-      COALESCE(r.settings->>'model',s.model) AS model,r.settings FROM mira_runs r
+      COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated FROM mira_runs r
       LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
       LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
       JOIN mira_messages m ON m.id=r.user_message_id AND m.conversation_id=r.conversation_id AND m.role='user'
@@ -148,6 +150,7 @@ pub(super) async fn claim(
       AND ($2='general' OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
       AND NOT EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')
+      AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested))
       AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model))
       AND ((r.manual AND NOT r.task_resumed) OR ((a.id IS NULL OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='automation:'||a.id::text AND x.enabled))
       AND NOT EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='autonomy' AND NOT x.enabled)))
@@ -295,6 +298,7 @@ pub(super) async fn claim(
         images: r.get("images"),
         settings,
         persona,
+        delegated: r.get("delegated"),
         budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
     }))
 }

@@ -1924,6 +1924,10 @@ export interface ToolContracts {
         input: Agents;
         output: Page2;
     };
+    mira_agents_delegate: {
+        input: Delegate;
+        output: Delegated;
+    };
     mira_agents_delete: {
         input: Versioned;
         output: null;
@@ -3591,6 +3595,39 @@ export interface Page2 {
         name: string;
         state: string;
     }[];
+}
+export interface Delegate {
+    /**
+     * The agent's name, as mira_agents_list gives it.
+     */
+    agent: string;
+    /**
+     * What the agent should find out or produce, with the context it needs.
+     */
+    assignment: string;
+}
+export interface Delegated {
+    agent: string;
+    /**
+     * The conversation the agent worked in.
+     */
+    conversationId: string;
+    /**
+     * Why the run did not complete, when it says.
+     */
+    message: string | null;
+    /**
+     * The agent's final answer. Empty when the run did not complete.
+     */
+    reply: string;
+    /**
+     * How the agent's run ended: completed, failed, interrupted or needs_attention.
+     */
+    state: string;
+    /**
+     * Whether the answer was longer than what is returned here.
+     */
+    truncated: boolean;
 }
 export interface Versioned {
     id: string;

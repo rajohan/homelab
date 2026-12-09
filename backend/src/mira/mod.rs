@@ -297,6 +297,9 @@ pub async fn call(
     if op == "mira_request_user_input" {
         return questions::ask(pool, input).await;
     }
+    if op == "mira_agents_delegate" {
+        return agents::delegate(pool, &active_run()?, input).await;
+    }
     if op == "mira_code_workspace_open" {
         let principal = active_run()?;
         return codex::worktree::open(&principal, input).await;
@@ -436,6 +439,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_history_search"
             | "mira_history_read"
             | "mira_request_user_input"
+            | "mira_agents_delegate"
     )
 }
 

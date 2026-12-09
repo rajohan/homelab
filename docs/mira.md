@@ -217,6 +217,17 @@ isolated synthetic preview before production deployment.
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, role and model. Only the operator can
   read an agent's instructions back, or create, change or delete one.
+- In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
+  agent and an assignment. The assignment runs as an ordinary run in a conversation
+  of its own, which carries the asking run and stays out of the conversation list, and
+  Mira waits for the answer in the same tool call. Such a run may only read: it cannot
+  change anything, ask the operator, delegate further, start Codex subagents or make
+  images. It recalls no more memory or history than the asking conversation. One run
+  delegates at most eight assignments, each stopped after 15 minutes. The agent's run
+  is claimed and keeps its access only while the asking run is running, and is stopped
+  when that run stops waiting. It sends no notification and is not reviewed for
+  memories. Deleting the asking conversation deletes the agents' conversations too.
+  The answer returned to Mira is capped at 32,000 characters.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.

@@ -22,7 +22,220 @@ pub(super) const OPS: &[Operation] = &[
         "mira_agents_delete",
         "Delete a particular version of a specialist agent.",
     ),
+    Operation::operator::<Delegate>(
+        "mira_agents_delegate",
+        "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read but not change anything, and cannot ask the operator. Find agents with mira_agents_list.",
+    ),
 ];
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Delegate {
+    /// The agent's name, as mira_agents_list gives it.
+    #[schemars(length(min = 1, max = 32))]
+    agent: String,
+    /// What the agent should find out or produce, with the context it needs.
+    #[schemars(length(min = 1, max = 16000))]
+    assignment: String,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Delegated {
+    agent: String,
+    /// The conversation the agent worked in.
+    conversation_id: Uuid,
+    /// How the agent's run ended: completed, failed, interrupted or needs_attention.
+    state: String,
+    /// The agent's final answer. Empty when the run did not complete.
+    reply: String,
+    /// Whether the answer was longer than what is returned here.
+    truncated: bool,
+    /// Why the run did not complete, when it says.
+    message: Option<String>,
+}
+
+/// Assignments one run may delegate.
+const ASSIGNMENTS: i64 = 8;
+/// How long an assignment may take before it is stopped.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(900);
+/// Characters of the agent's answer returned to the run that asked.
+const ANSWER: usize = 32_000;
+
+/// Stops the agent's run when the run that asked stops waiting for it: on a timeout, a
+/// lost lease, or when its own turn is dropped.
+struct Recall {
+    pool: PgPool,
+    owner: String,
+    run: Uuid,
+    armed: bool,
+}
+impl Drop for Recall {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let (pool, owner, run) = (self.pool.clone(), self.owner.clone(), self.run);
+        tokio::spawn(async move {
+            let stop = runs::call(&pool, &owner, "mira_runs_cancel", json!({"id":run}));
+            if let Err(error) = stop.await {
+                tracing::warn!(error = %error.1, "A delegated run could not be stopped");
+            }
+        });
+    }
+}
+
+/// Ends the queued assignments whose asking run is gone. They can no longer be claimed,
+/// and the run that would have stopped them may have ended with its process.
+///
+/// @param pool Database the runs are recorded in.
+pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
+    sqlx::query(
+        "WITH ended AS (
+            UPDATE mira_runs r SET state='interrupted',cancel_requested=true,finished_at=now(),
+                message='The run that delegated this assignment ended.'
+            FROM mira_conversations c
+            WHERE c.id=r.conversation_id AND c.owner=r.owner AND c.parent_run_id IS NOT NULL
+                AND r.state='queued'
+                AND NOT EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id
+                    AND p.state='running' AND NOT p.cancel_requested)
+            RETURNING r.assistant_message_id)
+         UPDATE mira_messages m SET state='interrupted' FROM ended e
+         WHERE m.id=e.assistant_message_id",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Runs one assignment as an agent, in a conversation of its own, and waits for the answer.
+///
+/// @param pool Database the runs are recorded in.
+/// @param who The run that delegates.
+/// @param input The agent and its assignment.
+/// @returns How the agent's run ended and what it answered.
+pub(super) async fn delegate(
+    pool: &PgPool,
+    who: &authority::RunPrincipal,
+    input: Value,
+) -> Result<Value, Error> {
+    let q: Delegate = serde_json::from_value(input)?;
+    let assignment = bounded(&q.assignment, 1, 16000)?;
+    let owner = who.owner();
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('mira:delegate:' || $1,0))",
+    )
+    .bind(who.id().to_string())
+    .execute(&mut *tx)
+    .await?;
+    let (agent, name) = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id,name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+    )
+    .bind(owner)
+    .bind(q.agent.trim())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| Error::missing("No agent has this name. Read mira_agents_list."))?;
+    let given = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM mira_conversations WHERE owner=$1 AND parent_run_id=$2",
+    )
+    .bind(owner)
+    .bind(who.id())
+    .fetch_one(&mut *tx)
+    .await?;
+    if given >= ASSIGNMENTS {
+        return Err(Error::precondition(
+            "This run has delegated as much as one run may. Continue with what the agents returned.",
+        ));
+    }
+    // The agent's conversation recalls no more than the one that asked.
+    let recall = sqlx::query_scalar::<_, Value>(
+        "SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2",
+    )
+    .bind(owner)
+    .bind(who.chat())
+    .fetch_one(&mut *tx)
+    .await?;
+    let mut settings =
+        json!({"model":null,"effort":null,"serviceTier":null,"agent":agent});
+    for key in ["useMemory", "useHistory"] {
+        if recall[key] == false {
+            settings[key] = json!(false);
+        }
+    }
+    let chat = Uuid::now_v7();
+    let title: String = assignment.chars().take(80).collect();
+    sqlx::query(
+        "INSERT INTO mira_conversations(id,owner,title,settings,parent_run_id)
+         VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(chat)
+    .bind(owner)
+    .bind(format!("{name}: {}", title.trim()))
+    .bind(settings)
+    .bind(who.id())
+    .execute(&mut *tx)
+    .await?;
+    let request = Uuid::now_v7();
+    let hash = turns::fingerprint(&(chat, request, assignment))?;
+    let run = turns::enqueue(
+        &mut tx,
+        owner,
+        &format!("mira:{}", who.id()),
+        turns::Turn {
+            chat,
+            request,
+            hash: &hash,
+            text: assignment,
+            files: &[],
+            device: None,
+            manual: true,
+            task: None,
+            existing_message: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    let mut recall = Recall {
+        pool: pool.clone(),
+        owner: owner.to_owned(),
+        run,
+        armed: true,
+    };
+    let started = tokio::time::Instant::now();
+    let (state, message, reply) = loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let (state, message, reply) =
+            sqlx::query_as::<_, (String, Option<String>, String)>(
+                "SELECT r.state,r.message,m.content FROM mira_runs r
+                 JOIN mira_messages m ON m.id=r.assistant_message_id WHERE r.id=$1",
+            )
+            .bind(run)
+            .fetch_one(pool)
+            .await?;
+        if !matches!(state.as_str(), "queued" | "running") {
+            break (state, message, reply);
+        }
+        if started.elapsed() > PATIENCE {
+            return Err(Error::precondition(
+                "The agent did not finish in time and was stopped. Narrow the assignment.",
+            ));
+        }
+        authority::RunPrincipal::check_lease(pool, who.id(), who.lease()).await?;
+    };
+    recall.armed = false;
+    let completed = state == "completed";
+    let answer: String = reply.chars().take(ANSWER).collect();
+    Ok(json!(Delegated {
+        agent: name,
+        conversation_id: chat,
+        truncated: completed && answer.len() < reply.len(),
+        reply: if completed { answer } else { String::new() },
+        state,
+        message,
+    }))
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

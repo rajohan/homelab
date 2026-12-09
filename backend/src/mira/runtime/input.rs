@@ -253,6 +253,13 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             "brief" | "summary" => "Write an evidence-based report. You may propose actions. Your final Markdown response is saved as the report.".into(),
             _ => format!("Follow the automation's instructions. Use mira_reports_create when they call for a report. {}", quiet()),
     };
+    let work = if claim.delegated {
+        format!(
+            "{work}\nThis request is an assignment Mira delegated from another conversation, which you cannot see. You can read but not change anything, and you cannot ask the operator. Your final answer goes back to Mira, so make it complete and self-contained, and say what you could not establish."
+        )
+    } else {
+        work
+    };
     Ok(match &claim.persona {
         Some(agent) => format!(
             "{work}

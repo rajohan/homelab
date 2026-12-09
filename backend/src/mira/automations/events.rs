@@ -91,7 +91,7 @@ const QUIET_CHATS: &str = "SELECT c.owner,c.id,last.id,prior.through,tried.made
         LEFT JOIN mira_runs r ON r.id=d.run_id
         WHERE e.owner=c.owner AND e.kind='chat_idle'
             AND e.source_key LIKE c.id::text||':'||last.id::text||':%') tried ON true
-    WHERE c.deleted_at IS NULL
+    WHERE c.deleted_at IS NULL AND c.parent_run_id IS NULL
         AND c.settings->>'useMemory' IS DISTINCT FROM 'false'
         AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
         AND last.created_at<=$1-make_interval(mins => $2) AND last.created_at>$1-interval '24 hours'

@@ -22,6 +22,8 @@ pub(crate) struct RunPrincipal {
     history: bool,
     memory: bool,
     memory_upkeep: bool,
+    /// The run works on an assignment another run delegated, and may only read.
+    delegated: bool,
     dashboard: Option<Machine>,
     endpoint: Option<homelab_mcp_client::Dashboard>,
 }
@@ -50,6 +52,9 @@ impl RunPrincipal {
     pub(crate) fn allows(&self, operation: &str) -> bool {
         if self.reminder {
             return operation == "calendar.get";
+        }
+        if self.delegated && !delegated_read(operation) {
+            return false;
         }
         if self.repository_skills_only {
             return match operation {
@@ -144,6 +149,7 @@ impl RunPrincipal {
             }
             "mira_attachment_read" => self.contextual,
             "mira_request_user_input" | "mira_dependency_package" => self.manual,
+            "mira_agents_delegate" => self.manual,
             "browser_request" | "browser_stop" => self.browser,
             op if crate::browser::model::handles(op)
                 || crate::companion::model::handles(op) =>
@@ -233,7 +239,8 @@ impl RunPrincipal {
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory,
-            (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history
+            (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history,
+            c.parent_run_id IS NOT NULL AS delegated
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
@@ -241,6 +248,7 @@ impl RunPrincipal {
                     AND wake.mira_reminder_run_id=r.id AND wake.mira_reminder_until>clock_timestamp()))
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
+            AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested))
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
@@ -306,6 +314,7 @@ impl RunPrincipal {
             assessment,
             reminder,
             memory,
+            delegated: row.get("delegated"),
             memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,

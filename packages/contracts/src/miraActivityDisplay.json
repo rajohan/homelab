@@ -17,6 +17,8 @@
         "mira_runs_list": "List runs",
         "mira_reports_list": "Find reports",
         "mira_report_create": "Create report",
+        "mira_agents_list": "List agents",
+        "mira_agents_delegate": "Delegate to agent",
         "mira_memory_list": "Find memories",
         "mira_memory_create": "Save memory",
         "mira_memory_update": "Update memory",

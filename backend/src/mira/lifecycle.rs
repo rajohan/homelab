@@ -53,6 +53,24 @@ pub(super) async fn change(
     if let Some(message) = blocker(&mut tx, owner, q.id).await? {
         return Err(Error::conflict(&message));
     }
+    if matches!(q.action, Action::Delete) {
+        // The conversations Mira opened for agents from this one go with it.
+        let delegated = sqlx::query_scalar::<_, Uuid>(
+            "SELECT c.id FROM mira_conversations c JOIN mira_runs r ON r.id=c.parent_run_id
+             WHERE c.owner=$1 AND r.owner=$1 AND r.conversation_id=$2 AND c.deleted_at IS NULL
+             FOR UPDATE OF c",
+        )
+        .bind(owner)
+        .bind(q.id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for child in delegated {
+            if let Some(message) = blocker(&mut tx, owner, child).await? {
+                return Err(Error::conflict(&message));
+            }
+            apply(&mut tx, owner, child, Action::Delete, &crate::actor(owner)).await?;
+        }
+    }
     apply(&mut tx, owner, q.id, q.action, &crate::actor(owner)).await?;
     tx.commit().await?;
     Ok(Value::Null)

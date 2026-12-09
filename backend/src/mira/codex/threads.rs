@@ -173,7 +173,10 @@ impl<'a> Spec<'a> {
         tools: Vec<Value>,
     ) -> Result<Self, Error> {
         let workspace = &runtime.config.workspace;
-        let children = principal.manual_activity() && claim.kind == "chat";
+        // An agent working on a delegated assignment only reads; it starts no agents of
+        // its own and makes no images.
+        let children =
+            principal.manual_activity() && claim.kind == "chat" && !claim.delegated;
         let params = json!({
             "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"untrusted",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),
