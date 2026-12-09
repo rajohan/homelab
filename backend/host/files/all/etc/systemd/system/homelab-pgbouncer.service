@@ -10,6 +10,10 @@ User=homelab-pgbouncer
 Group=homelab-pgbouncer
 ExecStart=/usr/sbin/pgbouncer /etc/homelab-database/pgbouncer.ini
 ExecReload=/bin/kill -HUP $MAINPID
+# Since 1.23 PgBouncer answers SIGTERM by waiting for every client to disconnect.
+# The applications keep their sessions open, so a stop hung until systemd killed it
+# and nothing could connect meanwhile. SIGQUIT exits at once and the clients reconnect.
+KillSignal=SIGQUIT
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
