@@ -76,10 +76,27 @@ impl Drop for Recall {
             return;
         }
         let (pool, owner, run) = (self.pool.clone(), self.owner.clone(), self.run);
+        // The spawned task has no caller of its own, so it stops the run directly
+        // instead of through the operation an operator or a run would call.
         tokio::spawn(async move {
-            let stop = runs::call(&pool, &owner, "mira_runs_cancel", json!({"id":run}));
-            if let Err(error) = stop.await {
-                tracing::warn!(error = %error.1, "A delegated run could not be stopped");
+            let stop = sqlx::query(
+                "WITH stopped AS (
+                    UPDATE mira_runs SET cancel_requested=true,
+                        state=CASE WHEN state='queued' THEN 'interrupted' ELSE state END,
+                        finished_at=CASE WHEN state='queued' THEN now() ELSE finished_at END,
+                        message=CASE WHEN state='queued'
+                            THEN 'The run that delegated this assignment stopped waiting.'
+                            ELSE message END
+                    WHERE id=$1 AND owner=$2 AND state IN ('queued','running')
+                    RETURNING assistant_message_id,state)
+                 UPDATE mira_messages m SET state='interrupted' FROM stopped s
+                 WHERE m.id=s.assistant_message_id AND s.state='interrupted'",
+            )
+            .bind(run)
+            .bind(&owner)
+            .execute(&pool);
+            if stop.await.is_err() {
+                tracing::warn!("A delegated run could not be stopped");
             }
         });
     }
@@ -106,6 +123,38 @@ pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// The agent's answer without what it said while working. A stored reply is its parts
+/// joined by a blank line, each part recorded with the character it starts at.
+fn answer(content: &str, parts: &Value) -> String {
+    let parts = parts.as_array().map(Vec::as_slice).unwrap_or_default();
+    if !parts.iter().any(|part| part["commentary"] == true) {
+        return content.to_owned();
+    }
+    let text: Vec<char> = content.chars().collect();
+    let start = |part: &Value| {
+        usize::try_from(part["offset"].as_u64().unwrap_or(0))
+            .unwrap_or(0)
+            .min(text.len())
+    };
+    let mut kept = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        if part["commentary"] == true {
+            continue;
+        }
+        let from = start(part);
+        let to = parts
+            .get(index + 1)
+            .map_or(text.len(), |next| start(next).saturating_sub(2))
+            .max(from);
+        kept.push(text[from..to].iter().collect::<String>());
+    }
+    kept.join(
+        "
+
+",
+    )
 }
 
 /// Runs one assignment as an agent, in a conversation of its own, and waits for the answer.
@@ -149,18 +198,21 @@ pub(super) async fn delegate(
             "This run has delegated as much as one run may. Continue with what the agents returned.",
         ));
     }
-    // The agent's conversation recalls no more than the one that asked.
-    let recall = sqlx::query_scalar::<_, Value>(
-        "SELECT settings FROM mira_conversations WHERE owner=$1 AND id=$2",
+    // The agent's conversation recalls no more than the run that asked: what that run
+    // was queued with and what its conversation allows now, whichever is narrower.
+    let (queued, current) = sqlx::query_as::<_, (Value, Value)>(
+        "SELECT r.settings,c.settings FROM mira_runs r
+         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+         WHERE r.owner=$1 AND r.id=$2",
     )
     .bind(owner)
-    .bind(who.chat())
+    .bind(who.id())
     .fetch_one(&mut *tx)
     .await?;
     let mut settings =
         json!({"model":null,"effort":null,"serviceTier":null,"agent":agent});
     for key in ["useMemory", "useHistory"] {
-        if recall[key] == false {
+        if queued[key] == false || current[key] == false {
             settings[key] = json!(false);
         }
     }
@@ -206,16 +258,16 @@ pub(super) async fn delegate(
     let started = tokio::time::Instant::now();
     let (state, message, reply) = loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        let (state, message, reply) =
-            sqlx::query_as::<_, (String, Option<String>, String)>(
-                "SELECT r.state,r.message,m.content FROM mira_runs r
+        let (state, message, content, parts) =
+            sqlx::query_as::<_, (String, Option<String>, String, Value)>(
+                "SELECT r.state,r.message,m.content,m.parts FROM mira_runs r
                  JOIN mira_messages m ON m.id=r.assistant_message_id WHERE r.id=$1",
             )
             .bind(run)
             .fetch_one(pool)
             .await?;
         if !matches!(state.as_str(), "queued" | "running") {
-            break (state, message, reply);
+            break (state, message, answer(&content, &parts));
         }
         if started.elapsed() > PATIENCE {
             return Err(Error::precondition(
