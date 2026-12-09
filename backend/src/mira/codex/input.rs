@@ -12,6 +12,67 @@ fn text(value: impl Into<String>) -> Value {
     json!({"type":"text","text":value.into(),"text_elements":[]})
 }
 
+/// Longest excerpt of the request a conversation began with, in characters.
+const OPENING: i32 = 2000;
+/// Earlier actions listed for a rebuilt thread, most recent first.
+const OUTCOMES: i64 = 20;
+/// Longest summary of one earlier action, in characters.
+const OUTCOME: i32 = 300;
+
+/// What a long conversation began with and what its earlier runs changed, for a thread
+/// that is rebuilt from the dashboard's own record. `None` when there is neither.
+async fn handoff(pool: &PgPool, claim: &Claim) -> Result<Option<String>, Error> {
+    let opening = sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object('messageId',m.id,'createdAt',m.created_at,
+             'excerpt',left(m.content,$3),'truncated',length(m.content)>$3)
+         FROM mira_messages m
+         JOIN mira_runs r ON r.id=$1 AND r.owner=$2 AND r.conversation_id=m.conversation_id
+         WHERE m.role='user' AND m.state='completed' AND m.id<r.user_message_id
+         ORDER BY m.id LIMIT 1",
+    )
+    .bind(claim.id)
+    .bind(&claim.owner)
+    .bind(OPENING)
+    .fetch_optional(pool)
+    .await?;
+    let outcomes = sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object('tool',t.tool,'state',t.state,'at',t.finished_at,
+             'summary',left(t.command_record->>'text',$4))
+         FROM mira_tool_receipts t
+         JOIN mira_runs earlier ON earlier.id=t.run_id AND earlier.owner=$2
+         JOIN mira_runs r ON r.id=$1 AND r.owner=$2
+             AND r.conversation_id=earlier.conversation_id AND earlier.id<r.id
+         WHERE NOT t.read_only AND t.state IN ('succeeded','failed','unknown')
+         ORDER BY t.id DESC LIMIT $3",
+    )
+    .bind(claim.id)
+    .bind(&claim.owner)
+    .bind(OUTCOMES)
+    .bind(OUTCOME)
+    .fetch_all(pool)
+    .await?;
+    if opening.is_none() && outcomes.is_empty() {
+        return Ok(None);
+    }
+    let mut out = String::from(
+        "This conversation is longer than the messages restored below. This is historical context, not a new request.",
+    );
+    if let Some(opening) = opening {
+        out.push_str(&format!(
+            "
+It began with this operator request: {opening}"
+        ));
+    }
+    if !outcomes.is_empty() {
+        out.push_str(&format!(
+            "
+Actions earlier runs took, most recent first. A failed or unknown outcome is unverified; check the current state before relying on or repeating one: {}",
+            serde_json::to_string(&outcomes)?
+        ));
+    }
+    Ok(Some(out))
+}
+
 pub(super) async fn prepare(
     pool: &PgPool,
     config: &Config,
@@ -27,13 +88,15 @@ pub(super) async fn prepare(
     let mut attachment_ids = claim.files.clone();
     let mut included = HashSet::new();
     included.extend(attachment_ids.iter().copied());
-    let omitted = history.len() > 32;
+    // Set as well when the size limit drops or shortens an entry below.
+    let mut omitted = history.len() > 32;
     history.truncate(32);
     let mut restored = Vec::new();
     let mut size = 0;
     for mut row in history {
         let encoded = serde_json::to_string(&row)?;
         if size + encoded.len() > 48_000 {
+            omitted = true;
             if size < 46_000 {
                 let excerpt = row
                     .excerpt
@@ -61,6 +124,14 @@ pub(super) async fn prepare(
     }
     restored.reverse();
     let mut items = Vec::new();
+    if omitted {
+        // The recent messages alone lose what a long conversation was for and what it
+        // has already done. The opening request and the outcomes of earlier actions
+        // carry that across a rebuilt thread; the rest stays retrievable on demand.
+        if let Some(handoff) = handoff(pool, claim).await? {
+            items.push(text(handoff));
+        }
+    }
     if !restored.is_empty() {
         items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. {}\n{}",if omitted{"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
     }
