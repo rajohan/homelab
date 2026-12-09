@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.11.0](https://github.com/rajohan/homelab/compare/v1.10.0...v1.11.0) (2026-12-09)
+
+
+### Features
+
+* **dashboard:** give labelled buttons an icon for what they do ([#473](https://github.com/rajohan/homelab/issues/473)) ([9180a34](https://github.com/rajohan/homelab/commit/9180a346583f131ff876a44abd11d60ee5d39448))
+* **desktop:** leave the main window's title bar empty ([#474](https://github.com/rajohan/homelab/issues/474)) ([4bc3f31](https://github.com/rajohan/homelab/commit/4bc3f311321091fca8c4936dcf093471fba7bea8))
+* **maintenance:** restart the system bus on DB, Monitor and Nextcloud ([#475](https://github.com/rajohan/homelab/issues/475)) ([735e6ca](https://github.com/rajohan/homelab/commit/735e6caed09918fa29207a4b7825c0e818d6efc5))
+
 ## [1.10.0](https://github.com/rajohan/homelab/compare/v1.9.0...v1.10.0) (2026-12-09)
 
 
