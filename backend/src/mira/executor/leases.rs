@@ -20,6 +20,8 @@ pub(in crate::mira) struct Claim {
     pub persona: Option<crate::mira::agents::Persona>,
     /// Another run delegated this one's request and waits for its answer.
     pub delegated: bool,
+    /// The agent that wrote the request, when another agent's turn passed it here.
+    pub sender: Option<String>,
     pub title: String,
     pub kind: String,
     pub budget: u64,
@@ -142,7 +144,7 @@ pub(super) async fn claim(
     let r=sqlx::query("SELECT r.id,r.owner,r.conversation_id,r.task_id,r.manual,r.assistant_message_id,COALESCE(a.title,e.title,c.title) AS title,COALESCE(a.kind,CASE WHEN e.id IS NOT NULL THEN 'reminder' WHEN r.task_id IS NOT NULL THEN 'task' ELSE 'chat' END) AS kind,m.content,m.attachment_ids,r.budget_seconds,
       EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model) AND coalesce(v->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image') AS images,
       (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false' AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_enabled,
-      COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,
+      COALESCE(r.settings->>'model',s.model) AS model,r.settings,c.parent_run_id IS NOT NULL AS delegated,m.sender,
       CASE WHEN s.model=s.chosen_model THEN s.chosen_effort END AS default_effort FROM mira_runs r
       LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL AND a.kind=r.automation_kind
       LEFT JOIN mira_calendar_events e ON e.mira_reminder_run_id=r.id AND e.owner=r.owner
@@ -316,6 +318,7 @@ pub(super) async fn claim(
         settings,
         persona,
         delegated: r.get("delegated"),
+        sender: r.get("sender"),
         budget: r.get::<i32, _>("budget_seconds").clamp(0, 3600) as u64,
     }))
 }

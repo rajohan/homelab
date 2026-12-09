@@ -304,6 +304,9 @@ pub async fn call(
     if op == "mira_agents_delegate" {
         return agents::delegate(pool, &active_run()?, input).await;
     }
+    if op == "mira_agents_pass" {
+        return agents::pass(pool, &active_run()?, input).await;
+    }
     if op == codex::images::TOOL {
         return codex::images::generate(pool, &active_run()?, input).await;
     }
@@ -447,6 +450,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_history_read"
             | "mira_request_user_input"
             | "mira_agents_delegate"
+            | "mira_agents_pass"
             | "mira_images_generate"
     )
 }

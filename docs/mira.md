@@ -210,8 +210,9 @@ isolated synthetic preview before production deployment.
   the scheduled run before it uses model quota.
   A memory automation can also use the **Conversation gone quiet** trigger. It runs
   when an operator conversation has had no new message for 15 minutes and holds at
-  least three operator messages since it was last reviewed. The run gets those
-  messages, newest first within 24,000 characters, as source material and saves or
+  least three operator messages since it was last reviewed; messages agents passed
+  on do not count. The run gets the conversation's messages, each with the agent that
+  wrote it, newest first within 24,000 characters, as source material and saves or
   updates what is worth remembering. Conversations with memory or history turned off
   are never reviewed, one review runs at a time, and automation conversations are
   left out. A review that fails or is interrupted is started again, up to three times
@@ -246,6 +247,21 @@ isolated synthetic preview before production deployment.
   wrote it. A name that matches no agent is ordinary text. A
   message sent while a run is active guides that run, so one that addresses an agent
   is refused until the reply is finished.
+- Agents and Mira can give each other the turn in that conversation with
+  `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
+  shown in the conversation under its writer's name, with external images held back
+  as in any reply a model wrote, and waits until the current reply
+  is finished; the addressed agent then answers in a turn of its own, as it would a
+  message of the operator's that opens with its name. It is never delivered into the
+  running turn. One turn passes the conversation on once, and one request of the
+  operator's is passed on at most eight times, counted until the operator writes
+  again, so agents cannot keep each other going. A task's turn that started or
+  resumed on its own cannot pass the conversation on. Stopping the run drops what it
+  passed on. A run is told who wrote its request and that an agent's request is no
+  approval of the operator's; it acts under the same permissions and approvals as any
+  chat run. Nor is it a new request to retry a restart the operator rejected, and
+  waiting for its turn does not hold back task changes from the running turn. The
+  history a run restores names the agent that wrote each entry.
 - An open chat follows its conversation over a WebSocket at
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the
   dashboard's other browser connections. The server sends only the fact that the

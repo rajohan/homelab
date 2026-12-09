@@ -179,6 +179,68 @@ pub(super) async fn send_response(
     .await
 }
 
+/// Queue a message one agent wrote to another in the conversation of a running turn.
+/// It becomes the next turn once that one has ended, like a message the operator sent
+/// meanwhile, and is never delivered into the running turn.
+///
+/// @param tx The caller's transaction, which already holds the conversation row.
+/// @param owner Owner of the conversation.
+/// @param chat The conversation.
+/// @param run The running turn that passes the conversation on.
+/// @param text The message, opening with the agent it addresses.
+/// @param sender The name of the agent that wrote it.
+pub(super) async fn pass(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    chat: Uuid,
+    run: Uuid,
+    text: &str,
+    sender: &str,
+) -> Result<Uuid, Error> {
+    let count = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM mira_chat_inputs WHERE conversation_id=$1 AND state IN ('pending','sending')",
+    )
+    .bind(chat)
+    .fetch_one(&mut **tx)
+    .await?;
+    if count >= 20 {
+        return Err(Error::precondition(
+            "There are already 20 pending messages.",
+        ));
+    }
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO mira_messages(id,conversation_id,role,content,state,sender) VALUES($1,$2,'user',$3,'queued',$4)",
+    )
+    .bind(id)
+    .bind(chat)
+    .bind(text)
+    .bind(sender)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        // The next turn keeps the computer the request came from.
+        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff,source_computer)
+         SELECT $1,$2,$3,$4,$5,$6,true,source_computer FROM mira_runs WHERE id=$4 AND owner=$2",
+    )
+    .bind(id)
+    .bind(owner)
+    .bind(chat)
+    .bind(run)
+    .bind(format!("{owner}:{id}"))
+    .bind(hash(chat, id, text, &[])?)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=$1",
+    )
+    .bind(chat)
+    .execute(&mut **tx)
+    .await?;
+    crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
+    Ok(id)
+}
+
 async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     let text = bounded(&q.text, 1, 32000)?;
     let files = &q.attachment_ids;

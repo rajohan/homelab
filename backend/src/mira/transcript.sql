@@ -17,12 +17,13 @@ WITH page AS MATERIALIZED (
              WHEN p.end_offset IS NOT NULL AND m.state IN ('streaming','completed') THEN 'completed'
              ELSE m.state END AS state,
         rtrim(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),E' \t\n\r') AS content,
-        p.created_at::text AS "createdAt",
+        p.created_at::text AS "createdAt",m.sender,
         coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a
             WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS "attachmentIds"
     FROM page p JOIN mira_messages m ON m.id=p.message_id
 )
-SELECT (to_jsonb(replies)-'message_id') || CASE WHEN activity.tools OR activity.notes
+SELECT (to_jsonb(replies)-'message_id'-'sender') || CASE WHEN replies.role='user' AND replies.sender IS NOT NULL
+    THEN jsonb_build_object('sender',replies.sender) ELSE '{}'::jsonb END || CASE WHEN activity.tools OR activity.notes
     THEN jsonb_build_object('activity',to_jsonb(activity)) ELSE '{}'::jsonb END
     || CASE WHEN answered.agent IS NOT NULL
     THEN jsonb_build_object('agent',answered.agent) ELSE '{}'::jsonb END

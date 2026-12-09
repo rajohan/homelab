@@ -71,6 +71,10 @@ pub(super) struct Message {
     /// The specialist agent that wrote the reply, when its run was one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
+    /// The agent that wrote a user message to another agent. The operator's own
+    /// messages have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sender: Option<String>,
 }
 
 /// Older releases recorded operator instructions in otherwise immutable run history.

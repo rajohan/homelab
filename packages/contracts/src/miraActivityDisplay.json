@@ -19,6 +19,7 @@
         "mira_report_create": "Create report",
         "mira_agents_list": "List agents",
         "mira_agents_delegate": "Delegate to agent",
+        "mira_agents_pass": "Pass to agent",
         "mira_images_generate": "Generate image",
         "mira_memory_list": "Find memories",
         "mira_memory_create": "Save memory",

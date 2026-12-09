@@ -30,7 +30,127 @@ pub(super) const OPS: &[Operation] = &[
         "mira_agents_delegate",
         "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read, and an agent the operator lets change things can also create and update tasks, appointments and reports. An agent the operator lets edit code can work in the code workspace when you have opened it with mira_code_workspace_open before delegating. It cannot ask the operator, publish or send anything, so capture and publish its edits yourself. Find agents with mira_agents_list.",
     ),
+    Operation::operator::<Pass>(
+        "mira_agents_pass",
+        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. Find agents with mira_agents_list.",
+    ),
 ];
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Pass {
+    /// The agent's name, as mira_agents_list gives it, or `Mira`.
+    #[schemars(length(min = 1, max = 32))]
+    agent: String,
+    /// What you ask of that agent. It is shown in the conversation as written by you.
+    #[schemars(length(min = 1, max = 16000))]
+    message: String,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Passed {
+    /// The agent that answers next.
+    agent: String,
+    /// How many more times this request can be passed on before the operator writes again.
+    remaining: i64,
+}
+
+/// How many times agents may pass one request of the operator's between them.
+const PASSES: i64 = 8;
+
+/// Give the next turn in the run's conversation to another agent.
+///
+/// @param pool Database the conversation lives in.
+/// @param who The running turn that passes the conversation on.
+/// @param input The agent and what is asked of it.
+pub(super) async fn pass(
+    pool: &PgPool,
+    who: &authority::RunPrincipal,
+    input: Value,
+) -> Result<Value, Error> {
+    let q: Pass = serde_json::from_value(input)?;
+    let message = bounded(&q.message, 1, 16000)?;
+    let owner = who.owner();
+    let mut tx = pool.begin().await?;
+    // The run's own agent, and the agent the conversation gives a message without a name.
+    let (current, default) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "SELECT (SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent'),
+                (SELECT a.name FROM mira_agents a WHERE a.owner=c.owner AND a.id::text=c.settings->>'agent')
+         FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+         WHERE r.owner=$1 AND r.id=$2 AND r.lease_token=$3 AND r.state='running'
+             AND NOT r.cancel_requested AND c.parent_run_id IS NULL
+             AND c.archived_at IS NULL AND c.deleted_at IS NULL
+         FOR UPDATE OF c",
+    )
+    .bind(owner)
+    .bind(who.id())
+    .bind(who.lease())
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| Error::forbidden("This run can no longer pass its conversation on."))?;
+    let sender = current.unwrap_or_else(|| "Mira".into());
+    let wanted = q.agent.trim().trim_start_matches('@');
+    let (agent, text) = if wanted.eq_ignore_ascii_case("mira") {
+        if let Some(default) = default {
+            return Err(Error::precondition(&format!(
+                "This conversation belongs to the agent {default}, which answers messages without a name. Pass to {default} instead."
+            )));
+        }
+        // Named like any addressee, so nothing the message opens with is read as one.
+        ("Mira".to_owned(), format!("@Mira {message}"))
+    } else {
+        let name = sqlx::query_scalar::<_, String>(
+            "SELECT name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+        )
+        .bind(owner)
+        .bind(wanted)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| {
+            Error::missing("No agent has this name. Read mira_agents_list.")
+        })?;
+        let text = format!("@{name} {message}");
+        (name, text)
+    };
+    if agent == sender {
+        return Err(Error::bad(
+            "You are that agent. Answer in your reply instead.",
+        ));
+    }
+    let waiting = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE run_id=$1 AND handoff AND state IN ('pending','sending'))",
+    )
+    .bind(who.id())
+    .fetch_one(&mut *tx)
+    .await?;
+    if waiting {
+        return Err(Error::conflict(
+            "This turn has already passed the conversation on. One agent answers next; it can pass it on in turn.",
+        ));
+    }
+    // Counted since the operator last wrote, so agents cannot keep each other going.
+    let passed = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM mira_messages m WHERE m.conversation_id=$1 AND m.role='user'
+             AND m.sender IS NOT NULL AND m.id>coalesce((SELECT o.id FROM mira_messages o
+                 WHERE o.conversation_id=$1 AND o.role='user' AND o.sender IS NULL
+                     AND o.state<>'queued' ORDER BY o.id DESC LIMIT 1),'00000000-0000-0000-0000-000000000000'::uuid)",
+    )
+    .bind(who.chat())
+    .fetch_one(&mut *tx)
+    .await?;
+    if passed >= PASSES {
+        return Err(Error::precondition(
+            "The agents have passed this request on as often as one request allows. Give the operator your answer now.",
+        ));
+    }
+    steering::pass(&mut tx, owner, who.chat(), who.id(), &text, &sender).await?;
+    tx.commit().await?;
+    Ok(json!(Passed {
+        agent,
+        remaining: PASSES - passed - 1,
+    }))
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

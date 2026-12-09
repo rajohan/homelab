@@ -54,7 +54,7 @@ pub(super) async fn excerpts(
     limit: i64,
     len: i32,
 ) -> Result<Vec<output::Excerpt>, Error> {
-    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
+    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
         FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id<$3) AND ($7::uuid IS NULL OR id>$7) AND ($4::text IS NULL OR to_tsvector('simple',body) @@ websearch_to_tsquery('simple',$4)) ORDER BY id DESC LIMIT $5"#))
         .bind(principal.id()).bind(principal.lease()).bind(before).bind(search).bind(limit).bind(len).bind(after).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
 }
@@ -68,7 +68,7 @@ pub(super) async fn oldest(
     limit: i64,
     len: i32,
 ) -> Result<Vec<output::Excerpt>, Error> {
-    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
+    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
         FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id>$3) AND ($4::uuid IS NULL OR id<$4) ORDER BY id LIMIT $5"#))
         .bind(principal.id()).bind(principal.lease()).bind(after).bind(before).bind(limit).bind(len).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
 }
@@ -102,7 +102,7 @@ pub(super) async fn call(pool: &PgPool, op: &str, input: Value) -> Result<Value,
         }
         "mira_history_search" => {
             let q: Search = serde_json::from_value(input)?;
-            let mut rows=sqlx::query_scalar::<_,Json<output::Hit>>(scoped!(r#"SELECT jsonb_build_object('conversationId',chat,'title',title,'messageId',id,'role',role,'createdAt',created_at,'excerpt',left(ts_headline('simple',body,q,'StartSel="",StopSel="",MaxWords=90,MinWords=30,MaxFragments=2'),2400),'source','/mira/'||chat::text) FROM reply CROSS JOIN websearch_to_tsquery('simple',$3) q
+            let mut rows=sqlx::query_scalar::<_,Json<output::Hit>>(scoped!(r#"SELECT jsonb_build_object('conversationId',chat,'title',title,'messageId',id,'role',role,'author',author,'createdAt',created_at,'excerpt',left(ts_headline('simple',body,q,'StartSel="",StopSel="",MaxWords=90,MinWords=30,MaxFragments=2'),2400),'source','/mira/'||chat::text) FROM reply CROSS JOIN websearch_to_tsquery('simple',$3) q
                 WHERE NOT current_chat AND to_tsvector('simple',source_body) @@ q AND to_tsvector('simple',body) @@ q ORDER BY ts_rank_cd(to_tsvector('simple',body),q) DESC,id DESC LIMIT 9"#))
                 .bind(principal.id()).bind(principal.lease()).bind(bounded(&q.query,2,160)?).fetch_all(pool).await?;
             let more = rows.len() > 8;
@@ -117,13 +117,13 @@ pub(super) async fn call(pool: &PgPool, op: &str, input: Value) -> Result<Value,
             if !(0..=256000).contains(&q.offset) {
                 return Err(Error::bad("Invalid message offset."));
             }
-            let Json(message)=sqlx::query_scalar::<_,Json<output::Chunk>>(scoped!(r#"SELECT jsonb_build_object('conversationId',chat,'title',title,'messageId',id,'role',role,'state',state,'createdAt',created_at,'content',substring(body FROM $4+1 FOR 6000),'nextOffset',CASE WHEN $4+6000<length(body) THEN $4+6000 END,'source','/mira/'||chat::text) FROM reply WHERE id=$3 OR (source_id=$3 AND reply.offset=0) ORDER BY id LIMIT 1"#))
+            let Json(message)=sqlx::query_scalar::<_,Json<output::Chunk>>(scoped!(r#"SELECT jsonb_build_object('conversationId',chat,'title',title,'messageId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'content',substring(body FROM $4+1 FOR 6000),'nextOffset',CASE WHEN $4+6000<length(body) THEN $4+6000 END,'source','/mira/'||chat::text) FROM reply WHERE id=$3 OR (source_id=$3 AND reply.offset=0) ORDER BY id LIMIT 1"#))
                 .bind(principal.id()).bind(principal.lease()).bind(q.message_id).bind(q.offset).fetch_optional(pool).await?.ok_or_else(||Error::missing("Historical message not found."))?;
             let (chat, id) = message.position();
             let context=sqlx::query_scalar::<_,Json<output::Neighbor>>(scoped!(r#", neighbors AS (
-                (SELECT id,role,state,created_at,left(body,1200) AS excerpt FROM reply WHERE chat=$3 AND id<$4 ORDER BY id DESC LIMIT 2)
-                UNION ALL (SELECT id,role,state,created_at,left(body,1200) FROM reply WHERE chat=$3 AND id>$4 ORDER BY id LIMIT 2))
-                SELECT jsonb_build_object('messageId',id,'role',role,'state',state,'createdAt',created_at,'excerpt',excerpt) FROM neighbors ORDER BY id"#))
+                (SELECT id,role,author,state,created_at,left(body,1200) AS excerpt FROM reply WHERE chat=$3 AND id<$4 ORDER BY id DESC LIMIT 2)
+                UNION ALL (SELECT id,role,author,state,created_at,left(body,1200) FROM reply WHERE chat=$3 AND id>$4 ORDER BY id LIMIT 2))
+                SELECT jsonb_build_object('messageId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'excerpt',excerpt) FROM neighbors ORDER BY id"#))
                 .bind(principal.id()).bind(principal.lease()).bind(chat).bind(id).fetch_all(pool).await?.into_iter().map(|Json(r)|r).collect();
             Ok(json!(output::Detail { message, context }))
         }

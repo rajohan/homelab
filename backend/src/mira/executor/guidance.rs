@@ -27,6 +27,7 @@ impl Claim {
             "WITH oldest AS (
                 SELECT i.id,i.state,i.run_id FROM mira_chat_inputs i
                 WHERE i.owner=$1 AND i.conversation_id=$2 AND i.state IN ('pending','sending')
+                    AND NOT i.handoff
                 ORDER BY i.id LIMIT 1 FOR UPDATE
              )
              UPDATE mira_chat_inputs i SET state='sending',run_id=$3,lease_token=$4
