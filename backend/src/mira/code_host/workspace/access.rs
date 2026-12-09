@@ -27,6 +27,9 @@ impl Key {
 #[derive(Clone, Eq, PartialEq)]
 pub(super) struct Grant {
     pub conversation: Uuid,
+    /// The run that delegated this one. Such a run works in the workspace that run has
+    /// open, on that run's conversation, and never opens, saves or closes one.
+    pub host: Option<Uuid>,
     pub preparation: Option<Preparation>,
     control: i32,
 }
@@ -40,12 +43,14 @@ pub(super) struct Preparation {
 
 pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> {
     let mut connection = ctx.pool.acquire().await.map_err(|_| UNAVAILABLE)?;
-    let (conversation, task, preparation) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>)>("SELECT r.conversation_id,t.id,t.preparation_key FROM mira_runs r
+    let (conversation, task, preparation, host) = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>, Option<Uuid>)>("SELECT COALESCE(p.conversation_id,r.conversation_id),t.id,t.preparation_key,p.id FROM mira_runs r
         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        LEFT JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested
         LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
         WHERE r.id=$1 AND r.lease_token=$2 AND r.owner=$3 AND r.lease_expires_at>clock_timestamp()
         AND r.state='running' AND NOT r.cancel_requested AND r.manual AND r.automation_id IS NULL
         AND c.archived_at IS NULL AND c.deleted_at IS NULL
+        AND (c.parent_run_id IS NULL OR (p.id IS NOT NULL AND EXISTS(SELECT FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change)))
         AND NOT EXISTS(SELECT FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id)
         AND (r.task_id IS NULL OR (t.id IS NOT NULL AND t.deleted_at IS NULL AND t.assignee='mira' AND t.status NOT IN ('blocked','done')
         AND (t.work_stopped_at IS NULL OR t.work_stopped_at<r.created_at)
@@ -57,6 +62,7 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         .ok_or(StatusCode::FORBIDDEN)?;
     Ok(Grant {
         conversation,
+        host,
         preparation: task.and_then(|task| {
             let selection =
                 preparation.or_else(|| (task.get_version_num() == 8).then_some(task))?;
@@ -65,6 +71,27 @@ pub(super) async fn grant(ctx: &Context, key: Key) -> Result<Grant, StatusCode> 
         control,
     })
 }
+/// The stop signal for a delegated run's channel: the workspace's own, or the run's
+/// grant ending, whichever comes first.
+pub(super) fn guest_stop(
+    ctx: &Context,
+    key: Key,
+    grant: Grant,
+    mut host: watch::Receiver<bool>,
+) -> watch::Receiver<bool> {
+    let (stop, stopped) = watch::channel(false);
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = stop.closed() => return,
+            _ = async { let _ = host.wait_for(|s| *s).await; } => (),
+            _ = until_revoked(&ctx, key, &grant, None) => (),
+        }
+        stop.send_replace(true);
+    });
+    stopped
+}
+
 /// Bound how long an already admitted process can run after its lease or environment changes.
 pub(super) async fn until_revoked(
     ctx: &Context,

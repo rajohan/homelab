@@ -3684,7 +3684,7 @@ export interface Profile {
 export interface AgentProfile {
     /**
      * Whether an assignment Mira delegates to the agent may change tasks, appointments
-     * and reports. Leave out to let it only read.
+     * and reports, and edit in the code workspace. Leave out to let it only read.
      */
     changes?: boolean;
     /**

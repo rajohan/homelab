@@ -169,8 +169,9 @@ export function AgentForm({
                         Let delegated work change things
                         <span className="block text-primary-300">
                             When Mira delegates to this agent it may create and update
-                            tasks, appointments and reports. Publishing, sending and
-                            approvals stay with Mira.
+                            tasks, appointments and reports, and edit code in the
+                            workspace Mira has open. Publishing, sending and approvals
+                            stay with Mira.
                         </span>
                     </span>
                 </div>

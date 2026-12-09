@@ -83,6 +83,13 @@ impl Live {
     pub fn authorized(&self, key: Key, grant: &Grant) -> bool {
         self.key == key && &self.grant == grant && !*self.stop.borrow()
     }
+    /// Whether a delegated run's grant names this workspace: the run that opened it
+    /// delegated to it, on the same conversation.
+    pub fn admits(&self, grant: &Grant) -> bool {
+        grant.host == Some(self.key.run)
+            && grant.conversation == self.grant.conversation
+            && !*self.stop.borrow()
+    }
     pub async fn connect(&self) -> Result<Channel, StatusCode> {
         let permit = self
             .peers

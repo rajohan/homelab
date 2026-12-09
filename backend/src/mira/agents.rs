@@ -28,7 +28,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Delegate>(
         "mira_agents_delegate",
-        "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read, and an agent the operator lets change things can also create and update tasks, appointments and reports. It cannot ask the operator, publish or send anything. Find agents with mira_agents_list.",
+        "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read, and an agent the operator lets change things can also create and update tasks, appointments and reports, and edit code in the code workspace when you have opened it with mira_code_workspace_open before delegating. It cannot ask the operator, publish or send anything, so capture and publish its edits yourself. Find agents with mira_agents_list.",
     ),
 ];
 
@@ -334,7 +334,7 @@ struct AgentProfile {
     /// The thinking level for that model.
     effort: Option<String>,
     /// Whether an assignment Mira delegates to the agent may change tasks, appointments
-    /// and reports. Leave out to let it only read.
+    /// and reports, and edit in the code workspace. Leave out to let it only read.
     #[serde(default)]
     changes: bool,
 }

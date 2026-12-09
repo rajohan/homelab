@@ -334,8 +334,9 @@ impl RunPrincipal {
 }
 
 /// What a delegated run may change when its agent is allowed to: the operator's own
-/// records, without deleting any. Files, memory, publishing, sending, approvals, the browser and the code workspace
-/// stay with the run that delegated.
+/// records, without deleting any, and edits in the code workspace the asking run has
+/// open. Files, memory, publishing, sending, approvals, the browser and capturing the
+/// workspace's edits stay with the run that delegated.
 fn delegated_change(op: &str) -> bool {
     matches!(
         op,
@@ -345,6 +346,7 @@ fn delegated_change(op: &str) -> bool {
             | "calendar.create"
             | "calendar.update"
             | "mira_reports_create"
+            | "mira_code_workspace_open"
     )
 }
 
