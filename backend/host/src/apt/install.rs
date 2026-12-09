@@ -155,17 +155,21 @@ pub async fn apply(req: Install) -> Result<Value> {
     let hook = format!("DPkg::Pre-Install-Pkgs::={EXECUTABLE} apt-preinstall {token}");
     let version = format!("DPkg::Tools::Options::{EXECUTABLE}::Version=3");
     // Naming a package marks it as manually installed, so keep each one's mark.
-    let marks = command::run("/usr/bin/apt-mark", ["showauto"]).await?;
-    let auto: Vec<&str> = plan
-        .named
-        .iter()
-        .filter_map(|s| s.split_once('='))
-        .map(|(n, _)| n)
-        .filter(|n| {
-            let base = n.split_once(':').map_or(*n, |(b, _)| b);
-            marks.lines().any(|s| s == *n || s == base)
-        })
-        .collect();
+    let mut auto = Vec::new();
+    for named in &plan.named {
+        let Some((id, _)) = named.split_once('=') else {
+            continue;
+        };
+        let (base, arch) = id.split_once(':').unwrap_or((id, ""));
+        // Ask for one architecture at a time: a bare name in the full list only
+        // speaks for the native package. An architecture-independent package has
+        // no qualified name of its own.
+        let query = if arch == "all" { base } else { id };
+        let listed = command::run("/usr/bin/apt-mark", ["showauto", query]).await?;
+        if listed.lines().any(|s| s == query || s == base) {
+            auto.push(query);
+        }
+    }
     let mut args = vec![
         "--assume-yes",
         "--no-remove",
@@ -187,24 +191,30 @@ pub async fn apply(req: Install) -> Result<Value> {
     args.push("install");
     args.extend(plan.named.iter().map(String::as_str));
     let before = report::service_snapshot().await;
-    let (result, _) = command::capture_with_timeout(
+    let outcome = command::capture_with_timeout(
         "/usr/bin/apt-get",
         args,
         false,
         Duration::from_secs(1200),
     )
-    .await?;
+    .await;
+    // APT records the manual marks even when dpkg fails afterwards, so put the
+    // automatic ones back before any error returns.
+    let marked = if !auto.is_empty() && auto.len() != plan.named.len() {
+        let mut args = vec!["auto"];
+        args.extend(&auto);
+        command::run("/usr/bin/apt-mark", args).await.map(drop)
+    } else {
+        Ok(())
+    };
+    let (result, _) = outcome?;
     if !result.success() {
         return Err("apt_install_failed".into());
     }
     if !guard.path().join("checked").try_exists()? {
         return Err("apt_transaction_unconfirmed".into());
     }
-    if !auto.is_empty() && auto.len() != plan.named.len() {
-        let mut args = vec!["auto"];
-        args.extend(&auto);
-        command::run("/usr/bin/apt-mark", args).await?;
-    }
+    marked?;
     for a in plan.archives {
         let full = format!("{}:{}", a.name, a.arch);
         if plan::installed(&full)
