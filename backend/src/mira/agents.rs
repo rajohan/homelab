@@ -22,6 +22,10 @@ pub(super) const OPS: &[Operation] = &[
         "mira_agents_delete",
         "Delete a particular version of a specialist agent.",
     ),
+    Operation::operator::<Record>(
+        "mira_agents_assignments",
+        "List the assignments the runs of one conversation delegated to agents, with their answers.",
+    ),
     Operation::operator::<Delegate>(
         "mira_agents_delegate",
         "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read but not change anything, and cannot ask the operator. Find agents with mira_agents_list.",
@@ -53,6 +57,21 @@ pub(super) struct Delegated {
     truncated: bool,
     /// Why the run did not complete, when it says.
     message: Option<String>,
+}
+
+/// One delegated assignment as the conversation that asked shows it.
+#[derive(Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Assignment {
+    /// The conversation the agent worked in.
+    conversation_id: Uuid,
+    agent: String,
+    assignment: String,
+    /// The state of the agent's run.
+    state: String,
+    reply: String,
+    message: Option<String>,
+    created_at: String,
 }
 
 /// Assignments one run may delegate.
@@ -369,6 +388,64 @@ fn chosen(value: &Value) -> Option<Uuid> {
         .and_then(|id| Uuid::parse_str(id).ok())
 }
 
+/// Give one turn to the agent its message addresses. A message that opens with `@Name`
+/// runs as that agent whatever the conversation's own agent is, and on the agent's model
+/// when it has one. Any other opening leaves the settings alone.
+///
+/// @param db Database to read the agent from.
+/// @param owner Owner of the conversation.
+/// @param text The operator's message.
+/// @param settings The turn's settings, changed in place.
+pub(in crate::mira) async fn addressed(
+    db: &mut PgConnection,
+    owner: &str,
+    text: &str,
+    settings: &mut Value,
+) -> Result<(), Error> {
+    if let Some((id, model, effort)) = named(db, owner, text).await? {
+        settings["agent"] = json!(id);
+        if model.is_some() {
+            settings["model"] = json!(model);
+            settings["effort"] = json!(effort);
+            settings["serviceTier"] = Value::Null;
+        }
+    }
+    Ok(())
+}
+
+/// The agent a message opens by addressing, with its model and thinking level.
+///
+/// @param db Database to read the agent from.
+/// @param owner Owner of the conversation.
+/// @param text The operator's message.
+pub(in crate::mira) async fn named(
+    db: &mut PgConnection,
+    owner: &str,
+    text: &str,
+) -> Result<Option<(Uuid, Option<String>, Option<String>)>, Error> {
+    let Some(rest) = text.trim_start().strip_prefix('@') else {
+        return Ok(None);
+    };
+    let name: String = rest
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let ends = rest[name.len()..]
+        .chars()
+        .next()
+        .is_none_or(|c| c.is_whitespace() || matches!(c, ':' | ','));
+    if name.is_empty() || name.chars().count() > 32 || !ends {
+        return Ok(None);
+    }
+    Ok(sqlx::query_as(
+        "SELECT id,model,effort FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+    )
+    .bind(owner)
+    .bind(&name)
+    .fetch_optional(db)
+    .await?)
+}
+
 /// The agent a run's settings name. A deleted agent gives none, and the run is Mira's own.
 ///
 /// @param db Database to read the agent from.
@@ -444,6 +521,46 @@ pub(super) async fn call(
             .fetch_all(pool)
             .await?;
             Ok(json!(rows.into_iter().map(|row| row.0).collect::<Vec<_>>()))
+        }
+        "mira_agents_assignments" => {
+            let q: Record = serde_json::from_value(input)?;
+            let rows = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
+                r#"
+                SELECT to_jsonb(s) FROM (
+                    SELECT c.id AS "conversationId",coalesce(a.name,'Agent') AS agent,
+                        left(u.content,4000) AS assignment,r.state,
+                        m.content AS reply,m.parts,r.message,
+                        c.created_at::text AS "createdAt"
+                    FROM mira_conversations c
+                    JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
+                        AND p.conversation_id=$2
+                    JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=c.id
+                        AND r.owner=c.owner ORDER BY r.id LIMIT 1) r ON true
+                    JOIN mira_messages u ON u.id=r.user_message_id
+                    JOIN mira_messages m ON m.id=r.assistant_message_id
+                    LEFT JOIN mira_agents a ON a.owner=c.owner
+                        AND a.id::text=c.settings->>'agent'
+                    WHERE c.owner=$1 AND c.deleted_at IS NULL
+                    ORDER BY c.id DESC LIMIT 50
+                ) s"#,
+            )
+            .bind(owner)
+            .bind(q.id)
+            .fetch_all(pool)
+            .await?;
+            // The answer is what the asking run was given: without what the agent
+            // said while working, then capped.
+            let mut out = Vec::with_capacity(rows.len());
+            for sqlx::types::Json(mut row) in rows {
+                let parts = row["parts"].take();
+                let reply = answer(row["reply"].as_str().unwrap_or_default(), &parts);
+                row["reply"] = json!(reply.chars().take(ANSWER).collect::<String>());
+                if let Some(fields) = row.as_object_mut() {
+                    fields.remove("parts");
+                }
+                out.push(serde_json::from_value::<Assignment>(row)?);
+            }
+            Ok(json!(out))
         }
         "mira_agents_read" => {
             let q: Record = serde_json::from_value(input)?;

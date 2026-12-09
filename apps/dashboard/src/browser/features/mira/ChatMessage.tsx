@@ -22,13 +22,13 @@ export function ChatMessage({
         return null;
     return (
         <article
-            aria-label={user ? "Your message" : "Mira message"}
+            aria-label={user ? "Your message" : `${message.agent ?? "Mira"} message`}
             className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
             {!user && (
                 <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary-100">
                     <Bot size={18} className="text-accent-300" aria-hidden="true" />
-                    Mira
+                    {message.agent ?? "Mira"}
                 </div>
             )}
             <div

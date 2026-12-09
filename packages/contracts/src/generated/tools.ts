@@ -98,6 +98,24 @@ export type ArrayOf_Computer = {
     state: "paired" | "pending";
     version: number;
 }[];
+/**
+ * Items: One delegated assignment as the conversation that asked shows it.
+ */
+export type ArrayOf_Assignment = {
+    agent: string;
+    assignment: string;
+    /**
+     * The conversation the agent worked in.
+     */
+    conversationId: string;
+    createdAt: string;
+    message: string | null;
+    reply: string;
+    /**
+     * The state of the agent's run.
+     */
+    state: string;
+}[];
 export type ArrayOf_Agent = {
     effort: string | null;
     id: string;
@@ -1924,6 +1942,10 @@ export interface ToolContracts {
         input: Agents;
         output: Page2;
     };
+    mira_agents_assignments: {
+        input: Record;
+        output: ArrayOf_Assignment;
+    };
     mira_agents_delegate: {
         input: Delegate;
         output: Delegated;
@@ -3604,6 +3626,9 @@ export interface Page2 {
         state: string;
     }[];
 }
+export interface Record {
+    id: string;
+}
 export interface Delegate {
     /**
      * The agent's name, as mira_agents_list gives it.
@@ -3640,9 +3665,6 @@ export interface Delegated {
 export interface Versioned {
     id: string;
     version: number;
-}
-export interface Record {
-    id: string;
 }
 /**
  * An agent as its editor needs it. The instructions are the operator's own text, so only
@@ -4495,6 +4517,10 @@ export interface Transcript1 {
             runId: string;
             tools: boolean;
         };
+        /**
+         * The specialist agent that wrote the reply, when its run was one's.
+         */
+        agent?: string | null;
         attachmentIds: string[];
         content: string;
         createdAt: string;
