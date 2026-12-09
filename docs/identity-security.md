@@ -213,7 +213,10 @@ to the local terminal; never enter production identities into the disposable pre
 ## Browser and proxy hardening
 
 Built HTML/assets include CSP (self-hosted scripts, no frames/objects/base injection), nosniff
-and no-referrer headers. JSON APIs use no-store. Production must be behind verified HTTPS,
+and no-referrer headers. JSON APIs use no-store. Auth and the dashboard let browsers keep
+their content-hashed `/assets` files for a year and gzip-compress them. The dashboard also
+compresses its MCP JSON responses; Auth compresses no API response, because one can carry a secret.
+Production must be behind verified HTTPS,
 with rate limits/body bounds and no direct app exposure. Proxy logs must omit cookies,
 Authorization, proxy credentials and sensitive callback query strings. TLS inside the trusted
 deployment network and firewall boundaries must be reviewed separately.

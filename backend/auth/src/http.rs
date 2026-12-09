@@ -150,9 +150,18 @@ pub fn router(auth: Arc<Auth>) -> Router {
         ] {
             router = router.route_service(path, index.clone());
         }
+        // Only these public build files are compressed: an API response can carry a secret.
         router = router.nest_service(
             "/assets",
-            tower_http::services::ServeDir::new(dir.join("assets")),
+            Router::new()
+                .fallback_service(tower_http::services::ServeDir::new(dir.join("assets")))
+                .layer(
+                    tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+                        header::CACHE_CONTROL,
+                        hashed_asset_cache,
+                    ),
+                )
+                .layer(tower_http::compression::CompressionLayer::new()),
         );
     }
     router
@@ -160,6 +169,14 @@ pub fn router(auth: Arc<Auth>) -> Router {
         .layer(middleware::from_fn(headers))
         .layer(middleware::from_fn(crate::logging::request))
         .with_state(auth)
+}
+/// Every build file under `/assets` is named by its content hash, so a browser can keep it.
+/// Errors keep the default `no-store`, so a file requested before a deploy finishes is fetched again.
+fn hashed_asset_cache(response: &Response) -> Option<axum::http::HeaderValue> {
+    (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED)
+        .then(|| {
+            axum::http::HeaderValue::from_static("public, max-age=31536000, immutable")
+        })
 }
 async fn headers(req: axum::extract::Request, next: Next) -> Response {
     let mut r = next.run(req).await;

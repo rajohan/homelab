@@ -32,7 +32,7 @@ sqlx = { workspace = true, features = ["chrono", "derive", "json", "uuid"] }
 subtle.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 totp-rs.workspace = true
-tower-http.workspace = true
+tower-http = { workspace = true, features = ["compression-gzip", "set-header"] }
 tracing.workspace = true
 url = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v7"] }
