@@ -26,6 +26,7 @@ pub(super) async fn notify(
     let r=sqlx::query("SELECT r.owner,r.automation_id,r.state,r.message,r.observation_hash,a.delivery,a.title,
       (SELECT count(*) FROM mira_reports p WHERE p.run_id=r.id AND p.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM mira_improvements i WHERE i.report_id=p.id AND i.owner=p.owner)) AS reports
       FROM mira_runs r LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner WHERE r.id=$1 AND r.state IN ('completed','failed','needs_attention')
+      AND NOT EXISTS(SELECT 1 FROM mira_conversations c WHERE c.id=r.conversation_id AND c.parent_run_id IS NOT NULL)
       AND (r.manual OR r.automation_id IS NULL OR (a.deleted_at IS NULL AND EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='automation:'||a.id::text AND s.enabled)
       AND NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled)
       AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='integration:agentmail' AND s.enabled))))")

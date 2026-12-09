@@ -202,6 +202,7 @@ pub(super) async fn call(
                 SELECT c.id,c.title,c.version,c.archived_at::text AS "archivedAt",c.created_at::text AS "createdAt",
                     to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
                 FROM mira_conversations c WHERE c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2
+                    AND c.parent_run_id IS NULL
                     AND (NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND NOT r.manual)
                         OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))
                     AND ($3::uuid IS NULL OR (c.updated_at,c.id)<($4::timestamptz,$3))

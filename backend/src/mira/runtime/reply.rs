@@ -90,7 +90,12 @@ impl Reply {
                 output.push_str("\n\n");
                 offset += 2
             }
-            parts.push(json!({"id":p.id,"offset":offset,"createdAt":p.created,"completed":p.complete}));
+            let mut part = json!({"id":p.id,"offset":offset,"createdAt":p.created,"completed":p.complete});
+            if p.commentary {
+                // What the model said while working, as opposed to its answer.
+                part["commentary"] = json!(true);
+            }
+            parts.push(part);
             output.push_str(&p.text);
             offset += p.text.chars().count();
         }

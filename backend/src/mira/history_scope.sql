@@ -1,6 +1,7 @@
 WITH run AS (
     SELECT r.id,r.owner,r.conversation_id,r.user_message_id,r.assistant_message_id,
-        (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false') AS history
+        (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
+            AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useHistory'='false')) AS history
     FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
     WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested
         AND r.lease_expires_at>clock_timestamp() AND c.archived_at IS NULL AND c.deleted_at IS NULL
@@ -27,5 +28,6 @@ WITH run AS (
            AND m.state<>'queued' AND (m.content<>'' OR jsonb_array_length(m.attachment_ids)>0)
            AND NOT EXISTS (SELECT 1 FROM mira_chat_inputs i WHERE i.id=m.id AND i.state='stopped'))
        OR (c.id<>r.conversation_id AND r.history AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
+           AND c.parent_run_id IS NULL
            AND m.state='completed' AND (p.completed OR part.value->'completed' IS DISTINCT FROM 'false'::jsonb))
 )
