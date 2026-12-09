@@ -243,7 +243,7 @@ impl Runtime {
             .await
             .map_err(|_| unavailable())?;
         let prepared = input::prepare(pool, &self.home, claim, &principal, true).await?;
-        let prompt = message(&prepared.items).await?;
+        let prompt = message(&prepared.items, &claim.files).await?;
         let instructions = instructions(&self.home, claim, search)?;
         // The session identifier doubles as the turn the run records, which every tool
         // receipt is checked against.
@@ -402,19 +402,32 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
 }
 
 /// The run's request as the one user message the process reads: its text parts and the
-/// attached images, in order.
-async fn message(items: &[Item]) -> Result<String, Error> {
+/// attached images, in order. `attached` names the files of this request. An image the
+/// model cannot take stops the run when it is one of those, and is left out with a note
+/// when it was restored from an earlier message, which the operator cannot replace.
+async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
     use base64::Engine;
+    const LEFT_OUT: &str = "An image from an earlier message is not shown here: this model reads PNG, JPEG, GIF and WebP images up to 5 MB.";
     let mut content = Vec::with_capacity(items.len());
     for item in items {
         content.push(match item {
             Item::Text(text) => json!({"type":"text","text":text}),
             Item::Image(path) => {
+                // The file is named after its attachment.
+                let current = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(|name| Uuid::parse_str(name).ok())
+                    .is_none_or(|id| attached.contains(&id));
                 let size = tokio::fs::metadata(path)
                     .await
                     .map_err(|_| unavailable())?
                     .len();
                 if size > IMAGE {
+                    if !current {
+                        content.push(json!({"type":"text","text":LEFT_OUT}));
+                        continue;
+                    }
                     return Err(Error::bad(
                         "An attached image is too large for this model. Attach one under 5 MB.",
                     ));
@@ -426,6 +439,10 @@ async fn message(items: &[Item]) -> Result<String, Error> {
                     [b'G', b'I', b'F', b'8', ..] => "image/gif",
                     [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => {
                         "image/webp"
+                    }
+                    _ if !current => {
+                        content.push(json!({"type":"text","text":LEFT_OUT}));
+                        continue;
                     }
                     _ => {
                         return Err(Error::bad(
