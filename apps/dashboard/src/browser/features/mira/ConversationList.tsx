@@ -15,7 +15,7 @@ import {
     queryRefresh,
     SearchInput,
 } from "@homelab/ui";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
     Folder,
@@ -39,7 +39,9 @@ import { useChannels, useFolders } from "./useChannels";
 
 /**
  * Browse searchable conversations with explicit archive filtering and bounded pages,
- * grouped by channel, agent and folder above the full history.
+ * grouped by channel, agent and folder above the full history. A refresh fetches every
+ * loaded page again from the newest, so the conversations already shown stay when a new
+ * one arrives.
  * @returns The same history list for the desktop rail and mobile history dialog.
  */
 export function ConversationList({
@@ -59,7 +61,6 @@ export function ConversationList({
 }) {
     const [search, setSearch] = useState("");
     const [archived, setArchived] = useState(false);
-    const [expanded, setExpanded] = useState<string | null>(null);
     const [channel, setChannel] = useState<MiraChannel | "new">();
     const [removingChannel, setRemovingChannel] = useState<MiraChannel>();
     const [folder, setFolder] = useState<MiraFolder | "new">();
@@ -81,49 +82,28 @@ export function ConversationList({
     const deleteFolder = useOperation((target: MiraFolder) =>
         api.mira.folders.delete.mutate({ id: target.id, version: target.version })
     );
-    const filter = JSON.stringify([search, archived]);
-    const latest = useQuery({
-        queryKey: ["operations", "mira", "conversations", search, archived, "latest"],
-        queryFn: ({ signal }) =>
-            api.mira.conversations.list.query({ search, archived }, { signal }),
-        ...queryRefresh("fast"),
-    });
     const history = useInfiniteQuery({
-        queryKey: [
-            "operations",
-            "mira",
-            "conversations",
-            search,
-            archived,
-            "history",
-            latest.data?.nextCursor,
-        ],
-        initialPageParam: latest.data?.nextCursor as MiraConversationCursor | undefined,
-        enabled: expanded === filter && !!latest.data?.nextCursor,
+        queryKey: ["operations", "mira", "conversations", search, archived],
+        initialPageParam: undefined as MiraConversationCursor | undefined,
         queryFn: ({ pageParam, signal }) =>
             api.mira.conversations.list.query(
                 { search, archived, ...(pageParam ? { before: pageParam } : {}) },
                 { signal }
             ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
-        staleTime: Infinity,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
+        ...queryRefresh("fast"),
     });
-    const rows = [
-        ...(latest.data?.rows ?? []),
-        ...(history.data?.pages.flatMap((page) => page.rows) ?? []),
-    ];
+    // A conversation can move between pages while they are fetched again one after another.
+    const rows = history.data?.pages.flatMap((page) => page.rows) ?? [];
     const byId = new Map<string, (typeof rows)[number]>();
     for (const chat of rows) if (!byId.has(chat.id)) byId.set(chat.id, chat);
     const conversations = [...byId.values()];
-    const hasMore = history.data ? history.hasNextPage : !!latest.data?.nextCursor;
     // Channels, agents and folders group the active conversations; a search or the
     // archive shows the plain list.
     const grouped = !search.trim() && !archived;
     let empty = archived ? "No archived conversations." : "No conversations yet.";
     if (search.trim()) empty = "No conversations match your search.";
-    const today = new Date(latest.dataUpdatedAt);
+    const today = new Date(history.dataUpdatedAt);
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
     const group = (value: string) => {
@@ -277,8 +257,8 @@ export function ConversationList({
                         </h3>
                     </>
                 )}
-                {latest.isPending && <LoadingState label="Loading conversations…" />}
-                {latest.data && conversations.length === 0 && (
+                {history.isPending && <LoadingState label="Loading conversations…" />}
+                {history.data && conversations.length === 0 && (
                     <p className="px-2.5 text-sm text-primary-400">{empty}</p>
                 )}
                 {conversations.map((chat, index) => (
@@ -299,17 +279,14 @@ export function ConversationList({
                 ))}
                 <InfiniteScrollTrigger
                     itemCount={conversations.length}
-                    hasMore={hasMore}
-                    loading={history.isFetching}
-                    refreshing={latest.isFetching}
-                    error={latest.error ?? history.error ?? undefined}
+                    hasMore={history.hasNextPage}
+                    loading={history.isFetchingNextPage}
+                    refreshing={history.isRefetching}
+                    error={history.error ?? undefined}
                     onLoadMore={() => {
-                        if (latest.isError) void latest.refetch();
-                        else if (history.isError) void history.refetch();
-                        else {
-                            setExpanded(filter);
-                            if (history.data) void history.fetchNextPage();
-                        }
+                        if (history.isError && !history.isFetchNextPageError)
+                            void history.refetch();
+                        else void history.fetchNextPage();
                     }}
                 />
             </nav>

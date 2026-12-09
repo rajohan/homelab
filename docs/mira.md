@@ -287,8 +287,8 @@ isolated synthetic preview before production deployment.
   channel's name, purpose, members and leader. The chat sidebar lists the channels
   with their threads, each agent with the conversations it has outside a
   channel, and the operator's folders, which hold whichever conversations the
-  operator files in them; each loads older conversations as its list scrolls to the
-  end and keeps them while it refreshes. Deleting a channel or folder keeps its
+  operator files in them, above all chats, active or archived. Each list loads older
+  conversations as it scrolls to the end and keeps them while it refreshes. Deleting a channel or folder keeps its
   conversations, no longer in it, and deleting an agent takes it out of every
   channel. Only the operator can create, change or delete channels and folders or
   file conversations; clients that may read conversations can list them.
