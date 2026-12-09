@@ -402,8 +402,29 @@ pub(in crate::mira) async fn addressed(
     text: &str,
     settings: &mut Value,
 ) -> Result<(), Error> {
+    if let Some((id, model, effort)) = named(db, owner, text).await? {
+        settings["agent"] = json!(id);
+        if model.is_some() {
+            settings["model"] = json!(model);
+            settings["effort"] = json!(effort);
+            settings["serviceTier"] = Value::Null;
+        }
+    }
+    Ok(())
+}
+
+/// The agent a message opens by addressing, with its model and thinking level.
+///
+/// @param db Database to read the agent from.
+/// @param owner Owner of the conversation.
+/// @param text The operator's message.
+pub(in crate::mira) async fn named(
+    db: &mut PgConnection,
+    owner: &str,
+    text: &str,
+) -> Result<Option<(Uuid, Option<String>, Option<String>)>, Error> {
     let Some(rest) = text.trim_start().strip_prefix('@') else {
-        return Ok(());
+        return Ok(None);
     };
     let name: String = rest
         .chars()
@@ -414,24 +435,15 @@ pub(in crate::mira) async fn addressed(
         .next()
         .is_none_or(|c| c.is_whitespace() || matches!(c, ':' | ','));
     if name.is_empty() || name.chars().count() > 32 || !ends {
-        return Ok(());
+        return Ok(None);
     }
-    let agent = sqlx::query_as::<_, (Uuid, Option<String>, Option<String>)>(
+    Ok(sqlx::query_as(
         "SELECT id,model,effort FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
     )
     .bind(owner)
     .bind(&name)
     .fetch_optional(db)
-    .await?;
-    if let Some((id, model, effort)) = agent {
-        settings["agent"] = json!(id);
-        if model.is_some() {
-            settings["model"] = json!(model);
-            settings["effort"] = json!(effort);
-            settings["serviceTier"] = Value::Null;
-        }
-    }
-    Ok(())
+    .await?)
 }
 
 /// The agent a run's settings name. A deleted agent gives none, and the run is Mira's own.
@@ -512,12 +524,12 @@ pub(super) async fn call(
         }
         "mira_agents_assignments" => {
             let q: Record = serde_json::from_value(input)?;
-            let rows = sqlx::query_scalar::<_, sqlx::types::Json<Assignment>>(
+            let rows = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
                 r#"
                 SELECT to_jsonb(s) FROM (
                     SELECT c.id AS "conversationId",coalesce(a.name,'Agent') AS agent,
                         left(u.content,4000) AS assignment,r.state,
-                        left(m.content,32000) AS reply,r.message,
+                        m.content AS reply,m.parts,r.message,
                         c.created_at::text AS "createdAt"
                     FROM mira_conversations c
                     JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
@@ -536,7 +548,19 @@ pub(super) async fn call(
             .bind(q.id)
             .fetch_all(pool)
             .await?;
-            Ok(json!(rows.into_iter().map(|row| row.0).collect::<Vec<_>>()))
+            // The answer is what the asking run was given: without what the agent
+            // said while working, then capped.
+            let mut out = Vec::with_capacity(rows.len());
+            for sqlx::types::Json(mut row) in rows {
+                let parts = row["parts"].take();
+                let reply = answer(row["reply"].as_str().unwrap_or_default(), &parts);
+                row["reply"] = json!(reply.chars().take(ANSWER).collect::<String>());
+                if let Some(fields) = row.as_object_mut() {
+                    fields.remove("parts");
+                }
+                out.push(serde_json::from_value::<Assignment>(row)?);
+            }
+            Ok(json!(out))
         }
         "mira_agents_read" => {
             let q: Record = serde_json::from_value(input)?;

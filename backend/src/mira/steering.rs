@@ -281,6 +281,12 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
     {
         return Err(reason);
     }
+    // A message sent during a run is guidance for that run, which cannot change agent.
+    if super::agents::named(tx, owner, text).await?.is_some() {
+        return Err(Error::conflict(
+            "Wait for the current reply to finish before addressing an agent.",
+        ));
+    }
     let count=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM mira_chat_inputs WHERE conversation_id=$1 AND state IN ('pending','sending')").bind(q.conversation_id).fetch_one(&mut **tx).await?;
     if count >= 20 {
         return Err(Error::precondition(

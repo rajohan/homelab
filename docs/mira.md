@@ -240,7 +240,9 @@ isolated synthetic preview before production deployment.
   agent the conversation has: the run carries that agent's instructions and runs on
   its model when it has one. The conversation and its history are shared, so several
   agents and Mira can take turns in it, and each reply is labelled with the agent that
-  wrote it. A name that matches no agent is ordinary text.
+  wrote it. A name that matches no agent is ordinary text. A
+  message sent while a run is active guides that run, so one that addresses an agent
+  is refused until the reply is finished.
 - In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
   agent and an assignment. The assignment runs as an ordinary run in a conversation
   of its own, which carries the asking run and stays out of the conversation list, and

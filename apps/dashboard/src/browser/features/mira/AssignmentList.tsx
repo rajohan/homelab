@@ -17,7 +17,8 @@ export function AssignmentList({
     readonly active: boolean;
 }) {
     const query = useQuery({
-        queryKey: ["operations", "mira", "assignments", conversationId],
+        // The key follows the run's activity, so the list is read once more when it ends.
+        queryKey: ["operations", "mira", "assignments", conversationId, active],
         queryFn: ({ signal }) =>
             api.mira.agents.assignments.query({ id: conversationId }, { signal }),
         refetchInterval: active ? 3000 : false,
@@ -63,7 +64,7 @@ export function AssignmentList({
                                 <p className="text-xs font-semibold text-primary-400">
                                     Answer
                                 </p>
-                                <Markdown externalImages="show">{row.reply}</Markdown>
+                                <Markdown externalImages="ask">{row.reply}</Markdown>
                             </div>
                         )}
                         {row.message && (
