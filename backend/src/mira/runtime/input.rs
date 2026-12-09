@@ -1,15 +1,32 @@
-use super::{ClaimInput, Config};
+//! What a run tells the model before its request: restored history, the outcome of an
+//! interrupted attempt, saved memory and attachments. It is the same for every provider.
 use crate::{
     Error, attachments,
     mira::{authority::RunPrincipal, executor::leases::Claim, history},
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 use uuid::Uuid;
 
-fn text(value: impl Into<String>) -> Value {
-    json!({"type":"text","text":value.into(),"text_elements":[]})
+/// One piece of a run's input, in no provider's wire format.
+pub(in crate::mira) enum Item {
+    Text(String),
+    /// An attached image, written to a file that lives as long as the `Input`.
+    Image(PathBuf),
+}
+
+pub(in crate::mira) struct Input {
+    pub items: Vec<Item>,
+    /// Holds the attached images on disk until the run has used them.
+    pub files: Option<tempfile::TempDir>,
+}
+
+fn text(value: impl Into<String>) -> Item {
+    Item::Text(value.into())
 }
 
 /// Longest excerpt of the request a conversation began with, in characters.
@@ -73,13 +90,16 @@ Actions earlier runs took, most recent first. A failed or unknown outcome is unv
     Ok(Some(out))
 }
 
-pub(super) async fn prepare(
+/// Assemble the input of a claimed run. `restore_history` adds the conversation's earlier
+/// messages, for a provider thread that does not already hold them. Attached images are
+/// written under `scratch`.
+pub(in crate::mira) async fn prepare(
     pool: &PgPool,
-    config: &Config,
+    scratch: &Path,
     claim: &Claim,
     p: &RunPrincipal,
     restore_history: bool,
-) -> Result<ClaimInput, Error> {
+) -> Result<Input, Error> {
     let mut history = if restore_history && p.allows("mira_conversation_history") {
         history::excerpts(pool, p, None, None, 33, 48_000).await?
     } else {
@@ -191,7 +211,7 @@ pub(super) async fn prepare(
                 None => {
                     let created = tempfile::Builder::new()
                         .prefix(&format!("mira-message-{}-", claim.id.simple()))
-                        .tempdir_in(&config.codex_home)
+                        .tempdir_in(scratch)
                         .map_err(|_| {
                             Error::precondition("The runtime could not prepare an image.")
                         })?;
@@ -202,7 +222,7 @@ pub(super) async fn prepare(
             tokio::fs::write(&path, bytes).await.map_err(|_| {
                 Error::precondition("The runtime could not prepare an image.")
             })?;
-            items.push(json!({"type":"localImage","path":path}));
+            items.push(Item::Image(path));
         } else {
             let preview = attachments::preview::text(&file, &bytes).await?;
             let mut excerpt = preview.text.chars().take(48_000).collect::<String>();
@@ -219,8 +239,5 @@ pub(super) async fn prepare(
         ));
         items.extend(guidance.iter().filter_map(Value::as_str).map(text));
     }
-    Ok(ClaimInput {
-        items,
-        _files: temp,
-    })
+    Ok(Input { items, files: temp })
 }
