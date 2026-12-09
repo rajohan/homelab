@@ -1,5 +1,5 @@
 import { ActionGroup, Button, ErrorNotice, Modal } from "@homelab/ui";
-import { Download, ShieldCheck, ShieldMinus, X } from "lucide-react";
+import { Ban, Download, ShieldCheck, ShieldMinus, X } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -65,7 +65,7 @@ export function BrowserDownloadAccess({
                             Remove access
                         </Button>
                     ) : (
-                        <Button icon={X} variant="secondary" onClick={onClose}>
+                        <Button icon={Ban} variant="secondary" onClick={onClose}>
                             Cancel
                         </Button>
                     )}

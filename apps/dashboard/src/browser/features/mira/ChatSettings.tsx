@@ -7,7 +7,7 @@ import {
     Modal,
     Switch,
 } from "@homelab/ui";
-import { Cpu, Save, X } from "lucide-react";
+import { Ban, Cpu, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -135,7 +135,7 @@ export function ChatSettings({
             {save.error && <ErrorNotice error={save.error} />}
             <ActionGroup>
                 <Button
-                    icon={X}
+                    icon={Ban}
                     variant="secondary"
                     onClick={onClose}
                     disabled={save.isPending}

@@ -6,7 +6,7 @@ import {
     ErrorNotice,
     Modal,
 } from "@homelab/ui";
-import { ExternalLink, KeyRound, LoaderCircle, LogIn, X } from "lucide-react";
+import { Ban, ExternalLink, KeyRound, LoaderCircle, LogIn, X } from "lucide-react";
 
 import type { ChatgptConnectionState } from "./useChatgptConnection";
 
@@ -39,7 +39,7 @@ export function ChatgptConnection({
                 <ActionGroup>
                     {auth.active && login && auth.data?.canManage && (
                         <Button
-                            icon={X}
+                            icon={Ban}
                             variant="secondary"
                             busy={cancel.isPending}
                             onClick={() => cancel.mutate(login.requestId)}

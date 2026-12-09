@@ -46,6 +46,7 @@ import {
     CodeXml,
     Copy,
     Eraser,
+    EyeOff,
     Highlighter,
     ImagePlus,
     Italic,
@@ -66,7 +67,6 @@ import {
     Underline,
     Undo2,
     Unlink,
-    X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -421,7 +421,7 @@ export function MarkdownToolbar({
                 <output className="flex items-center gap-2 px-2 text-xs text-primary-300">
                     {clipboardHint}
                     <Button
-                        icon={X}
+                        icon={EyeOff}
                         variant="ghost"
                         size="sm"
                         onClick={() => setClipboardHint("")}

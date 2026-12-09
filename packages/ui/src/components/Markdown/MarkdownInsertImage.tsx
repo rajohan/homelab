@@ -1,4 +1,4 @@
-import { ImagePlus, X } from "lucide-react";
+import { Ban, ImagePlus } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button } from "../Button/Button";
@@ -29,7 +29,7 @@ export function MarkdownInsertImage({
             onClose={onClose}
             footer={
                 <>
-                    <Button icon={X} variant="secondary" onClick={onClose}>
+                    <Button icon={Ban} variant="secondary" onClick={onClose}>
                         Cancel
                     </Button>
                     <Button icon={ImagePlus} type="submit" form={id} disabled={!valid}>
