@@ -199,9 +199,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: usize, l: isize) -> isiz
                     return 1;
                 }
                 if selected {
-                    let mut row = inset(r, px(hwnd, 2));
-                    row.left += px(hwnd, 4);
-                    row.right -= px(hwnd, 4);
+                    let row = inset(r, px(hwnd, 2));
                     rounded(dc, row, px(hwnd, 5), RAISED, None);
                 }
                 let left = px(hwnd, 36);
@@ -635,6 +633,7 @@ impl Window {
             let mut p = POINT::default();
             GetCursorPos(&mut p);
             SetForegroundWindow(self.id.0);
+            let watch = (!contrast()).then(menu_frame::watch);
             let selected = TrackPopupMenu(
                 menu,
                 TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -644,6 +643,7 @@ impl Window {
                 self.id.0,
                 null(),
             ) as u16;
+            drop(watch);
             PostMessageW(self.id.0, WM_NULL, 0, 0);
             DestroyMenu(menu);
             if !brush.is_null() {
