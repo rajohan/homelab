@@ -162,10 +162,20 @@ isolated synthetic preview before production deployment.
   The chat header shows how full the model's context is: the tokens the conversation
   held in its latest model request against the model's context window, both as the
   runtime reports them for each turn. Nothing is shown before a turn has reported it.
-  Provider recovery supplies at most 32 recent messages and 48,000 characters, with
-  message IDs, dates and explicit omissions. When the conversation is longer than
-  that, the request it began with and up to 20 outcomes of actions earlier runs took
-  are supplied as well, so a rebuilt thread keeps the goal and does not repeat work.
+  A thread built from the dashboard's record, which is every Claude run and a Codex
+  thread that has to start over, restores the replies since the conversation's stored
+  summary, with message IDs and dates. The restore budget follows the model: a fifth
+  of the context window its last run reported, counted as four characters a token,
+  between 48,000 and 240,000 characters and at most 200 replies; 48,000 while the
+  window is unknown. When the replies since the summary exceed the budget, the run
+  first compacts: the model that carries the run writes a new summary of the earlier
+  summary and all but the most recent half of the budget, in a request of its own
+  without tools, and the summary and the last reply it covers are stored on the
+  conversation. Later runs restore the summary and what followed it. If the summary
+  cannot be written the run continues with the recent replies, the request the
+  conversation began with and up to 20 outcomes of actions earlier runs took. A Codex
+  thread that is resumed compacts itself as before. Deleting a conversation removes
+  its summary.
   Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private

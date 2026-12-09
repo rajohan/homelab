@@ -14,7 +14,7 @@ enum ReplyState {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::mira) struct Excerpt {
-    pub(super) message_id: Uuid,
+    pub(in crate::mira) message_id: Uuid,
     source_message_id: Uuid,
     part_id: Uuid,
     role: Role,
