@@ -254,7 +254,8 @@ isolated synthetic preview before production deployment.
   message of the operator's that opens with its name. It is never delivered into the
   running turn. One turn passes the conversation on once, and one request of the
   operator's is passed on at most eight times, counted until the operator writes
-  again, so agents cannot keep each other going. Stopping the run drops what it
+  again, so agents cannot keep each other going. A task's turn that started or
+  resumed on its own cannot pass the conversation on. Stopping the run drops what it
   passed on. A run is told who wrote its request and that an agent's request is no
   approval of the operator's; it acts under the same permissions and approvals as any
   chat run. The history a run restores names the agent that wrote each entry.

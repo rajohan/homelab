@@ -29,6 +29,10 @@ pub(crate) struct RunPrincipal {
     working: bool,
     /// The delegated run's agent is one the operator lets edit in the code workspace.
     coding: bool,
+    /// The run answers the operator, not a task the scheduler started or resumed. Only
+    /// such a turn passes the conversation on, since the next turn runs as the
+    /// operator's and pausing autonomy or automatic starts would not hold it back.
+    passes: bool,
     dashboard: Option<Machine>,
     endpoint: Option<homelab_mcp_client::Dashboard>,
 }
@@ -158,7 +162,8 @@ impl RunPrincipal {
             }
             "mira_attachment_read" => self.contextual,
             "mira_request_user_input" | "mira_dependency_package" => self.manual,
-            "mira_agents_delegate" | "mira_agents_pass" => self.manual,
+            "mira_agents_delegate" => self.manual,
+            "mira_agents_pass" => self.passes,
             "mira_images_generate" => self.manual && super::codex::images::available(),
             "browser_request" | "browser_stop" => self.browser,
             op if crate::browser::model::handles(op)
@@ -254,7 +259,8 @@ impl RunPrincipal {
                 AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useHistory'='false')) AS history,
             c.parent_run_id IS NOT NULL AS delegated,
             EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change) AS working,
-            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code) AS coding
+            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code) AS coding,
+            (r.task_resumed OR r.task_auto_started) AS scheduled
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
@@ -331,6 +337,7 @@ impl RunPrincipal {
             delegated: row.get("delegated"),
             working: row.get("working"),
             coding: row.get("coding"),
+            passes: manual && !row.get::<bool, _>("scheduled"),
             memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,
