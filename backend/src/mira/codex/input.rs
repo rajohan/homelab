@@ -88,13 +88,15 @@ pub(super) async fn prepare(
     let mut attachment_ids = claim.files.clone();
     let mut included = HashSet::new();
     included.extend(attachment_ids.iter().copied());
-    let omitted = history.len() > 32;
+    // Set as well when the size limit drops or shortens an entry below.
+    let mut omitted = history.len() > 32;
     history.truncate(32);
     let mut restored = Vec::new();
     let mut size = 0;
     for mut row in history {
         let encoded = serde_json::to_string(&row)?;
         if size + encoded.len() > 48_000 {
+            omitted = true;
             if size < 46_000 {
                 let excerpt = row
                     .excerpt
