@@ -47,6 +47,9 @@ struct Source {
     title: String,
     message_id: Uuid,
     role: Role,
+    /// The specialist agent that wrote it, as on conversation excerpts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
     created_at: String,
     source: String,
 }
@@ -88,6 +91,9 @@ impl Chunk {
 pub(super) struct Neighbor {
     message_id: Uuid,
     role: Role,
+    /// The specialist agent that wrote it, as on conversation excerpts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
     state: ReplyState,
     created_at: String,
     excerpt: String,

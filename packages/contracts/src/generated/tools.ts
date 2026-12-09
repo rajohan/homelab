@@ -5224,11 +5224,19 @@ export interface Read1 {
     offset?: number;
 }
 export interface Detail {
+    /**
+     * The specialist agent that wrote it, as on conversation excerpts.
+     */
+    author?: string | null;
     content: string;
     /**
      * @maxItems 4
      */
     context: {
+        /**
+         * The specialist agent that wrote it, as on conversation excerpts.
+         */
+        author?: string | null;
         createdAt: string;
         excerpt: string;
         messageId: string;
@@ -5253,6 +5261,10 @@ export interface SearchPage {
      * @maxItems 8
      */
     rows: {
+        /**
+         * The specialist agent that wrote it, as on conversation excerpts.
+         */
+        author?: string | null;
         conversationId: string;
         createdAt: string;
         excerpt: string;
