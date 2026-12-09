@@ -20,15 +20,17 @@ export function ChatMessage({
     const user = message.role === "user";
     if (!user && !message.content.trim() && message.attachmentIds.length === 0)
         return null;
+    const writer = user ? message.sender : (message.agent ?? "Mira");
+    const label = user && !writer ? "Your message" : `${writer} message`;
     return (
         <article
-            aria-label={user ? "Your message" : `${message.agent ?? "Mira"} message`}
+            aria-label={label}
             className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
-            {!user && (
+            {writer && (
                 <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary-100">
                     <Bot size={18} className="text-accent-300" aria-hidden="true" />
-                    {message.agent ?? "Mira"}
+                    {writer}
                 </div>
             )}
             <div

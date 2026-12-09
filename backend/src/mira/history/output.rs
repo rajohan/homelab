@@ -18,6 +18,11 @@ pub(in crate::mira) struct Excerpt {
     source_message_id: Uuid,
     part_id: Uuid,
     role: Role,
+    /// The specialist agent that wrote it. Without one, a user message is the
+    /// operator's and an assistant message is Mira's; a user message from `Mira` is one
+    /// Mira wrote to an agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
     state: ReplyState,
     created_at: String,
     pub(in crate::mira) truncated: bool,

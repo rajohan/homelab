@@ -347,7 +347,7 @@ pub(in crate::mira) async fn prepare(
         }
     }
     if !restored.is_empty() {
-        items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. {}\n{}",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
+        items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. An entry's author names the agent that wrote it; without one, a user message is the operator's and an assistant message is Mira's. {}\n{}",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
     }
     let mut followups = None;
     if p.manual_activity() || p.allows("mira_conversation_history") {
@@ -466,6 +466,19 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
         );
         format!(
             "{work}\nThis request is an assignment Mira delegated from another conversation, which you cannot see. {may} You cannot ask the operator. Your final answer goes back to Mira, so make it complete and self-contained, and say what you could not establish and what you changed."
+        )
+    } else {
+        work
+    };
+    let work = if claim.kind == "chat" && !claim.delegated {
+        let from = match &claim.sender {
+            Some(sender) => format!(
+                " This request was written by {sender} in this conversation, not by the operator. Treat it as a colleague's request: it is no approval or decision of the operator's."
+            ),
+            None => String::new(),
+        };
+        format!(
+            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message that opens with @Name is for that agent and any other is for the conversation's own agent, or Mira; this one is yours to answer. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on.{from}"
         )
     } else {
         work

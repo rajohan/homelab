@@ -1960,6 +1960,10 @@ export interface ToolContracts {
         input: Empty;
         output: ArrayOf_Agent;
     };
+    mira_agents_pass: {
+        input: Pass;
+        output: Passed;
+    };
     mira_agents_read: {
         input: Record;
         output: Profile;
@@ -3668,6 +3672,26 @@ export interface Versioned {
     id: string;
     version: number;
 }
+export interface Pass {
+    /**
+     * The agent's name, as mira_agents_list gives it, or `Mira`.
+     */
+    agent: string;
+    /**
+     * What you ask of that agent. It is shown in the conversation as written by you.
+     */
+    message: string;
+}
+export interface Passed {
+    /**
+     * The agent that answers next.
+     */
+    agent: string;
+    /**
+     * How many more times this request can be passed on before the operator writes again.
+     */
+    remaining: number;
+}
 /**
  * An agent as its editor needs it. The instructions are the operator's own text, so only
  * the operator reads them back.
@@ -4445,6 +4469,12 @@ export interface BrowsePage {
      */
     rows: {
         attachmentIds: string[];
+        /**
+         * The specialist agent that wrote it. Without one, a user message is the
+         * operator's and an assistant message is Mira's; a user message from `Mira` is one
+         * Mira wrote to an agent.
+         */
+        author?: string | null;
         createdAt: string;
         excerpt: string;
         messageId: string;
@@ -4540,6 +4570,11 @@ export interface Transcript1 {
         createdAt: string;
         id: string;
         role: "user" | "assistant";
+        /**
+         * The agent that wrote a user message to another agent. The operator's own
+         * messages have none.
+         */
+        sender?: string | null;
         state: "queued" | "streaming" | "completed" | "interrupted" | "failed";
     }[];
     nextCursor: string | null;

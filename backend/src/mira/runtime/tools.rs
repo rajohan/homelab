@@ -102,7 +102,10 @@ pub(in crate::mira) async fn call(
             && !transactional
             && !matches!(
                 operation,
-                "browser_request" | "browser_stop" | "mira_code_workspace_open"
+                "browser_request"
+                    | "browser_stop"
+                    | "mira_code_workspace_open"
+                    | "mira_agents_pass"
             );
     let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only,agent_thread_id) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8,$9 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 AND ($9::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=mira_runs.id AND a.thread_id=$9 AND a.state='running')) ON CONFLICT(run_id,call_id) DO NOTHING")
       .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).bind(child).execute(pool).await?;

@@ -246,6 +246,17 @@ isolated synthetic preview before production deployment.
   wrote it. A name that matches no agent is ordinary text. A
   message sent while a run is active guides that run, so one that addresses an agent
   is refused until the reply is finished.
+- Agents and Mira can give each other the turn in that conversation with
+  `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
+  shown in the conversation under its writer's name and waits until the current reply
+  is finished; the addressed agent then answers in a turn of its own, as it would a
+  message of the operator's that opens with its name. It is never delivered into the
+  running turn. One turn passes the conversation on once, and one request of the
+  operator's is passed on at most eight times, counted until the operator writes
+  again, so agents cannot keep each other going. Stopping the run drops what it
+  passed on. A run is told who wrote its request and that an agent's request is no
+  approval of the operator's; it acts under the same permissions and approvals as any
+  chat run. The history a run restores names the agent that wrote each entry.
 - An open chat follows its conversation over a WebSocket at
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the
   dashboard's other browser connections. The server sends only the fact that the
