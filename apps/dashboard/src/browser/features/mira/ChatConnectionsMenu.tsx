@@ -1,9 +1,10 @@
 import { ActivityPanel, Badge, Button, Popover } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronDown, KeyRound, LogIn, Radio } from "lucide-react";
+import { Bot, ChevronDown, KeyRound, LogIn, Radio, Sparkles } from "lucide-react";
 
 import { api } from "../../api/client";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
+import { useChatModels } from "./useChatModels";
 
 /** Show Mira availability and the shared account in the chat header.
  * @returns An anchored connection panel with the available sign-in action.
@@ -21,6 +22,9 @@ export function ChatConnectionsMenu({
         refetchInterval: 15_000,
     });
     const runtime = status.isError ? undefined : status.data;
+    // Claude has no sign-in here: it is ready when the deployment offers its models.
+    const catalog = useChatModels();
+    const claude = catalog.data?.models.some((entry) => entry.provider === "claude");
     let runtimeLabel = status.isError ? "Unavailable" : "Checking";
     if (runtime) {
         runtimeLabel = runtime.online ? "Waiting" : "Offline";
@@ -96,6 +100,23 @@ export function ChatConnectionsMenu({
                                 </dd>
                             )}
                         </div>
+                        {catalog.data && (
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3">
+                                <dt className="flex items-center gap-2 text-sm font-medium">
+                                    <Sparkles
+                                        size={17}
+                                        aria-hidden="true"
+                                        className="text-primary-300"
+                                    />{" "}
+                                    Claude
+                                </dt>
+                                <dd>
+                                    <Badge tone={claude ? "positive" : "neutral"}>
+                                        {claude ? "Ready" : "Not set up"}
+                                    </Badge>
+                                </dd>
+                            </div>
+                        )}
                     </dl>
                     {auth.canOpen && (
                         <Button

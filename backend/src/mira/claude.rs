@@ -264,7 +264,10 @@ impl Runtime {
         .bind(&claim.owner)
         .execute(pool)
         .await?;
-        let offered: Vec<_> = tools::offered(claim, &principal).cloned().collect();
+        let offered: Vec<_> = tools::offered(claim, &principal)
+            .cloned()
+            .map(fitted)
+            .collect();
         // The same runs that get Codex's web search get Claude Code's.
         let search = principal.web_search();
         let allowed = allowed(&offered, search);
@@ -393,6 +396,95 @@ struct Turn<'a> {
 }
 
 /// The permission rules that let the process call the run's tools without asking.
+/// A tool as Claude accepts it. Claude Code drops the whole tool list when one input is
+/// not declared as an object, and the model takes no alternatives at the top of an
+/// input. Alternatives are therefore merged into one object: every field of every
+/// alternative, required where all of them require it, with the valid combinations
+/// named in the description. The tool itself still checks what it is given. The run
+/// answers a call with text, and Claude Code refuses text from a tool that declares the
+/// shape of its output, so that declaration is left out.
+fn fitted(mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
+    tool.output_schema = None;
+    let mut shape = (*tool.input_schema).clone();
+    let alternatives = shape.remove("oneOf").or_else(|| shape.remove("anyOf"));
+    shape.remove("$schema");
+    shape.insert("type".into(), "object".into());
+    let Some(Value::Array(alternatives)) = alternatives else {
+        tool.input_schema = shape.into();
+        return tool;
+    };
+    let definitions = shape.get("$defs").cloned().unwrap_or_default();
+    let mut fields = match shape.remove("properties") {
+        Some(Value::Object(fields)) => fields,
+        _ => Default::default(),
+    };
+    let mut merged: Vec<(String, Vec<Value>)> = vec![];
+    let mut always: Option<Vec<String>> = None;
+    let mut combinations = vec![];
+    let mut closed = true;
+    for alternative in &alternatives {
+        let alternative = alternative["$ref"]
+            .as_str()
+            .and_then(|path| path.strip_prefix("#/$defs/"))
+            .map_or(alternative, |name| &definitions[name]);
+        let required: Vec<String> = alternative["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect();
+        closed &= alternative["additionalProperties"] == false;
+        for (name, field) in alternative["properties"].as_object().into_iter().flatten() {
+            match merged.iter_mut().find(|(known, _)| known == name) {
+                Some((_, seen)) if !seen.contains(field) => seen.push(field.clone()),
+                Some(_) => {}
+                None => merged.push((name.clone(), vec![field.clone()])),
+            }
+        }
+        combinations.push(required.join(", "));
+        always = Some(match always {
+            Some(kept) => kept.into_iter().filter(|n| required.contains(n)).collect(),
+            None => required,
+        });
+    }
+    for (name, mut seen) in merged {
+        let field = if seen.len() == 1 {
+            seen.remove(0)
+        } else if seen.iter().all(|field| field.get("const").is_some()) {
+            let values: Vec<_> =
+                seen.iter().map(|field| field["const"].clone()).collect();
+            json!({"enum":values})
+        } else {
+            json!({"anyOf":seen})
+        };
+        fields.entry(name).or_insert(field);
+    }
+    let mut required: Vec<Value> = match shape.remove("required") {
+        Some(Value::Array(required)) => required,
+        _ => vec![],
+    };
+    for name in always.unwrap_or_default() {
+        if !required.iter().any(|known| known == name.as_str()) {
+            required.push(name.into());
+        }
+    }
+    shape.insert("properties".into(), fields.into());
+    shape.insert("required".into(), required.into());
+    if closed {
+        shape.insert("additionalProperties".into(), false.into());
+    }
+    shape.insert(
+        "description".into(),
+        format!(
+            "Give the fields of exactly one of these sets: {}.",
+            combinations.join(" | ")
+        )
+        .into(),
+    );
+    tool.input_schema = shape.into();
+    tool
+}
+
 fn allowed(tools: &[rmcp::model::Tool], search: bool) -> String {
     tools
         .iter()

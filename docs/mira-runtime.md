@@ -141,7 +141,7 @@ replaced system prompt. The conversation comes from the dashboard's own record o
 run, so no provider session is kept and nothing has to be resumed. The run's tools are
 served to the process by a loopback MCP endpoint that exists only for that run and
 requires a random bearer token; each call goes through the same authority check and
-receipt as a Codex tool call. The reply is read from the relayed model stream.
+receipt as a Codex tool call. The reply is read from the relayed model stream. The tools are fitted to what Claude takes: every input is declared as one object, alternatives at the top of an input are merged into it with the valid field sets named in its description, and output shapes are left out because a call is answered with text.
 
 Chat runs and reports get Claude Code's own `WebSearch` tool, the same runs that get
 Codex's web search. The search runs at Anthropic and is covered by the subscription.
