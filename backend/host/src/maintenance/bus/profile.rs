@@ -55,6 +55,9 @@ impl Profile {
                 ("snapd.service", ""),
                 ("unattended-upgrades.service", ""),
                 ("docker.service", ""),
+                // APT starts it after every installation and it quits after five
+                // idle minutes, which is when a post-update restart arrives.
+                ("packagekit.service", "org.freedesktop.PackageKit"),
             ],
             Self::Sentinel => &[
                 ("NetworkManager.service", "org.freedesktop.NetworkManager"),
