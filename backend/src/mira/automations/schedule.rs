@@ -8,6 +8,9 @@ pub(super) enum Event {
     Agentmail,
     TaskDue,
     TaskChanged,
+    /// An operator conversation that has gone quiet with new messages since it was
+    /// last reviewed.
+    ChatIdle,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase", tag = "kind", deny_unknown_fields)]
@@ -22,6 +25,22 @@ pub(super) enum MiraSchedule {
     Trigger(Trigger),
 }
 impl MiraSchedule {
+    /// A conversation review is given the conversation's messages, which only a memory
+    /// automation may receive.
+    pub(super) fn for_kind(&self, kind: &Kind) -> Result<(), Error> {
+        let review = matches!(
+            self,
+            Self::Trigger(Trigger::Event {
+                event: Event::ChatIdle
+            })
+        );
+        if review && !matches!(kind, Kind::Memory) {
+            return Err(Error::bad(
+                "Only a memory automation can run when a conversation has gone quiet.",
+            ));
+        }
+        Ok(())
+    }
     pub(super) fn once(&self) -> bool {
         matches!(self, Self::Trigger(Trigger::Once { .. }))
     }
