@@ -20,6 +20,8 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { FallbackModels } from "./FallbackModels";
+import { useChatModels } from "./useChatModels";
 
 /**
  * Create or edit a task using shared fields and explicit completion criteria.
@@ -39,6 +41,7 @@ export function TaskEditor({
             ? {
                   title: task.title,
                   autoStart: task.autoStart ?? false,
+                  fallbackModels: task.fallbackModels,
                   description: task.description,
                   status: task.status,
                   assignee: task.assignee,
@@ -51,6 +54,7 @@ export function TaskEditor({
             : {
                   title: "",
                   autoStart: false,
+                  fallbackModels: [],
                   description: "",
                   status: "todo",
                   assignee: "mira",
@@ -61,6 +65,7 @@ export function TaskEditor({
                   conversationId: null,
               }
     );
+    const models = useChatModels();
     const [labels, setLabels] = useState(task?.labels.join(", ") ?? "");
     const [hasDue, setHasDue] = useState(Boolean(task?.dueAt));
     const [due, setDue] = useState(() =>
@@ -177,6 +182,14 @@ export function TaskEditor({
                         }
                     />
                 </FormField>
+                <FallbackModels
+                    value={value.fallbackModels ?? []}
+                    onChange={(fallbackModels) => setValue({ ...value, fallbackModels })}
+                    models={models.data?.models ?? []}
+                    fresh={models.data?.fresh === true}
+                    disabled={save.isPending}
+                />
+                {models.error && <ErrorNotice error={models.error} />}
                 <MarkdownField
                     label="Completion criteria"
                     externalImages={externalImages}

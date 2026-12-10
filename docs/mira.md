@@ -245,9 +245,44 @@ isolated synthetic preview before production deployment.
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
+- Fallback models let work go on when its model cannot run it. Models in the
+  conversation menu holds an ordered list of up to three for chat turns, automations,
+  task turns, reminders and delegated assignments. Chat settings, the header's model
+  settings, and the automation, task and agent editors offer the same picker for a
+  list of their own; left empty, the agent's list applies, else the one in Models. A
+  run uses its automation's or task's own list, else its conversation's, else the list
+  of the agent it runs as, else the one in Models; an operator's chat turn so uses the
+  conversation's, the agent's, then Mira's. A run moves to the next model, on either
+  provider, only when its model cannot run the work: the account that runs it is not
+  connected, is signed out, has spent its allowance or is rate-limited, the provider no
+  longer offers the model, the provider fails before the turn has done anything, or
+  the model cannot read an image the message attaches, such as a text-only model or
+  Claude with an image over 5 MB.
+  Codex names the cause of a failed turn, and Claude Code reports a rejected allowance
+  or a failed model request. The move happens when the run starts, or during the turn
+  while it has written no reply, called no tool, attached no file, such as an image it
+  made, and taken no guidance sent into it;
+  work that ran and then failed or needs attention keeps that outcome. Guidance sent
+  while a turn runs still steers that turn as before. Each model is tried at most once
+  per run, within the run's time limit. A fallback model keeps the work's thinking
+  level and speed when it offers them and uses its own defaults otherwise. The run
+  records the model it is on and the models that could not run it, with why: its
+  details show both and its activity gets a work note for each move. A reply a fallback
+  model wrote says so in a muted line beneath it, such as "Answered with Haiku ·
+  GPT-6.2-Sol is rate-limited or out of allowance", and background work that completes
+  on one says so in its run's message. The chat header keeps showing the model the
+  conversation chose. When no model can run the work, the run fails with a message
+  naming each model tried and why, which a chat shows under the turn. A run that
+  returns to the queue tries its own model first again. An assignment it gives a
+  helper, or an agent without a model of its own, runs on the model and thinking level
+  the run is on, a fallback model included. Changing a list needs Mira
+  connected and adds only models she offers; a list kept as it was saves while she is
+  disconnected. A conversation keeps its list in its settings as `fallbackModels`; an
+  automation keeps its own beside its settings. Mira's own tools cannot change a task's
+  fallback models.
 - Specialist agents are profiles the operator writes from the chat sidebar, with the
   add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level, a title of at most 40 characters such as Team lead, and a picture.
+  thinking level and fallback models, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of eight colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
@@ -260,7 +295,8 @@ isolated synthetic preview before production deployment.
   An owner keeps at most 24. Chat settings give a conversation an agent, and its
   runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
-  takes the agent's model and thinking level when the conversation chose neither.
+  takes the agent's model and thinking level when the conversation chose neither, and
+  the agent's fallback models when the conversation chose none.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, title, role, picture, model and whether

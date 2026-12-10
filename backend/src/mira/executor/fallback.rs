@@ -1,0 +1,334 @@
+//! Work moves to another model when its own cannot run it: when the account that runs the
+//! model is not connected, signed out or out of allowance, when the provider no longer
+//! offers the model, or when the provider fails before the turn does any work. Each model
+//! is tried at most once per run, in the order the operator chose. Work that ran and
+//! failed stays failed.
+
+use super::leases::Claim;
+use crate::{Error, mira::runtime::Unavailable};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{PgConnection, PgPool, Row};
+use uuid::Uuid;
+
+/// A model that could not run the work, and why.
+#[derive(Clone, Serialize, Deserialize)]
+pub(in crate::mira) struct Skipped {
+    model: String,
+    /// The name people see.
+    name: String,
+    reason: Unavailable,
+}
+
+/// Where a run is in its fallback models.
+#[derive(Clone, Default)]
+pub(in crate::mira) struct Fallback {
+    /// The models still to try, in order.
+    remaining: Vec<String>,
+    /// The models that could not run the work, in the order they were tried.
+    unavailable: Vec<Skipped>,
+    /// The name of the model the run is on.
+    name: String,
+    /// The thinking level and speed the work chose. A fallback model keeps those it offers
+    /// and otherwise uses its own defaults.
+    effort: Option<String>,
+    tier: Option<String>,
+    /// Whether the work has fallback models at all. Work without any behaves as before.
+    configured: bool,
+}
+
+/// One model the work may run on, as the executor's last check of its account found it.
+struct Candidate {
+    model: String,
+    name: String,
+    listed: bool,
+    connected: bool,
+    images: bool,
+    /// Whether the model offers the thinking level and speed the work chose.
+    effort: bool,
+    tier: bool,
+}
+
+/// What the run does after its model could not run it.
+pub(super) enum Next {
+    /// The run goes on with another model.
+    Continue,
+    /// No model could run the work. The text says which were tried and why.
+    Exhausted(String),
+    /// The run keeps the outcome its model gave: it did work, it was stopped or lost its
+    /// lease, or it has no fallback models.
+    Stay,
+}
+
+/// The model a claimed run starts on.
+pub(super) struct Choice {
+    pub model: String,
+    pub images: bool,
+    pub effort: Option<String>,
+    pub tier: Option<String>,
+    pub fallback: Fallback,
+}
+
+fn listed(skipped: &[Skipped]) -> String {
+    skipped
+        .iter()
+        .map(|entry| format!("{} ({})", entry.name, entry.reason.text()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// How each of `models` stands now, in the same order.
+async fn candidates(
+    conn: &mut PgConnection,
+    models: &[String],
+    effort: Option<&str>,
+    tier: Option<&str>,
+) -> Result<Vec<Candidate>, Error> {
+    let rows = sqlx::query(
+        "SELECT c.model,coalesce(nullif(m.entry->>'displayName',''),c.model) AS name,
+            m.entry IS NOT NULL AS listed,
+            EXISTS(SELECT 1 FROM jsonb_array_elements(s.providers) p
+                WHERE p->>'provider'=m.entry->>'provider' AND p->>'state'='connected') AS connected,
+            coalesce(m.entry->'inputModalities','[\"text\",\"image\"]'::jsonb)?'image' AS images,
+            coalesce(m.entry->'supportedReasoningEfforts','[]'::jsonb)
+                @> jsonb_build_array(jsonb_build_object('reasoningEffort',$2::text)) AS effort,
+            coalesce(m.entry->'serviceTiers','[]'::jsonb)
+                @> jsonb_build_array(jsonb_build_object('id',$3::text)) AS tier
+         FROM unnest($1::text[]) WITH ORDINALITY c(model,n)
+         JOIN mira_runtime_status s ON s.id=1
+         LEFT JOIN LATERAL (SELECT v AS entry FROM jsonb_array_elements(s.models) v
+             WHERE v->>'model'=c.model LIMIT 1) m ON true
+         ORDER BY c.n",
+    )
+    .bind(models)
+    .bind(effort)
+    .bind(tier)
+    .fetch_all(conn)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(Candidate {
+                model: row.try_get("model")?,
+                name: row.try_get("name")?,
+                listed: row.try_get("listed")?,
+                connected: row.try_get("connected")?,
+                images: row.try_get("images")?,
+                effort: row.try_get::<Option<bool>, _>("effort")?.unwrap_or(false),
+                tier: row.try_get::<Option<bool>, _>("tier")?.unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
+/// The first of `candidates` that can run now, with those before it that cannot.
+fn first(candidates: Vec<Candidate>) -> (Vec<Skipped>, Option<(Candidate, Vec<String>)>) {
+    let mut skipped = Vec::new();
+    let mut rest = candidates.into_iter();
+    for candidate in rest.by_ref() {
+        if candidate.listed && candidate.connected {
+            return (skipped, Some((candidate, rest.map(|c| c.model).collect())));
+        }
+        skipped.push(Skipped {
+            reason: if candidate.listed {
+                Unavailable::Disconnected
+            } else {
+                Unavailable::NotOffered
+            },
+            model: candidate.model,
+            name: candidate.name,
+        });
+    }
+    (skipped, None)
+}
+
+/// Record in the run's activity that it moved to `model`.
+async fn note(
+    conn: &mut PgConnection,
+    run: Uuid,
+    skipped: &[Skipped],
+    name: &str,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO mira_work_notes(id,run_id,content) VALUES($1,$2,$3)")
+        .bind(Uuid::now_v7())
+        .bind(run)
+        .bind(format!(
+            "{} could not run this, so it runs on {name}.",
+            listed(skipped)
+        ))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Choose the model a claimed run starts on: its own when that can run, otherwise the
+/// first of `fallbacks` that can. `None` when none can, and the run stays queued.
+///
+/// @param tx The claim's transaction, which holds the run.
+/// @param run The run being claimed.
+/// @param primary The model the work chose, or the default model.
+/// @param fallbacks The fallback models that apply to the work, in order.
+/// @param settings The run's settings, with the thinking level and speed it chose.
+pub(super) async fn choose(
+    tx: &mut PgConnection,
+    run: Uuid,
+    primary: Option<&str>,
+    fallbacks: &[String],
+    settings: &Value,
+) -> Result<Option<Choice>, Error> {
+    let mut models: Vec<String> = primary.into_iter().map(str::to_owned).collect();
+    for model in fallbacks {
+        if !models.contains(model) {
+            models.push(model.clone());
+        }
+    }
+    let effort = settings["effort"].as_str();
+    let tier = settings["serviceTier"].as_str();
+    let (skipped, chosen) = first(candidates(tx, &models, effort, tier).await?);
+    let Some((chosen, remaining)) = chosen else {
+        return Ok(None);
+    };
+    // The work's own model keeps what the work chose for it, as it always has.
+    let own = primary == Some(chosen.model.as_str());
+    let fallback = Fallback {
+        remaining,
+        configured: models.len() > 1,
+        name: chosen.name,
+        effort: effort.map(str::to_owned),
+        tier: tier.map(str::to_owned),
+        unavailable: skipped,
+    };
+    if !fallback.unavailable.is_empty() {
+        note(tx, run, &fallback.unavailable, &fallback.name).await?;
+    }
+    Ok(Some(Choice {
+        effort: effort.filter(|_| own || chosen.effort).map(str::to_owned),
+        tier: tier.filter(|_| own || chosen.tier).map(str::to_owned),
+        model: chosen.model,
+        images: chosen.images,
+        fallback,
+    }))
+}
+
+impl Fallback {
+    /// What the run's effective settings record: the model it runs on, the thinking
+    /// level and speed it uses with it, and the models that could not run it.
+    pub(super) fn effective(
+        &self,
+        model: &str,
+        effort: Option<&str>,
+        tier: Option<&str>,
+    ) -> Value {
+        json!({"model":model,"name":self.name,"effort":effort,"serviceTier":tier,
+            "unavailable":self.unavailable})
+    }
+}
+
+/// Move a run whose model could not run it, before it did any work, to the next of its
+/// fallback models that can. The run's lease, tool receipts, files and guidance are
+/// checked first: a run that was stopped, lost its lease, has already acted, attached a
+/// file to its reply, such as an image it made, or took guidance the operator sent into
+/// the turn keeps its outcome.
+///
+/// @param pool Database the run lives in.
+/// @param claim The run as it is being carried out, which is moved to the next model.
+/// @param reason Why the model it was on could not run it.
+pub(super) async fn next(
+    pool: &PgPool,
+    claim: &mut Claim,
+    reason: Unavailable,
+) -> Result<Next, Error> {
+    if !claim.fallback.configured {
+        return Ok(Next::Stay);
+    }
+    let mut tx = pool.begin().await?;
+    let fresh = sqlx::query_scalar::<_, bool>(
+        "SELECT NOT EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id)
+             AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs i
+                 WHERE i.run_id=r.id AND i.state IN ('sending','delivered'))
+             AND NOT EXISTS(SELECT 1 FROM mira_messages m
+                 WHERE m.id=r.assistant_message_id AND m.attachment_ids<>'[]'::jsonb)
+         FROM mira_runs r WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running'
+             AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
+         FOR UPDATE",
+    )
+    .bind(claim.id)
+    .bind(claim.token)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if fresh != Some(true) {
+        return Ok(Next::Stay);
+    }
+    let fallback = &mut claim.fallback;
+    let mut skipped = vec![Skipped {
+        model: claim.model.clone(),
+        name: std::mem::take(&mut fallback.name),
+        reason,
+    }];
+    let remaining = std::mem::take(&mut fallback.remaining);
+    let (unlisted, chosen) = first(
+        candidates(
+            &mut tx,
+            &remaining,
+            fallback.effort.as_deref(),
+            fallback.tier.as_deref(),
+        )
+        .await?,
+    );
+    skipped.extend(unlisted);
+    fallback.unavailable.extend(skipped.iter().cloned());
+    let Some((chosen, remaining)) = chosen else {
+        let message = format!(
+            "No model could run this: {}.",
+            listed(&fallback.unavailable)
+        );
+        // The run stays recorded on the model it was last on.
+        fallback.name = skipped[0].name.clone();
+        sqlx::query("UPDATE mira_runs SET effective_settings=$2 WHERE id=$1")
+            .bind(claim.id)
+            .bind(fallback.effective(
+                &claim.model,
+                claim.settings["effort"].as_str(),
+                claim.settings["serviceTier"].as_str(),
+            ))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Ok(Next::Exhausted(message));
+    };
+    let effort = fallback.effort.clone().filter(|_| chosen.effort);
+    let tier = fallback.tier.clone().filter(|_| chosen.tier);
+    fallback.remaining = remaining;
+    fallback.name = chosen.name;
+    sqlx::query("UPDATE mira_runs SET effective_settings=$2 WHERE id=$1")
+        .bind(claim.id)
+        .bind(fallback.effective(&chosen.model, effort.as_deref(), tier.as_deref()))
+        .execute(&mut *tx)
+        .await?;
+    note(&mut tx, claim.id, &skipped, &fallback.name).await?;
+    crate::event_as(
+        &mut tx,
+        &claim.owner,
+        &format!("mira:{}", claim.id),
+        "run.model_changed",
+        &claim.id.to_string(),
+    )
+    .await?;
+    tx.commit().await?;
+    claim.model = chosen.model;
+    claim.images = chosen.images;
+    claim.settings["effort"] = json!(effort);
+    claim.settings["serviceTier"] = json!(tier);
+    Ok(Next::Continue)
+}
+
+/// What a completed run says about the models that could not run it, from its effective
+/// settings. `None` when it ran on its own model.
+///
+/// @param effective The run's effective settings.
+pub(super) fn ran(effective: &Value) -> Option<String> {
+    let skipped: Vec<Skipped> =
+        serde_json::from_value(effective["unavailable"].clone()).ok()?;
+    let name = effective["name"].as_str()?;
+    (!skipped.is_empty())
+        .then(|| format!("Ran on {name} after {} could not run it.", listed(&skipped)))
+}

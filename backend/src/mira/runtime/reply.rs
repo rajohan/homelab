@@ -57,6 +57,9 @@ pub(in crate::mira) struct Reply {
     parts: Vec<Part>,
     characters: usize,
     pub dirty: bool,
+    /// Set when the provider said the model cannot run the work, rather than that the
+    /// work failed.
+    pub unavailable: Option<super::Unavailable>,
 }
 impl Reply {
     pub(in crate::mira) fn update(

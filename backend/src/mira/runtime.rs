@@ -28,6 +28,38 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// Why a model could not take a run's work. Work that has fallback models goes on with
+/// the next one that can, as long as nothing was done yet.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::mira) enum Unavailable {
+    /// The account that runs the model is not connected.
+    Disconnected,
+    /// The account is signed out, or its sign-in expired.
+    SignedOut,
+    /// The account's allowance is spent, or it is rate-limited.
+    Limited,
+    /// The provider does not offer the model.
+    NotOffered,
+    /// The provider failed before the turn did any work.
+    Failed,
+    /// The model cannot read an image the request attaches.
+    Images,
+}
+impl Unavailable {
+    /// Why, as the run's message and activity say it.
+    pub(in crate::mira) fn text(self) -> &'static str {
+        match self {
+            Self::Disconnected => "account not connected",
+            Self::SignedOut => "signed out",
+            Self::Limited => "allowance spent or rate-limited",
+            Self::NotOffered => "model not offered",
+            Self::Failed => "provider failed to start",
+            Self::Images => "cannot read the attached images",
+        }
+    }
+}
+
 /// A provider account, as its models, its quotas and the dashboard name it.
 pub(in crate::mira) struct Account {
     /// The name its models and quotas carry, such as `chatgpt`.

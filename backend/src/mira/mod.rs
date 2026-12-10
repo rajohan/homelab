@@ -42,6 +42,7 @@ mod reports;
 mod runs;
 mod runtime;
 mod settings;
+pub(crate) use settings::Fallbacks;
 mod skill_source;
 pub(crate) mod skills;
 #[cfg(unix)]
@@ -529,7 +530,9 @@ pub(crate) async fn validated_chat_settings(
     db: &mut sqlx::PgConnection,
     raw: Value,
 ) -> Result<Value, Error> {
-    settings::validate(db, &serde_json::from_value(raw)?, false).await
+    let settings: settings::Settings = serde_json::from_value(raw)?;
+    settings.fallbacks().validate(db, None).await?;
+    settings::validate(db, &settings, false).await
 }
 
 /// Settings for a new conversation that is a thread of a channel, led by its leader.

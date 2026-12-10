@@ -474,6 +474,7 @@ async fn queue(
     };
     if let Some(settings) = q.initial_settings {
         let mut options = super::settings::validate(tx, &settings, false).await?;
+        settings.fallbacks().validate(tx, None).await?;
         if let Some(channel) = q.channel_id {
             super::channels::lead(tx, owner, channel, &mut options).await?;
         }

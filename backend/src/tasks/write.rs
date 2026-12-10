@@ -5,6 +5,7 @@ use super::{
         MAX_PROGRESS, MAX_TITLE, NewProgress, Revision, Saved,
     },
 };
+use crate::mira::Fallbacks;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -29,6 +30,10 @@ impl Edit {
         if crate::is_machine()
             && (self.assignee.as_str() != "operator"
                 || self.auto_start == Some(true)
+                || self
+                    .fallback_models
+                    .as_ref()
+                    .is_some_and(|list| !list.is_empty())
                 || self.conversation_id.is_some())
         {
             return Err(external_work());
@@ -139,6 +144,7 @@ struct Previous {
     status: String,
     assignee: String,
     auto_start: bool,
+    fallbacks: Fallbacks,
     work_changed: bool,
 }
 
@@ -150,7 +156,7 @@ async fn previous(
     version: i32,
 ) -> Result<Previous, Error> {
     let row = sqlx::query(
-        "SELECT status, assignee, auto_start, NOT (title=$4 AND description=$5 AND status=$6
+        "SELECT status, assignee, auto_start, fallback_models, NOT (title=$4 AND description=$5 AND status=$6
          AND assignee=$7 AND priority=$8 AND labels=$9 AND due_at IS NOT DISTINCT FROM $10::timestamptz
          AND completion_criteria=$11 AND conversation_id IS NOT DISTINCT FROM $12::uuid) AS changed
          FROM mira_tasks WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE"
@@ -162,6 +168,8 @@ async fn previous(
         status: row.try_get("status")?,
         assignee: row.try_get("assignee")?,
         auto_start: row.try_get("auto_start")?,
+        fallbacks: serde_json::from_value(row.try_get("fallback_models")?)
+            .unwrap_or_default(),
         work_changed: row.try_get("changed")?,
     })
 }
@@ -264,6 +272,11 @@ pub(super) async fn save_in(
     } else {
         None
     };
+    if let Some(list) = &edit.fallback_models {
+        list.validate(tx, old.as_ref().map(|p| &p.fallbacks))
+            .await?;
+    }
+    let fallbacks = edit.fallback_models.as_ref().map(|list| json!(list));
     let old_auto = old.as_ref().is_some_and(|p| p.auto_start);
     let auto_start = edit.auto_start.unwrap_or(old_auto);
     let revoke = old_auto && !auto_start;
@@ -297,20 +310,21 @@ pub(super) async fn save_in(
              labels=$9, due_at=$10, completion_criteria=$11, conversation_id=$12, auto_start=$13,
              auto_start_revoked_at=CASE WHEN $14 THEN clock_timestamp() ELSE auto_start_revoked_at END,
              work_stopped_at=CASE WHEN $15 THEN clock_timestamp() ELSE work_stopped_at END,
+             fallback_models=COALESCE($16,fallback_models),
              version=version+1, updated_at=now() WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL RETURNING task_number"
         ).bind(id).bind(owner).bind(r.version).bind(&edit.title).bind(&edit.description)
         .bind(edit.status.as_str()).bind(edit.assignee.as_str()).bind(edit.priority.as_str()).bind(json!(edit.labels))
         .bind(edit.due_at).bind(&edit.completion_criteria).bind(edit.conversation_id)
-        .bind(auto_start).bind(revoke).bind(!crate::is_external() && !now_ready).fetch_one(&mut **tx).await?
+        .bind(auto_start).bind(revoke).bind(!crate::is_external() && !now_ready).bind(fallbacks).fetch_one(&mut **tx).await?
     } else {
         sqlx::query_scalar(
             "INSERT INTO mira_tasks (id,owner,title,description,status,assignee,priority,labels,
-             due_at,completion_criteria,conversation_id,auto_start,preparation_key,preparation_updates) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+             due_at,completion_criteria,conversation_id,auto_start,preparation_key,preparation_updates,fallback_models) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,COALESCE($15,'[]'::jsonb))
              RETURNING task_number"
         ).bind(id).bind(owner).bind(&edit.title).bind(&edit.description).bind(edit.status.as_str())
         .bind(edit.assignee.as_str()).bind(edit.priority.as_str()).bind(json!(edit.labels)).bind(edit.due_at)
         .bind(&edit.completion_criteria).bind(edit.conversation_id).bind(auto_start)
-        .bind(selection.as_ref().map(|(key,_)|key)).bind(selection.as_ref().map(|(_,rows)|rows)).fetch_one(&mut **tx).await?
+        .bind(selection.as_ref().map(|(key,_)|key)).bind(selection.as_ref().map(|(_,rows)|rows)).bind(fallbacks).fetch_one(&mut **tx).await?
     };
     if let Some(conversation) = edit.conversation_id {
         if old.as_ref().is_some_and(|p| p.status == "done")

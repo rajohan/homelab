@@ -4,6 +4,7 @@ import { Bot, Square, Volume2 } from "lucide-react";
 
 import { AGENT_COLORS, agentPicture, MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
+import { fallbackLine } from "./fallbackText";
 import { MESSAGE_ACTION } from "./messageAction";
 import { MessageAttachments } from "./MessageAttachments";
 import { MessageReactions } from "./MessageReactions";
@@ -150,6 +151,11 @@ export function ChatMessage({
                 <div className={`mt-1.5 flex max-w-full ${user ? "justify-end" : ""}`}>
                     <MessageReactions reactions={reactions} onToggle={onReact} />
                 </div>
+            )}
+            {!user && message.fallback && (
+                <p className="mt-1.5 text-xs text-primary-400">
+                    {fallbackLine(message.fallback)}
+                </p>
             )}
         </article>
     );

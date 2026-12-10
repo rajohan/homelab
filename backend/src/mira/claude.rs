@@ -10,7 +10,7 @@ use super::{
     authority::RunPrincipal,
     executor::leases::{Claim, Outcome},
     runtime::{
-        self, Account, Inspection, Reply, continuation,
+        self, Account, Inspection, Reply, Unavailable, continuation,
         endpoint::Endpoint,
         guidance::{self, Guidance},
         input::{self, Item},
@@ -518,12 +518,20 @@ impl Runtime {
         .await?;
         // Claude Code's own skills are off, so Mira gives the model the installed ones.
         let packages = skills::permitted(pool, principal).await?;
-        let mut prepared =
-            input::prepare(pool, &self.home, claim, principal, true).await?;
+        let mut prepared = input::prepare(
+            pool,
+            &self.home,
+            claim,
+            principal,
+            true,
+            &mut reply.unavailable,
+        )
+        .await?;
         prepared
             .items
             .extend(skills::mentions(&claim.prompt, &packages).map(Item::Text));
-        let prompt = message(&prepared.items, &claim.files).await?;
+        let prompt =
+            message(&prepared.items, &claim.files, &mut reply.unavailable).await?;
         let instructions = instructions(
             &self.home,
             claim,
@@ -580,11 +588,12 @@ impl Runtime {
                     compact_at,
                 },
             );
-            let mut child = command
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .map_err(|_| unavailable())?;
+            let Ok(mut child) =
+                command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+            else {
+                reply.unavailable = Some(Unavailable::Failed);
+                return Err(unavailable());
+            };
             // The input stays open, so the process waits for more after each turn instead
             // of exiting. It is stopped once the run has its outcome.
             let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
@@ -604,13 +613,18 @@ impl Runtime {
                     line = output.next() => {
                         let Some(line) = line? else {
                             // The process ended without reporting how the turn went.
+                            reply.unavailable.get_or_insert(Unavailable::Failed);
                             break Leg::Done(Outcome::Unknown);
                         };
                         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                             continue;
                         };
                         if message["type"] == "rate_limit_event" {
-                            self.limited(&message["rate_limit_info"]);
+                            let info = &message["rate_limit_info"];
+                            if info["status"] == "rejected" {
+                                reply.unavailable = Some(Unavailable::Limited);
+                            }
+                            self.limited(info);
                             continue;
                         }
                         if message["type"] == "system" && message["subtype"] == "compact_boundary" {
@@ -768,7 +782,7 @@ impl Runtime {
                 continuation::handoff(pool, claim, &written).await?,
             ));
             items.push(Item::Text(continuation::Next::Visual.text().to_owned()));
-            prompt = message(&items, &claim.files).await?;
+            prompt = message(&items, &claim.files, &mut reply.unavailable).await?;
             progress.stage("working", None);
         };
         Ok(match outcome {
@@ -1143,8 +1157,13 @@ fn models(rows: &Value, only: Option<&[String]>) -> Vec<Model> {
 /// The run's request as the one user message the process reads: its text parts and the
 /// attached images, in order. `attached` names the files of this request. An image the
 /// model cannot take stops the run when it is one of those, and is left out with a note
-/// when it was restored from an earlier message, which the operator cannot replace.
-async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
+/// when it was restored from an earlier message, which the operator cannot replace. One
+/// of those sets `refused`, so the run can move to a fallback model that reads it.
+async fn message(
+    items: &[Item],
+    attached: &[Uuid],
+    refused: &mut Option<Unavailable>,
+) -> Result<String, Error> {
     use base64::Engine;
     const LEFT_OUT: &str = "An image from an earlier message is not shown here: this model reads PNG, JPEG, GIF and WebP images up to 5 MB.";
     let mut content = Vec::with_capacity(items.len());
@@ -1167,6 +1186,7 @@ async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
                         content.push(json!({"type":"text","text":LEFT_OUT}));
                         continue;
                     }
+                    *refused = Some(Unavailable::Images);
                     return Err(Error::bad(
                         "An attached image is too large for this model. Attach one under 5 MB.",
                     ));
@@ -1184,6 +1204,7 @@ async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
                         continue;
                     }
                     _ => {
+                        *refused = Some(Unavailable::Images);
                         return Err(Error::bad(
                             "This model reads PNG, JPEG, GIF and WebP images. Attach the image in one of those formats.",
                         ));
@@ -1371,6 +1392,20 @@ impl Stream {
                     },
                     None => Seen::Nothing,
                 });
+            }
+            // A model request that failed is reported as an assistant message with the
+            // cause. One the model cannot run under says so, for the run to fall back.
+            Some("assistant") if message["parent_tool_use_id"].is_null() => {
+                let cause = match message["error"].as_str() {
+                    Some("authentication_failed") => Some(Unavailable::SignedOut),
+                    Some("billing_error" | "rate_limit") => Some(Unavailable::Limited),
+                    Some("server_error") => Some(Unavailable::Failed),
+                    _ => None,
+                };
+                if cause.is_some() {
+                    reply.unavailable = cause;
+                }
+                return Ok(Seen::Nothing);
             }
             // A subagent's stream carries the tool call that started it.
             Some("stream_event") if message["parent_tool_use_id"].is_null() => {}

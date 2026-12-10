@@ -78,6 +78,21 @@ struct RunDetails {
     #[serde(flatten)]
     summary: Summary,
     activity: Option<RunActivity>,
+    /// The model the run is on, or ran on, once it started.
+    model: Option<String>,
+    /// The models that could not run the work before it moved to `model`, in the order
+    /// they were tried.
+    unavailable: Vec<Skipped>,
+}
+
+/// A model that could not run the work, and why.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(in crate::mira) struct Skipped {
+    model: String,
+    /// The name people see.
+    name: String,
+    reason: super::runtime::Unavailable,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -192,7 +207,9 @@ pub(super) async fn call(
             let q: Read = serde_json::from_value(input)?;
             let run = sqlx::query_scalar::<_, sqlx::types::Json<RunDetails>>(concat!(
                 // A deleted conversation's run stays listed without what it did.
-                "SELECT to_jsonb(s) FROM (SELECT CASE WHEN c.id IS NOT NULL THEN r.activity END AS activity,",
+                "SELECT to_jsonb(s) FROM (SELECT CASE WHEN c.id IS NOT NULL THEN r.activity END AS activity,
+                    r.effective_settings->>'model' AS model,
+                    coalesce(r.effective_settings->'unavailable','[]'::jsonb) AS unavailable,",
                 project!(),
                 joins!(),
                 "$1 AND r.id=$2) s"

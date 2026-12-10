@@ -108,6 +108,21 @@ pub(super) struct Message {
     /// own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     suggestion: Option<String>,
+    /// The fallback model that wrote the reply, on its last part, when the model the turn
+    /// chose could not run it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fallback: Option<Fallback>,
+}
+
+/// The model that answered in place of the one a turn chose, and the models that could
+/// not run the turn, in the order they were tried.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Fallback {
+    model: String,
+    /// The name people see.
+    name: String,
+    unavailable: Vec<super::super::runs::Skipped>,
 }
 
 /// One emoji given to a message of the conversation, with everyone who gave it.

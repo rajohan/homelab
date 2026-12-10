@@ -387,14 +387,19 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
     .bind(q.id)
     .fetch_all(&mut *tx)
     .await?;
+    // A run on a fallback model still shows the model it chose, which its settings keep;
+    // the reply names the model that answered.
     let run=sqlx::query_scalar::<_,Json<output::Run>>(r#"
         SELECT to_jsonb(r) FROM (
-            SELECT id,manual,workspace_request AS "workspaceRequest", coalesce(effective_settings->>'model',settings->>'model') AS model,
-                coalesce(effective_settings,settings)->>'effort' AS effort,coalesce(effective_settings,settings)->>'serviceTier' AS "serviceTier",
+            SELECT id,manual,workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',settings->>'model') AS model,
+                k.chosen->>'effort' AS effort,k.chosen->>'serviceTier' AS "serviceTier",
                 effective_settings IS NOT NULL AS "settingsResolved",conversation_id AS "conversationId",automation_id AS "automationId",
                 task_id AS "taskId",activity,state,cancel_requested AS "cancelRequested",message,created_at::text AS "createdAt",
                 started_at::text AS "startedAt",finished_at::text AS "finishedAt"
-            FROM mira_runs WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1
+            FROM mira_runs CROSS JOIN LATERAL (SELECT CASE
+                WHEN jsonb_array_length(coalesce(effective_settings->'unavailable','[]'::jsonb))>0 THEN settings
+                ELSE coalesce(effective_settings,settings) END AS chosen) k
+            WHERE owner=$1 AND conversation_id=$2 ORDER BY id DESC LIMIT 1
         ) r"#).bind(owner).bind(q.id).fetch_optional(&mut *tx).await?;
     let mut tools = if let Some(run) = run.as_ref() {
         let id = run.id;

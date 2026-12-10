@@ -24,6 +24,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { FallbackModels } from "./FallbackModels";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
 import { useChatModels } from "./useChatModels";
@@ -45,6 +46,9 @@ export function AutomationEditor({
         automation?.settings ?? miraDefaultChatSettings
     );
     const models = useChatModels();
+    const [fallbackModels, setFallbackModels] = useState<string[]>(
+        automation?.fallbackModels ?? []
+    );
     const [title, setTitle] = useState(automation?.title ?? "");
     const [prompt, setPrompt] = useState(automation?.prompt ?? "");
     const [delivery, setDelivery] = useState<MiraAutomation["delivery"]>(
@@ -69,6 +73,7 @@ export function AutomationEditor({
             JSON.stringify(automation?.settings ?? miraDefaultChatSettings)
                 ? {}
                 : { settings }),
+            fallbackModels,
             delivery,
             schedule:
                 schedule.kind === "once"
@@ -135,6 +140,13 @@ export function AutomationEditor({
                         fresh={models.data?.fresh === true}
                         disabled={save.isPending}
                         label="Automation model"
+                    />
+                    <FallbackModels
+                        value={fallbackModels}
+                        onChange={setFallbackModels}
+                        models={models.data?.models ?? []}
+                        fresh={models.data?.fresh === true}
+                        disabled={save.isPending}
                     />
                     {models.error && <ErrorNotice error={models.error} />}
                 </Fieldset>
