@@ -6,9 +6,11 @@ import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { MIRA } from "./agentAppearance";
 
 /**
- * Collect one answer at a time while preserving drafts during navigation.
+ * Collect one answer at a time while preserving drafts during navigation. The answers go
+ * back to the agent whose turn asked, or to Mira.
  * @returns Immediate choice actions and a right-aligned send action for free text.
  */
 export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }) {
@@ -59,7 +61,7 @@ export function QuestionReview({ proposal }: { readonly proposal: MiraProposal }
         }
     };
     return (
-        <section aria-label="Answer Mira">
+        <section aria-label={`Answer ${proposal.agent ?? MIRA.name}`}>
             {questions.length > 1 && (
                 <p className="mb-1 text-xs text-primary-400" aria-live="polite">
                     Question {index + 1} of {questions.length}

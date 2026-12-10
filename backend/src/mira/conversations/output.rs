@@ -90,14 +90,6 @@ enum MessageState {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MessageActivity {
-    run_id: Uuid,
-    tools: bool,
-    notes: bool,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Message {
     pub id: Uuid,
     role: Role,
@@ -105,9 +97,6 @@ pub(super) struct Message {
     content: String,
     created_at: String,
     attachment_ids: Vec<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "MessageActivity")]
-    activity: Option<MessageActivity>,
     /// The specialist agent that wrote the reply, when its run was one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
@@ -119,6 +108,35 @@ pub(super) struct Message {
     /// own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     suggestion: Option<String>,
+}
+
+/// One emoji given to a message of the conversation, with everyone who gave it.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Reaction {
+    /// The message, as the transcript lists it.
+    message_id: Uuid,
+    emoji: String,
+    /// Who gave it, in the order they did.
+    reactors: Vec<Reactor>,
+}
+
+/// Who gave a reaction.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Reactor {
+    kind: ReactorKind,
+    /// The agent's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum ReactorKind {
+    Operator,
+    Mira,
+    Agent,
 }
 
 /// Older releases recorded operator instructions in otherwise immutable run history.
@@ -237,6 +255,10 @@ pub(super) struct Transcript {
     pub conversation: Details,
     pub tools: Vec<Receipt>,
     pub messages: Vec<Message>,
+    /// The emoji given to the conversation's messages, not only this page's, so that
+    /// every message shown keeps its reactions current: at most 1000, the latest
+    /// messages' first.
+    pub reactions: Vec<Reaction>,
     pub run: Option<Run>,
     /// How full the model's context was in the latest turn that reported it.
     pub context: Option<Context>,

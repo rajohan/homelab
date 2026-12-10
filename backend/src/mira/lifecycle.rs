@@ -189,6 +189,7 @@ async fn scrub(
             WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND message IS NOT NULL",
         "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
+        "DELETE FROM mira_message_reactions WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_conversations SET summary=NULL,summary_through=NULL WHERE owner=$1 AND id=$2",
         "UPDATE mira_tasks SET conversation_id=NULL,version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2",

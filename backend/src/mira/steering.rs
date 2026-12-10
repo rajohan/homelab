@@ -63,8 +63,13 @@ async fn continue_input(
     chat: Uuid,
     id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
+    // A message that holds questions is the operator's answer to them, and its question
+    // parts name the agent that asked, none for Mira.
     let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,i.ceiling_conversation_id,
-        m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available
+        m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available,
+        EXISTS(SELECT 1 FROM jsonb_array_elements(m.parts) part WHERE part->>'role'='assistant') AS answers,
+        (SELECT a.id FROM jsonb_array_elements(m.parts) part JOIN mira_agents a ON a.owner=i.owner AND a.id::text=part->>'agent'
+            WHERE part->>'role'='assistant' LIMIT 1) AS asker
         FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
         JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=$1 AND i.owner=$2 AND c.id=$3 AND i.state IN ('pending','sending')
         AND i.id=(SELECT id FROM mira_chat_inputs older WHERE older.owner=i.owner AND older.conversation_id=i.conversation_id AND older.state IN ('pending','sending') ORDER BY id LIMIT 1) FOR UPDATE OF i")
@@ -103,8 +108,11 @@ async fn continue_input(
             manual: true,
             task: None,
             existing_message: Some(turns::ExistingMessage::Queued(id)),
-            // What one agent passes to another is for that agent alone.
-            to: if row.try_get::<bool, _>("handoff")? {
+            // Answers go back to the agent that asked, or to Mira when it was deleted
+            // since, and what one agent passes to another is for that agent alone.
+            to: if row.try_get::<bool, _>("answers")? {
+                turns::To::Agent(row.try_get("asker")?)
+            } else if row.try_get::<bool, _>("handoff")? {
                 turns::To::Leading
             } else {
                 turns::To::Mentions
@@ -295,18 +303,36 @@ pub(super) async fn call(
 ) -> Result<Value, Error> {
     let q: Send = serde_json::from_value(input)?;
     let mut tx = pool.begin().await?;
-    let result = send(&mut tx, owner, q).await?;
+    let result = send(&mut tx, owner, q, None).await?;
     tx.commit().await?;
     Ok(result)
 }
 
+/// The turn whose questions a response answers.
+pub(super) struct Asker {
+    /// The run that asked.
+    pub run: Uuid,
+    /// The agent that asked, or none for Mira.
+    pub agent: Option<Uuid>,
+}
+
 /// Deliver an operator's response under the same transaction as the decision receipt.
+/// Answers to questions go back to the turn that asked: they guide it while it runs,
+/// and otherwise become a turn of the agent that asked, in which names address no one.
+///
+/// @param tx The caller's transaction.
+/// @param owner Owner of the conversation.
+/// @param conversation_id The conversation.
+/// @param request_id The receipt the response answers, which keeps it idempotent.
+/// @param text The response.
+/// @param asker The turn whose questions it answers, or none for any other response.
 pub(super) async fn send_response(
     tx: &mut Tx<'_>,
     owner: &str,
     conversation_id: Uuid,
     request_id: Uuid,
     text: String,
+    asker: Option<&Asker>,
 ) -> Result<Value, Error> {
     send(
         tx,
@@ -320,6 +346,7 @@ pub(super) async fn send_response(
             initial_settings: None,
             channel_id: None,
         },
+        asker,
     )
     .await
 }
@@ -391,14 +418,24 @@ pub(super) async fn pass(
 
 /// Queue an operator's message and mark the conversation read through it: the operator
 /// has seen what they answer.
-async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
+async fn send(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    q: Send,
+    asker: Option<&Asker>,
+) -> Result<Value, Error> {
     let chat = q.conversation_id;
-    let sent = queue(tx, owner, q).await?;
+    let sent = queue(tx, owner, q, asker).await?;
     super::conversations::unread::sent(tx, owner, chat).await?;
     Ok(sent)
 }
 
-async fn queue(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
+async fn queue(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    q: Send,
+    asker: Option<&Asker>,
+) -> Result<Value, Error> {
     let text = bounded(&q.text, 1, 32000)?;
     let files = &q.attachment_ids;
     if files.len() > 8 || files.iter().collect::<HashSet<_>>().len() != files.len() {
@@ -432,7 +469,7 @@ async fn queue(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         manual: true,
         task: None,
         existing_message: None,
-        to: turns::To::Mentions,
+        to: asker.map_or(turns::To::Mentions, |asker| turns::To::Agent(asker.agent)),
         ceiling: None,
     };
     if let Some(settings) = q.initial_settings {
@@ -517,9 +554,11 @@ async fn queue(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         return Err(reason);
     }
     // A message sent during a run is guidance for that run, which cannot change agent.
-    if !super::agents::mentioned(tx, owner, q.conversation_id, text)
-        .await?
-        .is_empty()
+    // Names in an answer address no one.
+    if asker.is_none()
+        && !super::agents::mentioned(tx, owner, q.conversation_id, text)
+            .await?
+            .is_empty()
     {
         return Err(Error::conflict(
             "Wait for the current reply to finish before addressing an agent.",
@@ -532,11 +571,17 @@ async fn queue(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         ));
     }
     turns::require_files(tx, owner, files).await?;
+    // Answers guide only the turn that asked. While another turn runs they wait apart
+    // from its guidance, after the turn that asked, and then become a turn of the asker.
+    let (follows, apart) = match asker {
+        Some(asker) if asker.run != run => (asker.run, true),
+        _ => (run, false),
+    };
     let id = Uuid::now_v7();
     sqlx::query("INSERT INTO mira_messages(id,conversation_id,role,content,state,attachment_ids) VALUES($1,$2,'user',$3,'queued',$4)")
         .bind(id).bind(q.conversation_id).bind(text).bind(json!(files)).execute(&mut **tx).await?;
-    sqlx::query("INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer) VALUES($1,$2,$3,$4,$5,$6,$7)")
-        .bind(id).bind(owner).bind(q.conversation_id).bind(run).bind(&key).bind(hash).bind(q.source_computer).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,source_computer,handoff) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
+        .bind(id).bind(owner).bind(q.conversation_id).bind(follows).bind(&key).bind(hash).bind(q.source_computer).bind(apart).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_conversations SET version=version+1,updated_at=clock_timestamp() WHERE id=$1").bind(q.conversation_id).execute(&mut **tx).await?;
     crate::event(tx, owner, "chat.guidance_queued", &id.to_string()).await?;
 

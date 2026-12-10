@@ -26,13 +26,7 @@ const toolStates: Record<string, string> = {
 /** Keep notes and tool receipts compact, with an inspectable command when one was recorded.
  * @returns A single timeline entry and its on-demand command transcript.
  */
-export function ChatActivityRow({
-    row,
-    runId,
-}: {
-    readonly row: ActivityRow;
-    readonly runId: string;
-}) {
+export function ChatActivityRow({ row }: { readonly row: ActivityRow }) {
     const [open, setOpen] = useState(false);
     const time = formatDateTimeParts(row.createdAt).join(" · ");
     const iconStyle = "mt-0.5 shrink-0 text-primary-400";
@@ -99,7 +93,6 @@ export function ChatActivityRow({
                 <ChatCommandOutput
                     row={row}
                     stateLabel={state}
-                    runId={runId}
                     onClose={() => setOpen(false)}
                 />
             )}

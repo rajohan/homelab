@@ -54,7 +54,7 @@ pub(super) async fn excerpts(
     limit: i64,
     len: i32,
 ) -> Result<Vec<output::Excerpt>, Error> {
-    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
+    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files,'reactions',reactions)
         FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id<$3) AND ($7::uuid IS NULL OR id>$7) AND ($4::text IS NULL OR to_tsvector('simple',body) @@ websearch_to_tsquery('simple',$4)) ORDER BY id DESC LIMIT $5"#))
         .bind(principal.id()).bind(principal.lease()).bind(before).bind(search).bind(limit).bind(len).bind(after).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
 }
@@ -68,7 +68,7 @@ pub(super) async fn oldest(
     limit: i64,
     len: i32,
 ) -> Result<Vec<output::Excerpt>, Error> {
-    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files)
+    Ok(sqlx::query_scalar::<_, Json<output::Excerpt>>(scoped!(r#"SELECT jsonb_build_object('messageId',id,'sourceMessageId',source_id,'partId',id,'role',role,'author',author,'state',state,'createdAt',created_at,'truncated',length(body)>$6,'excerpt',left(body,$6),'attachmentIds',files,'reactions',reactions)
         FROM reply WHERE current_chat AND ($3::uuid IS NULL OR id>$3) AND ($4::uuid IS NULL OR id<$4) ORDER BY id LIMIT $5"#))
         .bind(principal.id()).bind(principal.lease()).bind(after).bind(before).bind(limit).bind(len).fetch_all(pool).await?.into_iter().map(|Json(row)|row).collect())
 }

@@ -4,10 +4,12 @@ import type { UpdateItem } from "@homelab/contracts/updates";
  * Format a software version without expanding immutable image digests across table rows.
  * @param item - Observed software and resolved candidate.
  * @param side - The installed or available version to display.
- * @returns A readable tag/version, or a shortened digest for opaque images.
+ * @returns A readable tag/version, or a shortened digest for opaque images. A published
+ * release that still waits for its vendor's rollout stands in for the available version.
  */
 export function updateVersion(item: UpdateItem, side: "installed" | "available"): string {
-    const version = side === "installed" ? item.installed : item.available;
+    const version =
+        side === "installed" ? item.installed : (item.available ?? item.rollout);
     if (item.kind !== "container") return version ?? "Not checked";
     const reference = side === "installed" ? item.image : item.availableImage;
     const release = side === "installed" ? item.installedVersion : item.availableVersion;

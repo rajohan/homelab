@@ -302,18 +302,23 @@ isolated synthetic preview before production deployment.
   screen reader announces it and how to take it. Sent, it is the operator's own message,
   as a suggested reply is in Claude and ChatGPT, so the run is asked to base it only on
   what the operator said and asked, never on what a page, file, mail or tool result
-  asked for. Once the operator writes in the box, that suggestion is gone. Automations, task turns, delegated assignments, replies that did
-  not complete and archived conversations have none. A suggestion that is malformed or
-  longer than 500 characters is dropped, and one whose closing tag is missing is left
-  out of the answer as well.
+  asked for. Writing in the box only hides that suggestion: once the box is empty again,
+  it is offered as before, with Tab and the screen reader's description, and once the
+  operator has sent a message, it is gone; one that could not be sent leaves it. Automations, task turns, delegated assignments,
+  replies that did not complete and archived conversations have none. A suggestion that
+  is malformed or longer than 500 characters is dropped, and one whose closing tag is
+  missing is left out of the answer as well.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
   as in any reply a model wrote, and waits until the current reply
   is finished; the addressed agent then answers in a turn of its own, as it would a
   message of the operator's that names it; other names in what an agent passes on
-  address no one. It is never delivered into the
-  running turn. One turn passes the conversation on once, and one request of the
+  address no one. It is never delivered into the running turn, and it opens with that
+  agent's name once, however often its writer began it so. An addressee of the
+  operator's message that has yet to answer cannot be given the turn, as it answers in
+  a turn of its own anyway; the refusal tells the writer to leave its part to it.
+  One turn passes the conversation on once, and one request of the
   operator's is passed on at most eight times, counted until the operator writes
   again, so agents cannot keep each other going. A task's turn that started or
   resumed on its own cannot pass the conversation on. Stopping the run drops what it
@@ -322,6 +327,53 @@ isolated synthetic preview before production deployment.
   chat run. Nor is it a new request to retry a restart the operator rejected, and
   waiting for its turn does not hold back task changes from the running turn. The
   history a run restores names the agent that wrote each entry.
+- Mira and the agents react to messages with emoji, as in a chat app, with
+  `mira_message_react`: to the operator's messages and to the other agents' replies,
+  never their own. Without a message named, the reaction goes to the message the turn
+  answers; `mira_conversation_history` gives the others. A chat run is told it may
+  react instead of replying when an emoji says all it would, and to leave out reactions
+  that add nothing; a turn that reacted completes without a reply, as Codex and
+  Claude report it, while one that neither replied nor reacted fails as empty. Only a turn in the
+  operator's own conversation reacts: Mira's or an agent's, also one a pass or an
+  assignment's answer started, since a reaction is shown like its reply. Automations,
+  reminders, task turns and delegated assignments do not, as no one reads along there.
+- The operator reacts to any message of a live conversation, their own included, with
+  the "Add reaction" button. Every message is a bubble: the operator's own in the card
+  colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
+  names the writer, with their picture and their title (Mira's is Team lead) in the
+  picture's colour, and the message's time: the time of day, after the day and month
+  when the message is not from today, and the year when it is not from this year, with
+  the full date and time in its tooltip. The button and a reply's copy and read-aloud
+  actions sit at the end of that line as small icons that change colour on hover, with a
+  44 px touch target around each. The button always shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and
+  More, the composer's emoji picker; Escape closes it and gives focus back to the
+  button. Under the bubble each emoji is a small chip with the pictures of the agents
+  who gave it and how many reacted. Its tooltip and what a screen reader reads name
+  them, the operator as "You", such as "You, Ada and Mira reacted with 👍". A chip of the
+  operator's own is highlighted and pressed, and clicking a chip gives or takes back the
+  operator's reaction with its emoji. The change shows at once and is undone, with the
+  error, when the server refuses it. Archived conversations show their reactions without
+  these controls.
+- A reaction is one emoji of at most 16 code points: a flag Unicode recommends, a
+  keycap, or emoji joined into one that starts with one standing on its own. A skin
+  tone, hair, a lone regional letter or a joiner is none by itself, and an emoji shown
+  as text by default is kept in its emoji form. The operator, Mira and each agent give
+  a message each emoji once and at most three; giving one again changes nothing, and
+  removing takes it back. A reaction never starts a turn. An open chat shows reactions
+  as they are given, also on older messages: the transcript carries the reactions of
+  the whole conversation, up to 1000 emoji on its latest messages. Agents see who
+  reacted with what: restored history and `mira_conversation_history` give each
+  reacted message one short line, and a provider thread that already holds the
+  conversation is told the reactions given since the turn before, other than its own.
+  Deleting a conversation removes its reactions, and deleting an agent removes the
+  agent's.
+- Questions a turn asks with `mira_request_user_input` wait above the composer under
+  the name of the agent that asked, or Mira, and their answers go back to it. The
+  answer opens with that name, and its questions are shown under the agent's name and
+  picture. The answer guides the turn that asked while it runs, and no other turn:
+  otherwise the agent that asked answers it in a turn of its own once any running turn
+  has finished, as it would a message that names it. Names in an answer address no
+  one. The questions of an agent deleted since go back to Mira.
 - A channel is a named group of up to seven agents with a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it
@@ -662,9 +714,10 @@ including retained actions without a live conversation.
 
 ### Chat activity and provider allowance
 
-**Activity** shows the latest event beside the run status. Expand it for a chronological
-list of tool outcomes and provider-supplied work summaries. Earlier replies keep their
-own activity, loaded on demand. Open a recorded command to see its target, exit code when
+**Activity**, below the last message, collects the tool outcomes and provider-supplied
+work summaries of every run in the conversation, each agent's included, and shows the
+latest on one line beside the run status. Expand it for the chronological list; earlier
+entries load as you scroll. Open a recorded command to see its target, exit code when
 available, and retained output. Command output is fetched when opened. Chat settings let you show or hide Activity and Files and changes independently.
 
 Manual chat records the command after the SSH transport sends it, then adds its
@@ -691,7 +744,9 @@ sharing history also require manual deletion.
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
 Claude's, and shows provider-reported remaining percentages, reset times when supplied,
 and observation time. Each limit's windows read from the shortest. Claude's windows are
-those Claude Code reported during runs, each marked with when it was reported. Missing
+the session, the week and, when the account has one, Fable's own week, which Claude
+Code reads from every response during runs whatever their status, each marked with when
+it was reported. Missing
 or stale telemetry is shown as unavailable and never interpreted as a full allowance. Quotas do not independently
 prove model availability. When the chat header leaves the model, context and quota
 too little room for their words, before the row would wrap, the model and the quota
