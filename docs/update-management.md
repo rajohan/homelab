@@ -577,6 +577,9 @@ configuration differ from the release its host tool was built from. The worker j
 `configuration.inspect` runs `homelab-host host-files` on every host that has an APT
 connection, hourly and from the Check button, and keeps the answer per host. A host that
 does not answer keeps its last report and shows the failed check beside it.
+Overview counts the hosts that need attention, with the same statuses, and links here. While
+a host's check has failed or never run, Overview reports configuration status as incomplete
+instead of clear.
 
 | Status                   | Meaning                                                                        | Action                                                                                  |
 | ------------------------ | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
