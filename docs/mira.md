@@ -312,8 +312,11 @@ isolated synthetic preview before production deployment.
   as in any reply a model wrote, and waits until the current reply
   is finished; the addressed agent then answers in a turn of its own, as it would a
   message of the operator's that names it; other names in what an agent passes on
-  address no one. It is never delivered into the
-  running turn. One turn passes the conversation on once, and one request of the
+  address no one. It is never delivered into the running turn, and it opens with that
+  agent's name once, however often its writer began it so. An addressee of the
+  operator's message that has yet to answer cannot be given the turn, as it answers in
+  a turn of its own anyway; the refusal tells the writer to leave its part to it.
+  One turn passes the conversation on once, and one request of the
   operator's is passed on at most eight times, counted until the operator writes
   again, so agents cannot keep each other going. A task's turn that started or
   resumed on its own cannot pass the conversation on. Stopping the run drops what it
