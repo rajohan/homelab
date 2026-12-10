@@ -35,6 +35,7 @@ pub(in crate::mira) struct Account {
 }
 
 /// What a provider account can do right now.
+#[derive(Clone)]
 pub(in crate::mira) struct Inspection {
     pub account: &'static Account,
     /// `connected`, `disconnected`, `expired` or `error`.
@@ -58,9 +59,11 @@ impl Inspection {
 pub(in crate::mira) trait Runtime {
     /// The model the deployment pins, when it pins one.
     fn configured_model(&self) -> Option<&str>;
-    /// Read each account's sign-in state, models and remaining allowance. Each account
-    /// is ready on its own: one that is signed out holds back only its own models.
-    async fn inspect(&self) -> Vec<Inspection>;
+    /// Read each account's sign-in state, models and remaining allowance, and hand each
+    /// account to `publish` once it is read, so a slow check holds back no other account.
+    /// Each account is ready on its own: one that is signed out holds back only its own
+    /// models.
+    async fn inspect(&self, publish: &impl Fn(Inspection));
     /// The account that runs `model`, whether or not it offers the model right now.
     fn account(&self, model: &str) -> &'static Account;
     /// Advance a sign-in the operator requested. `true` when one was handled, so the

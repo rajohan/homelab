@@ -127,18 +127,25 @@ async fn heartbeat(
     let chosen = current
         .as_ref()
         .and_then(|r| r.get::<Option<String>, _>("chosen_model"));
+    // An account's state, which reads as `error` until it has been checked.
+    let state = |account: &Account| {
+        observed
+            .iter()
+            .find(|i| i.account.id == account.id)
+            .map_or("error", |i| i.state)
+    };
+    let offered = |m: &&str| available.iter().any(|v| v["model"] == *m);
     let model = runtime
         .configured_model()
+        // The operator's choice, while the account still offers it.
+        .or_else(|| chosen.as_deref().filter(offered))
         .or_else(|| {
-            // The operator's choice, while the account still offers it.
-            chosen
-                .as_deref()
-                .filter(|m| available.iter().any(|v| v["model"] == *m))
-        })
-        .or_else(|| {
+            // A default whose account is not connected stays the default, so work using it
+            // waits for that account instead of moving to another provider. Only a model
+            // its connected account no longer offers is replaced.
             previous
                 .as_deref()
-                .filter(|m| available.iter().any(|v| v["model"] == *m))
+                .filter(|m| offered(m) || state(runtime.account(m)) != "connected")
         })
         .or_else(|| {
             available
@@ -146,19 +153,14 @@ async fn heartbeat(
                 .find(|v| v["isDefault"] == true)
                 .and_then(|v| v["model"].as_str())
         })
-        // A default whose account is signed out stays the default, so work using it waits
-        // for that account instead of moving to another provider.
-        .or(previous.as_deref())
-        .or_else(|| available.first().and_then(|v| v["model"].as_str()));
+        .or_else(|| available.first().and_then(|v| v["model"].as_str()))
+        .or(previous.as_deref());
     let drain = sqlx::query_scalar::<_, Uuid>(DRAIN)
         .fetch_optional(&mut *tx)
         .await?;
     // What work waits for while the account that runs it is not connected.
     let waiting = |account: &Account| {
-        let state = observed
-            .iter()
-            .find(|i| i.account.id == account.id)
-            .map_or("error", |i| i.state);
+        let state = state(account);
         (state != "connected")
             .then(|| connection::message(account.name, account.sign_in, state))
     };
@@ -173,8 +175,13 @@ async fn heartbeat(
         )
     } else if let Some(waiting) = model
         .map(|m| runtime.account(m))
-        // Without a default model, the first account says what is missing.
-        .or_else(|| observed.first().map(|i| i.account))
+        // Without a default model, an account that is not connected says what is missing.
+        .or_else(|| {
+            observed
+                .iter()
+                .find(|i| i.state != "connected")
+                .map(|i| i.account)
+        })
         .and_then(waiting)
     {
         Some(waiting)
@@ -255,15 +262,12 @@ impl Runtime for Providers {
     fn configured_model(&self) -> Option<&str> {
         self.codex.configured_model()
     }
-    async fn inspect(&self) -> Vec<Inspection> {
-        let (mut observed, claude) = tokio::join!(Runtime::inspect(&self.codex), async {
-            match &self.claude {
-                Some(claude) => Runtime::inspect(claude).await,
-                None => vec![],
+    async fn inspect(&self, publish: &impl Fn(Inspection)) {
+        tokio::join!(Runtime::inspect(&self.codex, publish), async {
+            if let Some(claude) = &self.claude {
+                Runtime::inspect(claude, publish).await;
             }
         });
-        observed.extend(claude);
-        observed
     }
     fn account(&self, model: &str) -> &'static Account {
         match &self.claude {
@@ -321,18 +325,34 @@ async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), 
     }
     let worker = Uuid::now_v7();
     expire_logins(pool, worker).await?;
-    let first = Arc::new(runtime.inspect().await);
+    let (inspect_tx, inspect_rx) = watch::channel(Arc::new(Vec::<Inspection>::new()));
+    // Each account's latest inspection takes the place of its previous one. Accounts stay
+    // in a fixed order however their checks finish.
+    let publish = |found: Inspection| {
+        inspect_tx.send_modify(|observed| {
+            let observed = Arc::make_mut(observed);
+            match observed
+                .iter_mut()
+                .find(|i| i.account.id == found.account.id)
+            {
+                Some(previous) => *previous = found,
+                None => {
+                    let at =
+                        observed.partition_point(|i| i.account.id < found.account.id);
+                    observed.insert(at, found);
+                }
+            }
+        })
+    };
+    // The first heartbeat waits for every account, so none reads as unchecked.
+    runtime.inspect(&publish).await;
+    let first = inspect_rx.borrow().clone();
     let ready = heartbeat(pool, worker, runtime, &first, &integrations).await?;
     if once {
         if runtime.login_next(pool, worker).await? {
-            heartbeat(
-                pool,
-                worker,
-                runtime,
-                &runtime.inspect().await,
-                &integrations,
-            )
-            .await?;
+            runtime.inspect(&publish).await;
+            let observed = inspect_rx.borrow().clone();
+            heartbeat(pool, worker, runtime, &observed, &integrations).await?;
         }
         integrations.cycle(pool).await?;
         runner::run(pool, runtime, worker, true).await?;
@@ -343,12 +363,11 @@ async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), 
     }
     let listener = health::bind("HOMELAB_MIRA_HEALTH_PORT", 3440).await?;
     let (health_tx, health_rx) = watch::channel(ready.then(std::time::Instant::now));
-    let (inspect_tx, inspect_rx) = watch::channel(first);
     let wake = tokio::sync::Notify::new();
     let inspections = async {
         loop {
             tokio::select! {_=tokio::time::sleep(Duration::from_secs(30))=>{},_=wake.notified()=>{}}
-            inspect_tx.send_replace(Arc::new(runtime.inspect().await));
+            runtime.inspect(&publish).await;
         }
     };
     let persistence = async {

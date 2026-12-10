@@ -19,8 +19,8 @@ fn public_url(value: &Value) -> Option<String> {
 }
 
 /// The activity record of one search: `query`, an optional Codex `action`, and `results`
-/// as groups of entries with a `title` and a `url`. Results without a public link are
-/// counted, not shown.
+/// as groups of `entries` or `results` with a `title` and a `url`. Results without a
+/// public link are counted, not shown.
 pub(in crate::mira) fn record(item: &Value) -> Option<Value> {
     let action = &item["action"];
     let fallback = item["query"].as_str()?;
@@ -75,7 +75,6 @@ pub(in crate::mira) fn record(item: &Value) -> Option<Value> {
         let entries = group["entries"]
             .as_array()
             .or_else(|| group["results"].as_array())
-            .or_else(|| group["content"].as_array())
             .map(Vec::as_slice)
             .unwrap_or_else(|| std::slice::from_ref(group));
         truncated |= entries.len() > 20;

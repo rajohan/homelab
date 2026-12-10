@@ -188,8 +188,9 @@ no directory.
 
 Claude is ready on its own: its models are offered, and its runs start, while
 `claude auth status` accepts the token, whether or not ChatGPT is signed in. The
-Connections menu shows it like ChatGPT, without a sign-in action. Image generation
-still goes through Codex and fails while ChatGPT is signed out.
+Connections menu and the chat's connection notice show it like ChatGPT, without a
+sign-in action. Image generation still goes through Codex and fails while ChatGPT is
+signed out.
 
 A chat or task run on Claude shows its work like a Codex run. Claude Code is started
 with `--include-partial-messages` and `--thinking-display summarized`, so the run's
@@ -204,10 +205,12 @@ so a message the operator sends while the run works reaches it like a Codex stee
 writes the message with an identifier of its own, and `--replay-user-messages` makes
 Claude Code repeat it once taken, between model requests, or name it among the messages
 its turn consumed. Only then is the message marked delivered, so it is not also queued
-as a new run. A message the turn did not take starts the next turn in the same
-process, which carries the run to its outcome; when Claude Code takes it neither way
-within 30 seconds of the turn ending, the run fails and the message is not replayed. A
-task run takes changes to its task the same way.
+as a new run. Claude Code repeats the run's first message as well, attached images
+included; a repeated message longer than a line Mira reads is passed over. A message the
+turn did not take starts the next turn in the same process, which carries the run to its
+outcome; when Claude Code takes it neither way within 30 seconds of the turn ending, the
+run fails and the message is not replayed. A task run takes changes to its task the same
+way.
 
 Current limits: no code workspace, Codex subagents (the operator's specialist agents
 work, through `mira_agents_delegate`), native skill discovery, sleep tool, screenshot

@@ -1,10 +1,8 @@
 import { ActivityPanel, Badge, Button, Popover } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Bot, ChevronDown, KeyRound, LogIn, Radio } from "lucide-react";
 
-import { api } from "../../api/client";
-import { describeConnection } from "./providerConnection";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
+import { useProviderConnections } from "./useProviderConnections";
 
 /** Show Mira availability and every provider account in the chat header.
  * @returns An anchored connection panel with the available sign-in action.
@@ -16,13 +14,7 @@ export function ChatConnectionsMenu({
     readonly auth: ChatgptConnectionState;
     readonly onSignIn: () => void;
 }) {
-    const status = useQuery({
-        queryKey: ["operations", "mira", "status"],
-        queryFn: ({ signal }) => api.mira.status.query(undefined, { signal }),
-        refetchInterval: 15_000,
-    });
-    const runtime = status.isError ? undefined : status.data;
-    const providers = runtime?.providers ?? [];
+    const { status, runtime, connections } = useProviderConnections(auth);
     let runtimeLabel = status.isError ? "Unavailable" : "Checking";
     if (runtime) {
         runtimeLabel = runtime.online ? "Waiting" : "Offline";
@@ -31,7 +23,7 @@ export function ChatConnectionsMenu({
     // An account's own row already says what its state means for waiting work.
     const runtimeMessage =
         runtime?.message &&
-        !providers.some((account) => account.message === runtime.message)
+        !connections.some(({ account }) => account.message === runtime.message)
             ? runtime.message
             : null;
     return (
@@ -76,36 +68,29 @@ export function ChatConnectionsMenu({
                                 </dd>
                             )}
                         </div>
-                        {providers.map((account) => {
-                            // The account an operator signs in here also shows that sign-in.
-                            const view =
-                                account.provider === auth.data?.account.provider
-                                    ? auth
-                                    : describeConnection(account, runtime?.online, false);
-                            return (
-                                <div
-                                    key={account.provider}
-                                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3"
-                                >
-                                    <dt className="flex items-center gap-2 text-sm font-medium">
-                                        <KeyRound
-                                            size={17}
-                                            aria-hidden="true"
-                                            className="text-primary-300"
-                                        />{" "}
-                                        {account.name}
-                                    </dt>
-                                    <dd>
-                                        <Badge tone={view.tone}>{view.label}</Badge>
+                        {connections.map(({ account, view }) => (
+                            <div
+                                key={account.provider}
+                                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3"
+                            >
+                                <dt className="flex items-center gap-2 text-sm font-medium">
+                                    <KeyRound
+                                        size={17}
+                                        aria-hidden="true"
+                                        className="text-primary-300"
+                                    />{" "}
+                                    {account.name}
+                                </dt>
+                                <dd>
+                                    <Badge tone={view.tone}>{view.label}</Badge>
+                                </dd>
+                                {view.attention && (
+                                    <dd className="col-span-2 mt-2 text-sm text-primary-300">
+                                        {view.description}
                                     </dd>
-                                    {view.attention && (
-                                        <dd className="col-span-2 mt-2 text-sm text-primary-300">
-                                            {view.description}
-                                        </dd>
-                                    )}
-                                </div>
-                            );
-                        })}
+                                )}
+                            </div>
+                        ))}
                     </dl>
                     {auth.canOpen && (
                         <Button

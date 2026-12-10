@@ -31,7 +31,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{ChildStdin, Command},
+    process::{ChildStdin, ChildStdout, Command},
     time::Instant,
 };
 use uuid::Uuid;
@@ -50,6 +50,8 @@ const MODELS: &str =
     "claude-fable-5-2,claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5";
 /// The longest line the process may write: one complete message.
 const LINE: usize = 16 * 1024 * 1024;
+/// How Claude Code starts every user message it writes, its own input repeated included.
+const USER: &[u8] = br#"{"type":"user","#;
 const POLICY: &str = include_str!("codex/AGENTS.md");
 /// Claude Code's own search tool. The search runs at Anthropic, so it reaches nothing on
 /// the network this process is on. WebFetch is left off because it fetches from here.
@@ -330,8 +332,11 @@ impl Runtime {
         // exiting. It is stopped once the run has its outcome.
         let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
         write(&mut stdin, &prompt).await?;
-        let mut lines =
-            BufReader::new(child.stdout.take().ok_or_else(unavailable)?).lines();
+        let mut output = Output {
+            reader: BufReader::new(child.stdout.take().ok_or_else(unavailable)?),
+            line: Vec::new(),
+            skipping: false,
+        };
         let mut flush = tokio::time::interval(Duration::from_millis(400));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut edits = tokio::time::interval(Duration::from_secs(2));
@@ -344,15 +349,12 @@ impl Runtime {
         let outcome = loop {
             let overdue = steering.as_ref().and_then(|steer| steer.deadline);
             tokio::select! {
-                line = lines.next_line() => {
-                    let Some(line) = line.map_err(|_| unexpected())? else {
+                line = output.next() => {
+                    let Some(line) = line? else {
                         // The process ended without reporting how the turn went.
                         break Outcome::Unknown;
                     };
-                    if line.len() > LINE {
-                        return Err(unexpected());
-                    }
-                    let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                    let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                         continue;
                     };
                     let taken = steering.take_if(|steer| took(&message, &steer.id));
@@ -385,7 +387,7 @@ impl Runtime {
                             progress.think(pool, claim, &turn, section, text).await?
                         }
                         Seen::Searched { id, result, failed } if interactive => {
-                            if let Some(record) = search::record(result) {
+                            if let Some(record) = search::record(&searched(result)) {
                                 let hash = crate::mira::turns::fingerprint(&[&turn, id])?;
                                 let state = if failed { "failed" } else { "succeeded" };
                                 let call = tools::Native {
@@ -464,8 +466,8 @@ impl runtime::Runtime for Runtime {
     fn configured_model(&self) -> Option<&str> {
         None
     }
-    async fn inspect(&self) -> Vec<Inspection> {
-        vec![Self::inspect(self).await]
+    async fn inspect(&self, publish: &impl Fn(Inspection)) {
+        publish(Self::inspect(self).await);
     }
     fn account(&self, _: &str) -> &'static Account {
         &ACCOUNT
@@ -495,6 +497,67 @@ struct Steer {
     guidance: Guidance,
     /// When the update must have been taken, once the turn it was sent into has ended.
     deadline: Option<Instant>,
+}
+
+/// What the process writes, one message to a line.
+struct Output {
+    reader: BufReader<ChildStdout>,
+    /// The current line, as far as it has been read.
+    line: Vec<u8>,
+    /// Whether the rest of the current line is passed over.
+    skipping: bool,
+}
+
+impl Output {
+    /// The next line, or `None` once the process has closed its output. A run waiting
+    /// on other things as well may stop waiting for it at any point without losing a
+    /// line.
+    ///
+    /// `--replay-user-messages` repeats every message the run writes, the first one with
+    /// its attached images included, so a user message longer than `LINE` is passed over
+    /// without being kept whole. The ones the run waits for, its updates, are short. Any
+    /// other line that long fails the run.
+    async fn next(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        loop {
+            let read = self.reader.fill_buf().await.map_err(|_| unexpected())?;
+            if read.is_empty() {
+                let last = std::mem::take(&mut self.line);
+                return Ok((!last.is_empty()).then_some(last));
+            }
+            let end = read.iter().position(|&byte| byte == b'\n');
+            if !self.skipping {
+                self.line
+                    .extend_from_slice(&read[..end.unwrap_or(read.len())]);
+                if self.line.len() > LINE {
+                    if !self.line.starts_with(USER) {
+                        return Err(unexpected());
+                    }
+                    self.line = Vec::new();
+                    self.skipping = true;
+                }
+            }
+            let used = end.map_or(read.len(), |end| end + 1);
+            self.reader.consume(used);
+            if end.is_some() && !std::mem::take(&mut self.skipping) {
+                return Ok(Some(std::mem::take(&mut self.line)));
+            }
+        }
+    }
+}
+
+/// Claude Code's search result in the shape `search::record` reads, each group's
+/// `content` as its entries.
+fn searched(result: &Value) -> Value {
+    let groups: Vec<Value> = result["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|group| match group.get("content") {
+            Some(content) => json!({"entries": content}),
+            None => group.clone(),
+        })
+        .collect();
+    json!({"query": result["query"], "results": groups})
 }
 
 /// One message to the process, whole.
