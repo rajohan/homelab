@@ -9,6 +9,9 @@ WITH page AS MATERIALIZED (
     SELECT p.id,m.id AS message_id,
         coalesce((SELECT part->>'role' FROM jsonb_array_elements(m.parts) part
             WHERE part->>'id'=p.id::text AND part->>'role' IN ('user','assistant') LIMIT 1),m.role) AS role,
+        -- A question an answer quotes names the agent that asked it, none for Mira.
+        (SELECT part->>'agent' FROM jsonb_array_elements(m.parts) part
+            WHERE part->>'id'=p.id::text AND part->>'role'='assistant' LIMIT 1) AS asker,
         CASE WHEN p.completed THEN 'completed'
              WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(m.parts) part
                  WHERE part->>'id'=p.id::text AND part->'completed'='false'::jsonb)
@@ -23,7 +26,7 @@ WITH page AS MATERIALIZED (
             WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS "attachmentIds"
     FROM page p JOIN mira_messages m ON m.id=p.message_id
 )
-SELECT (to_jsonb(replies)-'message_id'-'sender'-'suggestion') || CASE WHEN replies.role='user' AND replies.sender IS NOT NULL
+SELECT (to_jsonb(replies)-'message_id'-'sender'-'suggestion'-'asker') || CASE WHEN replies.role='user' AND replies.sender IS NOT NULL
     THEN jsonb_build_object('sender',replies.sender) ELSE '{}'::jsonb END
     || CASE WHEN replies.role='assistant' AND replies.state='completed' AND replies.suggestion IS NOT NULL
     THEN jsonb_build_object('suggestion',replies.suggestion) ELSE '{}'::jsonb END || CASE WHEN activity.tools OR activity.notes
@@ -43,5 +46,7 @@ LEFT JOIN LATERAL (
     JOIN mira_agents a ON a.owner=r.owner AND a.id::text=r.settings->>'agent'
     WHERE r.assistant_message_id=replies.message_id AND r.conversation_id=$2 AND r.owner=$1
         AND replies.role='assistant'
+    UNION ALL
+    SELECT a.name FROM mira_agents a WHERE a.owner=$1 AND a.id::text=replies.asker
 ) answered ON true
 ORDER BY replies.id DESC

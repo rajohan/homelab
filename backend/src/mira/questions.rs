@@ -13,6 +13,9 @@ pub(super) struct Pending {
     input: serde_json::Map<String, Value>,
     created_at: String,
     message: Option<String>,
+    /// The specialist agent whose turn made the request, when its run was one's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     decision: Option<proposals::Review>,
 }
@@ -201,7 +204,8 @@ pub(super) async fn list(
 ) -> Result<Value, Error> {
     let q: Record = serde_json::from_value(input)?;
     let rows:Vec<sqlx::types::Json<Pending>>=sqlx::query_scalar("SELECT to_jsonb(p) FROM (
-       SELECT t.id,t.tool,t.input_hash AS \"inputHash\",t.proposal AS input,t.created_at::text AS \"createdAt\",t.message
+       SELECT t.id,t.tool,t.input_hash AS \"inputHash\",t.proposal AS input,t.created_at::text AS \"createdAt\",t.message,
+         (SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent') AS agent
        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id
        WHERE r.owner=$1 AND c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL AND c.archived_at IS NULL
        AND (t.tool NOT IN ('mira_homelab_command','mira_service_restart_propose','mira_request_user_input') OR (r.manual AND r.automation_id IS NULL AND r.state IN ('running','completed') AND NOT r.cancel_requested
@@ -250,9 +254,13 @@ pub(super) async fn answer(
     let chat:Uuid=sqlx::query_scalar("SELECT c.id FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         WHERE t.id=$1 AND r.owner=$2 AND t.tool='mira_request_user_input' AND c.deleted_at IS NULL AND c.archived_at IS NULL FOR UPDATE OF c")
         .bind(q.id).bind(owner).fetch_optional(&mut *tx).await?.ok_or_else(||Error::missing("Question or active conversation not found."))?;
+    // The agent whose turn asked. One deleted since leaves its questions to Mira.
     let row=sqlx::query("SELECT t.state,t.input_hash,t.proposal,t.message,t.created_at>clock_timestamp()-interval '24 hours' AS fresh,
-        (r.state IN ('running','completed') AND NOT r.cancel_requested AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))) AS allowed
-        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id WHERE t.id=$1 FOR UPDATE OF t,r").bind(q.id).fetch_one(&mut *tx).await?;
+        (r.state IN ('running','completed') AND NOT r.cancel_requested AND NOT EXISTS(SELECT FROM mira_tasks task WHERE task.id=r.task_id AND task.owner=r.owner AND (task.deleted_at IS NOT NULL OR task.work_stopped_at>=r.created_at))) AS allowed,
+        r.id AS run,a.id AS agent,a.name AS asker
+        FROM mira_tool_receipts t JOIN mira_runs r ON r.id=t.run_id
+        LEFT JOIN mira_agents a ON a.owner=r.owner AND a.id::text=r.settings->>'agent'
+        WHERE t.id=$1 FOR UPDATE OF t,r").bind(q.id).fetch_one(&mut *tx).await?;
     if row.try_get::<String, _>("input_hash")? != q.input_hash {
         return Err(Error::conflict(
             "The question differs from the displayed request.",
@@ -284,7 +292,14 @@ pub(super) async fn answer(
     if q.answers.len() != request.questions.len() {
         return Err(Error::bad("Answer every question before submitting."));
     }
-    let mut text = String::from("Answers to Mira's questions:\n\n");
+    let asker = steering::Asker {
+        run: row.try_get("run")?,
+        agent: row.try_get("agent")?,
+    };
+    let name = row
+        .try_get::<Option<String>, _>("asker")?
+        .unwrap_or_else(|| "Mira".into());
+    let mut text = format!("Answers to {name}'s questions:\n\n");
     let mut parts = Vec::new();
     for item in &request.questions {
         let answer = q
@@ -292,12 +307,19 @@ pub(super) async fn answer(
             .get(&item.id)
             .ok_or_else(|| Error::bad("Answer every question before submitting."))?;
         for (role, body) in [("assistant", &item.title), ("user", answer)] {
-            parts.push(json!({"id":Uuid::now_v7(),"offset":text.chars().count(),"createdAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"role":role}));
+            let mut part = json!({"id":Uuid::now_v7(),"offset":text.chars().count(),"createdAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"role":role});
+            // A question names the agent that asked it. Mira's own questions name none.
+            if role == "assistant"
+                && let Some(agent) = asker.agent
+            {
+                part["agent"] = json!(agent);
+            }
+            parts.push(part);
             text.push_str(body);
             text.push_str("\n\n");
         }
     }
-    steering::send_response(&mut tx, owner, chat, q.id, text).await?;
+    steering::send_response(&mut tx, owner, chat, q.id, text, Some(&asker)).await?;
     sqlx::query("UPDATE mira_messages SET parts=$1 WHERE conversation_id=$2 AND id IN
              (SELECT user_message_id FROM mira_runs WHERE request_key=$3 AND owner=$4 UNION SELECT id FROM mira_chat_inputs WHERE request_key=$3 AND owner=$4)")
         .bind(json!(parts)).bind(chat).bind(&key).bind(owner).execute(&mut *tx).await?;

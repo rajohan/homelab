@@ -327,6 +327,13 @@ isolated synthetic preview before production deployment.
   chat run. Nor is it a new request to retry a restart the operator rejected, and
   waiting for its turn does not hold back task changes from the running turn. The
   history a run restores names the agent that wrote each entry.
+- Questions a turn asks with `mira_request_user_input` wait above the composer under
+  the name of the agent that asked, or Mira, and their answers go back to it. The
+  answer opens with that name, and its questions are shown under the agent's name and
+  picture. The answer guides the turn that asked while it runs, and no other turn:
+  otherwise the agent that asked answers it in a turn of its own once any running turn
+  has finished, as it would a message that names it. Names in an answer address no
+  one. The questions of an agent deleted since go back to Mira.
 - A channel is a named group of up to seven agents with a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it

@@ -109,7 +109,8 @@ pub(super) enum To {
     Mentions,
     /// The agent the message opens with, and no other it names.
     Leading,
-    /// One addressee a message's queue names: an agent, or Mira.
+    /// One addressee, an agent or Mira: one a message's queue names, or the one whose
+    /// questions the message answers. No name in the message addresses anyone else.
     Agent(Option<Uuid>),
 }
 
