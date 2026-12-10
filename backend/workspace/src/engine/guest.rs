@@ -1,4 +1,5 @@
-//! The Main broker owns one disposable checkout per host. Only bootstrap has network access.
+//! The Main broker owns a few disposable checkouts per host, one for each operator run that
+//! opened one. Only bootstrap has network access.
 use super::*;
 use crate::{commit_id, valid_hash};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -12,18 +13,22 @@ pub struct Guest {
     // This open descriptor owns container stdin; the guest exits when it is dropped.
     _lifetime: std::sync::Mutex<Duplex>,
 }
-fn name(host: Uuid) -> String {
-    format!("mira-workspace-{host}")
+fn name(host: Uuid, run: Uuid) -> String {
+    format!("mira-workspace-{host}-{run}")
 }
+/// The container's ID, if it is a workspace of `host`, and of `run` when one is given.
+/// Without a run, a container named for the host alone, from when a host kept one
+/// workspace, counts too.
 fn ownership(row: &Value, host: Uuid, run: Option<Uuid>) -> io::Result<&str> {
     let labels = &row["Config"]["Labels"];
-    if row["Name"] != format!("/{}", name(host))
-        || labels["io.homelab.mira.workspace-host"] != host.to_string()
-        || !labels["io.homelab.mira.workspace-run"]
-            .as_str()
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .is_some_and(|id| run.is_none_or(|r| r == id))
-    {
+    let id = labels["io.homelab.mira.workspace-run"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .filter(|id| run.is_none_or(|r| r == *id))
+        .ok_or_else(invalid)?;
+    let named = row["Name"] == format!("/{}", name(host, id))
+        || (run.is_none() && row["Name"] == format!("/mira-workspace-{host}"));
+    if !named || labels["io.homelab.mira.workspace-host"] != host.to_string() {
         return Err(invalid());
     }
     row["Id"]
@@ -32,12 +37,13 @@ fn ownership(row: &Value, host: Uuid, run: Option<Uuid>) -> io::Result<&str> {
         .ok_or_else(invalid)
 }
 impl Engine {
-    /// Call only under the broker's exclusive host lease; remove the observed immutable ID.
-    pub async fn recover_workspace(&self, host: Uuid) -> io::Result<()> {
+    /// Remove what is left of `run`'s workspace. Call only while the broker serves no
+    /// workspace for `run`; remove the observed immutable ID.
+    pub async fn recover_workspace(&self, host: Uuid, run: Uuid) -> io::Result<()> {
         let (status, row) = self
             .json(
                 Method::GET,
-                &format!("/containers/{}/json", name(host)),
+                &format!("/containers/{}/json", name(host, run)),
                 None,
             )
             .await?;
@@ -47,7 +53,36 @@ impl Engine {
         if status != StatusCode::OK {
             return Err(invalid());
         }
-        self.remove_workspace(ownership(&row, host, None)?).await
+        self.remove_workspace(ownership(&row, host, Some(run))?)
+            .await
+    }
+    /// Remove every workspace container of `host`. Call only before the broker serves any.
+    pub async fn recover_workspaces(&self, host: Uuid) -> io::Result<()> {
+        // {"label":["io.homelab.mira.workspace-host=<host>"]}, URL-encoded.
+        let filter = format!(
+            "%7B%22label%22%3A%5B%22io.homelab.mira.workspace-host%3D{host}%22%5D%7D"
+        );
+        let rows = self
+            .get(&format!("/containers/json?all=1&filters={filter}"))
+            .await?;
+        for row in rows.as_array().ok_or_else(invalid)? {
+            let id = row["Id"]
+                .as_str()
+                .filter(|s| valid_hash(s))
+                .ok_or_else(invalid)?;
+            let (status, row) = self
+                .json(Method::GET, &format!("/containers/{id}/json"), None)
+                .await?;
+            // A workspace that exited removes itself.
+            if status == StatusCode::NOT_FOUND {
+                continue;
+            }
+            if status != StatusCode::OK || ownership(&row, host, None)? != id {
+                return Err(invalid());
+            }
+            self.remove_workspace(id).await?;
+        }
+        Ok(())
     }
     async fn remove_workspace(&self, id: &str) -> io::Result<()> {
         if !valid_hash(id) {
@@ -88,7 +123,7 @@ impl Engine {
         let (status, body) = self
             .json(
                 Method::POST,
-                &format!("/containers/create?name={}", name(host)),
+                &format!("/containers/create?name={}", name(host, run)),
                 Some(spec),
             )
             .await?;

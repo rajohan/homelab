@@ -67,6 +67,11 @@ pub(in crate::mira) struct Worktree {
     run: Uuid,
     #[cfg(unix)]
     lease: tokio::sync::Mutex<homelab_workspace::broker::Lease>,
+    /// Where to look up who holds the workspaces when Main has none free.
+    #[cfg(unix)]
+    pool: PgPool,
+    #[cfg(unix)]
+    owner: String,
 }
 fn unavailable() -> Error {
     Error::precondition("This run has no available Main workspace.")
@@ -83,6 +88,88 @@ fn broker_error(error: std::io::Error) -> Error {
         }
         ErrorKind::InvalidInput => Error::bad(&error.to_string()),
         _ => Error::precondition("Main did not confirm this workspace operation."),
+    }
+}
+/// Why Main opens no workspace now, naming the runs that hold the workspaces it waits for.
+#[cfg(unix)]
+async fn explain(
+    pool: &PgPool,
+    owner: &str,
+    busy: &homelab_workspace::broker::Busy,
+) -> String {
+    use homelab_workspace::broker::{Reason, WORKSPACES};
+    let holders = holders(pool, owner, &busy.holders).await;
+    match busy.reason {
+        Reason::Full if holders.is_empty() => format!(
+            "All {WORKSPACES} Main code workspaces are in use. Try again when one of them is released."
+        ),
+        Reason::Full => format!(
+            "All {WORKSPACES} Main code workspaces are in use: {}. Try again when one of them is released.",
+            holders.join("; ")
+        ),
+        Reason::Conversation => format!(
+            "An earlier run in this conversation still holds its Main workspace{}. Try again once it has finished and saved it.",
+            holders.first().map_or_else(String::new, |h| format!(" ({h})"))
+        ),
+        Reason::Network => "Main's isolated network stayed busy with a code check or another workspace's preparation. Try again in a few minutes.".into(),
+        Reason::Draining => "A release or Proxmox maintenance is under way, so no Main workspace opens until it is over.".into(),
+        Reason::Unopened => "The run that delegated this work has no Main workspace open. It has to open one with mira_code_workspace_open first.".into(),
+    }
+}
+/// Who holds each workspace, in which conversation and for how long, such as
+/// `Mira in "Fix the login" for 6 min`.
+#[cfg(unix)]
+async fn holders(
+    pool: &PgPool,
+    owner: &str,
+    holders: &[homelab_workspace::broker::Holder],
+) -> Vec<String> {
+    if holders.is_empty() {
+        return Vec::new();
+    }
+    let runs = holders.iter().map(|h| h.run).collect::<Vec<_>>();
+    // Without the names, the refusal still says how long each workspace has been held.
+    let rows = sqlx::query_as::<_, (Uuid, Option<String>, Option<String>)>(
+        "SELECT r.id,(SELECT a.name FROM mira_agents a WHERE a.owner=r.owner AND a.id::text=r.settings->>'agent'),c.title
+         FROM mira_runs r LEFT JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
+         WHERE r.owner=$1 AND r.id=ANY($2)",
+    )
+    .bind(owner)
+    .bind(&runs)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    holders
+        .iter()
+        .map(|holder| {
+            let held = held(holder.seconds);
+            let Some((_, agent, title)) = rows.iter().find(|row| row.0 == holder.run)
+            else {
+                return format!("a run for {held}");
+            };
+            let who = agent.as_deref().unwrap_or("Mira");
+            match title.as_deref().map(shortened).filter(|t| !t.is_empty()) {
+                Some(title) => format!("{who} in \"{title}\" for {held}"),
+                None => format!("{who} for {held}"),
+            }
+        })
+        .collect()
+}
+/// A conversation title on one line, at most 80 characters long.
+#[cfg(unix)]
+fn shortened(title: &str) -> String {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    match title.char_indices().nth(80) {
+        Some((end, _)) => format!("{}...", &title[..end]),
+        None => title,
+    }
+}
+#[cfg(unix)]
+fn held(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds} s"),
+        60..3600 => format!("{} min", seconds / 60),
+        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
     }
 }
 pub(in crate::mira) fn offered(run: Uuid) -> bool {
@@ -135,6 +222,8 @@ impl Worktree {
                 claim.id,
                 claim.token,
             )),
+            pool: pool.clone(),
+            owner: claim.owner.clone(),
         })))
     }
     #[cfg(not(unix))]
@@ -148,8 +237,19 @@ impl Worktree {
 
     #[cfg(unix)]
     async fn prepare(&self) -> Result<Value, Error> {
+        use homelab_workspace::broker::Busy;
         let mut lease = self.lease.lock().await;
-        let commit = lease.prepare().await.map_err(broker_error)?;
+        let commit = match lease.prepare().await {
+            Ok(commit) => commit.to_owned(),
+            Err(error) => {
+                return Err(match Busy::of(&error) {
+                    Some(busy) => {
+                        Error::conflict(&explain(&self.pool, &self.owner, busy).await)
+                    }
+                    None => broker_error(error),
+                });
+            }
+        };
         Ok(serde_json::json!({ "commit": commit }))
     }
     #[cfg(not(unix))]

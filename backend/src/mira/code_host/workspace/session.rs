@@ -62,7 +62,7 @@ impl Live {
             .as_ref()
             .map_or("refs/heads/main", |c| c.revision.as_str());
         ctx.engine
-            .recover_workspace(ctx.target.host_id)
+            .recover_workspace(ctx.target.host_id, key.run)
             .await
             .map_err(|_| UNAVAILABLE)?;
         let (guest, base) = ctx
