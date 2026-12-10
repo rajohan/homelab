@@ -1,5 +1,4 @@
 mod activity;
-mod children;
 mod generated;
 mod history;
 pub(in crate::mira) mod images;

@@ -166,7 +166,7 @@ pub(in crate::mira) struct RunActivity {
 )]
 enum Workspace {
     Browser { id: Uuid, access_id: Uuid },
-    Subagents { id: Uuid },
+    Assignments { id: Uuid },
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

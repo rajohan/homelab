@@ -9,8 +9,6 @@ export const miraChat = {
     models: query("mira_runtime_models"),
     defaultModel: mutation("mira_runtime_default"),
     chatFiles: query("mira_files_changes"),
-    subagents: query("mira_activity_subagents"),
-    subagent: query("mira_activity_subagent"),
     activity: query("mira_activity_list"),
     activityCommand: query("mira_activity_output"),
     conversations: {

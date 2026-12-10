@@ -25,12 +25,16 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<Record>(
         "mira_agents_assignments",
-        "List the assignments the runs of one conversation delegated to agents, with their answers.",
+        "List the work one conversation delegated, with the assignments those gave in turn, and their answers.",
         "mira:conversations:read",
     ),
     Operation::operator::<Delegate>(
         "mira_agents_delegate",
-        "Give one of the operator's specialist agents a bounded assignment and wait for its answer. The agent starts without this conversation, so state everything it needs. It can read, and an agent the operator lets change things can also create and update tasks, appointments and reports. An agent the operator lets edit code can work in the code workspace when you have opened it with mira_code_workspace_open before delegating. It cannot ask the operator, publish or send anything, so capture and publish its edits yourself. Find agents with mira_agents_list.",
+        "Give a bounded assignment to one of the operator's specialist agents, or to a helper on a model and thinking level you choose. It starts at once and you carry on; several can work at the same time. Call mira_wait when you need the answers. An answer you did not wait for comes to this conversation once your turn has ended. The assignment starts without this conversation, so state everything it needs. It can read. An agent the operator lets change things can also create and update tasks, appointments and reports. An agent the operator lets edit code works in the code workspace you have open: open it with mira_code_workspace_open first, and wait for that agent before you finish, because the workspace closes with your turn. A helper only reads. Neither can ask the operator, publish or send anything, so capture and publish edits yourself. Find agents with mira_agents_list.",
+    ),
+    Operation::operator::<Wait>(
+        "mira_wait",
+        "Wait for the assignments this conversation gave with mira_agents_delegate. It returns when one finishes, with every answer that is ready, each given once; when the operator writes, whose message then reaches you; or when `seconds` have passed. With nothing outstanding it returns at once, unless you give `seconds` to pause for that long. When you work on an assignment yourself, wait for every assignment you give before you answer: they stop when your turn ends.",
     ),
     Operation::operator::<Pass>(
         "mira_agents_pass",
@@ -146,7 +150,7 @@ pub(super) async fn pass(
             "The agents have passed this request on as often as one request allows. Give the operator your answer now.",
         ));
     }
-    steering::pass(&mut tx, owner, who.chat(), who.id(), &text, &sender).await?;
+    steering::pass(&mut tx, owner, who.chat(), who.id(), &text, &sender, None).await?;
     tx.commit().await?;
     Ok(json!(Passed {
         agent,
@@ -157,23 +161,77 @@ pub(super) async fn pass(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Delegate {
-    /// The agent's name, as mira_agents_list gives it.
+    /// The specialist agent's name, as mira_agents_list gives it. Leave out to give the
+    /// assignment to a helper.
     #[schemars(length(min = 1, max = 32))]
-    agent: String,
-    /// What the agent should find out or produce, with the context it needs.
+    agent: Option<String>,
+    /// What to find out or produce, with all the context it needs.
     #[schemars(length(min = 1, max = 16000))]
     assignment: String,
+    /// The model a helper works on. Leave out for the model this run works on. An agent
+    /// works on its own.
+    model: Option<String>,
+    /// The helper's thinking level for that model.
+    effort: Option<String>,
 }
 
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Delegated {
+    /// Who works on the assignment: the agent, or `Helper`.
     agent: String,
-    /// The conversation the agent worked in.
+    /// The conversation the assignment is worked on in.
     conversation_id: Uuid,
-    /// How the agent's run ended: completed, failed, interrupted or needs_attention.
+    /// Assignments given in this conversation whose answers are still to come, this one
+    /// included.
+    outstanding: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Wait {
+    /// The longest to wait, in seconds. Leave out to wait for delegated work, up to ten
+    /// minutes.
+    #[schemars(range(min = 1, max = 600))]
+    seconds: Option<u64>,
+}
+
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Waited {
+    /// Why the wait ended.
+    woke: Woke,
+    /// The assignments that finished, with their answers. Each is given once.
+    finished: Vec<Report>,
+    /// The assignments still being worked on.
+    working: Vec<Working>,
+}
+
+/// Why a wait ended.
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Woke {
+    /// An assignment finished.
+    Finished,
+    /// The operator wrote. The message follows as an update, or as the next turn when it
+    /// carries files.
+    Operator,
+    /// The time given has passed.
+    Elapsed,
+    /// No assignment is outstanding, and no time was given.
+    Idle,
+}
+
+/// A finished assignment, as the conversation that gave it receives it.
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Report {
+    agent: String,
+    /// The conversation the assignment was worked on in.
+    conversation_id: Uuid,
+    /// How its run ended: completed, failed, interrupted or needs_attention.
     state: String,
-    /// The agent's final answer. Empty when the run did not complete.
+    /// The final answer. Empty when the run did not complete.
     reply: String,
     /// Whether the answer was longer than what is returned here.
     truncated: bool,
@@ -181,85 +239,100 @@ pub(super) struct Delegated {
     message: Option<String>,
 }
 
-/// One delegated assignment as the conversation that asked shows it.
+/// An assignment still being worked on.
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Working {
+    agent: String,
+    conversation_id: Uuid,
+    /// queued or running.
+    state: String,
+}
+
+/// One assignment of a conversation's delegated work, as its pane shows it.
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Assignment {
-    /// The conversation the agent worked in.
+    /// The conversation the assignment was worked on in.
     conversation_id: Uuid,
+    /// The conversation that gave it: the one asked about, or an assignment's.
+    asked_in: Uuid,
+    /// 1 for work the conversation gave, 2 and 3 for what that work gave in turn.
+    depth: i16,
+    /// The agent, or `Helper`.
     agent: String,
+    /// Whether a helper works on it rather than one of the operator's agents.
+    helper: bool,
+    /// The model the assignment works on, once its run has started.
+    model: Option<String>,
     assignment: String,
-    /// The state of the agent's run.
+    /// The state of the assignment's run.
     state: String,
     reply: String,
     message: Option<String>,
     created_at: String,
+    finished_at: Option<String>,
 }
 
-/// Assignments one run may delegate.
+/// Assignments one run may give.
 const ASSIGNMENTS: i64 = 8;
-/// How long an assignment may take before it is stopped.
-const PATIENCE: std::time::Duration = std::time::Duration::from_secs(900);
-/// Characters of the agent's answer returned to the run that asked.
+/// How deep assignments nest: an assignment's assignment's assignment, and no further.
+/// Each depth has an executor lane of its own, so work waiting on deeper work never
+/// holds the slots that work needs.
+const DEPTH: i16 = 3;
+/// Characters of an answer returned to the conversation that asked.
 const ANSWER: usize = 32_000;
+/// Bytes of answers one wait returns, within what a tool result may hold. Answers that do
+/// not fit wait for the next.
+const REPORTS: usize = 160_000;
+/// The longest one wait lasts, below the time a provider gives a tool call.
+const WAIT: u64 = 600;
+/// Who works on an assignment given to no agent.
+const HELPER: &str = "Helper";
 
-/// Stops the agent's run when the run that asked stops waiting for it: on a timeout, a
-/// lost lease, or when its own turn is dropped.
-struct Recall {
-    pool: PgPool,
-    owner: String,
-    run: Uuid,
-    armed: bool,
-}
-impl Drop for Recall {
-    fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        let (pool, owner, run) = (self.pool.clone(), self.owner.clone(), self.run);
-        // The spawned task has no caller of its own, so it stops the run directly
-        // instead of through the operation an operator or a run would call.
-        tokio::spawn(async move {
-            let stop = sqlx::query(
-                "WITH stopped AS (
-                    UPDATE mira_runs SET cancel_requested=true,
-                        state=CASE WHEN state='queued' THEN 'interrupted' ELSE state END,
-                        finished_at=CASE WHEN state='queued' THEN now() ELSE finished_at END,
-                        message=CASE WHEN state='queued'
-                            THEN 'The run that delegated this assignment stopped waiting.'
-                            ELSE message END
-                    WHERE id=$1 AND owner=$2 AND state IN ('queued','running')
-                    RETURNING assistant_message_id,state)
-                 UPDATE mira_messages m SET state='interrupted' FROM stopped s
-                 WHERE m.id=s.assistant_message_id AND s.state='interrupted'",
-            )
-            .bind(run)
-            .bind(&owner)
-            .execute(&pool);
-            if stop.await.is_err() {
-                tracing::warn!("A delegated run could not be stopped");
-            }
-        });
-    }
-}
-
-/// Ends the queued assignments whose asking run is gone. They can no longer be claimed,
-/// and the run that would have stopped them may have ended with its process.
+/// Stops the assignments whose asking run can no longer take their answers: the operator
+/// stopped it, its conversation was archived or deleted, or it worked on an assignment
+/// itself and ended. Their own assignments stop in turn at the next pass. An answer no one
+/// can take any more counts as reported.
 ///
 /// @param pool Database the runs are recorded in.
 pub(super) async fn recall(pool: &PgPool) -> Result<(), Error> {
+    // The executor claims an assignment, and a run keeps its permissions, on the same
+    // condition about the run that asked.
     sqlx::query(
-        "WITH ended AS (
-            UPDATE mira_runs r SET state='interrupted',cancel_requested=true,finished_at=now(),
-                message='The run that delegated this assignment ended.'
-            FROM mira_conversations c
-            WHERE c.id=r.conversation_id AND c.owner=r.owner AND c.parent_run_id IS NOT NULL
-                AND r.state='queued'
-                AND NOT EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id
-                    AND p.state='running' AND NOT p.cancel_requested)
-            RETURNING r.assistant_message_id)
+        "WITH gone AS (
+            SELECT r.id FROM mira_runs r
+            JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+            WHERE c.parent_run_id IS NOT NULL AND r.state IN ('queued','running')
+                AND NOT r.cancel_requested
+                AND NOT EXISTS(SELECT 1 FROM mira_runs p
+                    JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                    WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested
+                        AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+                        AND (p.state='running' OR (pc.depth=0
+                            AND p.state IN ('completed','failed','needs_attention'))))
+            FOR UPDATE OF r SKIP LOCKED),
+         ended AS (
+            UPDATE mira_runs r SET cancel_requested=true,
+                state=CASE WHEN r.state='queued' THEN 'interrupted' ELSE r.state END,
+                finished_at=CASE WHEN r.state='queued' THEN now() ELSE r.finished_at END,
+                message=CASE WHEN r.state='queued'
+                    THEN 'The run that delegated this assignment stopped.' ELSE r.message END
+            FROM gone g WHERE r.id=g.id
+            RETURNING r.assistant_message_id,r.state)
          UPDATE mira_messages m SET state='interrupted' FROM ended e
-         WHERE m.id=e.assistant_message_id",
+         WHERE m.id=e.assistant_message_id AND e.state='interrupted'",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE mira_conversations c SET reported_at=clock_timestamp()
+         FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+         WHERE p.id=c.parent_run_id AND p.owner=c.owner AND c.reported_at IS NULL
+             AND (p.cancel_requested OR p.state='interrupted' OR pc.deleted_at IS NOT NULL
+                 OR (pc.depth>0 AND p.state<>'running'))
+             AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
+                 AND x.owner=c.owner AND x.state IN ('queued','running'))",
     )
     .execute(pool)
     .await?;
@@ -298,12 +371,144 @@ fn answer(content: &str, parts: &Value) -> String {
     )
 }
 
-/// Runs one assignment as an agent, in a conversation of its own, and waits for the answer.
+/// A finished assignment taken for the conversation that gave it.
+struct Done {
+    report: Report,
+    /// The run that gave it.
+    asker: Uuid,
+    /// Who gave it: the asking run's agent, or Mira.
+    addressee: String,
+    /// The start of the assignment, which says what the answer is to.
+    excerpt: String,
+}
+
+/// Takes up to `limit` assignments given in `chat` that have finished and were not
+/// reported yet, as many as fit in `budget` bytes of their reports and at least one, and
+/// marks them reported. The rest stay for the next collection.
+async fn collect(
+    db: &mut PgConnection,
+    owner: &str,
+    chat: Uuid,
+    limit: i64,
+    budget: usize,
+) -> Result<Vec<Done>, Error> {
+    type Row = (
+        Uuid,
+        String,
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        String,
+        Value,
+        String,
+    );
+    let rows = sqlx::query_as::<_, Row>(
+        "WITH done AS (
+            SELECT c.id,c.parent_run_id,c.settings FROM mira_conversations c
+            JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
+            WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
+                AND c.deleted_at IS NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
+                    AND x.owner=c.owner AND x.state IN ('queued','running'))
+            ORDER BY c.id LIMIT $3 FOR UPDATE OF c SKIP LOCKED)
+         SELECT t.id,coalesce(a.name,CASE WHEN t.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Agent' END),
+             t.parent_run_id,
+             coalesce((SELECT g.name FROM mira_agents g WHERE g.owner=p.owner
+                 AND g.id::text=p.settings->>'agent'),'Mira'),
+             r.state,r.message,m.content,m.parts,left(u.content,120)
+         FROM done t
+         JOIN mira_runs p ON p.id=t.parent_run_id
+         JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=t.id AND r.owner=$1
+             ORDER BY r.id DESC LIMIT 1) r ON true
+         JOIN mira_messages u ON u.id=r.user_message_id
+         JOIN mira_messages m ON m.id=r.assistant_message_id
+         LEFT JOIN mira_agents a ON a.owner=$1 AND a.id::text=t.settings->>'agent'
+         ORDER BY t.id",
+    )
+    .bind(owner)
+    .bind(chat)
+    .bind(limit)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut taken = Vec::new();
+    let mut size = 0;
+    for (id, agent, asker, addressee, state, message, content, parts, excerpt) in rows {
+        let completed = state == "completed";
+        let full = answer(&content, &parts);
+        let reply: String = full.chars().take(ANSWER).collect();
+        let done = Done {
+            report: Report {
+                agent,
+                conversation_id: id,
+                truncated: completed && reply.len() < full.len(),
+                reply: if completed { reply } else { String::new() },
+                state,
+                message,
+            },
+            asker,
+            addressee,
+            excerpt: excerpt.split_whitespace().collect::<Vec<_>>().join(" "),
+        };
+        size += serde_json::to_string(&done.report)?.len();
+        if !taken.is_empty() && size > budget {
+            break;
+        }
+        taken.push(done);
+    }
+    let ids: Vec<Uuid> = taken
+        .iter()
+        .map(|done| done.report.conversation_id)
+        .collect();
+    sqlx::query(
+        "UPDATE mira_conversations SET reported_at=clock_timestamp()
+         WHERE owner=$1 AND id=ANY($2)",
+    )
+    .bind(owner)
+    .bind(&ids)
+    .execute(&mut *db)
+    .await?;
+    Ok(taken)
+}
+
+/// The assignments given in `chat` that are still being worked on.
+async fn working(
+    db: &mut PgConnection,
+    owner: &str,
+    chat: Uuid,
+) -> Result<Vec<Working>, Error> {
+    let rows = sqlx::query_as::<_, (Uuid, String, String)>(
+        "SELECT c.id,coalesce(a.name,CASE WHEN c.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Agent' END),r.state
+         FROM mira_conversations c
+         JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
+         JOIN mira_runs r ON r.conversation_id=c.id AND r.owner=c.owner
+             AND r.state IN ('queued','running')
+         LEFT JOIN mira_agents a ON a.owner=c.owner AND a.id::text=c.settings->>'agent'
+         WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
+             AND c.deleted_at IS NULL
+         ORDER BY c.id",
+    )
+    .bind(owner)
+    .bind(chat)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(conversation_id, agent, state)| Working {
+            agent,
+            conversation_id,
+            state,
+        })
+        .collect())
+}
+
+/// Starts one assignment, for an agent or a helper, in a conversation of its own. It runs
+/// on its own, and its answer goes to the conversation that gave it.
 ///
 /// @param pool Database the runs are recorded in.
 /// @param who The run that delegates.
-/// @param input The agent and its assignment.
-/// @returns How the agent's run ended and what it answered.
+/// @param input Who works on the assignment, and the assignment.
+/// @returns Who works on it and where.
 pub(super) async fn delegate(
     pool: &PgPool,
     who: &authority::RunPrincipal,
@@ -311,6 +516,9 @@ pub(super) async fn delegate(
 ) -> Result<Value, Error> {
     let q: Delegate = serde_json::from_value(input)?;
     let assignment = bounded(&q.assignment, 1, 16000)?;
+    if q.effort.is_some() && q.model.is_none() {
+        return Err(Error::bad("Choose a model with the thinking level."));
+    }
     let owner = who.owner();
     let mut tx = pool.begin().await?;
     sqlx::query(
@@ -319,14 +527,27 @@ pub(super) async fn delegate(
     .bind(who.id().to_string())
     .execute(&mut *tx)
     .await?;
-    let (agent, name, own_model) = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
-        "SELECT id,name,model FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
-    )
-    .bind(owner)
-    .bind(q.agent.trim())
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| Error::missing("No agent has this name. Read mira_agents_list."))?;
+    let (agent, name, own_model) = match q.agent.as_deref().map(str::trim) {
+        Some(wanted) => {
+            if q.model.is_some() {
+                return Err(Error::bad(
+                    "An agent works on its own model. Leave out the model, or the agent to give the assignment to a helper.",
+                ));
+            }
+            let (id, name, model) = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
+                "SELECT id,name,model FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+            )
+            .bind(owner)
+            .bind(wanted)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| {
+                Error::missing("No agent has this name. Read mira_agents_list.")
+            })?;
+            (Some(id), name, model)
+        }
+        None => (None, HELPER.to_owned(), None),
+    };
     let given = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM mira_conversations WHERE owner=$1 AND parent_run_id=$2",
     )
@@ -336,50 +557,74 @@ pub(super) async fn delegate(
     .await?;
     if given >= ASSIGNMENTS {
         return Err(Error::precondition(
-            "This run has delegated as much as one run may. Continue with what the agents returned.",
+            "This run has delegated as much as one run may. Continue with what the assignments returned.",
         ));
     }
-    // The agent's conversation recalls no more than the run that asked: what that run
-    // was queued with and what its conversation allows now, whichever is narrower.
-    let (queued, current) = sqlx::query_as::<_, (Value, Value)>(
-        "SELECT r.settings,c.settings FROM mira_runs r
-         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-         WHERE r.owner=$1 AND r.id=$2",
-    )
+    // The assignment's conversation recalls no more than the run that asked: what that run
+    // was queued with and what every conversation from the operator's down to its own
+    // allows now, whichever is narrower.
+    let (queued, depth, memory_off, history_off) =
+        sqlx::query_as::<_, (Value, i16, bool, bool)>(
+            "WITH RECURSIVE chain AS (
+                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
+                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+                WHERE r.owner=$1 AND r.id=$2
+                UNION ALL
+                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+                JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
+                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE chain.level<3)
+             SELECT r.settings,c.depth,
+                 EXISTS(SELECT 1 FROM chain WHERE settings->>'useMemory'='false'),
+                 EXISTS(SELECT 1 FROM chain WHERE settings->>'useHistory'='false')
+             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+             WHERE r.owner=$1 AND r.id=$2",
+        )
     .bind(owner)
     .bind(who.id())
     .fetch_one(&mut *tx)
     .await?;
+    if depth >= DEPTH {
+        return Err(Error::precondition(
+            "Assignments nest three deep at most. Do this part yourself.",
+        ));
+    }
     let mut settings =
         json!({"model":null,"effort":null,"serviceTier":null,"agent":agent});
-    // An agent without a model of its own works on the model and thinking level the
-    // asking run runs on. One with its own model gets it, and its thinking level, when its
-    // run starts.
-    if own_model.is_none() {
+    if q.model.is_some() {
+        let pair = json!({"model":q.model,"effort":q.effort,"serviceTier":null});
+        settings::validate(&mut tx, &serde_json::from_value(pair)?, true).await?;
+        settings["model"] = json!(q.model);
+        settings["effort"] = json!(q.effort);
+    } else if own_model.is_none() {
+        // A helper, or an agent without a model of its own, works on the model and
+        // thinking level the asking run runs on. An agent with its own model gets it, and
+        // its thinking level, when its run starts.
         settings["model"] = queued["model"].clone();
         settings["effort"] = queued["effort"].clone();
     }
-    for key in ["useMemory", "useHistory"] {
-        if queued[key] == false || current[key] == false {
+    for (key, off) in [("useMemory", memory_off), ("useHistory", history_off)] {
+        if queued[key] == false || off {
             settings[key] = json!(false);
         }
     }
     let chat = Uuid::now_v7();
     let title: String = assignment.chars().take(80).collect();
     sqlx::query(
-        "INSERT INTO mira_conversations(id,owner,title,settings,parent_run_id)
-         VALUES($1,$2,$3,$4,$5)",
+        "INSERT INTO mira_conversations(id,owner,title,settings,parent_run_id,depth)
+         VALUES($1,$2,$3,$4,$5,$6)",
     )
     .bind(chat)
     .bind(owner)
     .bind(format!("{name}: {}", title.trim()))
     .bind(settings)
     .bind(who.id())
+    .bind(depth + 1)
     .execute(&mut *tx)
     .await?;
     let request = Uuid::now_v7();
     let hash = turns::fingerprint(&(chat, request, assignment))?;
-    let run = turns::enqueue(
+    turns::enqueue(
         &mut tx,
         owner,
         &format!("mira:{}", who.id()),
@@ -394,48 +639,187 @@ pub(super) async fn delegate(
             task: None,
             existing_message: None,
             to: turns::To::Mentions,
+            ceiling: None,
         },
     )
     .await?;
+    let outstanding = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM mira_conversations c
+         JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
+         WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
+             AND c.deleted_at IS NULL",
+    )
+    .bind(owner)
+    .bind(who.chat())
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
-    let mut recall = Recall {
-        pool: pool.clone(),
-        owner: owner.to_owned(),
-        run,
-        armed: true,
-    };
-    let started = tokio::time::Instant::now();
-    let (state, message, reply) = loop {
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        let (state, message, content, parts) =
-            sqlx::query_as::<_, (String, Option<String>, String, Value)>(
-                "SELECT r.state,r.message,m.content,m.parts FROM mira_runs r
-                 JOIN mira_messages m ON m.id=r.assistant_message_id WHERE r.id=$1",
-            )
-            .bind(run)
-            .fetch_one(pool)
-            .await?;
-        if !matches!(state.as_str(), "queued" | "running") {
-            break (state, message, answer(&content, &parts));
-        }
-        if started.elapsed() > PATIENCE {
-            return Err(Error::precondition(
-                "The agent did not finish in time and was stopped. Narrow the assignment.",
-            ));
-        }
-        authority::RunPrincipal::check_lease(pool, who.id(), who.lease()).await?;
-    };
-    recall.armed = false;
-    let completed = state == "completed";
-    let answer: String = reply.chars().take(ANSWER).collect();
     Ok(json!(Delegated {
         agent: name,
         conversation_id: chat,
-        truncated: completed && answer.len() < reply.len(),
-        reply: if completed { answer } else { String::new() },
-        state,
-        message,
+        outstanding,
     }))
+}
+
+/// Waits until an assignment the run's conversation gave finishes, the operator writes,
+/// or the time given passes, and returns the answers that are ready.
+///
+/// @param pool Database the runs are recorded in.
+/// @param who The run that waits.
+/// @param input The longest to wait.
+/// @returns Why the wait ended, the answers taken, and what is still being worked on.
+pub(super) async fn wait(
+    pool: &PgPool,
+    who: &authority::RunPrincipal,
+    input: Value,
+) -> Result<Value, Error> {
+    let q: Wait = serde_json::from_value(input)?;
+    let until = tokio::time::Instant::now()
+        + std::time::Duration::from_secs(q.seconds.unwrap_or(WAIT).clamp(1, WAIT));
+    // Only a message sent after the wait began ends it. One sent before is already on its
+    // way to the run.
+    let since = Uuid::now_v7();
+    let owner = who.owner();
+    loop {
+        let mut tx = pool.begin().await?;
+        let finished: Vec<Report> =
+            collect(&mut tx, owner, who.chat(), ASSIGNMENTS, REPORTS)
+                .await?
+                .into_iter()
+                .map(|done| done.report)
+                .collect();
+        let working = working(&mut tx, owner, who.chat()).await?;
+        // Whatever became of the message since, delivered to this run as an update or not.
+        let wrote = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE owner=$1 AND conversation_id=$2
+                 AND NOT handoff AND id>$3)",
+        )
+        .bind(owner)
+        .bind(who.chat())
+        .bind(since)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let woke = if !finished.is_empty() {
+            Some(Woke::Finished)
+        } else if wrote {
+            Some(Woke::Operator)
+        } else if working.is_empty() && q.seconds.is_none() {
+            Some(Woke::Idle)
+        } else if tokio::time::Instant::now() >= until {
+            Some(Woke::Elapsed)
+        } else {
+            None
+        };
+        if let Some(woke) = woke {
+            return Ok(json!(Waited {
+                woke,
+                finished,
+                working,
+            }));
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        authority::RunPrincipal::check_lease(pool, who.id(), who.lease()).await?;
+    }
+}
+
+/// Gives a conversation that is not working the answer of one assignment it gave, as a
+/// message from whoever worked on it to whoever asked. The message becomes the next turn.
+/// A conversation that is working takes its answers with mira_wait, or here once it stops.
+///
+/// @param pool Database the runs are recorded in.
+pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
+    let due = sqlx::query_as::<_, (String, Uuid)>(
+        "SELECT DISTINCT pc.owner,pc.id FROM mira_conversations c
+         JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
+         JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+         WHERE c.parent_run_id IS NOT NULL AND c.reported_at IS NULL AND c.deleted_at IS NULL
+             AND pc.depth=0 AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+             AND NOT p.cancel_requested AND p.state IN ('completed','failed','needs_attention')
+             AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
+                 AND x.owner=c.owner AND x.state IN ('queued','running'))
+         LIMIT 20",
+    )
+    .fetch_all(pool)
+    .await?;
+    for (owner, chat) in due {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2 FOR UPDATE",
+        )
+        .bind(chat)
+        .bind(&owner)
+        .fetch_optional(&mut *tx)
+        .await?;
+        // Whatever the conversation is doing or about to do comes first.
+        let busy = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2
+                 AND state IN ('queued','running'))
+             OR EXISTS(SELECT 1 FROM mira_chat_inputs WHERE owner=$1 AND conversation_id=$2
+                 AND state IN ('pending','sending'))
+             OR EXISTS(SELECT 1 FROM mira_addressees WHERE owner=$1 AND conversation_id=$2
+                 AND state='pending')",
+        )
+        .bind(&owner)
+        .bind(chat)
+        .fetch_one(&mut *tx)
+        .await?;
+        if busy {
+            tx.commit().await?;
+            continue;
+        }
+        let Some(done) = collect(&mut tx, &owner, chat, 1, REPORTS).await?.pop() else {
+            tx.commit().await?;
+            continue;
+        };
+        let more = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_conversations c
+                 JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
+                 WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
+                     AND c.deleted_at IS NULL)",
+        )
+        .bind(&owner)
+        .bind(chat)
+        .fetch_one(&mut *tx)
+        .await?;
+        let r = &done.report;
+        let mut text = if r.state == "completed" {
+            format!(
+                "@{} My answer to the assignment you gave me ({}):\n\n{}",
+                done.addressee, done.excerpt, r.reply
+            )
+        } else {
+            let reason = r
+                .message
+                .as_deref()
+                .map(|message| format!(" {message}"))
+                .unwrap_or_default();
+            format!(
+                "@{} I did not finish the assignment you gave me ({}): its run is {}.{reason}",
+                done.addressee,
+                done.excerpt,
+                r.state.replace('_', " ")
+            )
+        };
+        if r.truncated {
+            text.push_str(&format!(
+                "\n\nThe answer is cut short here. All of it is in conversation {}.",
+                r.conversation_id
+            ));
+        }
+        if more {
+            text.push_str(
+                "\n\nMore delegated work is outstanding: mira_wait gives its answers.",
+            );
+        }
+        // The answer is not the operator's: the turn it starts works within the
+        // assignment's permissions.
+        let ceiling = Some(r.conversation_id);
+        steering::pass(&mut tx, &owner, chat, done.asker, &text, &r.agent, ceiling)
+            .await?;
+        tx.commit().await?;
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -586,9 +970,10 @@ fn handle(name: &str) -> Result<&str, Error> {
         || !name.chars().next().is_some_and(char::is_alphanumeric)
         || name.eq_ignore_ascii_case("mira")
         || name.eq_ignore_ascii_case("all")
+        || name.eq_ignore_ascii_case(HELPER)
     {
         return Err(Error::bad(
-            "An agent's name is one word of letters, digits, hyphens or underscores, and cannot be Mira or All.",
+            "An agent's name is one word of letters, digits, hyphens or underscores, and cannot be Mira, All or Helper.",
         ));
     }
     Ok(name)
@@ -868,6 +1253,48 @@ pub(in crate::mira) async fn persona(
     }))
 }
 
+/// Narrows the agent of a delegated conversation to what every agent whose assignment led
+/// to it may do. Work a helper or a read-only agent passed on changes nothing, and work
+/// that passed through an agent that may not edit code edits none, whoever does it.
+///
+/// @param db Database to read the delegation from.
+/// @param owner Owner of the conversation.
+/// @param conversation The conversation the run works in.
+/// @param persona The conversation's agent, narrowed in place.
+pub(in crate::mira) async fn ceiling(
+    db: &mut PgConnection,
+    owner: &str,
+    conversation: Uuid,
+    persona: &mut Option<Persona>,
+) -> Result<(), Error> {
+    let Some(agent) = persona else {
+        return Ok(());
+    };
+    let (changes, code) = sqlx::query_as::<_, (bool, bool)>(
+        "WITH RECURSIVE chain AS (
+            SELECT c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_conversations c
+            WHERE c.id=$2 AND c.owner=$1
+            UNION ALL
+            SELECT pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+            JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
+            JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+            WHERE chain.level<3)
+         SELECT NOT EXISTS(SELECT 1 FROM chain WHERE level>0 AND parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner
+                    AND g.id::text=chain.settings->>'agent' AND g.may_change)),
+             NOT EXISTS(SELECT 1 FROM chain WHERE level>0 AND parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner
+                    AND g.id::text=chain.settings->>'agent' AND g.may_edit_code))",
+    )
+    .bind(owner)
+    .bind(conversation)
+    .fetch_one(db)
+    .await?;
+    agent.changes &= changes;
+    agent.code &= code;
+    Ok(())
+}
+
 /// Gives a new run its agent's model and thinking level when the conversation chose
 /// neither. A conversation that chose either keeps its own pair.
 ///
@@ -923,24 +1350,50 @@ pub(super) async fn call(
         }
         "mira_agents_assignments" => {
             let q: Record = serde_json::from_value(input)?;
+            // The work the conversation gave, and what that work gave in turn, which nests
+            // no more than three deep.
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
                 r#"
-                SELECT to_jsonb(s) FROM (
-                    SELECT c.id AS "conversationId",coalesce(a.name,'Agent') AS agent,
-                        left(u.content,4000) AS assignment,r.state,
-                        m.content AS reply,m.parts,r.message,
-                        c.created_at::text AS "createdAt"
+                WITH RECURSIVE tree AS (
+                    SELECT c.id,p.conversation_id AS asked_in,c.depth,c.settings,c.created_at,
+                        c.id AS root
                     FROM mira_conversations c
                     JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
-                        AND p.conversation_id=$2
-                    JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=c.id
-                        AND r.owner=c.owner ORDER BY r.id LIMIT 1) r ON true
+                    WHERE c.owner=$1 AND p.conversation_id=$2 AND c.deleted_at IS NULL
+                    UNION ALL
+                    SELECT c.id,t.id,c.depth,c.settings,c.created_at,t.root
+                    FROM tree t
+                    JOIN mira_runs p ON p.conversation_id=t.id AND p.owner=$1
+                    JOIN mira_conversations c ON c.parent_run_id=p.id AND c.owner=$1
+                        AND c.deleted_at IS NULL
+                ),
+                -- The newest assignments the conversation gave, each with all the work it
+                -- gave in turn, up to about 100 in all.
+                kept AS (
+                    SELECT root FROM (
+                        SELECT root,count(*) AS n,
+                            sum(count(*)) OVER (ORDER BY root DESC) AS upto
+                        FROM tree GROUP BY root
+                    ) sizes WHERE upto-n<100
+                )
+                SELECT to_jsonb(s) FROM (
+                    SELECT t.id AS "conversationId",t.asked_in AS "askedIn",t.depth,
+                        coalesce(a.name,CASE WHEN t.settings->>'agent' IS NULL
+                            THEN 'Helper' ELSE 'Agent' END) AS agent,
+                        t.settings->>'agent' IS NULL AS helper,
+                        CASE WHEN r.state<>'queued' THEN r.settings->>'model' END AS model,
+                        left(u.content,4000) AS assignment,r.state,
+                        m.content AS reply,m.parts,r.message,
+                        t.created_at::text AS "createdAt",r.finished_at::text AS "finishedAt"
+                    FROM tree t
+                    JOIN kept ON kept.root=t.root
+                    JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=t.id
+                        AND r.owner=$1 ORDER BY r.id DESC LIMIT 1) r ON true
                     JOIN mira_messages u ON u.id=r.user_message_id
                     JOIN mira_messages m ON m.id=r.assistant_message_id
-                    LEFT JOIN mira_agents a ON a.owner=c.owner
-                        AND a.id::text=c.settings->>'agent'
-                    WHERE c.owner=$1 AND c.deleted_at IS NULL
-                    ORDER BY c.id DESC LIMIT 50
+                    LEFT JOIN mira_agents a ON a.owner=$1
+                        AND a.id::text=t.settings->>'agent'
+                    ORDER BY t.id DESC
                 ) s"#,
             )
             .bind(owner)

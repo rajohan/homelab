@@ -144,10 +144,10 @@ export function ChatWelcome({
                                 onSelect: () => selectTab("browser"),
                             },
                             {
-                                id: "subagents",
-                                label: "Subagents",
+                                id: "assignments",
+                                label: "Assignments",
                                 icon: Network,
-                                onSelect: () => selectTab("subagents"),
+                                onSelect: () => selectTab("assignments"),
                             },
                             {
                                 id: "memory",
@@ -241,9 +241,9 @@ export function ChatWelcome({
                             );
                         }}
                     >
-                        {tab === "subagents" ? (
+                        {tab === "assignments" ? (
                             <div className="p-3 sm:p-4">
-                                <EmptyState message="No subagents in this conversation yet." />
+                                <EmptyState message="Nothing delegated in this conversation yet." />
                             </div>
                         ) : (
                             browserContent

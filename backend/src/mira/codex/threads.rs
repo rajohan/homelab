@@ -100,7 +100,6 @@ pub(super) enum Binding<'a> {
     Local,
     Checkout(&'a str),
     ResumedCheckout(&'a str),
-    CheckoutChild(&'a str),
 }
 
 pub(super) fn validate_bound(
@@ -114,12 +113,7 @@ pub(super) fn validate_bound(
         .ok_or_else(invalid_thread)?;
     let scope = match (&binding, envs.as_slice()) {
         (Binding::Local, [env]) => local_env(env, "local", workspace),
-        (
-            Binding::Checkout(id)
-            | Binding::ResumedCheckout(id)
-            | Binding::CheckoutChild(id),
-            [env],
-        ) => {
+        (Binding::Checkout(id) | Binding::ResumedCheckout(id), [env]) => {
             let root = super::worktree::ROOT;
             env["environmentId"] == *id
                 && env["cwd"] == root
@@ -131,17 +125,10 @@ pub(super) fn validate_bound(
         }
         _ => false,
     };
-    let sandbox = if matches!(binding, Binding::CheckoutChild(_)) {
-        r["approvalPolicy"] == "never"
-            && r["sandbox"]["type"] == "externalSandbox"
-            && r["sandbox"]["networkAccess"] == "restricted"
-            && r["cwd"] == super::worktree::ROOT
-    } else {
-        r["approvalPolicy"] == "untrusted"
-            && r["sandbox"]["type"] == "readOnly"
-            && r["sandbox"].get("networkAccess").is_none_or(|v| v == false)
-            && same_path(&r["cwd"], workspace)
-    };
+    let sandbox = r["approvalPolicy"] == "untrusted"
+        && r["sandbox"]["type"] == "readOnly"
+        && r["sandbox"].get("networkAccess").is_none_or(|v| v == false)
+        && same_path(&r["cwd"], workspace);
     if !scope
         || !sandbox
         || r["thread"]["ephemeral"] != ephemeral
@@ -161,9 +148,6 @@ pub(super) struct Spec<'a> {
     tools: Vec<Value>,
     pub(super) persistent: bool,
     pub(super) hash: String,
-    /// The run works on a delegated assignment and starts no agents of its own, also
-    /// once it edits in the workspace.
-    solo: bool,
 }
 
 impl<'a> Spec<'a> {
@@ -179,17 +163,14 @@ impl<'a> Spec<'a> {
         compact_at: Option<u64>,
     ) -> Result<Self, Error> {
         let workspace = &runtime.config.workspace;
-        // An agent working on a delegated assignment only reads; it starts no agents of
-        // its own and makes no images.
-        let children =
-            principal.manual_activity() && claim.kind == "chat" && !claim.delegated;
+        // A delegated assignment makes no images, nor does a turn its answer starts.
+        let images =
+            principal.manual_activity() && claim.kind == "chat" && !principal.delegated();
         let mut params = json!({
             "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"untrusted",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),
             "config":{"web_search":if principal.web_search() {"live"} else {"disabled"},
-                "features.image_generation":children && super::generated::configured(),
-                "features.sleep_tool":children,
-                "features.multi_agent":children,"features.multi_agent_v2":children,"features.multi_agent_v2_dynamic_tools":children}
+                "features.image_generation":images && super::generated::configured()}
         });
         let tools = if tools.is_empty() {
             vec![]
@@ -218,7 +199,6 @@ impl<'a> Spec<'a> {
             tools,
             persistent: principal.manual_activity() && claim.files.is_empty(),
             hash: crate::ops::sha256(&fingerprint),
-            solo: claim.delegated,
         })
     }
 
@@ -232,13 +212,6 @@ impl<'a> Spec<'a> {
         let mut params = self.params.clone();
         for key in ["features.shell_tool", "features.unified_exec"] {
             params["config"][key] = json!(true);
-        }
-        for key in [
-            "features.multi_agent",
-            "features.multi_agent_v2",
-            "features.multi_agent_v2_dynamic_tools",
-        ] {
-            params["config"][key] = json!(!self.solo);
         }
         // Ephemeral threads have no rollout to resume. Keep image-bearing continuations ephemeral.
         if ephemeral {

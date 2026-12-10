@@ -108,6 +108,7 @@ pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
                 task: None,
                 existing_message: None,
                 to: turns::To::Mentions,
+                ceiling: None,
             },
         )
         .await?;

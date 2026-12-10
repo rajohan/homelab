@@ -7,15 +7,15 @@ WITH live AS (
         CASE WHEN t.tool='mira_service_restart_propose' AND t.state='approved' AND t.proposal->>'state'='queued'
             THEN t.proposal-'state' END AS maintenance_receipt
     FROM live JOIN mira_tool_receipts t ON t.run_id=live.id
-    WHERE $3 IN ('tools','timeline') AND ($4::uuid IS NULL OR t.agent_thread_id=$4)
+    WHERE $3 IN ('tools','timeline')
     UNION ALL
     SELECT n.id,'note','Work note','succeeded',
         CASE WHEN n.content ~ '^\*\*[^*\n]+\*\*(\n\n\*\*[^*\n]+\*\*)+$' THEN string_to_array(n.content,E'\n\n') ELSE ARRAY[n.content] END,
         n.created_at,NULL::text,NULL::jsonb,NULL::jsonb
     FROM live JOIN mira_work_notes n ON n.run_id=live.id
-    WHERE $3 IN ('notes','timeline') AND $4::uuid IS NULL
+    WHERE $3 IN ('notes','timeline')
 ), candidates AS (
-    SELECT * FROM events WHERE ($5::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM events WHERE id=$5))
+    SELECT * FROM events WHERE ($4::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM events WHERE id=$4))
     ORDER BY created_at DESC,id DESC LIMIT 31
 ), page AS (
     SELECT * FROM candidates ORDER BY created_at DESC,id DESC LIMIT 30

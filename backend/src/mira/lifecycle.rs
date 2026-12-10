@@ -54,11 +54,21 @@ pub(super) async fn change(
         return Err(Error::conflict(&message));
     }
     if matches!(q.action, Action::Delete) {
-        // The conversations Mira opened for agents from this one go with it.
+        // The conversations Mira opened for agents from this one go with it, and those
+        // their work opened in turn, deepest first.
         let delegated = sqlx::query_scalar::<_, Uuid>(
-            "SELECT c.id FROM mira_conversations c JOIN mira_runs r ON r.id=c.parent_run_id
-             WHERE c.owner=$1 AND r.owner=$1 AND r.conversation_id=$2 AND c.deleted_at IS NULL
-             FOR UPDATE OF c",
+            "WITH RECURSIVE tree AS (
+                SELECT c.id,1 AS level FROM mira_conversations c
+                JOIN mira_runs r ON r.id=c.parent_run_id AND r.owner=c.owner
+                WHERE c.owner=$1 AND r.conversation_id=$2
+                UNION ALL
+                SELECT c.id,tree.level+1 FROM tree
+                JOIN mira_runs r ON r.conversation_id=tree.id AND r.owner=$1
+                JOIN mira_conversations c ON c.parent_run_id=r.id AND c.owner=$1
+                WHERE tree.level<3)
+             SELECT c.id FROM mira_conversations c JOIN tree ON tree.id=c.id
+             WHERE c.owner=$1 AND c.deleted_at IS NULL
+             ORDER BY tree.level DESC,c.id FOR UPDATE OF c",
         )
         .bind(owner)
         .bind(q.id)
@@ -122,6 +132,18 @@ async fn retire(
         "UPDATE mira_runs SET approval_revoked_at=clock_timestamp() WHERE owner=$1 AND conversation_id=$2 AND approval_revoked_at IS NULL",
         "UPDATE mira_chat_inputs SET state='stopped',lease_token=NULL WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','sending')",
         "UPDATE mira_addressees SET state='stopped' WHERE owner=$1 AND conversation_id=$2 AND state='pending'",
+        // An answer of this conversation's assignment, waiting in the conversation that
+        // asked, and the turn it started there, end with it: they work within its limits.
+        "WITH stopped AS (
+            UPDATE mira_chat_inputs SET state='stopped',lease_token=NULL
+            WHERE owner=$1 AND ceiling_conversation_id=$2 AND state IN ('pending','sending') RETURNING id)
+            UPDATE mira_messages m SET state='interrupted' FROM stopped s WHERE m.id=s.id AND m.state='queued'",
+        "WITH ended AS (
+            UPDATE mira_runs SET cancel_requested=true,state=CASE WHEN state='queued' THEN 'interrupted' ELSE state END,
+                finished_at=CASE WHEN state='queued' THEN now() ELSE finished_at END
+            WHERE owner=$1 AND ceiling_conversation_id=$2 AND state IN ('queued','running') AND NOT cancel_requested
+            RETURNING assistant_message_id,state)
+            UPDATE mira_messages m SET state='interrupted' FROM ended e WHERE m.id=e.assistant_message_id AND e.state='interrupted'",
         "UPDATE mira_messages SET state='interrupted' WHERE conversation_id=$2 AND role='user' AND state='queued'
             AND EXISTS (SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL
@@ -167,7 +189,6 @@ async fn scrub(
             WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1) AND message IS NOT NULL",
         "UPDATE mira_runs SET activity=NULL WHERE owner=$1 AND conversation_id=$2 AND activity IS NOT NULL",
         "DELETE FROM mira_work_notes WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
-        "DELETE FROM mira_subagents WHERE run_id IN (SELECT id FROM mira_runs WHERE conversation_id=$2 AND owner=$1)",
         "UPDATE mira_messages SET content='',parts='[]'::jsonb,attachment_ids='[]'::jsonb WHERE conversation_id=$2 AND EXISTS(SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
         "UPDATE mira_conversations SET summary=NULL,summary_through=NULL WHERE owner=$1 AND id=$2",
         "UPDATE mira_tasks SET conversation_id=NULL,version=version+1,updated_at=now() WHERE owner=$1 AND conversation_id=$2",

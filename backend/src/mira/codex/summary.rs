@@ -42,10 +42,7 @@ impl Runtime {
                 json!({
                     "model":model,"cwd":workspace,"sandbox":"read-only",
                     "approvalPolicy":"untrusted","developerInstructions":COMPACTION,
-                    "config":{"web_search":"disabled","features.image_generation":false,
-                        "features.sleep_tool":false,"features.multi_agent":false,
-                        "features.multi_agent_v2":false,
-                        "features.multi_agent_v2_dynamic_tools":false},
+                    "config":{"web_search":"disabled","features.image_generation":false},
                     "dynamicTools":[],"allowProviderModelFallback":false,"ephemeral":true,
                 }),
             )

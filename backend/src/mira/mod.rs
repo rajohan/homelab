@@ -220,8 +220,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_activity_list"
             | "mira_controls_list"
             | "mira_activity_output"
-            | "mira_activity_subagents"
-            | "mira_activity_subagent"
             | "mira_chatgpt_status"
             | "mira_chatgpt_login"
             | "mira_chatgpt_cancel"
@@ -310,6 +308,9 @@ pub async fn call(
     }
     if op == "mira_agents_delegate" {
         return agents::delegate(pool, &active_run()?, input).await;
+    }
+    if op == "mira_wait" {
+        return agents::wait(pool, &active_run()?, input).await;
     }
     if op == "mira_agents_pass" {
         return agents::pass(pool, &active_run()?, input).await;
@@ -460,6 +461,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_history_read"
             | "mira_request_user_input"
             | "mira_agents_delegate"
+            | "mira_wait"
             | "mira_agents_pass"
             | "mira_images_generate"
     )

@@ -32,7 +32,7 @@ lists it without changes.
 
 ## Operator workspaces on Main
 
-Chat and operator-initiated tasks use Codex's native web search. When repository work needs a terminal or file edits, Mira opens the conversation's isolated checkout with `mira_code_workspace_open`. The same provider thread continues with its native tools bound exclusively to the workspace on Main. A delegated coding agent uses the same isolated checkout and Codex terminal as its parent. File assignments coordinate edits within that checkout. The parent checks the combined result and keeps the credentials and publication tools. Ordinary messages and read-only reports leave the workspace asleep. The host prepares the repository and its dependencies before disconnecting the guest from the network. Official-source readers can supply additional upstream release material.
+Chat and operator-initiated tasks use Codex's native web search. When repository work needs a terminal or file edits, Mira opens the conversation's isolated checkout with `mira_code_workspace_open`. The same provider thread continues with its native tools bound exclusively to the workspace on Main. A delegated coding agent works in the same isolated checkout while the run that gave it the assignment works. That run checks the combined result and keeps the credentials and publication tools. Ordinary messages and read-only reports leave the workspace asleep. The host prepares the repository and its dependencies before disconnecting the guest from the network. Official-source readers can supply additional upstream release material.
 
 The Main host verifies the run lease and owner. The app-server receives a per-run loopback connection. Dashboard credentials, the Docker socket and the run lease stay outside the workspace. On completion the host saves the conversation's changes and removes its container. Publication uses `mira_code_workspace_snapshot` and the existing check and GitHub integration.
 
@@ -180,8 +180,8 @@ and Mira's own tools, waits for the run to itself. Claude Code names the
 model's call in the request's `_meta`, and Mira keys the receipt on it, so a call it
 sends again is refused instead of run twice; without that name the call gets an ID of
 its own. Like Codex, a run takes at most 16,384 calls. Claude Code gives a call 16
-minutes, longer than a delegated agent's 15 and image generation's 5, so Mira's own
-limits end a call first. The reply is read from the relayed model stream. The tools are fitted to what Claude takes: every input is declared as one object, alternatives at the top of an input are merged into it with the valid field sets named in its description, and output shapes are left out because a call is answered with text.
+minutes, longer than the ten minutes `mira_wait` waits and image generation's 5, so
+Mira's own limits end a call first. The reply is read from the relayed model stream. The tools are fitted to what Claude takes: every input is declared as one object, alternatives at the top of an input are merged into it with the valid field sets named in its description, and output shapes are left out because a call is answered with text.
 
 Chat runs and reports get Claude Code's own `WebSearch` tool, the same runs that get
 Codex's web search. The search runs at Anthropic and is covered by the subscription.
@@ -239,8 +239,9 @@ first 24,000 characters of each file, paged as `mira_skills_read` pages it, and 
 from there. Claude Code's own bundled skills stay off, and no skill's bundled scripts
 run. See [Mira skills](mira-skills.md).
 
-Current limits: no code workspace, Codex subagents (the operator's specialist agents
-work, through `mira_agents_delegate`), sleep tool or screenshot budget.
+Current limits: no code workspace or screenshot budget. Delegated work and waiting for
+it are Homelab tools, `mira_agents_delegate` and `mira_wait`, and work the same as with
+Codex.
 
 Claude's allowance comes from the `rate_limit_event` messages Claude Code streams during
 runs; nothing is read from its credentials or asked of the API outside a run. Each event
@@ -496,11 +497,13 @@ Completed input audio is removed immediately. Spoken output uses explicit text w
 out-of-band response, so the voice model receives no full task history or tool output. Long
 replies are read in bounded chunks, and an enabled session is renewed before its time limit.
 
-## Native images and waiting
+## Native images
 
 Direct manual Chat enables Codex's native `image_generation` when the attachment
-store is configured, and enables interruptible `sleep_tool`. Both remain disabled
-for connection probes, tasks and automations. The current pinned Codex
+store is configured. It remains disabled for connection probes, tasks, automations
+and delegated assignments. Codex's own subagents and `sleep_tool` stay disabled
+everywhere: delegated work goes through `mira_agents_delegate`, and Mira waits for
+it, or pauses, with `mira_wait`, the same for every provider. The current pinned Codex
 runtime supports these features; image generation uses the existing ChatGPT login
 and allowance. `HOMELAB_MIRA_OPENAI_API_KEY` belongs to voice and to memory
 embeddings. The executor uses it for embeddings only; it is never forwarded

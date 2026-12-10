@@ -124,6 +124,9 @@ pub(super) struct Turn<'a> {
     pub task: Option<Uuid>,
     pub existing_message: Option<ExistingMessage>,
     pub to: To,
+    /// The assignment whose permissions bound the turn, when an answer that is not the
+    /// operator's starts it.
+    pub ceiling: Option<Uuid>,
 }
 
 /// Admit a turn inside its caller's transaction. Request- and task-specific locks precede the chat row.
@@ -148,8 +151,8 @@ pub(super) async fn enqueue_for(
     let mut settings = settings;
     let mut others = Vec::new();
     if assignment {
-        // An agent's assignment is one turn. Its run is only claimed while the run that
-        // delegated it is running, so a later message here could never be answered.
+        // An assignment is one turn, and its answer goes to the conversation that gave it,
+        // so a later message here would never be answered.
         let taken = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2)",
         )
@@ -249,10 +252,11 @@ pub(super) async fn enqueue_for(
     } else {
         300
     };
-    sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,task_id,state,priority,budget_seconds,manual,settings,source_computer,automation_id,automation_kind)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15)")
+    sqlx::query("INSERT INTO mira_runs(id,owner,request_key,request_hash,conversation_id,user_message_id,assistant_message_id,task_id,state,priority,budget_seconds,manual,settings,source_computer,automation_id,automation_kind,ceiling_conversation_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15,$16)")
         .bind(id).bind(owner).bind(request_key).bind(turn.hash).bind(turn.chat).bind(user).bind(assistant).bind(task)
         .bind(if turn.manual {100} else {0}).bind(budget).bind(turn.manual).bind(settings).bind(turn.device).bind(automation.map(|a|a.0)).bind(automation.map(|a|a.1))
+        .bind(turn.ceiling)
         .execute(&mut **tx).await?;
     for (position, other) in others.iter().enumerate() {
         sqlx::query(

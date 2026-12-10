@@ -158,8 +158,10 @@ async fn admit(
         }
     }
     // Assignments do not count against `capacity`: the runs that wait for them fill it.
-    while let Some(claim) = leases::claim(pool, worker, "delegated").await? {
-        let _ = claimed.send(claim);
+    for lane in ["delegated", "delegated:2", "delegated:3"] {
+        while let Some(claim) = leases::claim(pool, worker, lane).await? {
+            let _ = claimed.send(claim);
+        }
     }
     Ok(())
 }

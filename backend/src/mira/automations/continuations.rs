@@ -175,11 +175,15 @@ pub(super) async fn dispatch(
                 task,
                 existing_message: original.map(turns::ExistingMessage::Confirmed),
                 to: turns::To::Mentions,
+                ceiling: None,
             },
         )
         .await?;
+        // A recovered turn answers the same message, so it keeps the limits of the turn it
+        // continues, also those of an assignment whose answer started that turn.
         sqlx::query("UPDATE mira_runs SET task_resumed=true,task_auto_started=$2,priority=0,created_at=clock_timestamp(),
-            settings=coalesce((SELECT settings FROM mira_runs WHERE id=$3),settings) WHERE id=$1")
+            settings=coalesce((SELECT settings FROM mira_runs WHERE id=$3),settings),
+            ceiling_conversation_id=(SELECT ceiling_conversation_id FROM mira_runs WHERE id=$3) WHERE id=$1")
             .bind(run).bind(automatic || current.get::<bool,_>("inherit_auto"))
             .bind(original.and(current.get::<Option<Uuid>,_>("run_id"))).execute(&mut **tx).await?;
         if original.is_some() {

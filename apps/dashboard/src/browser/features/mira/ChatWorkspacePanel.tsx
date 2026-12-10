@@ -27,7 +27,7 @@ export function ChatWorkspacePanel({
         if (initialFocus.current) heading.current?.focus({ preventScroll: true });
     }, []);
     const browser = selected === "browser";
-    const title = browser ? "Browser" : "Subagents";
+    const title = browser ? "Browser" : "Assignments";
     const Icon = browser ? Globe : Network;
     return (
         <aside

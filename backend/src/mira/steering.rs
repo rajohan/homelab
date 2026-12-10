@@ -63,7 +63,7 @@ async fn continue_input(
     chat: Uuid,
     id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
-    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,
+    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,i.ceiling_conversation_id,
         m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available
         FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
         JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=$1 AND i.owner=$2 AND c.id=$3 AND i.state IN ('pending','sending')
@@ -109,6 +109,7 @@ async fn continue_input(
             } else {
                 turns::To::Mentions
             },
+            ceiling: row.try_get("ceiling_conversation_id")?,
         },
     )
     .await;
@@ -201,6 +202,7 @@ async fn next_addressee(
                 manual: true,
                 task: None,
                 existing_message: Some(turns::ExistingMessage::Confirmed(message)),
+                ceiling: None,
                 to: turns::To::Agent(agent),
             },
         )
@@ -322,14 +324,14 @@ pub(super) async fn send_response(
     .await
 }
 
-/// Queue a message one agent wrote to another in the conversation of a running turn.
-/// It becomes the next turn once that one has ended, like a message the operator sent
-/// meanwhile, and is never delivered into the running turn.
+/// Queue a message one agent wrote to another in a conversation: one a running turn passes
+/// on, or the answer to an assignment. It becomes the next turn once `run` has ended, like
+/// a message the operator sent meanwhile, and is never delivered into a running turn.
 ///
 /// @param tx The caller's transaction, which already holds the conversation row.
 /// @param owner Owner of the conversation.
 /// @param chat The conversation.
-/// @param run The running turn that passes the conversation on.
+/// @param run The turn the message follows.
 /// @param text The message, opening with the agent it addresses.
 /// @param sender The name of the agent that wrote it.
 pub(super) async fn pass(
@@ -339,6 +341,7 @@ pub(super) async fn pass(
     run: Uuid,
     text: &str,
     sender: &str,
+    ceiling: Option<Uuid>,
 ) -> Result<Uuid, Error> {
     let count = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM mira_chat_inputs WHERE conversation_id=$1 AND state IN ('pending','sending')",
@@ -362,9 +365,10 @@ pub(super) async fn pass(
     .execute(&mut **tx)
     .await?;
     sqlx::query(
-        // The next turn keeps the computer the request came from.
-        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff,source_computer)
-         SELECT $1,$2,$3,$4,$5,$6,true,source_computer FROM mira_runs WHERE id=$4 AND owner=$2",
+        // The next turn keeps the computer the request came from, and stays within the
+        // permissions of the turn that passes it on.
+        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff,source_computer,ceiling_conversation_id)
+         SELECT $1,$2,$3,$4,$5,$6,true,source_computer,COALESCE($7,ceiling_conversation_id) FROM mira_runs WHERE id=$4 AND owner=$2",
     )
     .bind(id)
     .bind(owner)
@@ -372,6 +376,7 @@ pub(super) async fn pass(
     .bind(run)
     .bind(format!("{owner}:{id}"))
     .bind(hash(chat, id, text, &[])?)
+    .bind(ceiling)
     .execute(&mut **tx)
     .await?;
     sqlx::query(
@@ -419,6 +424,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         task: None,
         existing_message: None,
         to: turns::To::Mentions,
+        ceiling: None,
     };
     if let Some(settings) = q.initial_settings {
         let mut options = super::settings::validate(tx, &settings, false).await?;
@@ -530,6 +536,16 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
 
 /// Resume the oldest eligible queued follow-up per chat without replaying ambiguous deliveries.
 pub(crate) async fn schedule(pool: &PgPool) -> Result<usize, Error> {
+    // Delegated work comes first: what no one waits for any more stops, and a finished
+    // answer becomes a pending message, which the steps below make the next turn. A
+    // failure there does not hold up the operator's messages.
+    let delegated = async {
+        super::agents::recall(pool).await?;
+        super::agents::report(pool).await
+    };
+    if let Err(error) = delegated.await {
+        tracing::error!(error = %error.1, "Delegated work could not be recalled or reported");
+    }
     let ready=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND heartbeat_at>clock_timestamp()-interval '45 seconds')")
         .fetch_one(pool).await?;
     if !ready {

@@ -122,8 +122,9 @@ isolated synthetic preview before production deployment.
 - Independent conversations and automations execute concurrently; an active Chat
   does not occupy the capacity needed by a scheduled brief or another conversation.
   Each lane admits up to four turns (eight total), including cleanup. Delegated
-  assignments run in a lane of their own that admits eight more, because the run that
-  asked keeps its slot while it waits. At most two
+  assignments run in lanes of their own, one for each depth: eight for the work a
+  conversation gives and four each for the two levels below it. A run that waits for
+  its assignments keeps its slot, and the work it waits for never needs that slot. At most two
   general-lane slots accept new manual work, preserving two slots for automations
   and automatic task follow-up even during long chats. Foreground dispatch still
   prioritizes manual requests. Each conversation and task
@@ -275,7 +276,7 @@ isolated synthetic preview before production deployment.
   in it, Mira included.
   One message has at most eight addressees. The conversation and its history are
   shared, and each reply is labelled with the agent that wrote it. A name that
-  matches no agent is ordinary text, and no agent can be named Mira or All. The
+  matches no agent is ordinary text, and no agent can be named Mira, All or Helper. The
   turns still waiting are dropped when a run is stopped or the conversation is
   archived or deleted, and an addressee whose agent was deleted meanwhile is passed
   over. Every turn keeps the computer the message came from. A background check an
@@ -354,31 +355,45 @@ isolated synthetic preview before production deployment.
   closed after ten minutes and opened again, which checks the session again
   without counting as activity, so an untouched chat still signs out when it is idle.
   Without the connection the chat reads on its timer, every 750 ms during a run.
-- In a chat run Mira can delegate to an agent with `mira_agents_delegate`: a named
-  agent and an assignment. The assignment runs as an ordinary run in a conversation
-  of its own, which carries the asking run and stays out of the conversation list, and
-  Mira waits for the answer in the same tool call. Such a run reads, and when the
-  operator ticked "Let delegated work change things" on the agent it may also create
-  and update tasks, appointments and reports. "Let delegated work edit code" is a
+- In a chat run Mira can delegate with `mira_agents_delegate`: an assignment for a
+  named agent, or for a helper on a model and thinking level she chooses, by default
+  her own. The same tool works for Codex and Claude. The assignment runs as an
+  ordinary run in a conversation of its own, which carries the asking run and stays
+  out of the conversation list. The call returns at once, so several assignments can
+  work at the same time while Mira carries on. `mira_wait` waits for them: it returns
+  when one finishes, with every answer that is ready, when the operator writes, or
+  after the time Mira gives, at most ten minutes. Without assignments to wait for it
+  returns at once unless she gives a time, which makes it a pause. Each answer is
+  given once. An answer that is ready while the conversation has no turn under way
+  becomes the next turn: a message from the agent, or Helper, to whoever asked.
+  A delegated run reads. When the operator ticked "Let delegated work change things"
+  on the agent it may also create and update tasks, appointments and reports. A helper
+  only reads. "Let delegated work edit code" is a
   consent of its own and lets the agent edit in the code workspace. For that
   the asking run must already have the workspace open: the agent's
   `mira_code_workspace_open` joins that checkout, on the asking conversation, and never
-  opens, saves or closes one of its own. Its edits stay in the checkout for Mira to
+  opens, saves or closes one of its own. The checkout stays open to the agent only
+  while the asking run works, so Mira waits for a coding agent before she finishes.
+  Its edits stay in the checkout for Mira to
   review, capture and publish; the agent cannot capture them. Both settings are read on
   every call, so clearing one takes effect at once, and clearing the code setting ends
-  the agent's connection to the workspace within seconds. No delegated run can ask the operator, delegate
-  further, start Codex subagents, make images or files, save memories, use the browser,
+  the agent's connection to the workspace within seconds. A delegated run can give
+  assignments of its own, three levels deep at most, and must wait for them before it
+  answers: they stop when its turn ends. No delegated run can ask the operator, make
+  images or files, save memories, use the browser,
   or publish, send or approve anything: those stay with the run
   that asked. It recalls no more memory or history than the asking conversation, also when that
   conversation's setting is turned off while the agent works. One run
-  delegates at most eight assignments, each stopped after 15 minutes. An agent without
-  a model of its own works on the asking run's model and thinking level. The agent's run
-  is claimed and keeps its access only while the asking run is running, and is stopped
-  when that run stops waiting. It sends no notification, is not reviewed for
+  gives at most eight assignments. An assignment has no time limit of its own, like
+  other chat runs. An agent without
+  a model of its own works on the asking run's model and thinking level. An assignment
+  stops when the operator stops the run that gave it or archives or deletes its
+  conversation. It sends no notification, is not reviewed for
   memories and is left out of recall from other conversations. Deleting the asking
-  conversation deletes the agents' conversations too. The answer returned to Mira is
-  capped at 32,000 characters. The Subagents tab of the asking conversation lists its
-  assignments with each agent's answer. An assignment's conversation takes no further
+  conversation deletes the agents' conversations too. An answer is
+  capped at 32,000 characters. The Assignments pane of the asking conversation lists
+  its delegated work, the work that work gave in turn, each assignment's state and
+  answer, and a link to its conversation. An assignment's conversation takes no further
   messages.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
@@ -409,7 +424,7 @@ and does not use production credentials.
 - Conversations retain streaming messages, attachments, search, archive/delete and
   links to tasks. Deleting a conversation, archived or not, is always a manual
   choice. It removes the text of its messages, the activity and work notes of its
-  runs, its subagent history and the mail, social and website drafts that were
+  runs and the mail, social and website drafts that were
   never approved or sent to a provider, and takes it out of history search. Its
   runs stay listed in Runs without their activity or tool calls.
   Reports, tasks, saved memories and files stay, as do records that were approved
