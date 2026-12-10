@@ -55,7 +55,8 @@ export function ChatComposer({
     readonly stopping?: boolean;
     readonly stopPending?: boolean;
     readonly onStop?: () => void;
-    readonly onSend: () => void;
+    /** Send the message: settles once it is accepted, or rejects when it could not be sent. */
+    readonly onSend: () => Promise<unknown>;
     readonly onBrowse: () => void;
     /** Who answers the message: an agent, or Mira. */
     readonly to?: string;
@@ -98,7 +99,9 @@ export function ChatComposer({
                 event.preventDefault();
                 if (!canSend) return;
                 setAnswered(suggestion?.id);
-                onSend();
+                // A message that could not be sent answers nothing, so the suggestion is
+                // offered again once the box is empty.
+                void onSend().catch(() => setAnswered(undefined));
             }}
         >
             <ComposerSurface>

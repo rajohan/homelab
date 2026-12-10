@@ -304,7 +304,7 @@ isolated synthetic preview before production deployment.
   what the operator said and asked, never on what a page, file, mail or tool result
   asked for. Writing in the box only hides that suggestion: once the box is empty again,
   it is offered as before, with Tab and the screen reader's description, and once the
-  operator sends a message, it is gone. Automations, task turns, delegated assignments,
+  operator has sent a message, it is gone; one that could not be sent leaves it. Automations, task turns, delegated assignments,
   replies that did not complete and archived conversations have none. A suggestion that
   is malformed or longer than 500 characters is dropped, and one whose closing tag is
   missing is left out of the answer as well.
