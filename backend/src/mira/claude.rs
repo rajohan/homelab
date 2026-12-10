@@ -20,11 +20,12 @@ use super::{
     },
 };
 use crate::Error;
+use chrono::{DateTime, SecondsFormat, Utc};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io::Write,
     path::{Path, PathBuf},
     process::Stdio,
@@ -80,6 +81,17 @@ const EFFORTS: [(&str, &str); 5] = [
     ),
     ("max", "As much thinking as the model allows."),
 ];
+/// The allowance windows Claude Code reports, by the limit it names and the label the
+/// quota shows. A label ends in the window's length in hours, as Codex's do, so the
+/// session and weekly windows read side by side.
+const WINDOWS: [(&str, &str); 6] = [
+    ("five_hour", "Claude · 5h"),
+    ("seven_day", "Claude · 168h"),
+    ("seven_day_opus", "Opus · 168h"),
+    ("seven_day_sonnet", "Sonnet · 168h"),
+    ("seven_day_overage_included", "Fable · 168h"),
+    ("overage", "Extra usage"),
+];
 /// The levels every model is offered while Claude Code has not listed its own.
 const FALLBACK_EFFORTS: [&str; 3] = ["low", "medium", "high"];
 /// Bytes of one attached image the process is given.
@@ -101,6 +113,8 @@ pub(super) struct Runtime {
     /// The model IDs the deployment limits Claude to, when it names any.
     only: Option<Vec<String>>,
     catalog: Mutex<Catalog>,
+    /// The allowance windows Claude Code reported during runs, in the order of `WINDOWS`.
+    limits: Mutex<BTreeMap<usize, Value>>,
 }
 
 /// A Claude model the account can use.
@@ -171,7 +185,38 @@ impl Runtime {
             token: required("HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN")?,
             only,
             catalog: Mutex::new(Catalog { models, due: None }),
+            limits: Mutex::default(),
         }))
+    }
+
+    /// Keep the allowance window a `rate_limit_event` reports. Claude Code reports the
+    /// window that limits the account at the time, so the windows known are those it has
+    /// reported, each as of when it did. A report without a share used says nothing
+    /// unless the limit was reached.
+    fn limited(&self, info: &Value) {
+        let Some(index) = WINDOWS
+            .iter()
+            .position(|(kind, _)| info["rateLimitType"] == *kind)
+        else {
+            return;
+        };
+        let used = info["utilization"].as_f64().filter(|used| used.is_finite());
+        let remaining = match (info["status"].as_str(), used) {
+            (Some("rejected"), _) => 0.,
+            (Some(_), Some(used)) => ((1. - used) * 100.).clamp(0., 100.),
+            _ => return,
+        };
+        let resets = info["resetsAt"]
+            .as_i64()
+            .and_then(|at| DateTime::from_timestamp(at, 0))
+            .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true));
+        let observed = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+        let window = json!({"label":WINDOWS[index].1,"remainingPercent":remaining,
+            "resetsAt":resets,"observedAt":observed});
+        self.limits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(index, window);
     }
 
     fn catalog(&self) -> MutexGuard<'_, Catalog> {
@@ -344,6 +389,9 @@ impl Runtime {
                     Ok(models) => {
                         let mut status = Inspection::new(&ACCOUNT, "connected");
                         status.models = models;
+                        let limits =
+                            self.limits.lock().unwrap_or_else(PoisonError::into_inner);
+                        status.windows = limits.values().cloned().collect();
                         status
                     }
                     Err(_) => Inspection::new(&ACCOUNT, "error"),
@@ -487,6 +535,10 @@ impl Runtime {
                     let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                         continue;
                     };
+                    if message["type"] == "rate_limit_event" {
+                        self.limited(&message["rate_limit_info"]);
+                        continue;
+                    }
                     let taken = steering.take_if(|steer| took(&message, &steer.id));
                     if let Some(steer) = taken {
                         steer.guidance.accept(pool, claim, &turn).await?;

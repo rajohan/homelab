@@ -104,18 +104,21 @@ impl Runtime {
         let Ok(mut rpc) = self.connect().await else {
             return Inspection::new(&ACCOUNT, "error");
         };
-        let result:Result<Inspection,Error>=async{
-            if !account(&mut rpc,true).await?.0{return Ok(Inspection::new(&ACCOUNT, "disconnected"))}
-            let mut status=Inspection::new(&ACCOUNT, "connected");
-            let windows=match rpc.request("account/rateLimits/read",json!({})).await{
-                Ok(raw)=>quota(raw).unwrap_or_default(),
-                Err(error) if rpc.authentication_failed=>return Err(error),
-                Err(_)=>vec![],
+        let result: Result<Inspection, Error> = async {
+            if !account(&mut rpc, true).await?.0 {
+                return Ok(Inspection::new(&ACCOUNT, "disconnected"));
+            }
+            let mut status = Inspection::new(&ACCOUNT, "connected");
+            let windows = match rpc.request("account/rateLimits/read", json!({})).await {
+                Ok(raw) => quota(raw).unwrap_or_default(),
+                Err(error) if rpc.authentication_failed => return Err(error),
+                Err(_) => vec![],
             };
-            status.models=models(&mut rpc).await?;
-            status.quotas.push(json!({"provider":ACCOUNT.id,"observedAt":status.at.to_rfc3339_opts(SecondsFormat::Millis,true),"windows":windows}));
+            status.models = models(&mut rpc).await?;
+            status.windows = windows;
             Ok(status)
-        }.await;
+        }
+        .await;
         let rejected = rpc.authentication_failed;
         if rpc.close().await.is_err() {
             return Inspection::new(&ACCOUNT, "error");

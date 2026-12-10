@@ -6546,10 +6546,25 @@ export interface Catalog {
         [k: string]: unknown;
     }[];
     quotas: {
+        /**
+         * The account's name, as people see it.
+         */
+        name: string;
+        /**
+         * When the executor last checked the account.
+         */
         observedAt: string;
-        provider: "chatgpt";
+        /**
+         * The account the allowance belongs to, as its models name it.
+         */
+        provider: "chatgpt" | "claude";
         windows: {
             label: string;
+            /**
+             * When the window was read, for one the provider reported during a run rather than
+             * at the account's last check.
+             */
+            observedAt: string | null;
             remainingPercent: number;
             resetsAt: string | null;
             [k: string]: unknown;

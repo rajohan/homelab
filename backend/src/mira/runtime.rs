@@ -43,7 +43,10 @@ pub(in crate::mira) struct Inspection {
     pub state: &'static str,
     pub at: DateTime<Utc>,
     pub models: Vec<Value>,
-    pub quotas: Vec<Value>,
+    /// What is left of the account's allowance, each window as `{label, remainingPercent,
+    /// resetsAt}`. A window read during a run, rather than at this check, also carries
+    /// `observedAt`.
+    pub windows: Vec<Value>,
 }
 impl Inspection {
     pub(in crate::mira) fn new(account: &'static Account, state: &'static str) -> Self {
@@ -52,7 +55,7 @@ impl Inspection {
             state,
             at: Utc::now(),
             models: vec![],
-            quotas: vec![],
+            windows: vec![],
         }
     }
 }

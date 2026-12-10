@@ -14,32 +14,62 @@ function readClock() {
     return Math.floor(Date.now() / 10_000) * 10_000;
 }
 
+/** Read a window's length from the end of its label.
+ * @param label - The window's label, such as `codex · 5h`.
+ * @returns Its length in hours, or nothing when the label names none.
+ */
+function windowHours(label: string) {
+    return /(?:^| · )(\d+(?:\.\d+)?)h$/.exec(label)?.[1];
+}
+
+/** Read a window's length for ordering, which puts windows without one last.
+ * @param label - The window's label.
+ * @returns Its length in hours, or infinity when the label names none.
+ */
+function sortHours(label: string) {
+    return Number(windowHours(label) ?? Infinity);
+}
+
 function windowDuration(label: string) {
-    const hours = /(?:^| · )(\d+(?:\.\d+)?)h$/.exec(label)?.[1];
+    const hours = windowHours(label);
     if (!hours) return null;
     return Number(hours) >= 24 && Number(hours) % 24 === 0
         ? `${Number(hours) / 24}d`
         : `${hours}h`;
 }
 
-/** Show ChatGPT-reported allowance with freshness and explicit missing-data states.
+/** Show the allowance the provider of the chosen model reports, with freshness and
+ * explicit missing-data states.
  * @returns Compact quota windows that do not imply that model access is guaranteed.
  */
 export function ProviderQuota({
     quotas,
+    provider,
     fresh,
     now,
 }: {
     readonly quotas: MiraQuota[];
+    /** The account that runs the chosen model, as its models name it. */
+    readonly provider: string | undefined;
     readonly fresh: boolean;
     readonly now?: number;
 }) {
     const clock = useSyncExternalStore(subscribeClock, readClock, readClock);
-    const quota = quotas.find((entry) => entry.provider === "chatgpt");
+    const quota = quotas.find((entry) => entry.provider === provider);
+    const title = quota ? `${quota.name} quota` : "Quota";
     const observed = Date.parse(quota?.observedAt ?? "");
     const stale =
         !fresh || !Number.isFinite(observed) || (now ?? clock) - observed >= 90_000;
-    const windows = quota?.windows ?? [];
+    // Each limit's windows read from the shortest, in the order the limits are reported.
+    const reported = quota?.windows ?? [];
+    const limits = [...new Set(reported.map((entry) => entry.label.split(" · ")[0]))];
+    const limit = (label: string) => limits.indexOf(label.split(" · ")[0]);
+    const windows = reported.toSorted(
+        (a, b) =>
+            limit(a.label) - limit(b.label) ||
+            sortHours(a.label) - sortHours(b.label) ||
+            0
+    );
     const available = !stale && windows.length > 0;
     const remaining = available
         ? Math.round(Math.min(...windows.map((entry) => entry.remainingPercent)))
@@ -70,7 +100,7 @@ export function ProviderQuota({
         : compact;
     return (
         <Popover
-            label={`ChatGPT quota · ${summary}`}
+            label={`${title} · ${summary}`}
             triggerStyle="label"
             triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8 @max-[36rem]/chat-tools:min-w-8 @max-[36rem]/chat-tools:justify-center"
             layout="feed"
@@ -114,7 +144,7 @@ export function ProviderQuota({
             }
         >
             {({ close }) => (
-                <ActivityPanel title="ChatGPT quota" icon={Gauge} onClose={close}>
+                <ActivityPanel title={title} icon={Gauge} onClose={close}>
                     <div className="space-y-3 text-xs text-primary-300">
                         {windows.length === 0 ? (
                             <p>Quota unavailable</p>
@@ -141,7 +171,7 @@ export function ProviderQuota({
                                         </p>
                                         <div className="my-1 h-2 overflow-hidden rounded-full bg-primary-800">
                                             <meter
-                                                aria-label={`ChatGPT ${window.label} remaining`}
+                                                aria-label={`${window.label} remaining`}
                                                 min={0}
                                                 max={100}
                                                 value={window.remainingPercent}
@@ -158,6 +188,14 @@ export function ProviderQuota({
                                         {window.resetsAt && (
                                             <p>
                                                 Resets {formatDateTime(window.resetsAt)}
+                                            </p>
+                                        )}
+                                        {/* A window the provider reported during a run
+                                            is as old as that run. */}
+                                        {window.observedAt && (
+                                            <p>
+                                                Reported{" "}
+                                                {formatDateTime(window.observedAt)}
                                             </p>
                                         )}
                                     </div>
