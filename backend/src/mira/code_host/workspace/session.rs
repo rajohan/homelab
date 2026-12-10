@@ -1,5 +1,6 @@
 use super::*;
 use homelab_workspace::{Plan, broker::SnapshotProblem, retained};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::task::JoinSet;
 
 pub(super) struct Live {
@@ -10,7 +11,32 @@ pub(super) struct Live {
     guest: Arc<Guest>,
     peers: Arc<Semaphore>,
     stop: watch::Sender<bool>,
+    /// Something a tool call started may still run in the guest, so the workspace
+    /// closes without saving.
+    tainted: Arc<AtomicBool>,
     monitor: JoinSet<()>,
+}
+
+/// What a tool call leaves to check in the guest once it ends. Its helper ends everything
+/// the command started before it exits, but the command runs as the same user and can kill
+/// it first. Then every process the guest does not need is ended before the call's slot is
+/// free again, and when even that fails, the workspace closes without saving.
+pub(super) struct Settle {
+    guest: Arc<Guest>,
+    exec: String,
+    tainted: Arc<AtomicBool>,
+    stop: watch::Sender<bool>,
+}
+impl Settle {
+    pub async fn run(self) {
+        if self.guest.succeeded(&self.exec, 15).await.unwrap_or(false)
+            || self.guest.reap().await.is_ok()
+        {
+            return;
+        }
+        self.tainted.store(true, Ordering::SeqCst);
+        self.stop.send_replace(true);
+    }
 }
 impl Live {
     pub async fn start(
@@ -74,6 +100,7 @@ impl Live {
             guest,
             peers: Arc::new(Semaphore::new(6)),
             stop,
+            tainted: Arc::new(AtomicBool::new(false)),
             monitor,
         })
     }
@@ -91,27 +118,36 @@ impl Live {
             && !*self.stop.borrow()
     }
     pub async fn connect(&self) -> Result<Channel, StatusCode> {
-        self.channel(self.guest.connect()).await
-    }
-    /// A stream to one Mira workspace tool call in the guest.
-    pub async fn tool(&self) -> Result<Channel, StatusCode> {
-        self.channel(self.guest.tool()).await
-    }
-    async fn channel(
-        &self,
-        stream: impl Future<Output = std::io::Result<Duplex>>,
-    ) -> Result<Channel, StatusCode> {
-        let permit = self
-            .peers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-        let stream = stream.await.map_err(|_| UNAVAILABLE)?;
+        let permit = self.permit()?;
+        let stream = self.guest.connect().await.map_err(|_| UNAVAILABLE)?;
         Ok(Channel {
             stream,
             stop: self.cancelled(),
+            settle: None,
             _permit: permit,
         })
+    }
+    /// A stream to one Mira workspace tool call in the guest.
+    pub async fn tool(&self) -> Result<Channel, StatusCode> {
+        let permit = self.permit()?;
+        let (exec, stream) = self.guest.tool().await.map_err(|_| UNAVAILABLE)?;
+        Ok(Channel {
+            stream,
+            stop: self.cancelled(),
+            settle: Some(Settle {
+                guest: self.guest.clone(),
+                exec,
+                tainted: self.tainted.clone(),
+                stop: self.stop.clone(),
+            }),
+            _permit: permit,
+        })
+    }
+    fn permit(&self) -> Result<OwnedSemaphorePermit, StatusCode> {
+        self.peers
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| StatusCode::TOO_MANY_REQUESTS)
     }
     pub async fn snapshot(
         &self,
@@ -139,8 +175,18 @@ impl Live {
     pub async fn close(mut self, ctx: &Context) -> Result<(), StatusCode> {
         self.stop.send_replace(true);
         self.monitor.shutdown().await;
+        if self.tainted.load(Ordering::SeqCst) {
+            // What a call started may still run, so nothing it could have changed is
+            // saved. The guest ends once its last holder lets it go.
+            if let Ok(guest) = Arc::try_unwrap(self.guest) {
+                guest.close().await.map_err(|_| UNAVAILABLE)?;
+            }
+            return Err(UNAVAILABLE);
+        }
         let save = async {
             let _all = self.peers.acquire_many(6).await.map_err(|_| UNAVAILABLE)?;
+            // Nothing a command left behind may change the checkout while it is saved.
+            self.guest.reap().await.map_err(|_| UNAVAILABLE)?;
             let staged = ctx
                 .store
                 .stage(&self.storage_key, &self.revision)

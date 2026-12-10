@@ -148,9 +148,17 @@ struct Finished {
     output: Output,
 }
 
-/// The processes descended from `root`, from each process's parent in /proc.
-fn descendants(root: i32) -> Vec<i32> {
-    let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
+/// One process in /proc: its id, its parent's, its state and when it started.
+struct Process {
+    pid: i32,
+    parent: i32,
+    state: char,
+    started: u64,
+}
+
+/// Every process this one can see.
+fn processes() -> Vec<Process> {
+    let mut all = Vec::new();
     for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Some(pid) = entry
             .file_name()
@@ -159,17 +167,39 @@ fn descendants(root: i32) -> Vec<i32> {
         else {
             continue;
         };
-        // The parent follows the command name, which ends at the last parenthesis.
+        // The fields follow the command name, which ends at the last parenthesis.
         let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
             continue;
         };
-        let parent = stat
-            .rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
-            .and_then(|parent| parent.parse().ok());
-        if let Some(parent) = parent {
-            children.entry(parent).or_default().push(pid);
-        }
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            continue;
+        };
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        let (Some(state), Some(parent), Some(started)) = (
+            fields.first().and_then(|s| s.chars().next()),
+            fields.get(1).and_then(|s| s.parse().ok()),
+            fields.get(19).and_then(|s| s.parse().ok()),
+        ) else {
+            continue;
+        };
+        all.push(Process {
+            pid,
+            parent,
+            state,
+            started,
+        });
+    }
+    all
+}
+
+/// The processes descended from `root`.
+fn descendants(root: i32) -> Vec<i32> {
+    let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
+    for process in processes() {
+        children
+            .entry(process.parent)
+            .or_default()
+            .push(process.pid);
     }
     let mut found = Vec::new();
     let mut next = vec![root];
@@ -201,6 +231,46 @@ fn end_descendants() {
         while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// End every process in the guest but init and the process that holds the guest open,
+/// whatever a command left behind, also after it killed the helper of its call, which
+/// runs as the same user. Each pass first stops them all with one signal, so none can
+/// start another or stop this one meanwhile, then kills them.
+pub(super) fn reap() -> Result<()> {
+    let me = i32::try_from(std::process::id())?;
+    for _ in 0..250 {
+        // SAFETY: kill only signals; -1 reaches every process this one may signal except
+        // init and itself.
+        unsafe { libc::kill(-1, libc::SIGSTOP) };
+        let all = processes();
+        // The guest's own process is init's first child; processes left without a parent
+        // come to init later.
+        let guest = all
+            .iter()
+            .filter(|p| p.parent == 1)
+            .min_by_key(|p| p.started)
+            .map(|p| p.pid);
+        let kept =
+            |p: &Process| p.pid == me || Some(p.pid) == guest || Some(p.parent) == guest;
+        let mut left = false;
+        for process in &all {
+            if process.pid != 1 && !matches!(process.state, 'Z' | 'X') && !kept(process) {
+                // SAFETY: kill only signals a process of the guest.
+                unsafe { libc::kill(process.pid, libc::SIGKILL) };
+                left = true;
+            }
+        }
+        for process in all.iter().filter(|p| p.pid != me && kept(p)) {
+            // SAFETY: kill only signals the guest's own process, which the pass stopped.
+            unsafe { libc::kill(process.pid, libc::SIGCONT) };
+        }
+        if !left {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    Err("Processes in the workspace kept running.".into())
 }
 
 /// Run `command` in a process group of its own, its output and errors together, until it

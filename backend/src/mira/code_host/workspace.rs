@@ -12,7 +12,7 @@ use homelab_workspace::{
     engine::{Duplex, guest::Guest},
     retained::Store,
 };
-use session::Live;
+use session::{Live, Settle};
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::{
@@ -36,6 +36,8 @@ struct Context {
 struct Channel {
     stream: Duplex,
     stop: watch::Receiver<bool>,
+    /// For a tool call, what to check in the guest before the call's slot is free again.
+    settle: Option<Settle>,
     _permit: OwnedSemaphorePermit,
 }
 enum Action {

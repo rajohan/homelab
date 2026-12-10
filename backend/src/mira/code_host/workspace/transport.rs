@@ -63,19 +63,20 @@ async fn tool(
 ) -> ResultReply {
     use homelab_workspace::{engine::guest::stdout_to, tool};
     use tokio::io::AsyncWriteExt;
+    // The request is one line, and the helper's input stays open while the call runs. The
+    // helper ends the command, and everything it started, once its input closes.
+    if body.contains(&b'\n') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let Reply::Channel(channel) = request(queue, headers, Action::Tool).await? else {
         return Err(UNAVAILABLE);
     };
     let Channel {
         stream,
         mut stop,
+        settle,
         _permit,
     } = channel;
-    // The request is one line, and the helper's input stays open while the call runs. The
-    // helper ends the command, and everything it started, once its input closes.
-    if body.contains(&b'\n') {
-        return Err(StatusCode::BAD_REQUEST);
-    }
     let (mut src, mut dst) = tokio::io::split(stream);
     let mut reply = Vec::new();
     let answered = async {
@@ -89,25 +90,38 @@ async fn tool(
             Some(result.ok().and_then(Result::ok))
         }
     };
-    let Some(Some(())) = outcome else {
-        // A call given up, or one that failed, ends in the guest before its channel is
-        // released: the helper sees its input close, stops what the command started and
-        // exits.
-        let _ = dst.shutdown().await;
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            tokio::io::copy(&mut src, &mut tokio::io::sink()),
-        )
-        .await;
-        return Err(match outcome {
-            None => StatusCode::FORBIDDEN,
-            Some(_) => UNAVAILABLE,
-        });
+    let result = match outcome {
+        Some(Some(())) => {
+            if serde_json::from_slice::<serde_json::Value>(&reply)
+                .is_ok_and(|v| v.is_object())
+            {
+                Ok(Reply::Json(StatusCode::OK, reply))
+            } else {
+                Err(UNAVAILABLE)
+            }
+        }
+        // A call given up, or one that failed, ends in the guest: the helper sees its input
+        // close, stops what the command started and exits.
+        given_up => {
+            let _ = dst.shutdown().await;
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                tokio::io::copy(&mut src, &mut tokio::io::sink()),
+            )
+            .await;
+            Err(if given_up.is_none() {
+                StatusCode::FORBIDDEN
+            } else {
+                UNAVAILABLE
+            })
+        }
     };
-    if !serde_json::from_slice::<serde_json::Value>(&reply).is_ok_and(|v| v.is_object()) {
-        return Err(UNAVAILABLE);
+    // The call's slot is free again only once its helper has ended what the command
+    // started, or the guest has ended everything a command could have left running.
+    if let Some(settle) = settle {
+        settle.run().await;
     }
-    Ok(Reply::Json(StatusCode::OK, reply))
+    result
 }
 async fn exec(
     State(queue): State<Queue>,
@@ -126,6 +140,7 @@ async fn exec(
                 stream,
                 stop,
                 _permit,
+                ..
             } = channel;
             relay::serve(socket, stream, stop).await;
             drop(_permit);
