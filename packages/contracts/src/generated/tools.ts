@@ -4684,12 +4684,13 @@ export interface Create1 {
 }
 export interface FileInput {
     /**
-     * The agent that answers the conversation outside any channel. Leave out for Mira.
+     * The agent that answers the conversation, null for Mira. Leave out for a channel's
+     * leader, or Mira outside a channel.
      */
     agent?: string | null;
     /**
-     * Make the conversation a thread of this channel, which its leader answers. Leave
-     * out to take it out of any channel, to `agent`.
+     * Make the conversation a thread of this channel. Leave out to take it out of any
+     * channel.
      */
     channel?: string | null;
     id: string;

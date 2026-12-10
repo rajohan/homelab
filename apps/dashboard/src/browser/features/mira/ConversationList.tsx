@@ -131,7 +131,12 @@ export function ConversationList({
         operation.mutateAsync(call);
     const file = useOperation(
         (
-            input: { id: string; version: number; channel?: string; agent?: string },
+            input: {
+                id: string;
+                version: number;
+                channel?: string;
+                agent?: string | null;
+            },
             signal
         ) => api.mira.conversations.file.mutate(input, { signal })
     );

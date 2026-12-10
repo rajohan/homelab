@@ -1,6 +1,7 @@
-/** Where a conversation can move: into a channel, or to an agent or Mira (`null`). */
+/** Where a conversation can move: into a channel, which its leader answers unless `agent`
+ * names who does (`null` for Mira), or to an agent or Mira (`null`). */
 export type Destination =
-    | { readonly to: "channel"; readonly channel: string }
+    | { readonly to: "channel"; readonly channel: string; readonly agent?: string | null }
     | { readonly to: "agent"; readonly agent: string | null };
 
 /** Where a conversation is: its channel and the agent that answers it, each `null` for
@@ -30,32 +31,37 @@ export function placement(chat: {
  */
 export function isAt(at: Placement, destination: Destination): boolean {
     return destination.to === "channel"
-        ? at.channel === destination.channel
+        ? at.channel === destination.channel &&
+              (destination.agent === undefined || at.agent === destination.agent)
         : at.channel === null && at.agent === destination.agent;
 }
 
 /**
- * The move that takes a conversation back where it was: into its channel again, or to
- * its agent or Mira.
+ * The move that takes a conversation back where it was: into its channel again, answered
+ * by whoever answered it there, or to its agent or Mira.
  * @param before - Where it was.
  * @returns The move.
  */
 export function undoMove(before: Placement): Destination {
     return before.channel
-        ? { to: "channel", channel: before.channel }
+        ? { to: "channel", channel: before.channel, agent: before.agent }
         : { to: "agent", agent: before.agent };
 }
 
 /**
  * What the server is asked for a move.
  * @param destination - Where the conversation goes.
- * @returns The channel, or the agent, which Mira leaves out.
+ * @returns The channel and who answers there, if named; or the agent, which Mira leaves
+ * out.
  */
 export function moveInput(destination: Destination): {
     readonly channel?: string;
-    readonly agent?: string;
+    readonly agent?: string | null;
 } {
-    if (destination.to === "channel") return { channel: destination.channel };
+    if (destination.to === "channel")
+        return destination.agent === undefined
+            ? { channel: destination.channel }
+            : { channel: destination.channel, agent: destination.agent };
     return destination.agent ? { agent: destination.agent } : {};
 }
 

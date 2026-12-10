@@ -317,9 +317,10 @@ isolated synthetic preview before production deployment.
   from the keyboard, with the channels, then Mira and the agents. Moving and
   archiving offer Undo.
 - `mira_conversations_file` moves a conversation. Into a channel, it becomes a thread
-  of it, and the channel's leader answers it, as in a new thread. Out of a channel,
-  it goes to the agent named, or to Mira when none is; that agent answers next, and
-  the earlier messages keep their writers. A thread that leaves its channel keeps its
+  of it, and the channel's leader answers it, as in a new thread, unless the move
+  names the agent, or null for Mira; Undo names whoever answered it there. Out of a
+  channel, it goes to the agent named, or to Mira when none is; that agent answers
+  next, and the earlier messages keep their writers. A thread that leaves its channel keeps its
   messages. It returns the conversation's new version, channel and agent. A move that
   changes who answers, into another channel or to another agent, is refused while a
   run of the conversation is queued or running. Deleting a channel keeps its threads,

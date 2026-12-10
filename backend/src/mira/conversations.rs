@@ -144,11 +144,21 @@ struct FileInput {
     id: Uuid,
     #[schemars(range(min = 1))]
     version: i32,
-    /// Make the conversation a thread of this channel, which its leader answers. Leave
-    /// out to take it out of any channel, to `agent`.
+    /// Make the conversation a thread of this channel. Leave out to take it out of any
+    /// channel.
     channel: Option<Uuid>,
-    /// The agent that answers the conversation outside any channel. Leave out for Mira.
-    agent: Option<Uuid>,
+    /// The agent that answers the conversation, null for Mira. Leave out for a channel's
+    /// leader, or Mira outside a channel.
+    #[serde(default, deserialize_with = "given")]
+    #[schemars(with = "Option<Uuid>")]
+    agent: Option<Option<Uuid>>,
+}
+
+/// Tell a field given as null from one left out.
+fn given<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(d).map(Some)
 }
 
 /// The agent a conversation runs as, when it still exists: one whose agent was deleted
@@ -163,12 +173,8 @@ macro_rules! agent_of {
 /// that changes who answers it is refused while a run of it is queued or running.
 async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
-    let agent = match (q.channel, q.agent) {
-        (Some(_), Some(_)) => {
-            return Err(Error::bad("Name a channel or an agent, not both."));
-        }
-        // A thread belongs to the channel's leader, as a new one does.
-        (Some(channel), None) => sqlx::query_scalar::<_, Option<Uuid>>(
+    let leader = match q.channel {
+        Some(channel) => sqlx::query_scalar::<_, Option<Uuid>>(
             "SELECT leader FROM mira_channels WHERE owner=$1 AND id=$2",
         )
         .bind(owner)
@@ -176,7 +182,13 @@ async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> 
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| Error::missing("Channel not found."))?,
-        (None, agent) => {
+        None => None,
+    };
+    // A thread belongs to the channel's leader, as a new one does, unless the move names
+    // who answers, as one taken back to where it was does.
+    let agent = match q.agent {
+        None => leader,
+        Some(agent) => {
             if let Some(agent) = agent
                 && !sqlx::query_scalar::<_, bool>(
                     "SELECT EXISTS(SELECT 1 FROM mira_agents WHERE id=$1 AND owner=$2)",
