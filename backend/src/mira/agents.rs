@@ -13,7 +13,7 @@ pub(super) const OPS: &[Operation] = &[
     Operation::new::<Record>(
         "mira_agents_read",
         "Read a specialist agent with its instructions.",
-        "mira:runs:read",
+        "mira:agents:read",
     ),
     Operation::operator::<AgentProfile>(
         "mira_agents_save",
@@ -481,8 +481,8 @@ pub(super) struct Agent {
 }
 
 /// An agent as its editor needs it. The instructions are the operator's own text, so only
-/// the operator reads them back, or a machine account they granted Read runs. No tool of
-/// Mira's own runs reads them.
+/// the operator reads them back, or a machine account they granted Read agent
+/// instructions. No tool of Mira's own runs reads them.
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Profile {
