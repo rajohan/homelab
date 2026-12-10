@@ -42,10 +42,6 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
                 2000,
             ),
             (
-                "DELETE FROM job_runs WHERE id IN(SELECT id FROM job_runs WHERE state IN('succeeded','failed','timed_out','cancelled') AND finished_at<now()-make_interval(days=>$1) LIMIT 1000)",
-                1000,
-            ),
-            (
                 "DELETE FROM operation_audit WHERE id IN(SELECT id FROM operation_audit WHERE created_at<now()-make_interval(days=>$1) LIMIT 5000)",
                 5000,
             ),
@@ -71,6 +67,17 @@ pub(super) async fn run(pool: &PgPool, claim: &Claim, days: i32) -> Result<(), E
         }
         tx.commit().await?;
         if !more {
+            break;
+        }
+    }
+    // Removing runs changes the job counts, which change only under the queue lock. Its
+    // own transactions keep that lock off the batches of the other tables.
+    loop {
+        let mut tx = claim.queue_transaction(pool).await?;
+        let removed=sqlx::query("DELETE FROM job_runs WHERE id IN(SELECT id FROM job_runs WHERE state IN('succeeded','failed','timed_out','cancelled') AND finished_at<now()-make_interval(days=>$1) LIMIT 1000)")
+            .bind(days).execute(&mut *tx).await?.rows_affected();
+        tx.commit().await?;
+        if removed < 1000 {
             break;
         }
     }

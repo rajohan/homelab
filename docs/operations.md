@@ -44,7 +44,7 @@ Store credentials in the existing scoped Doppler delivery, not in a committed `.
    `deploy/compose.worker.yaml` is the optional overlay for the existing deployment.
 5. Verify both `/health/ready` endpoints, then check Jobs for worker heartbeat and runs.
 
-Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and revision 4 adds the general marker on saved memories and an index for task authorship. Neither needs preparation. Revision 5 adds searchable memory passages and needs the pgvector extension, which only a superuser can create. Before upgrading to it, install `postgresql-19-pgvector` on the database host and run, as `postgres` in the dashboard database, `CREATE SCHEMA vectors; CREATE EXTENSION vector WITH SCHEMA vectors; GRANT USAGE ON SCHEMA vectors TO <dashboard role>;`. Without it the migration stops before changing anything and says so. A new installation needs the same step before `homelab-db dashboard init`. A development or CI database connects as a superuser, so `init` creates the extension itself; the development Compose file uses the `pgvector/pgvector` image, and a PostgreSQL passed with `--postgres-bin` must have pgvector installed. Revision 6 adds the reported token usage of a run and needs no preparation. Revision 7 adds the specialist agents and needs no preparation. Revision 8 marks the conversations Mira opens for delegated assignments and needs no preparation. Revision 9 adds the summary a long conversation is compacted into and needs no preparation. Revision 10 adds the operator's default model and thinking level and needs no preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment. Revision 11 changes no schema: it adds the Memory review preset, paused, to an installation that already has its automations and none that listens for a quiet conversation. Revision 12 adds the agents' setting for whether delegated work may change things, off for every agent, and needs no preparation. Revision 13 adds the separate setting for editing code in delegated work, also off for every agent. Revision 14 adds the writer of a message one agent passes to another and marks its queue entry; it needs no preparation. Revision 15 adds the queue of a message's further addressees and needs no preparation. Revision 16 adds channels, their members and folders, and a conversation's channel and folder; it needs no preparation.
+Dashboard revision 2 retires Daytona. Revision 3 adds two retention indexes and revision 4 adds the general marker on saved memories and an index for task authorship. Neither needs preparation. Revision 5 adds searchable memory passages and needs the pgvector extension, which only a superuser can create. Before upgrading to it, install `postgresql-19-pgvector` on the database host and run, as `postgres` in the dashboard database, `CREATE SCHEMA vectors; CREATE EXTENSION vector WITH SCHEMA vectors; GRANT USAGE ON SCHEMA vectors TO <dashboard role>;`. Without it the migration stops before changing anything and says so. A new installation needs the same step before `homelab-db dashboard init`. A development or CI database connects as a superuser, so `init` creates the extension itself; the development Compose file uses the `pgvector/pgvector` image, and a PostgreSQL passed with `--postgres-bin` must have pgvector installed. Revision 6 adds the reported token usage of a run and needs no preparation. Revision 7 adds the specialist agents and needs no preparation. Revision 8 marks the conversations Mira opens for delegated assignments and needs no preparation. Revision 9 adds the summary a long conversation is compacted into and needs no preparation. Revision 10 adds the operator's default model and thinking level and needs no preparation. Before upgrading, finish any outstanding cloud sandbox cleanup and reconcile uncertain GitHub publications. Local code jobs, published PR history and files shared in messages are retained. The attachment worker purges retired cloud work files following deployment. Revision 11 changes no schema: it adds the Memory review preset, paused, to an installation that already has its automations and none that listens for a quiet conversation. Revision 12 adds the agents' setting for whether delegated work may change things, off for every agent, and needs no preparation. Revision 13 adds the separate setting for editing code in delegated work, also off for every agent. Revision 14 adds the writer of a message one agent passes to another and marks its queue entry; it needs no preparation. Revision 15 adds the queue of a message's further addressees and needs no preparation. Revision 16 adds channels, their members and folders, and a conversation's channel and folder; it needs no preparation. Revision 17 adds the number of runs in each state, which triggers on `job_runs` keep, and needs no preparation. The upgrade counts the existing runs once; that took 0.33 s for the 3.3 million runs in production.
 
 The dashboard and the worker never change the schema themselves. The release's migration
 command does, with `homelab-db dashboard adopt`. Worker startup and web readiness fail
@@ -181,6 +181,22 @@ WHERE r.assistant_message_id = '<message id>' AND r.conversation_id = '<conversa
 Add a further index as a migration as described above and record the production
 measurement in the pull request.
 
+### Job counts and recent activity
+
+Every open dashboard page asks for the signed-in operator's recent job activity every five
+seconds, and every second while one of their runs is active. Overview and Jobs ask for the
+worker overview, with its counts by state, every five seconds. Production, PostgreSQL 19,
+3.3 million runs, measured read-only on 2026-12-10:
+
+| Query                     | Before                                            | After                                                        |
+| ------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| Recent activity of a user | 220 ms, parallel sequential scan of `job_runs`    | 1.2 ms, 341 buffers, `job_runs_queue` OR `job_runs_finished` |
+| Counts by state           | 220 ms, 381,481 buffers, parallel index-only scan | One row per state in `job_run_counts`                        |
+
+The activity filter `state IN ('queued', 'running') OR finished_at >= …` could use no
+index. It now names the finished states in its second branch, which lets the partial
+`job_runs_finished` index serve it. Revision 17 adds `job_run_counts`.
+
 ## PgBouncer
 
 The dashboard database may be reached through PgBouncer in **session pooling**
@@ -239,6 +255,10 @@ and audit transitions are transactional, and no LISTEN connection is required.
 - Missed schedule intervals coalesce, and active runs prevent overlapping scheduled copies.
 - User request IDs deduplicate while the run is retained, not forever after cleanup.
 - Completed history is removed in bounded hourly batches. Active work is never pruned.
+- The Jobs overview's counts by state come from `job_run_counts`, which statement
+  triggers on `job_runs` keep. Every change of a run's state, the hourly removal of
+  completed runs included, holds the queue lock, and the triggers take it too before they
+  change a count, so the counts change one transaction at a time and never drift.
 - An orderly worker shutdown retires its registration after claims settle. Bounded
   maintenance also removes stopped registrations and registrations silent for a day,
   but never while a running claim still references them. A process whose registration
