@@ -693,8 +693,8 @@ type counts follow the chosen source and the search. Narrow windows replace the 
 with a source menu.
 
 The grid shows images, SVG drawings and PDFs as thumbnails and other files as a coloured
-type badge. The
-masonry layout keeps each picture's proportions, and the list adds type, size and date.
+type badge. A JPEG photo fills its tile; other thumbnails, such as a transparent logo, a
+GIF's first frame, a drawing or a PDF page, show whole inside it. The masonry layout keeps each picture's proportions, and the list adds type, size and date.
 A file's menu opens or downloads it, shows it in its chat at the message that carries it,
 attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
 through the listed files with its arrows or the left and right arrow keys. It shows the
