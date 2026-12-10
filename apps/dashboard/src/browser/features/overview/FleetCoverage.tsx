@@ -10,10 +10,10 @@ const colors = {
     stopped: "bg-amber-300",
 };
 
-// The segment under the pointer stands out of its bar, taller and outlined, and the others
-// in the bar fade, without moving anything.
+// The segment under the pointer rises slightly out of its bar with a thin outline, and the
+// others in the bar fade a little, without moving anything.
 const segment =
-    "relative min-w-0 transition first:rounded-l-xs last:rounded-r-xs group-has-hover/bar:opacity-30 hover:z-10 hover:-my-1 hover:rounded-xs hover:opacity-100 hover:ring-2 hover:ring-white motion-reduce:transition-none";
+    "relative min-w-0 transition first:rounded-l-xs last:rounded-r-xs group-has-hover/bar:opacity-55 hover:z-10 hover:-my-0.5 hover:rounded-xs hover:opacity-100 hover:ring-1 hover:ring-white/80 motion-reduce:transition-none";
 
 /** Link each part of the monitored estate to its inventory, using one mark per resource for small inventories.
  * @returns Named health counts and accessible links for hosts, applications and probes.
