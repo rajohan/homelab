@@ -201,22 +201,44 @@ async fn merge(
     Ok(())
 }
 
+/// The instances of units that ran with an earlier release's unit files and that a batch
+/// tried to restart, newest last. Batch history expires, so they are kept apart from it.
+const TRIED: &str = "maintenance.restart.tried";
+/// How many such instances [`TRIED`] keeps. Each is one run of a unit, which a restart
+/// replaces, so only recent ones can still be waiting.
+const KEPT: i64 = 256;
+
 /// Whether a batch has this instance of a unit that runs with an earlier release's unit
-/// files to restart, or had: only one it skipped before trying leaves it to a later batch.
+/// files to restart, or tried it: only one it skipped before trying leaves it to a later
+/// batch.
 async fn tried<'c>(
     db: impl sqlx::Executor<'c, Database = Postgres>,
     instance: &str,
 ) -> Result<bool, Error> {
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT FROM operation_snapshots s CROSS JOIN jsonb_array_elements(s.value->'steps') e
-        WHERE starts_with(s.key,'maintenance.batch:') AND e->>'invocationId'=$1 AND e->>'outdated'='true' AND e->>'state'<>'skipped')")
-        .bind(instance).fetch_one(db).await?)
+        WHERE starts_with(s.key,'maintenance.batch:') AND e->>'invocationId'=$1 AND e->>'outdated'='true' AND e->>'state'<>'skipped')
+        OR EXISTS(SELECT FROM operation_snapshots WHERE key=$2 AND value @> jsonb_build_array($1::text))")
+        .bind(instance).bind(TRIED).fetch_one(db).await?)
 }
 
-/// Has Proxmox restart, as a system-owned follow-up of the configuration check `claim`,
-/// each unit that `host` runs with an earlier release's unit files and that the worker
-/// depends on. `waiting` names the instance of each that waits. An instance is tried
-/// once. Units the worker restarts itself, and units without a plan, stay with the
-/// operator.
+/// Records that a batch tried to restart `instance`, so no later batch tries it again
+/// after the batch's history expires.
+async fn remember(tx: &mut Tx<'_>, instance: &str) -> Result<(), Error> {
+    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,jsonb_build_array($2::text),clock_timestamp())
+        ON CONFLICT(key) DO UPDATE SET captured_at=excluded.captured_at,value=(SELECT jsonb_agg(e ORDER BY n) FROM (
+            SELECT e,n FROM jsonb_array_elements(operation_snapshots.value||jsonb_build_array($2::text)) WITH ORDINALITY t(e,n)
+            ORDER BY n DESC LIMIT $3) kept)
+        WHERE NOT operation_snapshots.value @> jsonb_build_array($2::text)")
+        .bind(TRIED).bind(instance).bind(KEPT).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Has Proxmox restart, as a system-owned follow-up of the scheduled configuration check
+/// `claim`, each unit that `host` runs with an earlier release's unit files and that the
+/// worker depends on. `waiting` names the instance of each that waits. An instance is
+/// tried once. A check someone started does not restart anything, since starting it needs
+/// no permission to restart. Units the worker restarts itself, and units without a plan,
+/// stay with the operator.
 pub(in crate::ops) async fn outdated(
     pool: &PgPool,
     claim: &Claim,
@@ -224,6 +246,14 @@ pub(in crate::ops) async fn outdated(
     host: &config::Target,
     waiting: &BTreeMap<String, String>,
 ) -> Result<(), Error> {
+    let requested: Option<String> =
+        sqlx::query_scalar("SELECT requested_by FROM job_runs WHERE id=$1")
+            .bind(claim.id)
+            .fetch_optional(pool)
+            .await?;
+    if requested.as_deref() != Some("system:scheduler") {
+        return Ok(());
+    }
     let recipes = recipe::load(connections)?;
     let mut steps = Vec::new();
     for (unit, instance) in waiting {
@@ -489,6 +519,12 @@ impl Step {
                 }
                 Err(e) => return Err(e),
             }
+        }
+        if outdated
+            && !matches!(self.state, State::Waiting | State::Skipped)
+            && let Some(instance) = &self.invocation_id
+        {
+            remember(tx, instance).await?;
         }
         Ok(true)
     }
