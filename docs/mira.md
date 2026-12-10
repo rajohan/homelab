@@ -167,14 +167,15 @@ isolated synthetic preview before production deployment.
   A thread built from the dashboard's record, which is every Claude run and a Codex
   thread that has to start over, restores the replies since the conversation's stored
   summary, with message IDs and dates. The restore budget follows the model: a fifth
-  of the context window its last run reported, counted as four characters a token,
-  between 48,000 and 240,000 characters and at most 200 replies; 48,000 while the
-  window is unknown. When the replies since the summary exceed the budget, the run
+  of the context window the owner's latest run on that model reported, counted as four
+  characters a token, and no less than 48,000 characters, which also applies while the
+  window is unknown. It restores at most one reply per 1,200 characters of budget, and
+  never fewer than 200. When the replies since the summary exceed the budget, the run
   first compacts: the model that carries the run writes a new summary of the earlier
   summary and all but the most recent half of the budget, in a request of its own
   without tools, and the summary and the last reply it covers are stored on the
   conversation. Replies are summarized oldest first in batches of at most 300,000
-  characters, and a run writes up to eight summaries until what is left fits. Later runs restore the summary and what followed it. If the summary
+  bytes, and a run writes up to eight summaries until what is left fits. Later runs restore the summary and what followed it. If the summary
   cannot be written the run continues with the recent replies, the request the
   conversation began with and up to 20 outcomes of actions earlier runs took. A Codex
   thread that is resumed compacts itself as before. Deleting a conversation removes
@@ -183,7 +184,8 @@ isolated synthetic preview before production deployment.
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private
   reasoning is not transferred, and older images may need to be attached again.
-  Relevant context goes to the selected ChatGPT model. The text of saved memories
+  Relevant context goes to the provider of the selected model: OpenAI for ChatGPT
+  models, Anthropic for Claude models. The text of saved memories
   and of each request that uses them also goes to the OpenAI embeddings API. History
   is not embedded, and no duplicate history store is added. Dashboard
   improvement and task-change assessments cannot retrieve private memory/history.
