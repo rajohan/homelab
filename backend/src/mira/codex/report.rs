@@ -36,27 +36,24 @@ impl Runtime {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
-        let installed = if principal.allows("mira_skills_read") {
-            let mut packages =
-                crate::mira::skills::permitted_packages(pool, &claim.owner, true).await?;
-            if principal.repository_skills_only {
-                packages.retain(|p| p.repository_context);
-            }
-            let command = self.config.command.clone();
-            tokio::task::spawn_blocking(move || {
-                super::Installed::verify(&command, packages)
-            })
-            .await
-            .map_err(|_| super::invalid_skills())??
-        } else {
-            super::Installed::default()
-        };
+        let packages = crate::mira::runtime::skills::permitted(pool, &principal).await?;
+        let catalog = crate::mira::runtime::skills::catalog(&packages);
+        let command = self.config.command.clone();
+        let installed = tokio::task::spawn_blocking(move || {
+            super::Installed::verify(&command, packages)
+        })
+        .await
+        .map_err(|_| super::invalid_skills())??;
         let workspace =
             super::worktree::Worktree::for_run(pool, claim, &principal).await?;
         let (mut rpc, skills) = self.connect_with(&installed).await?;
         rpc.image_frames = principal.manual_activity()
             && claim.kind == "chat"
             && super::generated::configured();
+        let skills = Skills {
+            catalog: catalog.as_deref(),
+            selections: &skills,
+        };
         let outcome = super::worktree::CURRENT
             .scope(
                 workspace.clone(),
@@ -80,7 +77,7 @@ impl Runtime {
         pool: &PgPool,
         claim: &Claim,
         principal: &RunPrincipal,
-        skills: &super::Selections,
+        skills: &Skills<'_>,
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         // Codex makes images itself, so the tool that asks it to is not offered here.
@@ -91,6 +88,11 @@ impl Runtime {
                 "inputSchema": tool.input_schema, "deferLoading": true
             })).collect();
         let mut instructions = crate::mira::runtime::input::task(claim)?;
+        if let Some(catalog) = skills.catalog {
+            instructions.push('\n');
+            instructions.push_str(catalog);
+        }
+        let skills = skills.selections;
         let session = Session::take(pool, claim).await?;
         if claim.images && principal.allows("mira_computer_observe") {
             instructions.push_str("\nWhen the operator requests computer assistance, obtain a fresh screen observation. Local sharing alone does not request work. Call mira_live_assistance_finish when the task ends or the operator asks you to stop.");
@@ -261,6 +263,13 @@ impl Runtime {
             input = json!(items);
         }
     }
+}
+
+/// The installed skills of a run: what its instructions list, and the ones Codex
+/// discovered, by the names it selects them by.
+struct Skills<'a> {
+    catalog: Option<&'a str>,
+    selections: &'a super::Selections,
 }
 
 #[derive(Default)]

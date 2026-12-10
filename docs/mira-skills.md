@@ -6,8 +6,9 @@ revisions. Their instructions, references, agent definitions, templates, helper
 script sources, licenses and attribution are preserved as exact UTF-8 bytes with
 their original repository-relative paths. The other seven packages contain
 Homelab's integration guidance with standard
-SKILL.md name/description frontmatter. All nine packages use the same native Codex
-installation, discovery and invocation path; there is no parallel skill engine.
+SKILL.md name/description frontmatter. All nine packages reach every provider the
+same way: Codex installs and discovers them natively, and Mira gives any other provider
+the same packages from the compiled release. There is no parallel skill engine.
 
 ## Original sources and Mira integration
 
@@ -37,7 +38,20 @@ Unknown names or packages paused before the run do not select a native skill. Th
 injected by Codex; no shortened replacement is substituted. Use the original
 workflow, references and verification steps.
 
-A separate host integration note maps native paths to `mira_skill_read` for
+Every run's instructions, on every provider, list the enabled packages the run may
+read, with each package's id, title, description and package hash, and point the model
+at `mira_skills_read`. A provider without native discovery, such as Claude, gets the
+same mentions from Mira. The shared parser in `backend/src/mira/runtime/skills.rs` reads
+`$name` in the request and in messages sent while the run works, with the same `$intent`
+and `$impeccable:impeccable` aliases. It resolves a skill by the name its SKILL.md front
+matter gives it, alone or after its package id, so `$impeccable`, `$intent:evaluate`
+and `$homelab-task-tracking` all work; a name two packages share selects neither. Each
+named SKILL.md comes with the message as its first 24,000 characters, paged as
+`mira_skills_read` pages it, with the package hash and next offset to read on. One
+message brings at most four files and lists any further skills it names. Unknown names
+and packages paused before the run select nothing.
+
+A separate host integration note maps native paths to `mira_skills_read` for
 referenced files. Resolve references relative to the current file, remove its
 package root and use the exact repository-relative key and package hash.
 The empty workspace and private credential profile stay separate;
@@ -52,13 +66,13 @@ or digest mismatch. Native discovery rechecks the installed engine. The existing
 updater refreshes these pins with the skill source; there is no separate manual
 engine update step or first-use installer.
 
-Invoke original helper commands through an authorized execution tool with its
-working directory set to the actual project checkout. A skill installation is not
-a project checkout. Helpers do not gain credentials, host access or browser
-permission from installation. Optional hooks, agents and live overlays retain
-their original separate setup and tool requirements. The manual Codex installation
-is supported upstream; this build does not run a remote npm installer. When a run
-lacks an execution tool, use the original documented fallback and report it.
+Bundled helper scripts do not run in this version, on any provider: reading a skill
+runs nothing. A skill installation is not a project checkout; running a helper later
+means copying its package into the guest workspace. Helpers do not gain credentials,
+host access or browser permission from installation. Optional hooks, agents and live
+overlays retain their original separate setup and tool requirements. The manual Codex
+installation is supported upstream; this build does not run a remote npm installer.
+Where a skill relies on a helper, use the original documented fallback and report it.
 
 Existing confirmed project context can be reused. Follow the relevant original
 workflow, including its required artifacts and checks, without making the operator
@@ -107,7 +121,7 @@ The API describes complete file sizes and SHA-256 digests and fingerprints the
 original sources together with the separate integration metadata.
 
 `mira_skills_list` returns entrypoints, file keys and current controls.
-`mira_skill_read` defaults to the original entrypoint and returns at most
+`mira_skills_read` defaults to the original entrypoint and returns at most
 24,000 UTF-16 characters. Follow `nextOffset` until null before treating a
 document as fully read; the returned hash always describes the entire file.
 Every segment rechecks the exact package hash, owner's pause, original run scope

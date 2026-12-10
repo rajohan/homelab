@@ -1,12 +1,14 @@
 use super::config::{dir, invalid_skills, open_regular, read_regular};
-use crate::{Error, mira::skills::SkillPackage};
+use crate::{
+    Error,
+    mira::{runtime::skills::mentioned, skills::SkillPackage},
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
     path::{Path, PathBuf},
-    sync::LazyLock,
 };
 
 #[derive(Default)]
@@ -17,21 +19,9 @@ pub(super) struct Installed {
 
 pub(super) type Selections = BTreeMap<String, PathBuf>;
 
+/// Codex's own skill items for the skills `text` names that Codex discovered.
 pub(super) fn mentions(text: &str, skills: &Selections) -> Vec<Value> {
-    static MENTION: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"\$([a-zA-Z0-9][a-zA-Z0-9:_-]*)").expect("valid skill mention")
-    });
-    let mut names: BTreeSet<_> = MENTION
-        .captures_iter(text)
-        .map(|c| c.get(1).unwrap().as_str())
-        .collect();
-    if names.contains("intent") {
-        names.insert("intent:intent");
-    }
-    if names.contains("impeccable:impeccable") {
-        names.insert("impeccable");
-    }
-    names
+    mentioned(text)
         .into_iter()
         .filter_map(|name| {
             skills

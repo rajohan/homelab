@@ -4,7 +4,8 @@
 //!
 //! What a run shows while it works is shared as well: a runtime translates its own
 //! stream into `progress` and provider receipts, and hands operator updates from
-//! `guidance` to the model in its own way.
+//! `guidance` to the model in its own way. Installed skills reach every provider's model
+//! through `skills`.
 
 pub(in crate::mira) mod endpoint;
 pub(in crate::mira) mod guidance;
@@ -13,6 +14,7 @@ pub(in crate::mira) mod progress;
 mod reply;
 pub(in crate::mira) mod scratch;
 pub(in crate::mira) mod search;
+pub(in crate::mira) mod skills;
 pub(in crate::mira) mod tools;
 pub(in crate::mira) mod visual;
 pub(in crate::mira) use reply::Reply;

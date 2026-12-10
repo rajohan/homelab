@@ -15,7 +15,7 @@ use super::{
         guidance::{self, Guidance},
         input::{self, Item},
         progress::Progress,
-        scratch, search,
+        scratch, search, skills,
         tools::{self, Invocation},
     },
 };
@@ -480,9 +480,21 @@ impl Runtime {
             self.summarize(&claim.model, request).await
         })
         .await?;
-        let prepared = input::prepare(pool, &self.home, claim, &principal, true).await?;
+        // Claude Code's own skills are off, so Mira gives the model the installed ones.
+        let packages = skills::permitted(pool, &principal).await?;
+        let mut prepared =
+            input::prepare(pool, &self.home, claim, &principal, true).await?;
+        prepared
+            .items
+            .extend(skills::mentions(&claim.prompt, &packages).map(Item::Text));
         let prompt = message(&prepared.items, &claim.files).await?;
-        let instructions = instructions(&self.home, claim, search, images)?;
+        let instructions = instructions(
+            &self.home,
+            claim,
+            search,
+            images,
+            skills::catalog(&packages).as_deref(),
+        )?;
         // The session identifier doubles as the turn the run records, which every tool
         // receipt is checked against.
         let turn = Uuid::new_v4().to_string();
@@ -630,7 +642,12 @@ impl Runtime {
                 _ = edits.tick(), if interactive && steering.is_none() => {
                     if let Some(guidance) = Guidance::next(pool, claim, &turn).await? {
                         let id = Uuid::new_v4().to_string();
-                        write(&mut stdin, &steer(&id, &guidance.text)?).await?;
+                        // Skills named in a chat message are given to Claude with it.
+                        let named = guidance
+                            .message()
+                            .and_then(|message| skills::mentions(message, &packages));
+                        let line = steer(&id, &guidance.text, named.as_deref())?;
+                        write(&mut stdin, &line).await?;
                         steering = Some(Steer { id, guidance, deadline: None });
                     }
                 }
@@ -772,11 +789,16 @@ async fn write(stdin: &mut ChildStdin, line: &str) -> Result<(), Error> {
         .map_err(|_| unavailable())
 }
 
-/// An operator update as a user message with its own identifier. Claude Code takes it
-/// into the turn between model requests, or starts the next turn with it.
-fn steer(id: &str, text: &str) -> Result<String, Error> {
+/// An operator update as a user message with its own identifier, followed by the skills
+/// it names. Claude Code takes it into the turn between model requests, or starts the
+/// next turn with it.
+fn steer(id: &str, text: &str, skills: Option<&str>) -> Result<String, Error> {
+    let content: Vec<Value> = std::iter::once(text)
+        .chain(skills)
+        .map(|text| json!({"type":"text","text":text}))
+        .collect();
     let mut line = serde_json::to_string(&json!({
-        "type":"user","message":{"role":"user","content":[{"type":"text","text":text}]},
+        "type":"user","message":{"role":"user","content":content},
         "parent_tool_use_id":null,"uuid":id,
     }))?;
     line.push(char::from(10));
@@ -1109,12 +1131,14 @@ fn limits(search: bool, images: bool) -> String {
     text
 }
 
-/// The system prompt for one run, in a file the process reads at start.
+/// The system prompt for one run, in a file the process reads at start. `catalog` lists
+/// the installed skills the run may read.
 fn instructions(
     home: &Path,
     claim: &Claim,
     search: bool,
     images: bool,
+    catalog: Option<&str>,
 ) -> Result<tempfile::NamedTempFile, Error> {
     let mut file = tempfile::Builder::new()
         .prefix(&format!("mira-instructions-{}-", claim.id.simple()))
@@ -1127,6 +1151,10 @@ fn instructions(
         limits(search, images),
         input::task(claim)?
     )
+    .and_then(|()| match catalog {
+        Some(catalog) => write!(file, "\n{catalog}"),
+        None => Ok(()),
+    })
     .and_then(|()| file.flush())
     .map_err(|_| unavailable())?;
     Ok(file)

@@ -230,9 +230,17 @@ outcome; when Claude Code takes it neither way within 30 seconds of the turn end
 run fails and the message is not replayed. A task run takes changes to its task the same
 way.
 
+Installed skills reach Claude as they reach Codex. Every run's instructions list the
+enabled packages the run may read, each with its id, title, description and package
+hash, and the model reads a skill with `mira_skills_read`. A `$name` mention in the
+request, or in a message sent while the run works, brings the named skill's SKILL.md
+along: Codex gets its own skill items for the names it discovered, and Claude gets the
+first 24,000 characters of each file, paged as `mira_skills_read` pages it, and reads on
+from there. Claude Code's own bundled skills stay off, and no skill's bundled scripts
+run. See [Mira skills](mira-skills.md).
+
 Current limits: no code workspace, Codex subagents (the operator's specialist agents
-work, through `mira_agents_delegate`), native skill discovery, sleep tool or screenshot
-budget.
+work, through `mira_agents_delegate`), sleep tool or screenshot budget.
 
 Claude's allowance comes from the `rate_limit_event` messages Claude Code streams during
 runs; nothing is read from its credentials or asked of the API outside a run. Each event

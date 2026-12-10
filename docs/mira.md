@@ -474,8 +474,12 @@ newly downloaded instructions as an updater. Preserve local policy separately.
 
 The [release-owned skill catalog](mira-skills.md) provides inspectable, versioned guidance
 for native task and integration workflows. Each skill has an independent pause and
-optional timed resume; provider permissions remain separate. The catalog is implemented
-and tested in disposable development state, with production activation still pending.
+optional timed resume; provider permissions remain separate. Skills work the same on
+every provider: each run's instructions list the enabled packages it may read, and a
+`$name` mention brings the named skill's SKILL.md with the message, through Codex's own
+skill items on Codex and from Mira on any other provider. Bundled scripts do not run.
+The catalog is implemented and tested in disposable development state, with production
+activation still pending.
 
 ## Computer control acceptance
 
