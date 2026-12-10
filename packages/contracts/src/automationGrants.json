@@ -62,7 +62,7 @@
     "mira:conversations:write": {
         "group": "Mira",
         "label": "Edit conversations",
-        "description": "Manage your conversations and messages, your channels and folders, and which folder each conversation is in."
+        "description": "Manage your conversations and messages."
     },
     "mira:memory:read": {
         "group": "Mira",
