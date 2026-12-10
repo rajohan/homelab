@@ -164,6 +164,7 @@ async fn start(
             task: Some(q.id),
             existing_message: None,
             to: turns::To::Mentions,
+            ceiling: None,
         },
     )
     .await?;

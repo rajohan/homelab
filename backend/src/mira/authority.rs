@@ -22,9 +22,14 @@ pub(crate) struct RunPrincipal {
     history: bool,
     memory: bool,
     memory_upkeep: bool,
-    /// The run works on an assignment another run delegated. It may read, give and wait
-    /// for assignments of its own, and change only what `working` and `coding` allow.
+    /// The run works on an assignment another run delegated, or continues from such an
+    /// assignment's answer. It may read, give and wait for assignments of its own, and
+    /// change only what `working` and `coding` allow.
     delegated: bool,
+    /// The run continues from an assignment's answer, which is not the operator's. It
+    /// works within that assignment's permissions, and neither gives work of its own nor
+    /// passes the conversation on.
+    bounded: bool,
     /// The delegated run's agent, and every agent whose assignment led to it, is one the
     /// operator lets change things.
     working: bool,
@@ -165,7 +170,8 @@ impl RunPrincipal {
             }
             "mira_attachment_read" => self.contextual,
             "mira_request_user_input" | "mira_dependency_package" => self.manual,
-            "mira_agents_delegate" | "mira_wait" => self.manual,
+            "mira_agents_delegate" => self.manual && !self.bounded,
+            "mira_wait" => self.manual,
             "mira_agents_pass" => self.passes,
             "mira_images_generate" => self.manual && super::codex::images::available(),
             "browser_request" | "browser_stop" => self.browser,
@@ -255,7 +261,9 @@ impl RunPrincipal {
         // the one before, up to the operator's. A delegated run recalls and changes no more
         // than every conversation above it allows, and works only while every run that passed
         // the work on still stands: none stopped, archived or deleted, each above the
-        // operator's still working, so revoking the top ends every level at once.
+        // operator's still working, so revoking the top ends every level at once. A run
+        // that continues from an assignment's answer is bounded by that assignment's
+        // conversations as well.
         let row=sqlx::query("WITH RECURSIVE chain AS (
                 SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
                 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
@@ -266,21 +274,32 @@ impl RunPrincipal {
                 FROM chain
                 JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
                 JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
-                WHERE chain.level<3)
+                WHERE chain.level<3),
+            ceiling AS (
+                SELECT c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
+                JOIN mira_conversations c ON c.id=r.ceiling_conversation_id AND c.owner=r.owner WHERE r.id=$1
+                UNION ALL
+                SELECT pc.owner,pc.parent_run_id,pc.settings,ceiling.level+1 FROM ceiling
+                JOIN mira_runs p ON p.id=ceiling.parent_run_id AND p.owner=ceiling.owner
+                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE ceiling.level<3),
+            limits AS (SELECT owner,parent_run_id,settings FROM chain
+                UNION ALL SELECT owner,parent_run_id,settings FROM ceiling)
             SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
             EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
             (r.settings->>'useMemory' IS DISTINCT FROM 'false'
-                AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.settings->>'useMemory'='false')) AS memory,
+                AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.settings->>'useMemory'='false')) AS memory,
             (r.settings->>'useHistory' IS DISTINCT FROM 'false'
-                AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.settings->>'useHistory'='false')) AS history,
-            c.parent_run_id IS NOT NULL AS delegated,
-            (c.parent_run_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner AND g.id::text=chain.settings->>'agent' AND g.may_change))) AS working,
-            (c.parent_run_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NOT NULL
-                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner AND g.id::text=chain.settings->>'agent' AND g.may_edit_code))) AS coding,
+                AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.settings->>'useHistory'='false')) AS history,
+            (c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AS delegated,
+            r.ceiling_conversation_id IS NOT NULL AS bounded,
+            ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_change))) AS working,
+            ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_edit_code))) AS coding,
             (r.task_resumed OR r.task_auto_started) AS scheduled
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
@@ -290,6 +309,7 @@ impl RunPrincipal {
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
             AND EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NULL) AND NOT EXISTS(SELECT 1 FROM chain WHERE NOT chain.standing)
+            AND (r.ceiling_conversation_id IS NULL OR EXISTS(SELECT 1 FROM ceiling WHERE ceiling.parent_run_id IS NOT NULL))
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
@@ -356,9 +376,12 @@ impl RunPrincipal {
             reminder,
             memory,
             delegated: row.get("delegated"),
+            bounded: row.get("bounded"),
             working: row.get("working"),
             coding: row.get("coding"),
-            passes: manual && !row.get::<bool, _>("scheduled"),
+            passes: manual
+                && !row.get::<bool, _>("scheduled")
+                && !row.get::<bool, _>("bounded"),
             memory_upkeep: upkeep && memory,
             dashboard,
             endpoint,

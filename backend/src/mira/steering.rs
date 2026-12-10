@@ -63,7 +63,7 @@ async fn continue_input(
     chat: Uuid,
     id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
-    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,
+    let row=sqlx::query("SELECT m.content,i.source_computer,i.handoff,i.ceiling_conversation_id,
         m.attachment_ids,i.state AS input_state,r.state AS run_state,r.cancel_requested,(r.approval_revoked_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL) AS available
         FROM mira_chat_inputs i JOIN mira_messages m ON m.id=i.id JOIN mira_runs r ON r.id=i.run_id AND r.owner=i.owner
         JOIN mira_conversations c ON c.id=i.conversation_id AND c.owner=i.owner WHERE i.id=$1 AND i.owner=$2 AND c.id=$3 AND i.state IN ('pending','sending')
@@ -109,6 +109,7 @@ async fn continue_input(
             } else {
                 turns::To::Mentions
             },
+            ceiling: row.try_get("ceiling_conversation_id")?,
         },
     )
     .await;
@@ -201,6 +202,7 @@ async fn next_addressee(
                 manual: true,
                 task: None,
                 existing_message: Some(turns::ExistingMessage::Confirmed(message)),
+                ceiling: None,
                 to: turns::To::Agent(agent),
             },
         )
@@ -339,6 +341,7 @@ pub(super) async fn pass(
     run: Uuid,
     text: &str,
     sender: &str,
+    ceiling: Option<Uuid>,
 ) -> Result<Uuid, Error> {
     let count = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM mira_chat_inputs WHERE conversation_id=$1 AND state IN ('pending','sending')",
@@ -362,9 +365,10 @@ pub(super) async fn pass(
     .execute(&mut **tx)
     .await?;
     sqlx::query(
-        // The next turn keeps the computer the request came from.
-        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff,source_computer)
-         SELECT $1,$2,$3,$4,$5,$6,true,source_computer FROM mira_runs WHERE id=$4 AND owner=$2",
+        // The next turn keeps the computer the request came from, and stays within the
+        // permissions of the turn that passes it on.
+        "INSERT INTO mira_chat_inputs(id,owner,conversation_id,run_id,request_key,request_hash,handoff,source_computer,ceiling_conversation_id)
+         SELECT $1,$2,$3,$4,$5,$6,true,source_computer,COALESCE($7,ceiling_conversation_id) FROM mira_runs WHERE id=$4 AND owner=$2",
     )
     .bind(id)
     .bind(owner)
@@ -372,6 +376,7 @@ pub(super) async fn pass(
     .bind(run)
     .bind(format!("{owner}:{id}"))
     .bind(hash(chat, id, text, &[])?)
+    .bind(ceiling)
     .execute(&mut **tx)
     .await?;
     sqlx::query(
@@ -419,6 +424,7 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
         task: None,
         existing_message: None,
         to: turns::To::Mentions,
+        ceiling: None,
     };
     if let Some(settings) = q.initial_settings {
         let mut options = super::settings::validate(tx, &settings, false).await?;

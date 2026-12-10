@@ -175,6 +175,7 @@ pub(super) async fn dispatch(
                 task,
                 existing_message: original.map(turns::ExistingMessage::Confirmed),
                 to: turns::To::Mentions,
+                ceiling: None,
             },
         )
         .await?;

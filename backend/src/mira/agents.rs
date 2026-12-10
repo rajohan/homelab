@@ -150,7 +150,7 @@ pub(super) async fn pass(
             "The agents have passed this request on as often as one request allows. Give the operator your answer now.",
         ));
     }
-    steering::pass(&mut tx, owner, who.chat(), who.id(), &text, &sender).await?;
+    steering::pass(&mut tx, owner, who.chat(), who.id(), &text, &sender, None).await?;
     tx.commit().await?;
     Ok(json!(Passed {
         agent,
@@ -639,6 +639,7 @@ pub(super) async fn delegate(
             task: None,
             existing_message: None,
             to: turns::To::Mentions,
+            ceiling: None,
         },
     )
     .await?;
@@ -811,7 +812,11 @@ pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
                 "\n\nMore delegated work is outstanding: mira_wait gives its answers.",
             );
         }
-        steering::pass(&mut tx, &owner, chat, done.asker, &text, &r.agent).await?;
+        // The answer is not the operator's: the turn it starts works within the
+        // assignment's permissions.
+        let ceiling = Some(r.conversation_id);
+        steering::pass(&mut tx, &owner, chat, done.asker, &text, &r.agent, ceiling)
+            .await?;
         tx.commit().await?;
     }
     Ok(())

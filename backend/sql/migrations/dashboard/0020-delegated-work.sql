@@ -13,6 +13,11 @@ ALTER TABLE mira_conversations ADD CONSTRAINT mira_conversations_depth
 CREATE INDEX mira_conversations_unreported ON mira_conversations USING btree (parent_run_id)
     WHERE parent_run_id IS NOT NULL AND reported_at IS NULL;
 
+-- An answer reported after the asking turn ended starts the conversation's next turn. The
+-- answer is not the operator's, so that turn works within the assignment's permissions.
+ALTER TABLE mira_chat_inputs ADD COLUMN ceiling_conversation_id uuid;
+ALTER TABLE mira_runs ADD COLUMN ceiling_conversation_id uuid;
+
 -- The pane that showed Codex's subagents shows delegated work now.
 UPDATE mira_runs SET workspace_request = jsonb_set(workspace_request, '{tab}', '"assignments"')
     WHERE workspace_request->>'tab' = 'subagents';
