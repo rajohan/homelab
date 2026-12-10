@@ -16,8 +16,9 @@ pub(super) fn request() -> String {
     )
 }
 
-/// What a part shows, and the suggestion it ends with. A part still streaming hides a
-/// suggestion that has begun, and the start of a tag that may begin one.
+/// What a part shows, and the suggestion it ends with. A suggestion that has begun is
+/// hidden while the part streams, and dropped when it never closes. A part still
+/// streaming also hides the start of a tag that may begin one.
 fn split(text: &str, complete: bool) -> (&str, Option<&str>) {
     if let Some(start) = text.rfind(OPEN) {
         let rest = &text[start + OPEN.len()..];
@@ -25,8 +26,8 @@ fn split(text: &str, complete: bool) -> (&str, Option<&str>) {
             Some(end) if rest[end + CLOSE.len()..].trim().is_empty() => {
                 (text[..start].trim_end(), Some(rest[..end].trim()))
             }
-            None if !complete => (text[..start].trim_end(), None),
-            _ => (text, None),
+            None => (text[..start].trim_end(), None),
+            Some(_) => (text, None),
         };
     }
     if !complete

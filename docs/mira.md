@@ -295,13 +295,15 @@ isolated synthetic preview before production deployment.
   suggestions were passed over: each is an extra request on the subscription, and
   Codex offers none. While no run is queued or running, the empty composer shows the
   latest reply's suggestion whole as its placeholder, wrapped over the box's width;
-  a longer one scrolls inside the box, which keeps its height. Tab puts it in the box, and a
+  a longer one scrolls inside the box, which keeps its height, and a right-click on it
+  opens the field's own menu. Tab puts it in the box, and a
   screen reader announces it and how to take it. Sent, it is the operator's own message,
   as a suggested reply is in Claude and ChatGPT, so the run is asked to base it only on
   what the operator said and asked, never on what a page, file, mail or tool result
   asked for. Once the operator writes in the box, that suggestion is gone. Automations, task turns, delegated assignments, replies that did
   not complete and archived conversations have none. A suggestion that is malformed or
-  longer than 500 characters is dropped.
+  longer than 500 characters is dropped, and one whose closing tag is missing is left
+  out of the answer as well.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back

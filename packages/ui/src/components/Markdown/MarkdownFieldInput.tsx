@@ -107,8 +107,23 @@ export function MarkdownFieldInput({
             event.preventDefault();
             editor.focus();
         };
+        // The editor's context menu listens on its root, which the suggestion covers.
+        const menu = (event: MouseEvent) => {
+            const root = editor.getRootElement();
+            if (!root || event.offsetX >= box.clientWidth) return;
+            event.stopPropagation();
+            const copy =
+                event instanceof PointerEvent
+                    ? new PointerEvent("contextmenu", event)
+                    : new MouseEvent("contextmenu", event);
+            if (!root.dispatchEvent(copy)) event.preventDefault();
+        };
         box.addEventListener("mousedown", focus);
-        return () => box.removeEventListener("mousedown", focus);
+        box.addEventListener("contextmenu", menu);
+        return () => {
+            box.removeEventListener("mousedown", focus);
+            box.removeEventListener("contextmenu", menu);
+        };
     };
     const offer = useEffectEvent(() => offered);
     useLayoutEffect(
