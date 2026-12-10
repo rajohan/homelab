@@ -1,13 +1,15 @@
-import { Button } from "@homelab/ui";
+import { Button, IconButton } from "@homelab/ui";
 import { ChevronUp } from "lucide-react";
 
 import type { AttentionItem } from "./attention";
 
 /**
- * The attention slot folded to one line: what needs the operator, how many more wait, and a
- * small button. The button opens the slot again and takes the item's main action, such as
- * a review; a question only opens, to be answered there.
- * @returns A line the height of a touch target, with a small button.
+ * The attention slot folded to one line: what needs the operator, how many more wait, and
+ * small buttons. An item whose main action is its primary one, such as a review, offers
+ * that action beside a button that only opens the slot again, which works while the action
+ * waits or is busy. Any other item, a question or a sign-in under way, has the one button
+ * that opens the slot, so folding it never takes an action such as cancelling.
+ * @returns A line the height of a touch target, with small buttons.
  */
 export function AttentionStrip({
     item,
@@ -20,8 +22,9 @@ export function AttentionStrip({
     /** Open the slot; it takes focus unless the item's main action, such as a dialog, does. */
     readonly onExpand: (focus: boolean) => void;
 }) {
-    const main = item.open ? undefined : item.actions.at(-1);
-    const open = item.open ?? main;
+    const last = item.open ? undefined : item.actions.at(-1);
+    const main = last && (last.variant ?? "primary") === "primary" ? last : undefined;
+    const compact = "min-h-8 shrink-0 gap-1.5 px-2.5 py-1 text-xs sm:min-h-8";
     return (
         <div className="flex min-h-11 items-center gap-2 border-b border-primary-700 bg-primary-800/40 ps-3 pe-2 text-sm">
             <span
@@ -41,22 +44,43 @@ export function AttentionStrip({
                     <span className="sr-only"> more</span>
                 </span>
             )}
-            <Button
-                size="sm"
-                variant="secondary"
-                icon={open?.icon ?? ChevronUp}
-                busy={main?.busy ?? false}
-                {...(main?.busyLabel ? { busyLabel: main.busyLabel } : {})}
-                disabled={main?.disabled ?? false}
-                aria-expanded={false}
-                className="ms-auto min-h-8 shrink-0 gap-1.5 px-2.5 py-1 text-xs sm:min-h-8"
-                onClick={() => {
-                    onExpand(!main);
-                    main?.onClick();
-                }}
-            >
-                {open?.label ?? "Open"}
-            </Button>
+            {main ? (
+                <div className="ms-auto flex shrink-0 items-center gap-1">
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={main.icon}
+                        busy={main.busy ?? false}
+                        {...(main.busyLabel ? { busyLabel: main.busyLabel } : {})}
+                        disabled={main.disabled ?? false}
+                        className={compact}
+                        onClick={() => {
+                            onExpand(false);
+                            main.onClick();
+                        }}
+                    >
+                        {main.label}
+                    </Button>
+                    <IconButton
+                        icon={ChevronUp}
+                        label="Open"
+                        aria-expanded={false}
+                        className="size-8 min-h-0 sm:min-h-0"
+                        onClick={() => onExpand(true)}
+                    />
+                </div>
+            ) : (
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={item.open?.icon ?? ChevronUp}
+                    aria-expanded={false}
+                    className={`ms-auto ${compact}`}
+                    onClick={() => onExpand(true)}
+                >
+                    {item.open?.label ?? "Open"}
+                </Button>
+            )}
         </div>
     );
 }

@@ -351,8 +351,10 @@ isolated synthetic preview before production deployment.
   another item or folding the slot; an approval or action request opens its review
   dialog. ChatGPT signs in right in the slot: **Sign in** brings it forward with the
   one-time code, Copy and the OpenAI page, and on a narrow screen only that box is
-  centred. The slot folds to one line whose button takes its main action. Try again on a
-  failed message waits for what Send waits for, such as an upload. An archived
+  centred. The slot folds to one line whose Open button brings it back; an item whose
+  main action is its primary one, such as Review or Try again, also offers that action
+  there, and a sign-in under way only opens. Try again on a failed message waits for
+  what Send waits for, such as an upload. An archived
   conversation shows the slot without the composer. Every button in it has an icon,
   and it shows no keyboard hints. The header keeps the Connections menu, whose dot takes
   the worst state: red while Mira is offline, amber while an account needs the operator.
