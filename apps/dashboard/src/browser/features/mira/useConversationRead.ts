@@ -103,6 +103,12 @@ export function useConversationRead({
     else if (reading && server !== reading.server) {
         const back =
             reading.marked !== null && (server === null || server < reading.marked);
+        const marked =
+            reading.marked !== null && server !== null && reading.marked > server
+                ? reading.marked
+                : server;
+        // A marker that another window or the sidebar moved past the divider has read its
+        // messages, so scrolling removes it as after this panel marked them.
         setReading(
             back && messages
                 ? {
@@ -115,12 +121,12 @@ export function useConversationRead({
                 : {
                       ...reading,
                       server,
-                      marked:
-                          reading.marked !== null &&
-                          server !== null &&
-                          reading.marked > server
-                              ? reading.marked
-                              : server,
+                      marked,
+                      caughtUp:
+                          reading.caughtUp ||
+                          (reading.newFrom !== undefined &&
+                              marked !== null &&
+                              marked >= reading.newFrom),
                   }
         );
     }
