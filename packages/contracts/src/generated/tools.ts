@@ -5260,7 +5260,8 @@ export interface Transcript {
                     | "signedOut"
                     | "limited"
                     | "notOffered"
-                    | "failed";
+                    | "failed"
+                    | "images";
             }[];
         } | null;
         id: string;
@@ -7154,7 +7155,13 @@ export interface Details {
              * Why a model could not take a run's work. Work that has fallback models goes on with
              * the next one that can, as long as nothing was done yet.
              */
-            reason: "disconnected" | "signedOut" | "limited" | "notOffered" | "failed";
+            reason:
+                | "disconnected"
+                | "signedOut"
+                | "limited"
+                | "notOffered"
+                | "failed"
+                | "images";
         }[];
     };
 }
