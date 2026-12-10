@@ -1,3 +1,4 @@
+use crate::mira::Fallbacks;
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -160,6 +161,12 @@ pub(super) struct Edit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "bool")]
     pub auto_start: Option<bool>,
+    /// The models the task's turns try in order when their model cannot run them, at most
+    /// three. Empty uses the conversation's list, else the agent's, else Mira's. Leave out
+    /// to keep the current list. Only the operator changes it, from the dashboard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Fallbacks")]
+    pub fallback_models: Option<Fallbacks>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -203,6 +210,9 @@ pub(super) struct Task {
     priority: Priority,
     labels: Vec<Label>,
     auto_start: bool,
+    /// The models the task's turns try in order when their model cannot run them. Empty
+    /// uses the conversation's list, else the agent's, else Mira's.
+    fallback_models: Fallbacks,
     due_at: Option<Timestamp>,
     completion_criteria: String,
     completed_at: Option<Timestamp>,

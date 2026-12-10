@@ -15,15 +15,15 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Edit>(
         "mira_runtime_settings",
-        "Save chat preferences and permission to use memory and history.",
+        "Save chat preferences, fallback models and permission to use memory and history.",
     ),
     Operation::operator::<Preferred>(
         "mira_runtime_default",
-        "Choose the model and thinking level for work that names neither, or clear the choice.",
+        "Choose the model and thinking level for work that names neither, or clear the choice, and the models work falls back to.",
     ),
 ];
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Preferred {
     /// The default model. `null` leaves the choice to the provider.
     #[serde(deserialize_with = "required_option")]
@@ -33,6 +33,69 @@ struct Preferred {
     #[serde(deserialize_with = "required_option")]
     #[schemars(schema_with = "Option::<String>::json_schema")]
     effort: Option<String>,
+    /// The models work tries in order when its own model cannot run it: conversations,
+    /// automations, task turns, reminders and delegated assignments whose own list and
+    /// agent's list are empty. Leave out to keep the current list.
+    #[serde(default)]
+    #[schemars(with = "Fallbacks")]
+    fallback_models: Option<Fallbacks>,
+}
+
+/// The most fallback models one list holds.
+const FALLBACKS: usize = 3;
+
+/// Models work tries in order, each at most once, when its own model cannot run it. An
+/// empty list on a conversation, automation, task or agent uses the next list that applies.
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub(crate) struct Fallbacks(#[schemars(length(max = FALLBACKS))] Vec<String>);
+impl Fallbacks {
+    /// Whether the list names no model, and the list in Mira's settings applies.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// Check the list, and that one changed from `saved` adds only models Mira offers now.
+    /// A list kept as it was stays valid, so the rest of a form can be saved while Mira is
+    /// disconnected or a model is gone.
+    ///
+    /// @param conn Database connection that reads the model catalog.
+    /// @param saved The list stored before this change, if any.
+    pub(crate) async fn validate(
+        &self,
+        conn: &mut PgConnection,
+        saved: Option<&Self>,
+    ) -> Result<(), Error> {
+        let models = &self.0;
+        if models.len() > FALLBACKS {
+            return Err(Error::bad("Choose at most three fallback models."));
+        }
+        if !models.iter().all(|model| identifier(model)) {
+            return Err(Error::bad("Invalid fallback model."));
+        }
+        if models
+            .iter()
+            .enumerate()
+            .any(|(index, model)| models[..index].contains(model))
+        {
+            return Err(Error::bad("Choose each fallback model once."));
+        }
+        let kept = saved.map_or(&[][..], |saved| &saved.0[..]);
+        if models.iter().all(|model| kept.contains(model)) {
+            return Ok(());
+        }
+        let data = catalog(conn).await?;
+        if !data.fresh {
+            return Err(Error::precondition(
+                "Reconnect Mira before changing fallback models.",
+            ));
+        }
+        if !models.iter().all(|model| {
+            kept.contains(model) || data.models.iter().any(|entry| entry.model == *model)
+        }) {
+            return Err(Error::bad("Choose fallback models that are available."));
+        }
+        Ok(())
+    }
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +138,11 @@ pub(super) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "context_limit_schema")]
     context_limit: Option<u8>,
+    /// The models the conversation's turns try in order when their model cannot run them,
+    /// at most three. Leave out or empty to use the agent's list, else the one in Mira's
+    /// settings. An automation chooses its own beside its settings, not here.
+    #[serde(default, skip_serializing_if = "Fallbacks::is_empty")]
+    fallback_models: Fallbacks,
 }
 /// The context limits a conversation can choose, in percent of the model's context window.
 /// Without one, each provider compacts at its own threshold.
@@ -111,6 +179,10 @@ fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sch
 }
 
 impl Settings {
+    /// The conversation's own fallback models.
+    pub(super) fn fallbacks(&self) -> &Fallbacks {
+        &self.fallback_models
+    }
     pub(super) fn value(&self) -> Result<Value, Error> {
         for key in [&self.model, &self.effort, &self.service_tier]
             .into_iter()
@@ -265,10 +337,12 @@ pub(super) struct Catalog {
     chosen_model: Option<String>,
     /// The thinking level used with the chosen default model.
     chosen_effort: Option<String>,
+    /// The models background work tries in order when its own model cannot run it.
+    fallback_models: Fallbacks,
     fresh: bool,
 }
 async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
-    let entry=sqlx::query("SELECT models,quotas,model,chosen_model,chosen_effort,ready AND heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(conn).await?;
+    let entry=sqlx::query("SELECT models,quotas,model,chosen_model,chosen_effort,fallback_models,ready AND heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(conn).await?;
     let Some(row) = entry else {
         return Ok(Catalog {
             models: vec![],
@@ -276,6 +350,7 @@ async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
             default_model: None,
             chosen_model: None,
             chosen_effort: None,
+            fallback_models: Fallbacks::default(),
             fresh: false,
         });
     };
@@ -302,6 +377,8 @@ async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
         default_model: row.try_get("model")?,
         chosen_model: row.try_get("chosen_model")?,
         chosen_effort: row.try_get("chosen_effort")?,
+        fallback_models: serde_json::from_value(row.try_get("fallback_models")?)
+            .unwrap_or_default(),
         fresh: row.try_get("fresh")?,
     })
 }
@@ -399,6 +476,12 @@ pub(super) async fn call(
             {
                 value = validate(&mut tx, &q.settings, true).await?;
             }
+            let saved: Fallbacks =
+                serde_json::from_value(old["fallbackModels"].clone()).unwrap_or_default();
+            q.settings
+                .fallback_models
+                .validate(&mut tx, Some(&saved))
+                .await?;
             sqlx::query("UPDATE mira_conversations SET settings=$3,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
                 .bind(owner).bind(q.id).bind(value).execute(&mut *tx).await?;
             crate::event(
@@ -415,7 +498,10 @@ pub(super) async fn call(
             let q: Preferred = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
             let data = catalog(&mut tx).await?;
-            if let Some(model) = &q.model {
+            // A default kept as it was stays valid, so the fallback models can be saved
+            // while it is unavailable.
+            let kept = q.model == data.chosen_model && q.effort == data.chosen_effort;
+            if let Some(model) = q.model.as_ref().filter(|_| !kept) {
                 if !data.fresh {
                     return Err(Error::precondition(
                         "Reconnect Mira before changing the default model.",
@@ -436,10 +522,15 @@ pub(super) async fn call(
                         "Choose a thinking level supported by this model.",
                     ));
                 }
-            } else if q.effort.is_some() {
+            } else if q.model.is_none() && q.effort.is_some() {
                 return Err(Error::bad(
                     "Choose a default model to set its thinking level.",
                 ));
+            }
+            if let Some(fallbacks) = &q.fallback_models {
+                fallbacks
+                    .validate(&mut tx, Some(&data.fallback_models))
+                    .await?;
             }
             // Only the choice is stored. The executor's next heartbeat resolves the
             // default from it, after a model the deployment pins. Clearing the choice
@@ -449,11 +540,13 @@ pub(super) async fn call(
                 "UPDATE mira_runtime_status SET
                     model=CASE WHEN $1::text IS NULL AND model=chosen_model THEN NULL
                         ELSE model END,
-                    chosen_model=$1,chosen_effort=$2
+                    chosen_model=$1,chosen_effort=$2,
+                    fallback_models=COALESCE($3,fallback_models)
                  WHERE id=1",
             )
             .bind(&q.model)
             .bind(&q.effort)
+            .bind(q.fallback_models.as_ref().map(|list| json!(list)))
             .execute(&mut *tx)
             .await?;
             crate::event(&mut tx, owner, "runtime.default_changed", "1").await?;

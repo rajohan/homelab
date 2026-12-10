@@ -53,6 +53,12 @@ struct Definition {
     delivery: Delivery,
     schedule: schedule::MiraSchedule,
     settings: Option<settings::Settings>,
+    /// The models the automation tries in order when its model cannot run it, at most
+    /// three. Empty uses the agent's list, else the one in Mira's settings. Leave out to
+    /// keep the current list.
+    #[serde(default)]
+    #[schemars(with = "Fallbacks")]
+    fallback_models: Option<Fallbacks>,
     #[schemars(range(min = 30, max = 3600))]
     budget_seconds: i32,
 }
@@ -68,6 +74,9 @@ pub(super) struct Automation {
     delivery: Delivery,
     schedule: schedule::MiraSchedule,
     settings: settings::Settings,
+    /// The models the automation tries in order when its model cannot run it. Empty uses
+    /// the agent's list, else the one in Mira's settings.
+    fallback_models: Fallbacks,
     budget_seconds: i32,
     next_run_at: Option<String>,
 }
@@ -144,8 +153,8 @@ async fn insert(
     settings: Value,
     reason: &str,
 ) -> Result<(), Error> {
-    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
-     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO mira_automations(id,owner,title,prompt,kind,delivery,schedule,budget_seconds,next_run_at,settings,fallback_models) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,COALESCE($11,'[]'::jsonb))")
+     .bind(id).bind(owner).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(json!(d.schedule)).bind(d.budget_seconds).bind(next).bind(settings).bind(d.fallback_models.as_ref().map(|list| json!(list))).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO mira_switches(owner,key,enabled,reason) VALUES($1,'automation:'||$2,false,$3)").bind(owner).bind(id.to_string()).bind(reason).execute(&mut **tx).await?;
     Ok(())
 }
@@ -170,18 +179,29 @@ async fn save(
         return Err(Error::bad("Choose a future time for this automation."));
     }
     let settings = if let Some(s) = &d.settings {
+        // The automation keeps its fallback models beside its settings.
+        if !s.fallbacks().is_empty() {
+            return Err(Error::bad(
+                "Choose an automation's fallback models in fallbackModels.",
+            ));
+        }
         Some(settings::validate(&mut tx, s, false).await?)
     } else {
         None
     };
+    let fallbacks = d.fallback_models.as_ref().map(|list| json!(list));
     let id = if let Some((id, version)) = current {
         if !matches!(d.kind, Kind::Improvement) {
             has_improvement(&mut tx, owner, id).await?
         }
-        let old=sqlx::query_scalar::<_,Value>("SELECT schedule FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
+        let (old,saved)=sqlx::query_as::<_,(Value,Value)>("SELECT schedule,fallback_models FROM mira_automations WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL FOR UPDATE").bind(id).bind(owner).bind(version).fetch_optional(&mut *tx).await?.ok_or_else(||Error::conflict("The automation changed. Refresh before saving."))?;
+        if let Some(list) = &d.fallback_models {
+            let saved: Fallbacks = serde_json::from_value(saved).unwrap_or_default();
+            list.validate(&mut tx, Some(&saved)).await?;
+        }
         let schedule = json!(d.schedule);
-        sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,next_run_at=$8,version=version+1,settings=COALESCE($9,settings) WHERE id=$1")
-          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).execute(&mut *tx).await?;
+        sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,next_run_at=$8,version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models) WHERE id=$1")
+          .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).execute(&mut *tx).await?;
         if old["event"] != schedule["event"] {
             sqlx::query("WITH changed AS (UPDATE mira_runs r SET state='interrupted',message='Automation trigger changed before execution.',finished_at=now() WHERE r.owner=$1 AND r.automation_id=$2 AND NOT r.manual AND r.state='queued' AND EXISTS(SELECT 1 FROM mira_event_deliveries d WHERE d.run_id=r.id) RETURNING assistant_message_id) UPDATE mira_messages SET state='interrupted' FROM changed WHERE id=changed.assistant_message_id").bind(owner).bind(id).execute(&mut *tx).await?;
             let key = format!("automation:{id}");
@@ -195,6 +215,9 @@ async fn save(
         }
         id
     } else {
+        if let Some(list) = &d.fallback_models {
+            list.validate(&mut tx, None).await?;
+        }
         let id = Uuid::now_v7();
         insert(
             &mut tx,
@@ -287,7 +310,7 @@ pub(super) async fn call(
     match op {
         "mira_automations_list" => {
             let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Automation>>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings,budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 30) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
+            let rows=sqlx::query_scalar::<_,sqlx::types::Json<Automation>>(r#"SELECT to_jsonb(a) FROM (SELECT id,title,prompt,kind,delivery,schedule,settings,fallback_models AS "fallbackModels",budget_seconds AS "budgetSeconds",version,next_run_at::text AS "nextRunAt" FROM mira_automations WHERE owner=$1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id<$2) ORDER BY id DESC LIMIT 30) a"#).bind(owner).bind(q.before).fetch_all(pool).await?;
             Ok(output::Page::from_rows(rows, 30, |item| item.id))
         }
         "mira_automations_create" => {

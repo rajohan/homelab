@@ -17,6 +17,7 @@ import { JobActivityContext } from "../features/jobs/JobActivityContext";
 import { DashboardEditorReferences } from "../features/mira/DashboardEditorReferences";
 import { MarkdownDashboardLink } from "../features/mira/MarkdownDashboardLink";
 import { MarkdownTaskScope } from "../features/mira/MarkdownTaskScope";
+import { useUnreadTitle } from "../features/mira/useUnreadTitle";
 import { NotificationCenter } from "../features/notifications/NotificationCenter";
 import { MobileNavigation } from "./MobileNavigation";
 import { Sidebar } from "./Sidebar";
@@ -29,6 +30,7 @@ import { SkipToContent } from "./SkipToContent";
 export function Shell() {
     const [outline, setOutline] = useState<PageOutline | null>(null);
     const location = useLocation();
+    useUnreadTitle();
     const chatWorkspace =
         location.pathname === "/mira" || location.pathname.startsWith("/mira/");
     const taskWorkspace = location.pathname === "/tasks";
@@ -63,6 +65,7 @@ export function Shell() {
         "/tasks": "Tasks",
         "/calendar": "Calendar",
         "/reports": "Reports",
+        "/files": "Files",
         "/mira-automations": "Automations",
         "/settings": "Settings",
         "/infrastructure": "Infrastructure",

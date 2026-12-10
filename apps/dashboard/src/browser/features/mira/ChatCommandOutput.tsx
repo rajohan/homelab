@@ -13,12 +13,10 @@ import type { ActivityRow } from "./ChatActivityRow";
  * @returns The full display command, recorded exit code and available output streams.
  */
 export function ChatCommandOutput({
-    runId,
     row,
     stateLabel,
     onClose,
 }: {
-    readonly runId: string;
     readonly row: ActivityRow;
     readonly stateLabel: string;
     readonly onClose: () => void;
@@ -31,13 +29,16 @@ export function ChatCommandOutput({
             "operations",
             "mira",
             "command-output",
-            runId,
+            row.runId,
             row.id,
             row.state,
             command?.hasOutput,
         ],
         queryFn: ({ signal }) =>
-            api.mira.activityCommand.query({ id: runId, receiptId: row.id }, { signal }),
+            api.mira.activityCommand.query(
+                { id: row.runId, receiptId: row.id },
+                { signal }
+            ),
         enabled: command?.hasOutput === true,
     });
     const category = command ? (command.kind ?? "command") : "tool";

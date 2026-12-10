@@ -1,7 +1,7 @@
 import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contracts/mira";
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
     AlertCircle,
     Bot,
@@ -28,7 +28,7 @@ import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
-import { FileLibrary } from "./FileLibrary";
+import { FileLibraryPicker } from "./FileLibraryPicker";
 import { canSendMessage } from "./messageSend";
 import { useAgents } from "./useAgents";
 import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
@@ -58,7 +58,7 @@ export function ChatWelcome({
     readonly connectionControl: ReactNode;
     /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
     readonly auth: ChatgptConnectionState;
-    readonly setLibrary: (value: "files" | "memory" | "models") => void;
+    readonly setLibrary: (value: "memory" | "models") => void;
     readonly onBrowser: (value: { chat: string; grant: string }) => void;
 }) {
     const client = useQueryClient();
@@ -218,7 +218,9 @@ export function ChatWelcome({
                                 id: "files",
                                 label: "Files",
                                 icon: Files,
-                                onSelect: () => setLibrary("files"),
+                                renderLink: (content) => (
+                                    <Link to="/files">{content}</Link>
+                                ),
                             },
                         ]}
                     />
@@ -252,7 +254,7 @@ export function ChatWelcome({
                                 onUploading={setUploading}
                                 sending={start.isPending}
                                 onBrowse={() => setSelectingFile(true)}
-                                onSend={() => start.mutate(undefined)}
+                                onSend={() => start.mutateAsync(undefined)}
                                 onSetup={() => setShowSettings(true)}
                                 to={answering?.name ?? MIRA.name}
                                 channel={room?.name}
@@ -267,12 +269,10 @@ export function ChatWelcome({
                                 }
                             />
                             {selectingFile && (
-                                <FileLibrary
+                                <FileLibraryPicker
+                                    attached={draft.attachments.length}
+                                    onAttach={draft.addFile}
                                     onClose={() => setSelectingFile(false)}
-                                    onSelect={(file) => {
-                                        draft.addFile(file);
-                                        setSelectingFile(false);
-                                    }}
                                 />
                             )}
                             {showSettings && (

@@ -124,7 +124,7 @@ export function BrowserDownloadControls({
         >
             <FormField
                 label="File name"
-                description="PNG, JPEG, WebP, PDF or UTF-8 text, up to 25 MiB."
+                description="PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 25 MiB."
             >
                 <Input
                     value={name}

@@ -57,7 +57,8 @@ export function ChatComposer({
     readonly stopping?: boolean;
     readonly stopPending?: boolean;
     readonly onStop?: () => void;
-    readonly onSend: () => void;
+    /** Send the message: settles once it is accepted, or rejects when it could not be sent. */
+    readonly onSend: () => Promise<unknown>;
     readonly onBrowse: () => void;
     /** Who answers the message: an agent, or Mira. */
     readonly to?: string;
@@ -69,10 +70,12 @@ export function ChatComposer({
     readonly attention?: ReactNode;
 }) {
     const field = useRef<MarkdownFieldHandle>(null);
-    // Writing in the box sets a reply's suggestion aside for good.
-    const [declined, setDeclined] = useState<string>();
+    // Writing in the box only hides a reply's suggestion: the field offers it again once
+    // the box is empty. A sent message answers that reply, so its suggestion stays gone,
+    // also while the conversation has yet to show the message.
+    const [answered, setAnswered] = useState<string>();
     const offered =
-        suggestion && suggestion.id !== declined && !active && !sending
+        suggestion && suggestion.id !== answered && !active && !sending
             ? suggestion.text
             : undefined;
     const agents = useAgents();
@@ -98,7 +101,11 @@ export function ChatComposer({
                 <form
                     onSubmit={(event) => {
                         event.preventDefault();
-                        if (canSend) onSend();
+                        if (!canSend) return;
+                        setAnswered(suggestion?.id);
+                        // A message that could not be sent answers nothing, so the
+                        // suggestion is offered again once the box is empty.
+                        void onSend().catch(() => setAnswered(undefined));
                     }}
                 >
                     {transcript && (
@@ -159,11 +166,7 @@ export function ChatComposer({
                                     maxLength={MESSAGE_LIMIT}
                                     ref={field}
                                     value={text}
-                                    onChange={(value) => {
-                                        if (value && suggestion)
-                                            setDeclined(suggestion.id);
-                                        onText(value);
-                                    }}
+                                    onChange={onText}
                                     suggestion={offered}
                                     canSubmitOnEnter={canSend}
                                     disabled={sending}

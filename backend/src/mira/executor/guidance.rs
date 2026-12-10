@@ -6,6 +6,8 @@ use uuid::Uuid;
 impl Claim {
     /// Keep the oldest outstanding message at the head of the queue. Attachments go
     /// through the ordinary turn input pipeline, which owns their temporary files.
+    /// Answers to questions reach only the turn that asked them; one that turn missed
+    /// becomes a turn of the agent that asked.
     pub(in crate::mira) async fn claim_message(
         &self,
         pool: &PgPool,
@@ -36,7 +38,9 @@ impl Claim {
                 AND m.role='user' AND m.state='queued' AND jsonb_array_length(m.attachment_ids)=0
                 AND prior.id=o.run_id AND prior.owner=i.owner AND prior.conversation_id=i.conversation_id
                 AND (prior.id=$3 OR (prior.state IN ('completed','failed','needs_attention')
-                    AND NOT prior.cancel_requested AND prior.approval_revoked_at IS NULL))
+                    AND NOT prior.cancel_requested AND prior.approval_revoked_at IS NULL
+                    AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(m.parts) part
+                        WHERE part->>'role'='assistant')))
              RETURNING i.id,m.content"
         ).bind(&self.owner).bind(self.chat).bind(self.id).bind(self.token)
             .fetch_optional(&mut *tx).await?;

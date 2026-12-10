@@ -26,7 +26,9 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<usize, Error> {
     let mut retry = false;
     for row in rows {
         let id: Uuid = row.get("id");
-        if remove(&root.join(id.to_string())).await.is_err() {
+        if remove(&super::thumbnail::path(&root, id)).await.is_err()
+            || remove(&root.join(id.to_string())).await.is_err()
+        {
             sqlx::query("UPDATE mira_attachments SET purge_retry_at=now()+interval '5 minutes' WHERE id=$1").bind(id).execute(&mut *tx).await?;
             retry = true;
             continue;
@@ -52,10 +54,11 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<usize, Error> {
         count += 1;
     }
     tx.commit().await?;
+    let swept = super::thumbnail::sweep(pool, &root).await;
     if retry {
         return Err(Error::precondition(
             "Some deleted files could not be purged. Cleanup will retry.",
         ));
     }
-    Ok(count)
+    Ok(count + swept?)
 }

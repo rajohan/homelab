@@ -1,5 +1,6 @@
 import {
     miraDefaultChatSettings,
+    type MiraReaction,
     type MiraWorkspaceRequest,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
@@ -14,7 +15,7 @@ import {
     Modal,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
     AlertCircle,
     Archive,
@@ -66,7 +67,7 @@ import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComposerSurface } from "./ComposerSurface";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { chatMessageSource } from "./desktopClient";
-import { FileLibrary } from "./FileLibrary";
+import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { canSendMessage, sendBlocked } from "./messageSend";
 import { ProviderQuota } from "./ProviderQuota";
@@ -81,6 +82,8 @@ import type { ChatgptConnectionState } from "./useChatgptConnection";
 import { useChatModels } from "./useChatModels";
 import { useComputerAttention } from "./useComputerAttention";
 import { useConnectionAttention } from "./useConnectionAttention";
+import { useConversationRead } from "./useConversationRead";
+import { useMessageReactions } from "./useMessageReactions";
 import { useRequestAttention } from "./useRequestAttention";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
@@ -90,6 +93,7 @@ function onVisibilityChange(notify: () => void) {
     return () => document.removeEventListener("visibilitychange", notify);
 }
 const pageVisible = () => !document.hidden;
+const NO_REACTIONS: readonly MiraReaction[] = [];
 
 /**
  * Send durable messages, observe streamed text and stop or manage an owned conversation.
@@ -103,6 +107,7 @@ export function ChatPanel({
     settingsOpen,
     initialBrowser,
     onBrowserClose,
+    focusMessage,
     onLibrary,
 }: {
     readonly id: string;
@@ -113,7 +118,9 @@ export function ChatPanel({
     readonly connectionControl: ReactNode;
     /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
     readonly auth: ChatgptConnectionState;
-    readonly onLibrary: (library: "files" | "memory" | "models") => void;
+    /** The message a link asked to show, revealed once it has loaded. */
+    readonly focusMessage?: string | undefined;
+    readonly onLibrary: (library: "memory" | "models") => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -151,6 +158,13 @@ export function ChatPanel({
         },
     });
     const latest = query.data;
+    const read = useConversationRead({
+        id,
+        ready: query.isFetchedAfterMount,
+        readThrough: latest?.conversation.readThrough,
+        messages: latest?.messages,
+    });
+    const reactions = useMessageReactions(id, latest?.reactions ?? NO_REACTIONS);
     const browserQuery = useBrowserAccess(id);
     const openedByMira = latest?.tools?.find(
         (tool) => tool.tool === "mira_browser_open" && tool.state === "succeeded"
@@ -304,6 +318,7 @@ export function ChatPanel({
         );
         clear();
         request.current = null;
+        read.sent();
     });
     const cancel = useOperation((runId: string) =>
         api.mira.runs.cancel.mutate({ id: runId })
@@ -350,7 +365,7 @@ export function ChatPanel({
             ),
         () => setDialog("computer")
     );
-    const failed = cancel.error ?? change.error ?? rename.error;
+    const failed = cancel.error ?? change.error ?? rename.error ?? reactions.error;
     const steerable = run?.manual === true && !run.automationId;
     // Try again sends the draft as Send would, so it waits for what Send waits for.
     const sendable = canSendMessage({
@@ -404,6 +419,7 @@ export function ChatPanel({
                         cancel.reset();
                         change.reset();
                         rename.reset();
+                        reactions.reset();
                     },
                 },
             ],
@@ -613,7 +629,9 @@ export function ChatPanel({
                                 id: "files",
                                 label: "Files",
                                 icon: Files,
-                                onSelect: () => onLibrary("files"),
+                                renderLink: (content) => (
+                                    <Link to="/files">{content}</Link>
+                                ),
                             },
                             {
                                 id: "memory",
@@ -667,8 +685,12 @@ export function ChatPanel({
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}
                         messages={messages}
-                        display={display}
-                        currentRunId={run?.id}
+                        reactions={reactions.shown}
+                        onReact={conversation.archivedAt ? undefined : reactions.toggle}
+                        newFrom={read.newFrom}
+                        onEndInView={read.onEndInView}
+                        onReaderScroll={read.onScrolled}
+                        focus={focusMessage}
                         onReadAloud={
                             conversation.archivedAt
                                 ? undefined
@@ -691,13 +713,11 @@ export function ChatPanel({
                         }}
                         activity={
                             <div className="grid min-w-0 gap-2 empty:hidden">
-                                {run && (
-                                    <LiveChatActivity
-                                        key={run.id}
-                                        run={run}
-                                        display={display}
-                                    />
-                                )}
+                                <LiveChatActivity
+                                    conversationId={id}
+                                    run={run}
+                                    display={display}
+                                />
                                 {display.showFiles && (
                                     <ChatChanges conversationId={id} active={active} />
                                 )}
@@ -739,7 +759,7 @@ export function ChatPanel({
                             onStop={() => {
                                 if (run) cancel.mutate(run.id);
                             }}
-                            onSend={() => send.mutate(undefined)}
+                            onSend={() => send.mutateAsync(undefined)}
                             onBrowse={() => setSelectingFile(true)}
                             suggestion={suggestion}
                             attention={attention}
@@ -748,12 +768,10 @@ export function ChatPanel({
                 </div>
                 {requests.dialog}
                 {selectingFile && (
-                    <FileLibrary
+                    <FileLibraryPicker
+                        attached={attachments.length}
+                        onAttach={addFile}
                         onClose={() => setSelectingFile(false)}
-                        onSelect={(file) => {
-                            addFile(file);
-                            setSelectingFile(false);
-                        }}
                     />
                 )}
                 {dialog === "computer" && (

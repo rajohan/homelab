@@ -15,6 +15,7 @@ import { type ReactNode, useState } from "react";
 
 import { api } from "../../api/client";
 import { type ActionRequest, ActionReview } from "./ActionReview";
+import { MIRA } from "./agentAppearance";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
 import { ProposalReview } from "./ProposalReview";
@@ -92,7 +93,7 @@ export function useRequestAttention(conversationId?: string): {
             return {
                 id: `proposal:${proposal.id}`,
                 priority: ATTENTION_PRIORITY.question,
-                title: "Your input is needed",
+                title: `${proposal.agent ?? MIRA.name} needs your input`,
                 line: firstQuestion(proposal),
                 picture: <AttentionIcon icon={MessageCircleQuestion} tone="info" />,
                 body: <QuestionReview proposal={proposal} />,

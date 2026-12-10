@@ -677,11 +677,17 @@ export interface HttpContracts {
     attachmentDelete: {
         params: FileId;
     };
+    attachmentDeleteMany: {
+        input: Selection;
+    };
     attachmentDownload: {
         params: FileId;
     };
     attachmentText: {
         output: Text;
+        params: FileId;
+    };
+    attachmentThumbnail: {
         params: FileId;
     };
     attachmentUpload: {
@@ -1123,6 +1129,15 @@ export interface HttpContracts {
 export interface FileId {
     id: string;
     [k: string]: unknown;
+}
+export interface Selection {
+    /**
+     * The files to delete together: all of them, or none when one cannot be deleted.
+     *
+     * @minItems 1
+     * @maxItems 100
+     */
+    ids: [string, ...string[]];
 }
 export interface Text {
     text: string;
@@ -2026,6 +2041,14 @@ export const httpOperations = {
         responseStatus: 204,
         transport: "http",
     },
+    attachmentDeleteMany: {
+        maxItems: 100,
+        method: "DELETE",
+        path: "/api/mira/files",
+        requestMediaType: "application/json",
+        responseStatus: 204,
+        transport: "http",
+    },
     attachmentDownload: {
         inlinePreview: "1",
         method: "GET",
@@ -2037,6 +2060,13 @@ export const httpOperations = {
         method: "GET",
         path: "/api/mira/files/{id}",
         preview: "text",
+        transport: "http",
+    },
+    attachmentThumbnail: {
+        method: "GET",
+        path: "/api/mira/files/{id}",
+        preview: "thumbnail",
+        responseBody: "bytes",
         transport: "http",
     },
     attachmentUpload: {

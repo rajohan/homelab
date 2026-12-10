@@ -163,6 +163,33 @@ fn stable(s: &str) -> Result<[u64; 3]> {
     }
     Ok(parts)
 }
+/// The release that Nextcloud's update server offers this host's Nextcloud, asked as its
+/// update asks: `None` when the server offers nothing yet. `version_file` and `installed`
+/// are what the software inventory read; an installation other than the one this host's
+/// Nextcloud target updates, or a different version, gets no answer.
+pub(crate) async fn nextcloud_offer(
+    version_file: &Path,
+    installed: &str,
+) -> Result<Option<String>> {
+    let driver: Driver = software::native_program("nextcloud")?;
+    let recipe = driver.recipe.as_ref().ok_or("invalid_installer_recipe")?;
+    let dir = Path::new(text(recipe, "directory")?);
+    if version_file != dir.join("version.php") {
+        return Err("native_recipe_changed".into());
+    }
+    let fetch = Fetch::new(None)?;
+    // The inventory answers the worker within its own time limit.
+    let (found, offered) = tokio::time::timeout(
+        Duration::from_secs(10),
+        packages::offer(dir, text(recipe, "php")?, &fetch),
+    )
+    .await
+    .map_err(|_| "release_download_timeout")??;
+    if found != installed {
+        return Err("nextcloud_version_changed".into());
+    }
+    Ok(offered.map(|release| release.version))
+}
 /// `homelab-host program-install NAME VERSION`: the first installation of one of this
 /// host's registered programs that are a single released file. From then on the Updates
 /// page keeps it current.

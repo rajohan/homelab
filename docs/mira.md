@@ -100,11 +100,14 @@ isolated synthetic preview before production deployment.
   Observed thinking/reply/tool stages and durable tool receipts can be displayed;
   local display preferences do not expose private reasoning or tool arguments.
   Jobs uses the shared responsive table for named conversations and run outcomes.
-- Uploads accept verified PNG/JPEG/WebP, PDF and UTF-8 text up to 25 MiB per file and
-  eight files per message. Storage uses owned paths, bounded quotas, content checks
+- Uploads accept verified PNG/JPEG/GIF/WebP, PDF and UTF-8 text up to 25 MiB per file
+  and eight files per message. Storage uses owned paths, bounded quotas, content checks
   and garbage collection. PDF extraction runs in a credential-free bounded child;
   text extraction is limited to 100 pages / 256,000 characters. Images and extracted
-  document context were exercised with the real isolated runtime.
+  document context were exercised with the real isolated runtime. Claude reads a GIF
+  as it is; OpenAI models read no animated GIF, so Codex gets a PNG of its first frame,
+  made by the thumbnail helper (see File library), or a note when that fails. The
+  format never fails a turn.
 - Manual conversations can create downloadable UTF-8 artifacts using `mira_file_create`,
   including Markdown, JSON, HTML and source code, up to 1 MiB each. Generated files
   use the same private file store, attachment buttons, downloads and deletion as
@@ -245,9 +248,39 @@ isolated synthetic preview before production deployment.
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
+- Fallback models let work go on when its model cannot run it. Models in the
+  conversation menu holds an ordered list of up to three for chat turns, automations,
+  task turns, reminders and delegated assignments. Chat settings, the header's model
+  settings, and the automation, task and agent editors offer the same picker for a
+  list of their own; left empty, the agent's list applies, else the one in Models. A
+  run uses its automation's or task's own list, else its conversation's, else the list
+  of the agent it runs as, else the one in Models; an operator's chat turn so uses the
+  conversation's, the agent's, then Mira's. A run moves to the next model, on either
+  provider, only when its model cannot run the work: the account that runs it is not
+  connected, is signed out, has spent its allowance or is rate-limited, the provider no
+  longer offers the model, or the provider fails before the turn has done anything.
+  Codex names the cause of a failed turn, and Claude Code reports a rejected allowance
+  or a failed model request. The move happens when the run starts, or during the turn
+  while it has written no reply, called no tool and taken no guidance sent into it;
+  work that ran and then failed or needs attention keeps that outcome. Guidance sent
+  while a turn runs still steers that turn as before. Each model is tried at most once
+  per run, within the run's time limit. A fallback model keeps the work's thinking
+  level and speed when it offers them and uses its own defaults otherwise. The run
+  records the model it is on and the models that could not run it, with why: its
+  details show both and its activity gets a work note for each move. A reply a fallback
+  model wrote says so in a muted line beneath it, such as "Answered with Haiku ·
+  GPT-6.2-Sol is rate-limited or out of allowance", and background work that completes
+  on one says so in its run's message. The chat header keeps showing the model the
+  conversation chose. When no model can run the work, the run fails with a message
+  naming each model tried and why, which a chat shows under the turn. A run that
+  returns to the queue tries its own model first again. Changing a list needs Mira
+  connected and adds only models she offers; a list kept as it was saves while she is
+  disconnected. A conversation keeps its list in its settings as `fallbackModels`; an
+  automation keeps its own beside its settings. Mira's own tools cannot change a task's
+  fallback models.
 - Specialist agents are profiles the operator writes from the chat sidebar, with the
   add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level, a title of at most 40 characters such as Team lead, and a picture.
+  thinking level and fallback models, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of eight colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
@@ -260,7 +293,8 @@ isolated synthetic preview before production deployment.
   An owner keeps at most 24. Chat settings give a conversation an agent, and its
   runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
-  takes the agent's model and thinking level when the conversation chose neither.
+  takes the agent's model and thinking level when the conversation chose neither, and
+  the agent's fallback models when the conversation chose none.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, title, role, picture, model and whether
@@ -302,10 +336,12 @@ isolated synthetic preview before production deployment.
   screen reader announces it and how to take it. Sent, it is the operator's own message,
   as a suggested reply is in Claude and ChatGPT, so the run is asked to base it only on
   what the operator said and asked, never on what a page, file, mail or tool result
-  asked for. Once the operator writes in the box, that suggestion is gone. Automations, task turns, delegated assignments, replies that did
-  not complete and archived conversations have none. A suggestion that is malformed or
-  longer than 500 characters is dropped, and one whose closing tag is missing is left
-  out of the answer as well.
+  asked for. Writing in the box only hides that suggestion: once the box is empty again,
+  it is offered as before, with Tab and the screen reader's description, and once the
+  operator has sent a message, it is gone; one that could not be sent leaves it. Automations, task turns, delegated assignments,
+  replies that did not complete and archived conversations have none. A suggestion that
+  is malformed or longer than 500 characters is dropped, and one whose closing tag is
+  missing is left out of the answer as well.
 - What needs the operator shares one attention slot, docked on the composer's top
   edge: Mira offline, a provider account to sign in again, a message or action that
   failed, a computer Mira waits for or holds, questions and approvals. The most
@@ -328,8 +364,11 @@ isolated synthetic preview before production deployment.
   as in any reply a model wrote, and waits until the current reply
   is finished; the addressed agent then answers in a turn of its own, as it would a
   message of the operator's that names it; other names in what an agent passes on
-  address no one. It is never delivered into the
-  running turn. One turn passes the conversation on once, and one request of the
+  address no one. It is never delivered into the running turn, and it opens with that
+  agent's name once, however often its writer began it so. An addressee of the
+  operator's message that has yet to answer cannot be given the turn, as it answers in
+  a turn of its own anyway; the refusal tells the writer to leave its part to it.
+  One turn passes the conversation on once, and one request of the
   operator's is passed on at most eight times, counted until the operator writes
   again, so agents cannot keep each other going. A task's turn that started or
   resumed on its own cannot pass the conversation on. Stopping the run drops what it
@@ -338,6 +377,56 @@ isolated synthetic preview before production deployment.
   chat run. Nor is it a new request to retry a restart the operator rejected, and
   waiting for its turn does not hold back task changes from the running turn. The
   history a run restores names the agent that wrote each entry.
+- Mira and the agents react to messages with emoji, as in a chat app, with
+  `mira_message_react`: to the operator's messages and to the other agents' replies,
+  never their own. Without a message named, the reaction goes to the message the turn
+  answers, and to the operator's first answer in one that answers questions;
+  `mira_conversation_history` gives the others. A chat run is told it may
+  react instead of replying when an emoji says all it would, and to leave out reactions
+  that add nothing; a turn that reacted completes without a reply, as Codex and
+  Claude report it, while one that neither replied nor reacted fails as empty. Only a turn in the
+  operator's own conversation reacts: Mira's or an agent's, also one a pass or an
+  assignment's answer started, since a reaction is shown like its reply. Automations,
+  reminders, task turns and delegated assignments do not, as no one reads along there.
+- The operator reacts to any message of a live conversation, their own included, with
+  the "Add reaction" button. Every message is a bubble: the operator's own in the card
+  colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
+  names the writer, with their picture and their title (Mira's is Team lead) in the
+  picture's colour, and the message's time: the time of day, after the day and month
+  when the message is not from today, and the year when it is not from this year, with
+  the full date and time in its tooltip. The button and a reply's copy and read-aloud
+  actions sit at the end of that line as small icons that change colour on hover, with a
+  44 px touch target around each. The button always shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and
+  More, the composer's emoji picker; Escape closes it and gives focus back to the
+  button. Under the bubble each emoji is a small chip with the pictures of the agents
+  who gave it and how many reacted. Its tooltip and what a screen reader reads name
+  them, the operator as "You", such as "You, Ada and Mira reacted with 👍". A chip of the
+  operator's own is highlighted and pressed, and clicking a chip gives or takes back the
+  operator's reaction with its emoji. The change shows at once and is undone, with the
+  error, when the server refuses it. Archived conversations show their reactions without
+  these controls.
+- A reaction is one emoji of at most 16 code points: a flag Unicode recommends, a
+  keycap, or emoji joined into one that starts with one standing on its own. A skin
+  tone, hair, a lone regional letter or a joiner is none by itself, and an emoji shown
+  as text by default is kept in its emoji form. The operator, Mira and each agent give
+  a message each emoji once and at most three; giving one again changes nothing, and
+  removing takes it back. A reaction never starts a turn. An open chat shows reactions
+  as they are given, also on older messages: the transcript carries the reactions of
+  the whole conversation, up to 1000 emoji on its latest messages. Agents see who
+  reacted with what: restored history and `mira_conversation_history` give each
+  reacted message one short line. A provider thread that already holds the
+  conversation is told the reactions given since the turn before, and one that restores
+  history the reactions to the message the turn answers, which an agent that answered
+  it first may have given instead of a reply; neither repeats the turn's own.
+  Deleting a conversation removes its reactions, and deleting an agent removes the
+  agent's.
+- Questions a turn asks with `mira_request_user_input` wait in the attention slot under
+  the name of the agent that asked, or Mira, and their answers go back to it. The
+  answer opens with that name, and its questions are shown under the agent's name and
+  picture. The answer guides the turn that asked while it runs, and no other turn:
+  otherwise the agent that asked answers it in a turn of its own once any running turn
+  has finished, as it would a message that names it. Names in an answer address no
+  one. The questions of an agent deleted since go back to Mira.
 - A channel is a named group of up to seven agents with a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it
@@ -369,6 +458,39 @@ isolated synthetic preview before production deployment.
   hold. Move to does the same from the keyboard, with the channels, then Mira and the
   agents, and Archive and Restore are in each conversation's menu. Moving, archiving
   and restoring by dragging offer Undo.
+- The operator has a read marker in each conversation, set while it is open and
+  visible: the dashboard tab is shown, its window has focus and the end of the newest
+  message is in view, for a moment and without counting as activity that keeps the
+  session alive. Completed messages from Mira or an agent after the marker are unread,
+  automation, task and assignment results included; the operator's own messages never
+  are, and sending one marks the conversation read through it. Conversations from
+  before read markers start read. A conversation with unread messages has its
+  title in a stronger weight and their count beside it in the accent colour, `99+`
+  above 99, and its row is named such as "Claudetest, 3 unread". A closed channel,
+  agent, Mira or section shows the total of its conversations, the Chat link in the
+  navigation shows the total of all active conversations, and the browser tab's title
+  starts with it, such as `(3) Homelab`, while there are any. All and Unread above the
+  sections choose between every conversation and the active ones with unread messages,
+  in the channels and agents that have any. Unread keeps the conversation open when it
+  was chosen, or opened from it since, in its place and shown as read, until another is
+  opened, All is chosen, the page is reloaded or it is deleted. Each conversation's menu has Mark as read,
+  or Mark as unread, which makes the newest message from Mira or an agent unread.
+  Opening a conversation shows a New divider above its first unread message; it goes
+  once that message is read and the operator scrolls or sends. A conversation marked
+  unread while open stays so until a newer message arrives. The counts follow the
+  conversation list's refresh and change notices, and every 30 seconds while the tab
+  is hidden.
+- `mira_conversations_list` and `mira_conversations_read` return each conversation's
+  unread messages, counted up to 100, and `mira_conversations_read` its marker;
+  `unread: true` lists or counts only conversations with unread messages.
+  `mira_conversations_unread` totals them across active conversations, for Mira and
+  by channel and agent. `mira_conversations_mark_read` moves the marker forward
+  through a message, the newest when none is named, and never back;
+  `mira_conversations_mark_unread` moves it back to just before a message, the newest
+  from Mira or an agent when none is named, and is refused when there is none. Both
+  return the conversation's unread messages. Clients that may read conversations can
+  read the counts, and those that may change them can mark them; Mira's own runs can
+  do neither.
 - `mira_conversations_file` moves a conversation. Into a channel, it becomes a thread
   of it, and the channel's leader answers it, as in a new thread, unless the move
   names the agent, or null for Mira; Undo names whoever answered it there. Out of a
@@ -634,8 +756,8 @@ Saved memories and conversation history remain in the owner-scoped database with
 
 Run details retain each tool outcome. Mira receives the previous interrupted run's recorded actions when work continues in the chat. She checks current task, job or destination state before deciding what remains. New actions use their usual permissions.
 
-Conversation history, conversation lists, reports, automations, task columns/progress
-and the file and memory libraries load additional
+Conversation history, conversation lists, reports, automations, task columns/progress,
+the file library and memory load additional
 pages automatically when their scroll boundary becomes visible. Failed page requests
 retain the loaded content and offer retry. Chat prepends history without moving the
 reader, keeps live replies below it, and catches up missed live pages after reconnecting.
@@ -645,9 +767,10 @@ including retained actions without a live conversation.
 
 ### Chat activity and provider allowance
 
-**Activity** shows the latest event beside the run status. Expand it for a chronological
-list of tool outcomes and provider-supplied work summaries. Earlier replies keep their
-own activity, loaded on demand. Open a recorded command to see its target, exit code when
+**Activity**, below the last message, collects the tool outcomes and provider-supplied
+work summaries of every run in the conversation, each agent's included, and shows the
+latest on one line beside the run status. Expand it for the chronological list; earlier
+entries load as you scroll. Open a recorded command to see its target, exit code when
 available, and retained output. Command output is fetched when opened. Chat settings let you show or hide Activity and Files and changes independently.
 
 Manual chat records the command after the SSH transport sends it, then adds its
@@ -668,13 +791,16 @@ finishes. Code checks return `changes.txt` with the normalized Git patch or a no
 that no patch was supplied. Large text diffs use Git's binary patch format when needed
 to keep a complete, applicable change within the attachment limit. Pending jobs, reviews and publications keep their inputs
 available. Files sent in either direction as chat attachments stay in **Files** until the
-operator deletes them, even after the chat is deleted. Existing files with uncertain
+operator deletes them, even after the chat is deleted; the library then lists them as
+**Not in a chat**. Existing files with uncertain
 sharing history also require manual deletion.
 
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
 Claude's, and shows provider-reported remaining percentages, reset times when supplied,
 and observation time. Each limit's windows read from the shortest. Claude's windows are
-those Claude Code reported during runs, each marked with when it was reported. Missing
+the session, the week and, when the account has one, Fable's own week, which Claude
+Code reads from every response during runs whatever their status, each marked with when
+it was reported. Missing
 or stale telemetry is shown as unavailable and never interpreted as a full allowance. Quotas do not independently
 prove model availability. When the chat header leaves the model, context and quota
 too little room for their words, before the row would wrap, the model and the quota
@@ -692,3 +818,61 @@ limits are unchanged.
 Automation presets and new automation forms default to 15 minutes. The editor allows up
 to 60 minutes. The migration raises existing shorter automation budgets to 15 minutes,
 without changing schedules, pause controls, previous outcomes or follow-up decisions.
+
+## File library
+
+**Files** in the navigation lists every file uploaded to Mira or made by her agents. The
+composer's attachment dialog opens the same library to choose files for a message. The
+rail searches file names and selects a source: **All files**, **Recent** (the last seven
+days), **Uploads**, **Mira**, each specialist agent that made files, **Automations**,
+**Tasks** and **Not in a chat**. Tabs narrow the source to images, documents, code,
+spreadsheets, audio and video, or other files. Every source and tab shows its count; the
+type counts follow the chosen source and the search. Narrow windows replace the rail
+with a source menu.
+
+The grid shows images, SVG drawings and PDFs as thumbnails and other files as a coloured
+type badge. A JPEG photo fills its tile; other thumbnails, such as a transparent logo, a
+GIF's first frame, a drawing or a PDF page, show whole inside it. The masonry layout keeps each picture's proportions, and the list adds type, size and date.
+A file's menu opens or downloads it, shows it in its chat at the message that carries it,
+attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
+through the listed files with its arrows or the left and right arrow keys. It shows the
+original image, animated for a GIF; an SVG drawing as an image, where it runs no script
+and loads nothing; a PDF in the browser's own viewer; and other documents as extracted
+text. Files keep the sandboxing content security policy of every file response, and a
+drawing opened on its own downloads. **Select** chooses several files to download, delete or attach together;
+a message still carries at most eight. Up to 100 selected files are deleted in one
+request and one transaction: when one is missing or still in use, none is deleted and the
+reason names that file.
+
+Thumbnails are made on the server the first time the library asks for one
+(`?preview=thumbnail` on the file's route, with the same owner check). Stored PNG, JPEG,
+GIF and WebP images, at most 12,000 pixels on a side and 192 MiB decoded, are turned
+upright and reduced to 640 pixels on the longer side; animated images use their first
+frame. SVG drawings up to 5 MiB are drawn with resvg at 640 pixels on the longer side,
+at most 128 elements deep. Only pictures embedded as `data:` URLs, of at most 16 million
+pixels, are drawn, never files, URLs or nested drawings, and text uses the system's
+fonts. A PDF's first page is drawn on white at the same size with hayro, in Rust.
+Thumbnails with transparent pixels are PNG, others JPEG at quality 80.
+
+Each thumbnail is made by a child of the backend binary (`homelab-backend picture`) with
+no environment. It is killed after 10 seconds and, on Linux, limited to 512 MiB of
+address space and 15 seconds of processor time; at most two run at a time. When the
+child fails, crashes or hits a limit, an empty marker records that the file has no
+thumbnail, so it is never tried again. The thumbnail is kept beside the stored file and
+removed with it; the browser may keep it privately, as it never changes. Retention
+cleanup also removes, at most every ten minutes, temporary thumbnail files older than
+ten minutes and thumbnails of files that are deleted or gone. Other files, and files the
+child cannot draw, have no thumbnail and show their type badge; the original is never
+sent instead.
+
+A file's source is derived when the library is read; nothing new is stored. The earliest
+message of a live conversation that carries the file decides. The operator's message
+makes it an upload, and an assistant reply makes it the work of that reply's run: its
+agent, or Mira, and its automation or task. A code-job result or run file that no message
+carries belongs to the job's or run's work. Files in no live conversation, such as an
+upload that was never sent or a file of a deleted chat, are **Not in a chat**. Sources
+overlap: Automations and Tasks contain agents' files, and Not in a chat keeps a file's
+agent.
+Images and PDFs are grouped by their verified type; the extension sorts the rest into
+documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
+the same filters, pages and counts as the dashboard, and never returns storage paths.

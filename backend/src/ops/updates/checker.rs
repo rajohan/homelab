@@ -72,6 +72,7 @@ fn unknown(item: &mut Value) {
             "installedVersion",
             "digestOnly",
             "availableChecksum",
+            "rollout",
         ] {
             map.remove(field);
         }
@@ -154,6 +155,9 @@ async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Erro
                     )
                     .into();
                 }
+            }
+            if item["release"] == "nextcloud" {
+                feeds::rollout(&mut item);
             }
             item
         })

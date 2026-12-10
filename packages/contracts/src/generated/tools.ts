@@ -154,6 +154,13 @@ export type ArrayOf_Agent = {
         | null;
     effort: string | null;
     /**
+     * The models the agent's work falls back to. Empty uses the fallback models in
+     * Mira's settings.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
+    /**
      * The symbol on the agent's picture. None is the automatic one.
      */
     icon:
@@ -179,6 +186,13 @@ export type ArrayOf_Agent = {
     updatedAt: string;
     version: number;
 }[];
+/**
+ * The models the agent's work tries in order when its model cannot run it, at most
+ * three. Leave out or empty to use the fallback models in Mira's settings.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks = string[];
 export type Attached1 =
     | {
           message: "Images are supplied with their message. Ask the operator to reattach an older image when its pixels are needed.";
@@ -189,6 +203,38 @@ export type Attached1 =
           nextOffset: number | null;
           text: string;
       };
+/**
+ * The models the automation tries in order when its model cannot run it, at most
+ * three. Empty uses the agent's list, else the one in Mira's settings. Leave out to
+ * keep the current list.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks1 = string[];
+/**
+ * The models the conversation's turns try in order when their model cannot run them,
+ * at most three. Leave out or empty to use the agent's list, else the one in Mira's
+ * settings. An automation chooses its own beside its settings, not here.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks2 = string[];
+/**
+ * The models the automation tries in order when its model cannot run it, at most
+ * three. Empty uses the agent's list, else the one in Mira's settings. Leave out to
+ * keep the current list.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks3 = string[];
+/**
+ * The models the conversation's turns try in order when their model cannot run them,
+ * at most three. Leave out or empty to use the agent's list, else the one in Mira's
+ * settings. An automation chooses its own beside its settings, not here.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks4 = string[];
 export type Input = (
     | {
           action: "click";
@@ -444,6 +490,14 @@ export type ArrayOf_Channel = {
     purpose: string;
     version: number;
 }[];
+/**
+ * The models the conversation's turns try in order when their model cannot run them,
+ * at most three. Leave out or empty to use the agent's list, else the one in Mira's
+ * settings. An automation chooses its own beside its settings, not here.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks5 = string[];
 export type Input4 =
     | {
           action: "click";
@@ -802,6 +856,10 @@ export type DecisionResult =
           state: "queued";
       };
 export type ArrayOf_Pending = {
+    /**
+     * The specialist agent whose turn made the request, when its run was one's.
+     */
+    agent?: string | null;
     createdAt: string;
     decision?:
         | (
@@ -835,6 +893,22 @@ export type Asked = {
     requestId: string;
     state: "awaiting_answer";
 };
+/**
+ * The models work tries in order when its own model cannot run it: conversations,
+ * automations, task turns, reminders and delegated assignments whose own list and
+ * agent's list are empty. Leave out to keep the current list.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks6 = string[];
+/**
+ * The models the conversation's turns try in order when their model cannot run them,
+ * at most three. Leave out or empty to use the agent's list, else the one in Mira's
+ * settings. An automation chooses its own beside its settings, not here.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks7 = string[];
 export type Awaiting = {
     requestId: string;
     state: "awaiting_approval";
@@ -2256,6 +2330,18 @@ export interface ToolContracts {
         input: List1;
         output: Page6;
     };
+    mira_conversations_mark_read: {
+        input: MarkRead;
+        output: Marked;
+    };
+    mira_conversations_mark_unread: {
+        input: MarkUnread;
+        output: Marked;
+    };
+    mira_conversations_react: {
+        input: Mark;
+        output: Reacted;
+    };
     mira_conversations_read: {
         input: Read1;
         output: Transcript;
@@ -2263,6 +2349,10 @@ export interface ToolContracts {
     mira_conversations_rename: {
         input: Rename;
         output: null;
+    };
+    mira_conversations_unread: {
+        input: Empty;
+        output: Unread;
     };
     mira_dashboard_publish_inventory: {
         input: Publish;
@@ -2285,8 +2375,8 @@ export interface ToolContracts {
         output: Page7;
     };
     mira_files_list: {
-        input: FilePage;
-        output: Page8;
+        input: Filter2;
+        output: Library;
     };
     mira_files_metadata: {
         input: Metadata;
@@ -2313,7 +2403,7 @@ export interface ToolContracts {
         output: ResultData2;
     };
     mira_github_work: {
-        input: Page9;
+        input: Page8;
         output: ResultData3;
     };
     mira_herenow_account: {
@@ -2322,7 +2412,7 @@ export interface ToolContracts {
     };
     mira_herenow_publications: {
         input: Before;
-        output: Page10;
+        output: Page9;
     };
     mira_herenow_publish: {
         input: Request3;
@@ -2406,11 +2496,11 @@ export interface ToolContracts {
     };
     mira_mail_deliveries: {
         input: Before;
-        output: Page11;
+        output: Page10;
     };
     mira_mail_drafts_list: {
         input: Filter1;
-        output: Page11;
+        output: Page10;
     };
     mira_mail_list: {
         input: Window;
@@ -2442,7 +2532,7 @@ export interface ToolContracts {
     };
     mira_memory_list: {
         input: List2;
-        output: Page12;
+        output: Page11;
     };
     mira_memory_restore: {
         input: Versioned;
@@ -2455,6 +2545,10 @@ export interface ToolContracts {
     mira_memory_update: {
         input: Update2;
         output: Record1;
+    };
+    mira_message_react: {
+        input: React;
+        output: Reacted;
     };
     mira_moltbook_activity: {
         input: Empty;
@@ -2482,15 +2576,15 @@ export interface ToolContracts {
     };
     mira_moltbook_submissions: {
         input: Before;
-        output: Page13;
+        output: Page12;
     };
     mira_proposals_action: {
         input: Action;
         output: Action1;
     };
     mira_proposals_actions: {
-        input: Page14;
-        output: Page15;
+        input: Page13;
+        output: Page14;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -2514,7 +2608,7 @@ export interface ToolContracts {
     };
     mira_publications_list: {
         input: Filter1;
-        output: Page10;
+        output: Page9;
     };
     mira_publications_save: {
         input: Save3;
@@ -2530,7 +2624,7 @@ export interface ToolContracts {
     };
     mira_reports_list: {
         input: List3;
-        output: Page16;
+        output: Page15;
     };
     mira_reports_read: {
         input: Record;
@@ -2546,7 +2640,7 @@ export interface ToolContracts {
     };
     mira_runs_list: {
         input: List4;
-        output: Page17;
+        output: Page16;
     };
     mira_runs_read: {
         input: Read1;
@@ -2595,7 +2689,7 @@ export interface ToolContracts {
     };
     mira_social_list: {
         input: Filter1;
-        output: Page18;
+        output: Page17;
     };
     mira_social_save: {
         input: Save4;
@@ -2744,8 +2838,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page19 | Projected16;
-        unpagedOutput: Page19;
+        output: Page18 | Projected16;
+        unpagedOutput: Page18;
     };
     ops_logs_sources: {
         input: OpsReleasesOverviewInput;
@@ -2948,11 +3042,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page20;
+        output: Page19;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page21;
+        output: Page20;
     };
     tasks_read: {
         input: Lookup;
@@ -3660,9 +3754,14 @@ export interface Revoke1 {
     version: number;
 }
 export interface Timeline {
+    /**
+     * The previous page's `nextCursor`, to read the entries before it.
+     */
     before?: string | null;
-    id: string;
-    kind: "tools" | "notes" | "timeline";
+    /**
+     * The conversation whose runs to read, every agent's included.
+     */
+    conversationId: string;
 }
 export interface Timeline1 {
     nextCursor: string | null;
@@ -3685,6 +3784,10 @@ export interface Timeline1 {
             jobId: string;
         };
         message: string | null;
+        /**
+         * The run that recorded the entry, where its command output is read.
+         */
+        runId: string;
         state: string;
         tool: string;
     }[];
@@ -3784,6 +3887,13 @@ export interface Profile {
         | null;
     effort: string | null;
     /**
+     * The models the agent's work falls back to. Empty uses the fallback models in
+     * Mira's settings.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
+    /**
      * The symbol on an agent's picture.
      */
     icon:
@@ -3827,6 +3937,7 @@ export interface AgentProfile {
      * The thinking level for that model.
      */
     effort?: string | null;
+    fallbackModels?: Fallbacks;
     /**
      * The symbol on the agent's picture. Leave out for the automatic one.
      */
@@ -3883,6 +3994,7 @@ export interface Attached {
 export interface Definition {
     budgetSeconds: number;
     delivery?: "reports" | "changes" | "silent";
+    fallbackModels?: Fallbacks1;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
     prompt: string;
     schedule:
@@ -3924,6 +4036,7 @@ export interface Settings {
      */
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
+    fallbackModels?: Fallbacks2;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -3937,6 +4050,13 @@ export interface Page2 {
     rows: {
         budgetSeconds: number;
         delivery: "reports" | "changes" | "silent";
+        /**
+         * The models the automation tries in order when its model cannot run it. Empty uses
+         * the agent's list, else the one in Mira's settings.
+         *
+         * @maxItems 3
+         */
+        fallbackModels: string[];
         id: string;
         kind: "brief" | "summary" | "improvement" | "memory" | "custom";
         nextRunAt: string | null;
@@ -3977,6 +4097,14 @@ export interface Page2 {
              */
             contextLimit?: 25 | 40 | 60 | 80;
             effort: string | null;
+            /**
+             * The models the conversation's turns try in order when their model cannot run them,
+             * at most three. Leave out or empty to use the agent's list, else the one in Mira's
+             * settings. An automation chooses its own beside its settings, not here.
+             *
+             * @maxItems 3
+             */
+            fallbackModels?: string[];
             model: string | null;
             serviceTier: string | null;
             useHistory?: boolean;
@@ -4000,6 +4128,7 @@ export interface StartedRun {
 export interface Update1 {
     budgetSeconds: number;
     delivery?: "reports" | "changes" | "silent";
+    fallbackModels?: Fallbacks3;
     id: string;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
     prompt: string;
@@ -4044,6 +4173,7 @@ export interface Settings1 {
      */
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
+    fallbackModels?: Fallbacks4;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -4123,6 +4253,7 @@ export interface Settings2 {
      */
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
+    fallbackModels?: Fallbacks5;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -4859,6 +4990,10 @@ export interface BrowsePage {
         excerpt: string;
         messageId: string;
         partId: string;
+        /**
+         * Who reacted to it with which emoji: the operator, Mira or an agent by name.
+         */
+        reactions?: string | null;
         role: "user" | "assistant";
         sourceMessageId: string;
         state: "streaming" | "completed" | "interrupted" | "failed";
@@ -4874,6 +5009,10 @@ export interface Change1 {
 export interface Count {
     archived?: boolean;
     search?: string;
+    /**
+     * Only conversations with unread messages.
+     */
+    unread?: boolean;
 }
 export interface Counted {
     count: number;
@@ -4926,6 +5065,10 @@ export interface List1 {
      */
     mira?: boolean;
     search?: string;
+    /**
+     * Only conversations with unread messages.
+     */
+    unread?: boolean;
 }
 export interface Cursor {
     id: string;
@@ -4950,9 +5093,68 @@ export interface Page6 {
         createdAt: string;
         id: string;
         title: string;
+        /**
+         * Completed messages from Mira or an agent the operator has not read, counted up to
+         * 100. The operator's own messages never count.
+         */
+        unread: number;
         updatedAt: string;
         version: number;
     }[];
+}
+export interface MarkRead {
+    id: string;
+    /**
+     * The newest message read, as the transcript lists it. Leave out for the
+     * conversation's newest message.
+     */
+    through?: string | null;
+}
+/**
+ * A conversation's unread messages once it is marked.
+ */
+export interface Marked {
+    unread: number;
+}
+export interface MarkUnread {
+    /**
+     * The first message to show unread, as the transcript lists it. Leave out for the
+     * newest completed message from Mira or an agent.
+     */
+    from?: string | null;
+    id: string;
+}
+export interface Mark {
+    /**
+     * One emoji, such as 👍.
+     */
+    emoji: string;
+    /**
+     * The conversation.
+     */
+    id: string;
+    /**
+     * The message, as the transcript lists it.
+     */
+    messageId: string;
+    /**
+     * Take the reaction with this emoji away instead of giving it.
+     */
+    remove?: boolean;
+}
+export interface Reacted {
+    /**
+     * The emoji, as the message shows it.
+     */
+    emoji: string;
+    /**
+     * The message reacted to.
+     */
+    messageId: string;
+    /**
+     * Whether your reaction with it is on the message now.
+     */
+    reacted: boolean;
 }
 export interface Read1 {
     before?: string | null;
@@ -4985,6 +5187,10 @@ export interface Transcript {
         channelId: string | null;
         createdAt: string;
         id: string;
+        /**
+         * The newest message the operator has read. Messages after it are unread.
+         */
+        readThrough: string | null;
         settings: {
             /**
              * The specialist agent this conversation runs as. Leave out for Mira herself.
@@ -4996,21 +5202,29 @@ export interface Transcript {
              */
             contextLimit?: 25 | 40 | 60 | 80;
             effort: string | null;
+            /**
+             * The models the conversation's turns try in order when their model cannot run them,
+             * at most three. Leave out or empty to use the agent's list, else the one in Mira's
+             * settings. An automation chooses its own beside its settings, not here.
+             *
+             * @maxItems 3
+             */
+            fallbackModels?: string[];
             model: string | null;
             serviceTier: string | null;
             useHistory?: boolean;
             useMemory?: boolean;
         };
         title: string;
+        /**
+         * Completed messages from Mira or an agent the operator has not read, counted up to
+         * 100. The operator's own messages never count.
+         */
+        unread: number;
         updatedAt: string;
         version: number;
     };
     messages: {
-        activity?: {
-            notes: boolean;
-            runId: string;
-            tools: boolean;
-        };
         /**
          * The specialist agent that wrote the reply, when its run was one's.
          */
@@ -5018,6 +5232,37 @@ export interface Transcript {
         attachmentIds: string[];
         content: string;
         createdAt: string;
+        /**
+         * The fallback model that wrote the reply, on its last part, when the model the turn
+         * chose could not run it.
+         */
+        fallback?: {
+            model: string;
+            /**
+             * The name people see.
+             */
+            name: string;
+            /**
+             * Items: A model that could not run the work, and why.
+             */
+            unavailable: {
+                model: string;
+                /**
+                 * The name people see.
+                 */
+                name: string;
+                /**
+                 * Why a model could not take a run's work. Work that has fallback models goes on with
+                 * the next one that can, as long as nothing was done yet.
+                 */
+                reason:
+                    | "disconnected"
+                    | "signedOut"
+                    | "limited"
+                    | "notOffered"
+                    | "failed";
+            }[];
+        } | null;
         id: string;
         role: "user" | "assistant";
         /**
@@ -5033,6 +5278,32 @@ export interface Transcript {
         suggestion?: string | null;
     }[];
     nextCursor: string | null;
+    /**
+     * The emoji given to the conversation's messages, not only this page's, so that
+     * every message shown keeps its reactions current: at most 1000, the latest
+     * messages' first.
+     *
+     * Items: One emoji given to a message of the conversation, with everyone who gave it.
+     */
+    reactions: {
+        emoji: string;
+        /**
+         * The message, as the transcript lists it.
+         */
+        messageId: string;
+        /**
+         * Who gave it, in the order they did.
+         *
+         * Items: Who gave a reaction.
+         */
+        reactors: {
+            kind: "operator" | "mira" | "agent";
+            /**
+             * The agent's name.
+             */
+            name?: string | null;
+        }[];
+    }[];
     run: {
         activity: {
             phase:
@@ -5097,6 +5368,41 @@ export interface Rename {
     id: string;
     title: string;
     version: number;
+}
+/**
+ * The unread messages in the operator's active conversations, each conversation counted
+ * up to 100, in all and by where the sidebar lists them.
+ */
+export interface Unread {
+    /**
+     * In the conversations outside channels of each agent that has any.
+     *
+     * Items: The unread messages in one group of conversations.
+     */
+    agents: {
+        /**
+         * The channel or agent.
+         */
+        id: string;
+        unread: number;
+    }[];
+    /**
+     * In the threads of each channel that has any.
+     *
+     * Items: The unread messages in one group of conversations.
+     */
+    channels: {
+        /**
+         * The channel or agent.
+         */
+        id: string;
+        unread: number;
+    }[];
+    /**
+     * In Mira's own conversations: in no channel and with no agent.
+     */
+    mira: number;
+    total: number;
 }
 export interface Publish {
     source: string;
@@ -5228,17 +5534,119 @@ export interface Page7 {
         kind: "attachment" | "check" | "workspace";
     }[];
 }
-export interface FilePage {
+export interface Filter2 {
+    /**
+     * The specialist agent whose files to list, with source `agent` only.
+     */
+    agent?: string | null;
+    /**
+     * Continue after this file: the previous page's nextCursor. The first page also
+     * carries the counts.
+     */
     before?: string | null;
+    /**
+     * Only files of this type.
+     */
+    category?:
+        | ("image" | "document" | "code" | "spreadsheet" | "audioVideo" | "other")
+        | null;
+    /**
+     * Only files whose name contains this text, in any case.
+     */
+    search?: string;
+    /**
+     * Only files from this source.
+     */
+    source?:
+        | (
+              | "recent"
+              | "uploads"
+              | "mira"
+              | "agent"
+              | "automations"
+              | "tasks"
+              | "notInChat"
+          )
+        | null;
 }
-export interface Page8 {
+export interface Library {
+    /**
+     * The counts of the library's sources and types, on the first page only.
+     */
+    counts?: {
+        /**
+         * Files per source. Only the search narrows them.
+         */
+        sources: {
+            /**
+             * The specialist agents that made files, by name.
+             */
+            agents: {
+                count: number;
+                id: string;
+                name: string;
+            }[];
+            all: number;
+            automations: number;
+            mira: number;
+            notInChat: number;
+            recent: number;
+            tasks: number;
+            uploads: number;
+        };
+        /**
+         * Files per type, within the search and the chosen source.
+         */
+        types: {
+            all: number;
+            audioVideo: number;
+            code: number;
+            document: number;
+            image: number;
+            other: number;
+            spreadsheet: number;
+        };
+    } | null;
     nextCursor: string | null;
     rows: {
+        /**
+         * The specialist agent that made it. None is Mira's work or the operator's upload.
+         */
+        agent: {
+            id: string;
+            name: string;
+        } | null;
+        /**
+         * The automation whose run made it.
+         */
+        automation: {
+            id: string;
+            name: string;
+        } | null;
         bytes: number;
+        /**
+         * The kind of content a file holds, as the library groups it.
+         */
+        category: "image" | "document" | "code" | "spreadsheet" | "audioVideo" | "other";
+        /**
+         * The live conversation that has it.
+         */
+        conversation: {
+            id: string;
+            /**
+             * The message that shows the file, when a message carries it.
+             */
+            messageId: string | null;
+            title: string;
+        } | null;
         createdAt: string;
         id: string;
         mediaType: string;
         name: string;
+        /**
+         * How a file came into the library.
+         */
+        origin: "upload" | "agent" | "unknown";
     }[];
 }
 export interface Metadata {
@@ -5451,7 +5859,7 @@ export interface ResultData2 {
     observedAt: string;
     trust: "untrusted_repository_content";
 }
-export interface Page9 {
+export interface Page8 {
     page?: number;
 }
 export interface ResultData3 {
@@ -5497,7 +5905,7 @@ export interface ResultData4 {
     };
     trust: "untrusted_site_metadata";
 }
-export interface Page10 {
+export interface Page9 {
     nextCursor: string | null;
     rows: {
         accountId: string;
@@ -5942,7 +6350,7 @@ export interface Imported {
     };
     trust: "untrusted_mail_attachment";
 }
-export interface Page11 {
+export interface Page10 {
     nextCursor: string | null;
     rows: {
         content: {
@@ -6133,7 +6541,7 @@ export interface List2 {
     deleted?: boolean;
     search?: string;
 }
-export interface Page12 {
+export interface Page11 {
     nextCursor: string | null;
     rows: {
         content: string;
@@ -6183,6 +6591,21 @@ export interface Update2 {
     id: string;
     title: string;
     version: number;
+}
+export interface React {
+    /**
+     * One emoji, such as 👍.
+     */
+    emoji: string;
+    /**
+     * The message, as mira_conversation_history gives its messageId. Leave out for the
+     * message your turn answers.
+     */
+    messageId?: string | null;
+    /**
+     * Take your reaction with this emoji away instead of giving it.
+     */
+    remove?: boolean;
 }
 export interface ResultData7 {
     data: {
@@ -6367,7 +6790,7 @@ export interface Submission2 {
     updatedAt: string;
     version: number;
 }
-export interface Page13 {
+export interface Page12 {
     nextCursor: string | null;
     rows: {
         agentName: string;
@@ -6409,7 +6832,7 @@ export interface Action {
     id: string;
     kind: "code" | "job" | "mail" | "publication" | "social";
 }
-export interface Page14 {
+export interface Page13 {
     before?: Cursor2 | null;
     id?: string | null;
 }
@@ -6419,7 +6842,7 @@ export interface Cursor2 {
     kind: "code" | "job" | "mail" | "publication" | "social";
     pending: boolean;
 }
-export interface Page15 {
+export interface Page14 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -6552,7 +6975,7 @@ export interface List3 {
     source?: ("manual" | "chat" | "automation") | null;
     until?: string | null;
 }
-export interface Page16 {
+export interface Page15 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -6631,7 +7054,7 @@ export interface Cursor3 {
     sort: Sort;
     value: unknown;
 }
-export interface Page17 {
+export interface Page16 {
     nextCursor: {
         id: string;
         sort: {
@@ -6697,6 +7120,10 @@ export interface Details {
         finishedAt: string | null;
         id: string;
         message: string | null;
+        /**
+         * The model the run is on, or ran on, once it started.
+         */
+        model: string | null;
         startedAt: string | null;
         state:
             | "queued"
@@ -6707,6 +7134,24 @@ export interface Details {
             | "needs_attention";
         taskId: string | null;
         title: string;
+        /**
+         * The models that could not run the work before it moved to `model`, in the order
+         * they were tried.
+         *
+         * Items: A model that could not run the work, and why.
+         */
+        unavailable: {
+            model: string;
+            /**
+             * The name people see.
+             */
+            name: string;
+            /**
+             * Why a model could not take a run's work. Work that has fallback models goes on with
+             * the next one that can, as long as nothing was done yet.
+             */
+            reason: "disconnected" | "signedOut" | "limited" | "notOffered" | "failed";
+        }[];
     };
 }
 export interface Preferred {
@@ -6714,6 +7159,7 @@ export interface Preferred {
      * The thinking level used with that model. `null` uses the model's own default.
      */
     effort: string | null;
+    fallbackModels?: Fallbacks6;
     /**
      * The default model. `null` leaves the choice to the provider.
      */
@@ -6729,6 +7175,12 @@ export interface Catalog {
      */
     chosenModel: string | null;
     defaultModel: string | null;
+    /**
+     * The models background work tries in order when its own model cannot run it.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
     fresh: boolean;
     models: {
         defaultReasoningEffort: string | null;
@@ -6799,6 +7251,7 @@ export interface Settings3 {
      */
     contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
+    fallbackModels?: Fallbacks7;
     model: string | null;
     serviceTier: string | null;
     useHistory?: boolean | null;
@@ -6958,7 +7411,7 @@ export interface Social {
     updatedAt: string;
     version: number;
 }
-export interface Page18 {
+export interface Page17 {
     nextCursor: string | null;
     rows: {
         agentName: string;
@@ -7957,7 +8410,7 @@ export interface Field {
         | "sqlstate";
     value: string;
 }
-export interface Page19 {
+export interface Page18 {
     entries: {
         fields: {
             [k: string]: string;
@@ -8372,6 +8825,11 @@ export interface Plan {
             installedVersion?: string;
             kind: "application" | "container" | "os" | "runtime";
             name: string;
+            /**
+             * The release the vendor's update server offers this installation, as its host
+             * asked: null when it offers none. Missing when the host could not ask.
+             */
+            offered?: string | null;
             pinned?: boolean;
             platform?: {
                 architecture: string;
@@ -8400,6 +8858,11 @@ export interface Plan {
                 | "smartctl-exporter"
                 | "traefik"
                 | "victoriametrics";
+            /**
+             * A newer published release that the vendor's update server does not offer this
+             * installation yet. It becomes available when the vendor's rollout reaches it.
+             */
+            rollout?: string;
             security: boolean;
             status: "available" | "current" | "unknown";
             [k: string]: unknown;
@@ -8503,6 +8966,11 @@ export interface Updates {
         kind: "application" | "container" | "os" | "runtime";
         manualReview: boolean;
         name: string;
+        /**
+         * The release the vendor's update server offers this installation, as its host
+         * asked: null when it offers none. Missing when the host could not ask.
+         */
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8531,6 +8999,11 @@ export interface Updates {
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
+        /**
+         * A newer published release that the vendor's update server does not offer this
+         * installation yet. It becomes available when the vendor's rollout reaches it.
+         */
+        rollout?: string;
         security: boolean;
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
@@ -8587,6 +9060,11 @@ export interface UpdatePlan {
         installedVersion?: string;
         kind: "application" | "container" | "os" | "runtime";
         name: string;
+        /**
+         * The release the vendor's update server offers this installation, as its host
+         * asked: null when it offers none. Missing when the host could not ask.
+         */
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8615,6 +9093,11 @@ export interface UpdatePlan {
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
+        /**
+         * A newer published release that the vendor's update server does not offer this
+         * installation yet. It becomes available when the vendor's rollout reaches it.
+         */
+        rollout?: string;
         security: boolean;
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
@@ -8690,6 +9173,7 @@ export interface OpsUpdatesPublishInput {
         installedVersion?: string;
         kind: "os" | "runtime" | "application" | "container";
         name: string;
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8697,6 +9181,7 @@ export interface OpsUpdatesPublishInput {
             variant?: string;
         };
         release?: string;
+        rollout?: string;
         security?: boolean;
         status: "current" | "available" | "unknown";
     }[];
@@ -8815,6 +9300,14 @@ export interface Create4 {
     description: string;
     dueAt?: string | null;
     /**
+     * The models the task's turns try in order when their model cannot run them, at most
+     * three. Empty uses the conversation's list, else the agent's, else Mira's. Leave out
+     * to keep the current list. Only the operator changes it, from the dashboard.
+     *
+     * @maxItems 3
+     */
+    fallbackModels?: string[];
+    /**
      * @maxItems 12
      */
     labels: string[];
@@ -8836,7 +9329,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page20 {
+export interface Page19 {
     nextCursor:
         | (
               | string
@@ -8859,6 +9352,13 @@ export interface Page20 {
         createdAt: string;
         description: string;
         dueAt: string | null;
+        /**
+         * The models the task's turns try in order when their model cannot run them. Empty
+         * uses the conversation's list, else the agent's, else Mira's.
+         *
+         * @maxItems 3
+         */
+        fallbackModels: string[];
         id: string;
         labels: string[];
         number: number;
@@ -8878,7 +9378,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page21 {
+export interface Page20 {
     nextCursor: string | null;
     /**
      * @maxItems 30
@@ -8899,6 +9399,13 @@ export interface Task {
     createdAt: string;
     description: string;
     dueAt: string | null;
+    /**
+     * The models the task's turns try in order when their model cannot run them. Empty
+     * uses the conversation's list, else the agent's, else Mira's.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
     id: string;
     labels: string[];
     number: number;
@@ -8927,6 +9434,14 @@ export interface Update3 {
     conversationId?: string | null;
     description: string;
     dueAt?: string | null;
+    /**
+     * The models the task's turns try in order when their model cannot run them, at most
+     * three. Empty uses the conversation's list, else the agent's, else Mira's. Leave out
+     * to keep the current list. Only the operator changes it, from the dashboard.
+     *
+     * @maxItems 3
+     */
+    fallbackModels?: string[];
     id: string;
     /**
      * @maxItems 12
@@ -8954,6 +9469,13 @@ export const taskFields = {
     conversationId: { format: "uuid", type: ["string", "null"] },
     description: { maxLength: 32000, type: "string" },
     dueAt: { format: "date-time", type: ["string", "null"] },
+    fallbackModels: {
+        description:
+            "The models the task's turns try in order when their model cannot run them, at most\nthree. Empty uses the conversation's list, else the agent's, else Mira's. Leave out\nto keep the current list. Only the operator changes it, from the dashboard.",
+        items: { type: "string" },
+        maxItems: 3,
+        type: "array",
+    },
     labels: {
         items: { maxLength: 40, minLength: 1, type: "string" },
         maxItems: 12,

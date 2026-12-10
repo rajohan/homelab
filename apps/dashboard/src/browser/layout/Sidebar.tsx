@@ -5,6 +5,7 @@ import {
     BellRing,
     CalendarDays,
     Clock,
+    Files,
     FileText,
     LayoutDashboard,
     ListChecks,
@@ -18,6 +19,7 @@ import {
     X,
 } from "lucide-react";
 
+import { useUnreadTotals } from "../features/mira/useUnreadTotals";
 import { NavigationLink } from "./NavigationLink";
 
 const navigationGroups = [
@@ -27,6 +29,7 @@ const navigationGroups = [
         ["/tasks", "Tasks", ListTodo],
         ["/calendar", "Calendar", CalendarDays],
         ["/reports", "Reports", FileText],
+        ["/files", "Files", Files],
         ["/mira-automations", "Automations", Clock],
     ],
     [
@@ -57,6 +60,7 @@ export function Sidebar({
     readonly onNavigate?: (() => void) | undefined;
 }) {
     const path = useLocation({ select: (location) => location.pathname });
+    const unread = useUnreadTotals().data?.total ?? 0;
     return (
         <>
             <div
@@ -92,6 +96,7 @@ export function Sidebar({
                                     icon={icon}
                                     onNavigate={onNavigate}
                                     compact={compact}
+                                    unread={to === "/mira" ? unread : 0}
                                 />
                                 {!compact && path === to && outline?.path === to && (
                                     <ul

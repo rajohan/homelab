@@ -3,7 +3,6 @@ import { LoaderCircle, type LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { cn } from "../../lib/classNames";
-import { LoadingDots } from "../Loading/LoadingDots";
 import { type ButtonSize, buttonStyles, type ButtonVariant } from "./buttonStyles";
 
 /**
@@ -17,7 +16,6 @@ export function Button({
     type = "button",
     children,
     icon: Icon,
-    iconOnly = false,
     busy = false,
     busyLabel = "Please wait…",
     fullWidth = false,
@@ -25,7 +23,6 @@ export function Button({
     size = "md",
     ...props
 }: Omit<ComponentProps<"button">, "autoFocus"> & {
-    readonly iconOnly?: boolean;
     readonly icon?: LucideIcon;
     readonly busy?: boolean;
     readonly busyLabel?: string;
@@ -59,13 +56,12 @@ export function Button({
                     <span className="invisible contents" aria-hidden="true">
                         {content}
                     </span>
-                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1">
+                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
                         <LoaderCircle
                             aria-hidden="true"
                             size={16}
                             className="animate-spin motion-reduce:animate-none"
                         />
-                        {!iconOnly && <LoadingDots label="" />}
                     </span>
                 </>
             ) : (

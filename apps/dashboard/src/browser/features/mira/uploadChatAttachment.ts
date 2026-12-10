@@ -2,7 +2,7 @@ import { httpOperations } from "@homelab/contracts/generated/http";
 import { attachmentUpload } from "@homelab/contracts/generated/httpValidators";
 
 export const chatAttachmentAccept =
-    "image/png,image/jpeg,image/webp,application/pdf,text/plain,text/csv,application/json,.txt,.json,.csv,.md,.yaml,.yml,.ts,.tsx,.js,.py,.sh,.log";
+    "image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,application/json,.txt,.json,.csv,.md,.svg,.yaml,.yml,.ts,.tsx,.js,.py,.sh,.log";
 
 /** Store a selected local file using the dashboard's authenticated chat file endpoint.
  * @param file - File selected by the operator.
@@ -26,7 +26,7 @@ export async function uploadChatAttachment(file: File, id: string, signal: Abort
     });
     if (!response.ok)
         throw new Error(
-            "The file could not be uploaded. Use PNG, JPEG, WebP, PDF or UTF-8 text and check your connection."
+            "The file could not be uploaded. Use PNG, JPEG, GIF, WebP, PDF or UTF-8 text and check your connection."
         );
     const attachment: unknown = await response.json();
     if (

@@ -67,6 +67,16 @@ pub(in crate::ops) struct UpdateItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Platform")]
     platform: Option<Platform>,
+    /// The release the vendor's update server offers this installation, as its host
+    /// asked: null when it offers none. Missing when the host could not ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    offered: Option<Option<String>>,
+    /// A newer published release that the vendor's update server does not offer this
+    /// installation yet. It becomes available when the vendor's rollout reaches it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    rollout: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

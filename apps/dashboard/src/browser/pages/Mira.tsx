@@ -8,7 +8,6 @@ import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
 import { ChatPanel } from "../features/mira/ChatPanel";
 import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
-import { FileLibrary } from "../features/mira/FileLibrary";
 import { MemoryLibrary } from "../features/mira/MemoryLibrary";
 import { ModelLibrary } from "../features/mira/ModelLibrary";
 import { useChatgptConnection } from "../features/mira/useChatgptConnection";
@@ -29,7 +28,7 @@ export function Mira() {
             (rail ? hideHistory : showHistory).current?.focus({ preventScroll: true });
         }
     }, [rail]);
-    const [library, setLibrary] = useState<"files" | "memory" | "models">();
+    const [library, setLibrary] = useState<"memory" | "models">();
     const auth = useChatgptConnection();
     const connectionControl = <ChatConnectionsMenu auth={auth} />;
     const parsed = v.safeParse(
@@ -41,6 +40,10 @@ export function Mira() {
         useSearch({ strict: false })
     ).success;
     const conversationId = parsed.success ? parsed.output.conversationId : undefined;
+    const focus = v.safeParse(
+        v.object({ message: v.pipe(v.string(), v.uuid()) }),
+        useSearch({ strict: false })
+    );
     const start = v.safeParse(
         v.object({
             channel: v.optional(v.pipe(v.string(), v.uuid())),
@@ -95,6 +98,7 @@ export function Mira() {
                         connectionControl={connectionControl}
                         auth={auth}
                         settingsOpen={settingsOpen}
+                        focusMessage={focus.success ? focus.output.message : undefined}
                         onLibrary={setLibrary}
                     />
                 ) : (
@@ -122,7 +126,6 @@ export function Mira() {
                     />
                 </Modal>
             )}
-            {library === "files" && <FileLibrary onClose={() => setLibrary(undefined)} />}
             {library === "models" && (
                 <ModelLibrary onClose={() => setLibrary(undefined)} />
             )}

@@ -9,6 +9,8 @@ import { type ConversationFilter, ConversationRows } from "./ConversationRows";
 import { SIDEBAR_ADD } from "./sidebarColumn";
 import { useSidebar, useSidebarFocus } from "./sidebarContext";
 import { useSidebarOpen } from "./sidebarOpen";
+import { UnreadBadge } from "./UnreadBadge";
+import { unreadCount } from "./unreadCount";
 import { useMenuPoint } from "./useMenuPoint";
 
 /** What a group does with a conversation dropped on it: move it to `destination`. */
@@ -25,7 +27,9 @@ export type GroupStart = {
 /** A channel, an agent or Mira, which opens to show its conversations. Its add button
  * starts a conversation there; it shows while the pointer or focus is on the group, and
  * always on touch screens. A right-click, the context-menu key or Shift+F10 on it opens
- * its actions, and it takes conversations dropped on it.
+ * its actions, and it takes conversations dropped on it. Closed, it counts its unread
+ * messages on the corner of its picture. Listing only unread conversations, it starts
+ * open and remembers that view's choice apart.
  * @returns The group's heading and, while it is open, its conversations.
  */
 export function ThreadGroup({
@@ -38,6 +42,7 @@ export function ThreadGroup({
     actions = [],
     initiallyOpen = false,
     target,
+    unread = 0,
 }: {
     /** The group's key, such as `agent:<id>`, for its focus and open state. */
     readonly id: string;
@@ -51,11 +56,17 @@ export function ThreadGroup({
     readonly initiallyOpen?: boolean;
     /** What dropping on the group does. */
     readonly target: GroupTarget;
+    /** The unread messages in the group's conversations. */
+    readonly unread?: number;
 }) {
     const { onSelect } = useSidebar();
     const focus = useSidebarFocus(`group:${id}`);
     const menu = useMenuPoint();
-    const [open, setOpen] = useSidebarOpen(id, initiallyOpen);
+    const [open, setOpen] = useSidebarOpen(
+        filter.unread ? `unread:${id}` : id,
+        filter.unread ? true : initiallyOpen
+    );
+    const counted = !open && unread > 0;
     const content = useId();
     const { ref: dropRef, isDropTarget } = useDroppable({
         id: `drop:${id}`,
@@ -102,8 +113,25 @@ export function ThreadGroup({
                     className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-sm text-primary-200 transition-colors select-none hover:bg-primary-800 hover:text-primary-50 pointer-coarse:min-h-11"
                 >
                     <Chevron size={14} aria-hidden="true" className="shrink-0" />
-                    {leading}
-                    <span className="truncate font-medium">{label}</span>
+                    <span className="relative flex shrink-0">
+                        {leading}
+                        {counted && (
+                            <UnreadBadge
+                                count={unread}
+                                corner={{ ring: "ring-surface-heading" }}
+                            />
+                        )}
+                    </span>
+                    <span
+                        className={`truncate ${counted ? "ms-1.5 font-semibold text-primary-50" : "font-medium"}`}
+                    >
+                        {label}
+                        {counted && (
+                            <span className="sr-only">
+                                , {unreadCount(unread)} unread
+                            </span>
+                        )}
+                    </span>
                     {trailing}
                 </button>
                 {startLink(
