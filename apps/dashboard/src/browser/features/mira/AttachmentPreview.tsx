@@ -16,9 +16,11 @@ import { type ReactNode, useEffect, useEffectEvent } from "react";
 
 import { attachmentUrl } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
+import { isDrawing } from "./libraryFile";
 
 /**
- * Preview passive images or bounded extracted document text in the shared scrollable modal.
+ * Preview a file in the shared scrollable modal: images and SVG drawings as passive images,
+ * PDFs in the browser's own viewer, and other documents as bounded extracted text.
  * With navigation it becomes a large viewer that steps through a list of files with its
  * buttons and the left and right arrow keys.
  * @returns A safe preview and a direct authenticated download of the original file.
@@ -42,10 +44,11 @@ export function AttachmentPreview({
     /** Further actions beside Download, such as showing the file in its chat. */
     readonly actions?: ReactNode;
 }) {
-    const image = describeFile(file).kind === "image";
+    const image = describeFile(file).kind === "image" || isDrawing(file);
+    const pdf = file.mediaType === "application/pdf";
     const text = useQuery({
         queryKey: ["operations", "mira", "file-text", file.id],
-        enabled: !image,
+        enabled: !image && !pdf,
         queryFn: async ({ signal }) => {
             const response = await fetch(attachmentUrl(file.id, "text"), { signal });
             if (!response.ok)
@@ -120,7 +123,16 @@ export function AttachmentPreview({
                         className={`mx-auto max-w-full rounded-lg object-contain ${navigation ? "max-h-[70dvh]" : "max-h-[60dvh]"}`}
                     />
                 )}
-                {!image && text.isPending && <LoadingState label="Reading document…" />}
+                {pdf && (
+                    <iframe
+                        src={attachmentUrl(file.id, "inline")}
+                        title={file.name}
+                        className={`w-full rounded-lg bg-white ${navigation ? "h-[70dvh]" : "h-[60dvh]"}`}
+                    />
+                )}
+                {!image && !pdf && text.isPending && (
+                    <LoadingState label="Reading document…" />
+                )}
                 {text.error && <ErrorNotice error={text.error} />}
                 {text.data?.text.startsWith("diff --git ") ? (
                     <ChatDiffPreview

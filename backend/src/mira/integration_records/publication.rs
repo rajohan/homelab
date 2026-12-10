@@ -108,6 +108,7 @@ fn media_type(path: &str, source: &str) -> Result<&'static str, Error> {
         (true, "svg") => "image/svg+xml",
         (false, "png") if source == "image/png" => "image/png",
         (false, "jpg" | "jpeg") if source == "image/jpeg" => "image/jpeg",
+        (false, "gif") if source == "image/gif" => "image/gif",
         (false, "webp") if source == "image/webp" => "image/webp",
         (false, "pdf") if source == "application/pdf" => "application/pdf",
         _ => {

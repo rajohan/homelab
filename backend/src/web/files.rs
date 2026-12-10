@@ -202,20 +202,30 @@ async fn read(
     if opts.preview.as_deref() == Some(TEXT_PREVIEW) {
         return Ok(Json(attachments::preview::text(&file, &bytes).await?).into_response());
     }
-    let inline = opts.preview.as_deref() == Some(INLINE_PREVIEW)
+    let preview = opts.preview.as_deref() == Some(INLINE_PREVIEW);
+    let drawing = attachments::drawing(&file.media_type, &file.name);
+    let inline = preview
         && (matches!(
             file.media_type.as_str(),
-            "image/png" | "image/jpeg" | "image/webp"
-        ) || file.media_type.starts_with("text/plain"));
+            "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"
+        ) || file.media_type.starts_with("text/plain") && !drawing);
     let disposition = format!(
         "{}; filename*=UTF-8''{}",
         if inline { "inline" } else { "attachment" },
         utf8_percent_encode(&file.name, NON_ALPHANUMERIC)
     );
+    // The viewer shows a drawing in an image element, where it runs no script and loads
+    // nothing. Opened on its own it stays a download, and the sandbox applies either way.
+    let media_type = if preview && drawing {
+        "image/svg+xml".to_owned()
+    } else {
+        file.media_type
+    };
     Ok((
         [
-            (header::CONTENT_TYPE, file.media_type),
+            (header::CONTENT_TYPE, media_type),
             (header::CONTENT_DISPOSITION, disposition),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
         ],
         bytes,
     )

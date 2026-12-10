@@ -1,14 +1,20 @@
-//! Small previews of stored raster images for the file library, made on first request and
-//! kept beside the stored files until the file is removed.
+//! Small previews of stored images, SVG drawings and PDFs for the file library. A confined
+//! helper child makes each on the first request; it is kept beside the stored file until
+//! the file is removed.
 
-use super::{directory, io, media, open_plain, remove, verified_bytes};
+use super::{
+    LIMIT, directory, drawing, helper, io, media, open_plain, picture::DRAWING_LIMIT,
+    remove, verified_bytes,
+};
 use crate::Error;
 use axum::http::StatusCode;
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits, codecs};
 use sqlx::PgPool;
 use std::{
-    io::{Cursor, ErrorKind},
+    collections::HashSet,
+    io::ErrorKind,
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+    time::{Duration, Instant},
 };
 use tokio::{
     fs,
@@ -17,13 +23,17 @@ use tokio::{
 };
 use uuid::Uuid;
 
-/// The longest edge of a thumbnail, in pixels.
-const EDGE: u32 = 640;
-const JPEG_QUALITY: u8 = 80;
-/// Larger than any thumbnail of `EDGE` pixels; a bigger cached file is not one.
+/// Larger than any thumbnail; a bigger cached file is not one.
 const CACHED: u64 = 4 * 1024 * 1024;
-/// Decoding is memory- and CPU-heavy, so only this many images decode at once.
+/// Decoding is memory- and CPU-heavy, so only this many helpers decode at once.
 static DECODING: Semaphore = Semaphore::const_new(2);
+/// The folder under the file store's root that holds the thumbnails.
+const FOLDER: &str = ".thumbnails";
+/// How often this process looks for thumbnails nothing uses any more.
+const SWEEP_EVERY: Duration = Duration::from_secs(10 * 60);
+/// A temporary file this old belongs to a write that will not finish.
+const ABANDONED: Duration = Duration::from_secs(10 * 60);
+static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn unsupported() -> Error {
     Error(
@@ -34,27 +44,92 @@ fn unsupported() -> Error {
 
 /// Where the thumbnail of a stored file is kept, under the file store's root.
 pub(crate) fn path(root: &Path, id: Uuid) -> PathBuf {
-    root.join(".thumbnails").join(id.to_string())
+    root.join(FOLDER).join(id.to_string())
 }
 
-/// Give the owner's thumbnail of a stored raster image, making it on the first request.
-/// Files that are not raster images, or that do not decode within the limits, have none.
+/// Remove what an interrupted process can leave behind: temporary files of writes that
+/// never finished, and thumbnails or markers of files that are deleted or gone. It lists
+/// the folder and looks the ids up in batches, at most once per `SWEEP_EVERY`.
+pub(super) async fn sweep(pool: &PgPool, root: &Path) -> Result<usize, Error> {
+    {
+        let mut last = SWEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.is_some_and(|at| at.elapsed() < SWEEP_EVERY) {
+            return Ok(0);
+        }
+        *last = Some(Instant::now());
+    }
+    let mut entries = match fs::read_dir(root.join(FOLDER)).await {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(io(e)),
+    };
+    let mut stale = Vec::new();
+    let mut thumbnails = Vec::new();
+    while let Some(entry) = entries.next_entry().await.map_err(io)? {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name.ends_with(".tmp") {
+            // A link's own age counts: the metadata of a folder entry does not follow it.
+            let modified = entry.metadata().await.and_then(|m| m.modified());
+            if modified.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > ABANDONED)) {
+                stale.push(entry.path());
+            }
+        } else if let Ok(id) = Uuid::parse_str(name) {
+            thumbnails.push((id, entry.path()));
+        }
+    }
+    for batch in thumbnails.chunks(1000) {
+        let ids: Vec<Uuid> = batch.iter().map(|(id, _)| *id).collect();
+        let live: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM mira_attachments WHERE id=ANY($1) AND deleted_at IS NULL",
+        )
+        .bind(&ids)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+        stale.extend(
+            batch
+                .iter()
+                .filter(|(id, _)| !live.contains(id))
+                .map(|(_, path)| path.clone()),
+        );
+    }
+    for path in &stale {
+        remove(path).await?;
+    }
+    Ok(stale.len())
+}
+
+/// What the `picture` helper makes a thumbnail from: a stored image, an SVG drawing small
+/// enough to draw, or a PDF. Other files have no thumbnail.
+fn source(media_type: &str, name: &str, bytes: i32) -> Option<&'static str> {
+    match media_type {
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" => Some("raster"),
+        "application/pdf" => Some("pdf"),
+        _ if drawing(media_type, name) => usize::try_from(bytes)
+            .is_ok_and(|bytes| bytes <= DRAWING_LIMIT)
+            .then_some("svg"),
+        _ => None,
+    }
+}
+
+/// Give the owner's thumbnail of a stored image, SVG drawing or PDF, making it on the first
+/// request. Other files, and files the helper cannot read within its limits, have none.
 pub(crate) async fn read(
     pool: &PgPool,
     owner: &str,
     id: Uuid,
 ) -> Result<(&'static str, Vec<u8>), Error> {
-    let (media_type, bytes, sha256): (String, i32, String) = sqlx::query_as("SELECT media_type,bytes,sha256 FROM mira_attachments WHERE owner=$1 AND id=$2 AND ready_at IS NOT NULL AND deleted_at IS NULL")
+    let (media_type, name, bytes, sha256): (String, String, i32, String) = sqlx::query_as("SELECT media_type,name,bytes,sha256 FROM mira_attachments WHERE owner=$1 AND id=$2 AND ready_at IS NOT NULL AND deleted_at IS NULL")
         .bind(owner).bind(id).fetch_optional(pool).await?.ok_or_else(|| Error::missing("File not found."))?;
-    if !media_type.starts_with("image/") {
-        return Err(unsupported());
-    }
+    let kind = source(&media_type, &name, bytes).ok_or_else(unsupported)?;
     let root = directory().await?;
     let target = path(&root, id);
     if let Some(cached) = cached(&target).await? {
         return served(cached);
     }
-    let permit = DECODING
+    let _permit = DECODING
         .acquire()
         .await
         .map_err(|_| Error::precondition("Thumbnails are unavailable."))?;
@@ -63,15 +138,12 @@ pub(crate) async fn read(
         return served(cached);
     }
     let original = verified_bytes(id, bytes, &sha256).await?;
-    // The decode keeps its permit even when the request is abandoned meanwhile.
-    let made = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        render(&original)
-    })
-    .await
-    .map_err(|_| Error::precondition("The thumbnail could not be made."))?;
-    // An empty file records that the image cannot be decoded, so it is not tried again.
-    let body = made.unwrap_or_default();
+    // An empty file records that the helper failed, crashed, hit a limit or timed out, so
+    // the file is not tried again. A helper that cannot start leaves no record.
+    let body = helper::run(&["picture", kind], &original, CACHED as usize)
+        .await?
+        .filter(|body| matches!(media(body), Ok("image/jpeg" | "image/png")))
+        .unwrap_or_default();
     store(&target, &body).await?;
     // A deletion removes the thumbnail after it commits. One that committed while this
     // thumbnail was written may have missed it, so this request removes it instead.
@@ -87,6 +159,17 @@ pub(crate) async fn read(
         return Err(Error::missing("File not found."));
     }
     served(body)
+}
+
+/// The first frame of a stored image as a PNG, reduced to at most 2048 pixels on a side, for
+/// a model that cannot read the image itself. `None` when the helper cannot make it.
+pub(crate) async fn still(original: &[u8]) -> Option<Vec<u8>> {
+    let _permit = DECODING.acquire().await.ok()?;
+    helper::run(&["picture", "still"], original, LIMIT)
+        .await
+        .ok()
+        .flatten()
+        .filter(|body| media(body).is_ok_and(|kind| kind == "image/png"))
 }
 
 fn served(body: Vec<u8>) -> Result<(&'static str, Vec<u8>), Error> {
@@ -140,37 +223,4 @@ async fn store(target: &Path, body: &[u8]) -> Result<(), Error> {
         let _ = fs::remove_file(&temporary).await;
     }
     written.map_err(io)
-}
-
-/// Decode the first frame within fixed limits, shrink it to `EDGE` pixels on its longer side,
-/// turn it upright and encode it: PNG when it has transparent pixels, otherwise JPEG.
-fn render(original: &[u8]) -> Result<Vec<u8>, image::ImageError> {
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(12_000);
-    limits.max_image_height = Some(12_000);
-    limits.max_alloc = Some(192 * 1024 * 1024);
-    let mut reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
-    reader.limits(limits.clone());
-    let mut decoder = reader.into_decoder()?;
-    // The decoder checks the dimensions; the decoded size is reserved here, as `decode` would.
-    limits.reserve(decoder.total_bytes())?;
-    let orientation = decoder.orientation()?;
-    let mut picture = DynamicImage::from_decoder(decoder)?;
-    if picture.width().max(picture.height()) > EDGE {
-        picture = picture.thumbnail(EDGE, EDGE);
-    }
-    // Rotating the small picture copies far less than rotating the decoded one.
-    picture.apply_orientation(orientation);
-    let mut body = Vec::new();
-    let transparent = picture.color().has_alpha()
-        && picture.to_rgba8().pixels().any(|pixel| pixel[3] < u8::MAX);
-    if transparent {
-        picture.write_with_encoder(codecs::png::PngEncoder::new(&mut body))?;
-    } else {
-        picture.write_with_encoder(codecs::jpeg::JpegEncoder::new_with_quality(
-            &mut body,
-            JPEG_QUALITY,
-        ))?;
-    }
-    Ok(body)
 }

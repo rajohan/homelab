@@ -112,6 +112,28 @@ export function fileBadge(file: Pick<MiraLibraryFile, "name" | "mediaType">): st
 }
 
 /**
+ * Tell whether a stored file is an SVG drawing, which the server keeps as UTF-8 text.
+ * @param file - The file's display name and verified media type.
+ * @returns True for a text file named `.svg`, which the viewer shows as an image.
+ */
+export function isDrawing(file: Pick<MiraAttachment, "name" | "mediaType">): boolean {
+    return file.mediaType.startsWith("text/plain") && /\.svg$/i.test(file.name);
+}
+
+/**
+ * Tell whether the server draws a thumbnail of a file.
+ * @param file - The file's display name and verified media type.
+ * @returns True for stored images, SVG drawings and PDFs.
+ */
+export function hasThumbnail(file: Pick<MiraAttachment, "name" | "mediaType">): boolean {
+    return (
+        file.mediaType.startsWith("image/") ||
+        file.mediaType === "application/pdf" ||
+        isDrawing(file)
+    );
+}
+
+/**
  * Describe where a file is, for the line under its name.
  * @param file - A library row.
  * @returns The conversation's title, or who made the file when no chat has it.

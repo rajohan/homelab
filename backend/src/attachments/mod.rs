@@ -1,3 +1,5 @@
+mod helper;
+pub(crate) mod picture;
 pub(crate) mod preview;
 pub(crate) mod resources;
 mod retention;
@@ -57,6 +59,9 @@ pub(crate) fn media(bytes: &[u8]) -> Result<&'static str, Error> {
     if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         return Ok("image/jpeg");
     }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Ok("image/gif");
+    }
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         return Ok("image/webp");
     }
@@ -69,8 +74,16 @@ pub(crate) fn media(bytes: &[u8]) -> Result<&'static str, Error> {
         return Ok("text/plain; charset=utf-8");
     }
     Err(Error::bad(
-        "Use a PNG, JPEG, WebP, PDF or UTF-8 text file, up to 25 MiB.",
+        "Use a PNG, JPEG, GIF, WebP, PDF or UTF-8 text file, up to 25 MiB.",
     ))
+}
+/// Whether a stored file is an SVG drawing: UTF-8 text named `.svg`, which the viewer shows
+/// as an image and the library draws a thumbnail of.
+pub(crate) fn drawing(media_type: &str, name: &str) -> bool {
+    media_type.starts_with("text/plain")
+        && name
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("svg"))
 }
 #[derive(serde::Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -4,13 +4,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
-    process::Stdio,
     sync::LazyLock,
-    time::Duration,
-};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
 };
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -32,58 +26,18 @@ fn prefix(text: &str, maximum: usize) -> (&str, bool) {
     (text, false)
 }
 
-/// Extract in a child with no provider credentials; closing the request also kills the child.
+/// Extract in a confined helper child; closing the request also kills the child.
 pub(crate) async fn pdf(bytes: &[u8]) -> Result<Text, Error> {
-    let mut command = Command::new(std::env::current_exe().map_err(|_| failed())?);
-    command
-        .arg("pdf-text")
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    let mut child = command.spawn().map_err(|_| failed())?;
-    let mut stdin = child.stdin.take().ok_or_else(failed)?;
-    let stdout = child.stdout.take().ok_or_else(failed)?;
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let send = async {
-            stdin.write_all(bytes).await?;
-            stdin.shutdown().await?;
-            drop(stdin);
-            Ok::<_, std::io::Error>(())
-        };
-        let receive = async {
-            let mut result = Vec::new();
-            stdout.take(2_000_001).read_to_end(&mut result).await?;
-            Ok::<_, std::io::Error>(result)
-        };
-        let ((), result) = tokio::try_join!(send, receive).map_err(|_| failed())?;
-        if result.len() > 2_000_000
-            || !child.wait().await.map_err(|_| failed())?.success()
-        {
-            return Err(failed());
-        }
-        serde_json::from_slice(&result).map_err(|_| failed())
-    })
-    .await
-    .map_err(|_| failed())?
+    let result = super::helper::run(&["pdf-text"], bytes, 2_000_000)
+        .await
+        .map_err(|_| failed())?
+        .ok_or_else(failed)?;
+    serde_json::from_slice(&result).map_err(|_| failed())
 }
 
 /// Stdin/stdout helper, run before the async server starts, with bounded memory and document size.
 pub(crate) fn extract() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(target_os = "linux")]
-    {
-        let limit = libc::rlimit {
-            rlim_cur: 512 * 1024 * 1024,
-            rlim_max: 512 * 1024 * 1024,
-        };
-        // The pointer refers to an initialized rlimit and is used only during this call.
-        if unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) } != 0 {
-            return Err("Document helper could not set its memory limit.".into());
-        }
-    }
+    super::helper::confine()?;
     let mut bytes = Vec::new();
     std::io::stdin()
         .lock()

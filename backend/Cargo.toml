@@ -13,6 +13,7 @@ croner.workspace = true
 flate2.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 getrandom.workspace = true
+hayro.workspace = true
 hex.workspace = true
 homelab-browser.workspace = true
 homelab-logging = { workspace = true, features = ["http"] }
@@ -35,6 +36,7 @@ openidconnect = { workspace = true, features = ["reqwest"] }
 percent-encoding.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["json", "multipart"] }
+resvg.workspace = true
 rustls.workspace = true
 rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
 schemars.workspace = true

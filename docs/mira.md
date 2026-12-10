@@ -100,11 +100,14 @@ isolated synthetic preview before production deployment.
   Observed thinking/reply/tool stages and durable tool receipts can be displayed;
   local display preferences do not expose private reasoning or tool arguments.
   Jobs uses the shared responsive table for named conversations and run outcomes.
-- Uploads accept verified PNG/JPEG/WebP, PDF and UTF-8 text up to 25 MiB per file and
-  eight files per message. Storage uses owned paths, bounded quotas, content checks
+- Uploads accept verified PNG/JPEG/GIF/WebP, PDF and UTF-8 text up to 25 MiB per file
+  and eight files per message. Storage uses owned paths, bounded quotas, content checks
   and garbage collection. PDF extraction runs in a credential-free bounded child;
   text extraction is limited to 100 pages / 256,000 characters. Images and extracted
-  document context were exercised with the real isolated runtime.
+  document context were exercised with the real isolated runtime. Claude reads a GIF
+  as it is; OpenAI models read no animated GIF, so Codex gets a PNG of its first frame,
+  made by the thumbnail helper (see File library), or a note when that fails. The
+  format never fails a turn.
 - Manual conversations can create downloadable UTF-8 artifacts using `mira_file_create`,
   including Markdown, JSON, HTML and source code, up to 1 MiB each. Generated files
   use the same private file store, attachment buttons, downloads and deletion as
@@ -689,25 +692,40 @@ spreadsheets, audio and video, or other files. Every source and tab shows its co
 type counts follow the chosen source and the search. Narrow windows replace the rail
 with a source menu.
 
-The grid shows images as thumbnails and other files as a coloured type badge. The
+The grid shows images, SVG drawings and PDFs as thumbnails and other files as a coloured
+type badge. The
 masonry layout keeps each picture's proportions, and the list adds type, size and date.
 A file's menu opens or downloads it, shows it in its chat at the message that carries it,
 attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
-through the listed files with its arrows or the left and right arrow keys and shows the
-original image. **Select** chooses several files to download, delete or attach together;
+through the listed files with its arrows or the left and right arrow keys. It shows the
+original image, animated for a GIF; an SVG drawing as an image, where it runs no script
+and loads nothing; a PDF in the browser's own viewer; and other documents as extracted
+text. Files keep the sandboxing content security policy of every file response, and a
+drawing opened on its own downloads. **Select** chooses several files to download, delete or attach together;
 a message still carries at most eight. Up to 100 selected files are deleted in one
 request and one transaction: when one is missing or still in use, none is deleted and the
 reason names that file.
 
 Thumbnails are made on the server the first time the library asks for one
-(`?preview=thumbnail` on the file's route, with the same owner check). Stored PNG, JPEG
-and WebP images, at most 12,000 pixels on a side and 192 MiB decoded, are turned upright
-and reduced to 640 pixels on the longer side: PNG when they have transparent pixels,
-otherwise JPEG at quality 80. Animated images use their first frame. At most two decode
-at a time, outside the request threads. The thumbnail is kept beside the stored file and
-removed with it; the browser may keep it privately, as it never changes. Other files and
-images that do not decode have no thumbnail and show their type badge; the original is
-never sent instead.
+(`?preview=thumbnail` on the file's route, with the same owner check). Stored PNG, JPEG,
+GIF and WebP images, at most 12,000 pixels on a side and 192 MiB decoded, are turned
+upright and reduced to 640 pixels on the longer side; animated images use their first
+frame. SVG drawings up to 5 MiB are drawn with resvg at 640 pixels on the longer side,
+at most 128 elements deep. Only pictures embedded as `data:` URLs, of at most 16 million
+pixels, are drawn, never files, URLs or nested drawings, and text uses the system's
+fonts. A PDF's first page is drawn on white at the same size with hayro, in Rust.
+Thumbnails with transparent pixels are PNG, others JPEG at quality 80.
+
+Each thumbnail is made by a child of the backend binary (`homelab-backend picture`) with
+no environment. It is killed after 10 seconds and, on Linux, limited to 512 MiB of
+address space and 15 seconds of processor time; at most two run at a time. When the
+child fails, crashes or hits a limit, an empty marker records that the file has no
+thumbnail, so it is never tried again. The thumbnail is kept beside the stored file and
+removed with it; the browser may keep it privately, as it never changes. Retention
+cleanup also removes, at most every ten minutes, temporary thumbnail files older than
+ten minutes and thumbnails of files that are deleted or gone. Other files, and files the
+child cannot draw, have no thumbnail and show their type badge; the original is never
+sent instead.
 
 A file's source is derived when the library is read; nothing new is stored. The earliest
 message of a live conversation that carries the file decides. The operator's message

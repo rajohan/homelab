@@ -454,6 +454,11 @@ fn start() -> Result<(), Box<dyn StdError>> {
     if env::args().skip(1).eq(["pdf-text"]) {
         return attachments::preview::extract();
     }
+    if let [command, kind] = env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && command == "picture"
+    {
+        return attachments::picture::helper(kind);
+    }
     run()
 }
 

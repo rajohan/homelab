@@ -3,10 +3,11 @@ import { useState } from "react";
 
 import { attachmentUrl } from "./attachmentUrl";
 import { FileTypeBadge } from "./FileTypeBadge";
+import { hasThumbnail } from "./libraryFile";
 
 /**
- * Show an image file as its lazily loaded server thumbnail, and any other file, or an image
- * without a thumbnail, as its type badge.
+ * Show an image, SVG drawing or PDF as its lazily loaded server thumbnail, and any other
+ * file, or one the server could not draw, as its type badge.
  * @returns A decorative preview: the file's name is given in text beside it.
  */
 export function FileThumbnail({
@@ -18,7 +19,7 @@ export function FileThumbnail({
     readonly frame: "tile" | "natural" | "icon";
 }) {
     const [failed, setFailed] = useState(false);
-    const picture = file.category === "image" && !failed;
+    const picture = hasThumbnail(file) && !failed;
     let box = "aspect-4/3 w-full";
     if (frame === "icon") box = "size-10 rounded-md";
     else if (frame === "natural" && picture) box = "w-full";

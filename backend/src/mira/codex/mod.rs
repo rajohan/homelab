@@ -12,24 +12,46 @@ struct ClaimInput {
     items: Vec<Value>,
     _files: Option<tempfile::TempDir>,
 }
-impl From<crate::mira::runtime::input::Input> for ClaimInput {
-    /// The run's input as the items the app server takes.
-    fn from(input: crate::mira::runtime::input::Input) -> Self {
+impl ClaimInput {
+    /// The run's input as the items the app server takes. OpenAI models read no animated
+    /// GIF, so a GIF goes as a PNG of its first frame, written beside it, or as a note
+    /// when that cannot be made. The format never fails the turn.
+    async fn new(input: crate::mira::runtime::input::Input) -> Self {
         use crate::mira::runtime::input::Item;
+        let mut items = Vec::with_capacity(input.items.len());
+        for item in input.items {
+            let text = |text: &str| json!({"type":"text","text":text,"text_elements":[]});
+            items.push(match item {
+                Item::Text(content) => text(&content),
+                Item::Image(path) => match still(&path).await {
+                    Some(path) => json!({"type":"localImage","path":path}),
+                    None => text(
+                        "An attached GIF is not shown here: its first frame could not be read.",
+                    ),
+                },
+            });
+        }
         Self {
-            items: input
-                .items
-                .into_iter()
-                .map(|item| match item {
-                    Item::Text(text) => {
-                        json!({"type":"text","text":text,"text_elements":[]})
-                    }
-                    Item::Image(path) => json!({"type":"localImage","path":path}),
-                })
-                .collect(),
+            items,
             _files: input.files,
         }
     }
+}
+
+/// The image at `path` as this model can read it: itself, or for a GIF a PNG of its first
+/// frame. `None` when a GIF has no readable first frame.
+async fn still(path: &Path) -> Option<PathBuf> {
+    // A file that cannot be read is left to the app server, which reports it as before.
+    let Ok(original) = tokio::fs::read(path).await else {
+        return Some(path.to_owned());
+    };
+    if !original.starts_with(b"GIF8") {
+        return Some(path.to_owned());
+    }
+    let png = crate::attachments::thumbnail::still(&original).await?;
+    let converted = path.with_extension("png");
+    tokio::fs::write(&converted, png).await.ok()?;
+    Some(converted)
 }
 mod config;
 mod report;
