@@ -205,10 +205,11 @@ fn encode(picture: &DynamicImage) -> Result<Vec<u8>, image::ImageError> {
     if transparent {
         picture.write_with_encoder(codecs::png::PngEncoder::new(&mut body))?;
     } else {
-        picture.write_with_encoder(codecs::jpeg::JpegEncoder::new_with_quality(
-            &mut body,
-            JPEG_QUALITY,
-        ))?;
+        // JPEG takes 8-bit RGB or grey only, so an opaque picture with an alpha channel
+        // or 16-bit samples, such as a drawing that fills its canvas, is converted first.
+        DynamicImage::ImageRgb8(picture.to_rgb8()).write_with_encoder(
+            codecs::jpeg::JpegEncoder::new_with_quality(&mut body, JPEG_QUALITY),
+        )?;
     }
     Ok(body)
 }
