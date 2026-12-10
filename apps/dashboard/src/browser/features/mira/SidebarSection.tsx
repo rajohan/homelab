@@ -6,6 +6,8 @@ import { type ReactNode, useId } from "react";
 import type { DropTarget } from "./conversationMove";
 import { SIDEBAR_ADD, SIDEBAR_MENU_ROOM } from "./sidebarColumn";
 import { useSidebarOpen } from "./sidebarOpen";
+import { UnreadBadge } from "./UnreadBadge";
+import { unreadCount } from "./unreadCount";
 import { useMenuPoint } from "./useMenuPoint";
 
 /** A titled part of the sidebar, such as Channels or Agents, that opens and closes and
@@ -13,6 +15,7 @@ import { useMenuPoint } from "./useMenuPoint";
  * a channel, has an add button, and a right-click, the context-menu key or Shift+F10 in
  * it opens a menu with the same action. Its groups and rows open their own menus. A
  * section that takes conversations, such as Archived, takes them dropped anywhere on it.
+ * Closed, it counts the unread messages in its conversations beside its title.
  * @returns The heading with an optional count and add button, and the section's groups,
  * indented, while it is open.
  */
@@ -20,6 +23,7 @@ export function SidebarSection({
     id,
     title,
     count,
+    unread = 0,
     initiallyOpen = true,
     forceOpen = false,
     add,
@@ -30,6 +34,8 @@ export function SidebarSection({
     readonly id: string;
     readonly title: string;
     readonly count?: number | undefined;
+    /** The unread messages in the section's conversations. */
+    readonly unread?: number;
     readonly initiallyOpen?: boolean;
     /** Show the section open whatever was remembered, as a search does. */
     readonly forceOpen?: boolean;
@@ -84,7 +90,15 @@ export function SidebarSection({
                         className="flex min-h-9 w-full items-center gap-1 rounded-lg ps-1.5 pe-0 text-xs font-medium text-primary-400 transition-colors hover:text-primary-100 disabled:cursor-default hover:disabled:text-primary-400"
                     >
                         <Chevron size={14} aria-hidden="true" className="shrink-0" />
-                        <span className="truncate">{title}</span>
+                        <span className="truncate">
+                            {title}
+                            {!open && unread > 0 && (
+                                <span className="sr-only">
+                                    , {unreadCount(unread)} unread
+                                </span>
+                            )}
+                        </span>
+                        {!open && <UnreadBadge count={unread} />}
                         {count !== undefined && (
                             <span
                                 className={`ml-auto w-8 shrink-0 text-center tabular-nums pointer-coarse:w-11 ${SIDEBAR_MENU_ROOM}`}

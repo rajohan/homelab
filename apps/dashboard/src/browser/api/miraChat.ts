@@ -1,4 +1,4 @@
-import { mutation, query } from "./mcp";
+import { backgroundMutation, mutation, query } from "./mcp";
 
 export const miraChat = {
     files: {
@@ -15,8 +15,13 @@ export const miraChat = {
         settings: mutation("mira_runtime_settings"),
         list: query("mira_conversations_list"),
         count: query("mira_conversations_count"),
+        unread: query("mira_conversations_unread"),
         create: mutation("mira_conversations_create"),
         read: query("mira_conversations_read"),
+        markRead: mutation("mira_conversations_mark_read"),
+        markUnread: mutation("mira_conversations_mark_unread"),
+        /** Mark the messages on screen read, which is not the operator's activity. */
+        seen: backgroundMutation("mira_conversations_mark_read"),
         rename: mutation("mira_conversations_rename"),
         file: mutation("mira_conversations_file"),
         change: mutation("mira_conversations_change"),

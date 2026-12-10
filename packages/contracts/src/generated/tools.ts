@@ -2256,6 +2256,14 @@ export interface ToolContracts {
         input: List1;
         output: Page6;
     };
+    mira_conversations_mark_read: {
+        input: MarkRead;
+        output: Marked;
+    };
+    mira_conversations_mark_unread: {
+        input: MarkUnread;
+        output: Marked;
+    };
     mira_conversations_read: {
         input: Read1;
         output: Transcript;
@@ -2263,6 +2271,10 @@ export interface ToolContracts {
     mira_conversations_rename: {
         input: Rename;
         output: null;
+    };
+    mira_conversations_unread: {
+        input: Empty;
+        output: Unread;
     };
     mira_dashboard_publish_inventory: {
         input: Publish;
@@ -4874,6 +4886,10 @@ export interface Change1 {
 export interface Count {
     archived?: boolean;
     search?: string;
+    /**
+     * Only conversations with unread messages.
+     */
+    unread?: boolean;
 }
 export interface Counted {
     count: number;
@@ -4926,6 +4942,10 @@ export interface List1 {
      */
     mira?: boolean;
     search?: string;
+    /**
+     * Only conversations with unread messages.
+     */
+    unread?: boolean;
 }
 export interface Cursor {
     id: string;
@@ -4950,9 +4970,36 @@ export interface Page6 {
         createdAt: string;
         id: string;
         title: string;
+        /**
+         * Completed messages from Mira or an agent the operator has not read, counted up to
+         * 100. The operator's own messages never count.
+         */
+        unread: number;
         updatedAt: string;
         version: number;
     }[];
+}
+export interface MarkRead {
+    id: string;
+    /**
+     * The newest message read, as the transcript lists it. Leave out for the
+     * conversation's newest message.
+     */
+    through?: string | null;
+}
+/**
+ * A conversation's unread messages once it is marked.
+ */
+export interface Marked {
+    unread: number;
+}
+export interface MarkUnread {
+    /**
+     * The first message to show unread, as the transcript lists it. Leave out for the
+     * newest completed message from Mira or an agent.
+     */
+    from?: string | null;
+    id: string;
 }
 export interface Read1 {
     before?: string | null;
@@ -4985,6 +5032,10 @@ export interface Transcript {
         channelId: string | null;
         createdAt: string;
         id: string;
+        /**
+         * The newest message the operator has read. Messages after it are unread.
+         */
+        readThrough: string | null;
         settings: {
             /**
              * The specialist agent this conversation runs as. Leave out for Mira herself.
@@ -5002,6 +5053,11 @@ export interface Transcript {
             useMemory?: boolean;
         };
         title: string;
+        /**
+         * Completed messages from Mira or an agent the operator has not read, counted up to
+         * 100. The operator's own messages never count.
+         */
+        unread: number;
         updatedAt: string;
         version: number;
     };
@@ -5097,6 +5153,41 @@ export interface Rename {
     id: string;
     title: string;
     version: number;
+}
+/**
+ * The unread messages in the operator's active conversations, each conversation counted
+ * up to 100, in all and by where the sidebar lists them.
+ */
+export interface Unread {
+    /**
+     * In the conversations outside channels of each agent that has any.
+     *
+     * Items: The unread messages in one group of conversations.
+     */
+    agents: {
+        /**
+         * The channel or agent.
+         */
+        id: string;
+        unread: number;
+    }[];
+    /**
+     * In the threads of each channel that has any.
+     *
+     * Items: The unread messages in one group of conversations.
+     */
+    channels: {
+        /**
+         * The channel or agent.
+         */
+        id: string;
+        unread: number;
+    }[];
+    /**
+     * In Mira's own conversations: in no channel and with no agent.
+     */
+    mira: number;
+    total: number;
 }
 export interface Publish {
     source: string;

@@ -72,6 +72,7 @@ import { useChannels } from "./useChannels";
 import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
+import { useConversationRead } from "./useConversationRead";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
 
@@ -140,6 +141,12 @@ export function ChatPanel({
         },
     });
     const latest = query.data;
+    const read = useConversationRead({
+        id,
+        ready: query.isFetchedAfterMount,
+        readThrough: latest?.conversation.readThrough,
+        messages: latest?.messages,
+    });
     const browserQuery = useBrowserAccess(id);
     const openedByMira = latest?.tools?.find(
         (tool) => tool.tool === "mira_browser_open" && tool.state === "succeeded"
@@ -293,6 +300,7 @@ export function ChatPanel({
         );
         clear();
         request.current = null;
+        read.sent();
     });
     const cancel = useOperation((runId: string) =>
         api.mira.runs.cancel.mutate({ id: runId })
@@ -591,6 +599,9 @@ export function ChatPanel({
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}
                         messages={messages}
+                        newFrom={read.newFrom}
+                        onEndInView={read.onEndInView}
+                        onReaderScroll={read.onScrolled}
                         display={display}
                         currentRunId={run?.id}
                         onReadAloud={

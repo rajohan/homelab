@@ -6,13 +6,15 @@ import { api } from "../../api/client";
 import { ConversationRow } from "./ConversationRow";
 
 /** Which conversations a list shows: a channel's threads, an agent's conversations
- * outside channels, Mira's own, the archive, or what a search finds. */
-export type ConversationFilter =
+ * outside channels, Mira's own, the archive, or what a search finds; all of them, or
+ * only those with unread messages. */
+export type ConversationFilter = (
     | { readonly channel: string }
     | { readonly agent: string }
     | { readonly mira: true }
     | { readonly archived: true; readonly search?: string }
-    | { readonly search: string };
+    | { readonly search: string }
+) & { readonly unread?: true };
 
 /**
  * The conversations a filter selects, newest first, loading older ones as the list
@@ -52,7 +54,9 @@ export function ConversationRows({
                 <p className="px-2.5 py-1 text-xs text-primary-400">Loading…</p>
             )}
             {threads.data && rows.length === 0 && (
-                <p className="px-2.5 py-1 text-xs text-primary-400">{empty}</p>
+                <p className="px-2.5 py-1 text-xs text-primary-400">
+                    {filter.unread ? "No unread conversations." : empty}
+                </p>
             )}
             {threads.error && !threads.isFetchNextPageError && (
                 <p className="px-2.5 py-1 text-xs text-red-300">

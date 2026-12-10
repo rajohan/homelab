@@ -19,6 +19,9 @@ pub(super) struct Summary {
     archived_at: Option<String>,
     created_at: String,
     pub updated_at: String,
+    /// Completed messages from Mira or an agent the operator has not read, counted up to
+    /// 100. The operator's own messages never count.
+    unread: i64,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -27,6 +30,38 @@ pub(super) struct Details {
     #[serde(flatten)]
     row: Summary,
     settings: Settings,
+    /// The newest message the operator has read. Messages after it are unread.
+    read_through: Option<Uuid>,
+}
+
+/// The unread messages in one group of conversations.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct GroupUnread {
+    /// The channel or agent.
+    id: Uuid,
+    unread: i64,
+}
+
+/// The unread messages in the operator's active conversations, each conversation counted
+/// up to 100, in all and by where the sidebar lists them.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Unread {
+    total: i64,
+    /// In Mira's own conversations: in no channel and with no agent.
+    mira: i64,
+    /// In the threads of each channel that has any.
+    channels: Vec<GroupUnread>,
+    /// In the conversations outside channels of each agent that has any.
+    agents: Vec<GroupUnread>,
+}
+
+/// A conversation's unread messages once it is marked.
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Marked {
+    pub unread: i64,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -246,6 +281,10 @@ pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
         "mira_conversations_read" => serialized_schema::<Transcript>(),
         "mira_conversations_list" => serialized_schema::<Page<Summary, Next>>(),
         "mira_conversations_count" => serialized_schema::<Counted>(),
+        "mira_conversations_unread" => serialized_schema::<Unread>(),
+        "mira_conversations_mark_read" | "mira_conversations_mark_unread" => {
+            serialized_schema::<Marked>()
+        }
         "mira_conversations_file" => serialized_schema::<Moved>(),
         _ => return super::super::history::output_schema(name),
     })

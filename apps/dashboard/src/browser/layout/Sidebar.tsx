@@ -18,6 +18,7 @@ import {
     X,
 } from "lucide-react";
 
+import { useUnreadTotals } from "../features/mira/useUnreadTotals";
 import { NavigationLink } from "./NavigationLink";
 
 const navigationGroups = [
@@ -57,6 +58,7 @@ export function Sidebar({
     readonly onNavigate?: (() => void) | undefined;
 }) {
     const path = useLocation({ select: (location) => location.pathname });
+    const unread = useUnreadTotals().data?.total ?? 0;
     return (
         <>
             <div
@@ -92,6 +94,7 @@ export function Sidebar({
                                     icon={icon}
                                     onNavigate={onNavigate}
                                     compact={compact}
+                                    unread={to === "/mira" ? unread : 0}
                                 />
                                 {!compact && path === to && outline?.path === to && (
                                     <ul

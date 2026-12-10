@@ -37,6 +37,9 @@ export interface Sidebar {
     readonly restore: (chat: MiraConversationSummary) => void;
     /** Ask before deleting a conversation listed at `place`. */
     readonly remove: (chat: MiraConversationSummary, place: string) => void;
+    /** Mark a conversation read through its newest message, or unread from the newest
+     * message Mira or an agent sent. */
+    readonly mark: (chat: MiraConversationSummary, read: boolean) => void;
 }
 
 /** The chat sidebar's shared state, present inside its conversation list. */

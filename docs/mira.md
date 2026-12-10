@@ -353,6 +353,37 @@ isolated synthetic preview before production deployment.
   hold. Move to does the same from the keyboard, with the channels, then Mira and the
   agents, and Archive and Restore are in each conversation's menu. Moving, archiving
   and restoring by dragging offer Undo.
+- The operator has a read marker in each conversation, set while it is open and
+  visible: the dashboard tab is shown, its window has focus and the end of the newest
+  message is in view, for a moment and without counting as activity that keeps the
+  session alive. Completed messages from Mira or an agent after the marker are unread,
+  automation, task and assignment results included; the operator's own messages never
+  are, and sending one marks the conversation read through it. Conversations from
+  before read markers start read. A conversation with unread messages has its
+  title in a stronger weight and their count beside it in the accent colour, `99+`
+  above 99, and its row is named such as "Claudetest, 3 unread". A closed channel,
+  agent, Mira or section shows the total of its conversations, the Chat link in the
+  navigation shows the total of all active conversations, and the browser tab's title
+  starts with it, such as `(3) Homelab`, while there are any. All and Unread above the
+  sections choose between every conversation and the active ones with unread messages,
+  in the channels and agents that have any. Each conversation's menu has Mark as read,
+  or Mark as unread, which makes the newest message from Mira or an agent unread.
+  Opening a conversation shows a New divider above its first unread message; it goes
+  once that message is read and the operator scrolls or sends. A conversation marked
+  unread while open stays so until a newer message arrives. The counts follow the
+  conversation list's refresh and change notices, and every 30 seconds while the tab
+  is hidden.
+- `mira_conversations_list` and `mira_conversations_read` return each conversation's
+  unread messages, counted up to 100, and `mira_conversations_read` its marker;
+  `unread: true` lists or counts only conversations with unread messages.
+  `mira_conversations_unread` totals them across active conversations, for Mira and
+  by channel and agent. `mira_conversations_mark_read` moves the marker forward
+  through a message, the newest when none is named, and never back;
+  `mira_conversations_mark_unread` moves it back to just before a message, the newest
+  from Mira or an agent when none is named, and is refused when there is none. Both
+  return the conversation's unread messages. Clients that may read conversations can
+  read the counts, and those that may change them can mark them; Mira's own runs can
+  do neither.
 - `mira_conversations_file` moves a conversation. Into a channel, it becomes a thread
   of it, and the channel's leader answers it, as in a new thread, unless the move
   names the agent, or null for Mira; Undo names whoever answered it there. Out of a
