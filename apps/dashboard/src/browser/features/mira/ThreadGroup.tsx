@@ -77,7 +77,7 @@ export function ThreadGroup({
     const startLink = (content: ReactNode, className?: string, label?: string) => (
         <Link
             to="/mira"
-            {...(start.search && { search: start.search })}
+            search={{ new: true, ...start.search }}
             onClick={onSelect}
             className={className}
             aria-label={label}

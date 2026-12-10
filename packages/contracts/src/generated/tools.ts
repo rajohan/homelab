@@ -5182,6 +5182,16 @@ export interface Transcript {
         agentId: string | null;
         archivedAt: string | null;
         /**
+         * Who gave the assignment this conversation holds. Such a conversation takes no
+         * messages.
+         */
+        assignment?: {
+            /**
+             * The agent that run answers as, by name. None for Mira.
+             */
+            by: string | null;
+        } | null;
+        /**
          * The channel the conversation is a thread of.
          */
         channelId: string | null;
@@ -5321,6 +5331,10 @@ export interface Transcript {
             thinkingOffset?: number;
             tool: string | null;
         } | null;
+        /**
+         * The name of the agent the run answers as. None for Mira.
+         */
+        agent: string | null;
         automationId: string | null;
         cancelRequested: boolean;
         conversationId: string;

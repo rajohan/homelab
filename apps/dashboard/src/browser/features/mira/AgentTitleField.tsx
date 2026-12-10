@@ -17,10 +17,7 @@ export function AgentTitleField({
 }) {
     return (
         <div>
-            <FormField
-                label="Title"
-                description="Optional. Shown beside the name, such as Team lead."
-            >
+            <FormField label="Title">
                 <Input
                     value={value}
                     disabled={disabled}

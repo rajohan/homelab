@@ -675,7 +675,11 @@ export function ConversationList({
                             label: "New chat",
                             icon: SquarePen,
                             renderLink: (content) => (
-                                <Link to="/mira" onClick={onSelect}>
+                                <Link
+                                    to="/mira"
+                                    search={{ new: true }}
+                                    onClick={onSelect}
+                                >
                                     {content}
                                 </Link>
                             ),

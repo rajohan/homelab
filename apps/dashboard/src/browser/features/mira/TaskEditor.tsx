@@ -15,6 +15,7 @@ import {
     Select,
     Switch,
 } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Ban, Save } from "lucide-react";
 import { useState } from "react";
 
@@ -66,6 +67,18 @@ export function TaskEditor({
               }
     );
     const models = useChatModels();
+    // A task works in its linked conversation, whose fallback models and agent come
+    // before Mira's when the task chooses none.
+    const linked = useQuery({
+        queryKey: ["operations", "mira", "conversation-settings", value.conversationId],
+        queryFn: ({ signal }) =>
+            api.mira.conversations.read.query(
+                { id: value.conversationId ?? "" },
+                { signal }
+            ),
+        enabled: !!value.conversationId,
+        select: (transcript) => transcript.conversation.settings,
+    });
     const [labels, setLabels] = useState(task?.labels.join(", ") ?? "");
     const [hasDue, setHasDue] = useState(Boolean(task?.dueAt));
     const [due, setDue] = useState(() =>
@@ -183,6 +196,8 @@ export function TaskEditor({
                     />
                 </FormField>
                 <FallbackModels
+                    agent={linked.data?.agent}
+                    conversation={linked.data?.fallbackModels}
                     value={value.fallbackModels ?? []}
                     onChange={(fallbackModels) => setValue({ ...value, fallbackModels })}
                     models={models.data?.models ?? []}

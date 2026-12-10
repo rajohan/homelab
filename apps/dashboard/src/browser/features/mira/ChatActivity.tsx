@@ -5,6 +5,7 @@ import { Activity, Brain, LoaderCircle } from "lucide-react";
 
 import type { api } from "../../api/client";
 import { ActivityFeed } from "./ActivityFeed";
+import { MIRA } from "./agentAppearance";
 import { ChatActivityDisclosure } from "./ChatActivityDisclosure";
 import { ChatActivityRow } from "./ChatActivityRow";
 import { chatActivityRowHover } from "./chatActivityStyles";
@@ -41,7 +42,8 @@ export function ChatActivity({
     const active = run?.state === "queued" || run?.state === "running";
     const phase = run?.activity?.phase ?? "working";
     let status = phases[phase];
-    if (run?.state === "queued") status = run.message ?? "Waiting for Mira…";
+    if (run?.state === "queued")
+        status = run.message ?? `Waiting for ${run.agent ?? MIRA.name}…`;
     if (active && run.cancelRequested) status = "Stopping…";
     const liveNote =
         active && display.showActivity && phase === "thinking"

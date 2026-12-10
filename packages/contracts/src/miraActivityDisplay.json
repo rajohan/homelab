@@ -19,7 +19,7 @@
         "mira_report_create": "Create report",
         "mira_agents_list": "List agents",
         "mira_agents_delegate": "Delegate work",
-        "mira_wait": "Wait for delegated work",
+        "mira_wait": "Wait",
         "mira_agents_pass": "Pass to agent",
         "mira_message_react": "React to message",
         "mira_images_generate": "Generate image",

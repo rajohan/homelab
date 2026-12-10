@@ -16,6 +16,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
+import { AgentLabel } from "./AgentLabel";
 import { AgentPicture } from "./AgentPicture";
 import { useAgents } from "./useAgents";
 
@@ -65,7 +66,7 @@ export function ChannelForm({
                         .catch(() => {});
                 }}
             >
-                <FormField label="Name" description="Shown as #name, such as #research.">
+                <FormField label="Name">
                     <Input
                         value={name}
                         onChange={(event) => setName(event.target.value)}
@@ -73,10 +74,7 @@ export function ChannelForm({
                         maxLength={40}
                     />
                 </FormField>
-                <FormField
-                    label="Purpose"
-                    description="What the channel is for. The agents in its threads are told."
-                >
+                <FormField label="Purpose">
                     <Textarea
                         value={purpose}
                         onChange={(event) => setPurpose(event.target.value)}
@@ -88,10 +86,6 @@ export function ChannelForm({
                     <legend className="text-sm font-medium text-primary-100">
                         Members
                     </legend>
-                    <p className="text-sm text-primary-300">
-                        Up to {MEMBERS} agents. @all in a thread names every member and
-                        the leader.
-                    </p>
                     {available.length === 0 && (
                         <p className="text-sm text-primary-400">
                             No agents yet. Add them in Agents; until then Mira answers
@@ -134,10 +128,7 @@ export function ChannelForm({
                         );
                     })}
                 </fieldset>
-                <FormField
-                    label="Leader"
-                    description="Answers a message in a thread that names no one."
-                >
+                <FormField label="Leader">
                     <Select
                         label="Channel leader"
                         value={lead}
@@ -145,30 +136,16 @@ export function ChannelForm({
                         options={[
                             {
                                 value: "",
-                                label: (
-                                    <>
-                                        <AgentPicture
-                                            agent="mira"
-                                            size="xs"
-                                            className="mr-1.5 align-middle"
-                                        />
-                                        {MIRA.name}
-                                    </>
-                                ),
+                                label: <AgentLabel agent="mira">{MIRA.name}</AgentLabel>,
                             },
                             ...available
                                 .filter((agent) => members.includes(agent.id))
                                 .map((agent) => ({
                                     value: agent.id,
                                     label: (
-                                        <>
-                                            <AgentPicture
-                                                agent={agent}
-                                                size="xs"
-                                                className="mr-1.5 align-middle"
-                                            />
+                                        <AgentLabel agent={agent}>
                                             {agent.name}
-                                        </>
+                                        </AgentLabel>
                                     ),
                                 })),
                         ]}

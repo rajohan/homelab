@@ -2,12 +2,14 @@ import type { MiraFileCategory, MiraLibraryFile } from "@homelab/contracts/mira"
 import {
     Button,
     buttonStyles,
+    Card,
     ChoiceBar,
     ConfirmDialog,
     EmptyState,
     ErrorNotice,
     InfiniteScrollTrigger,
     LoadingState,
+    Select,
 } from "@homelab/ui";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -157,18 +159,50 @@ export function FileLibrary({
     if (searching) emptyDescription = "No file name contains that text.";
     else if (scope !== "all" || category !== "all")
         emptyDescription = "Nothing here yet. Try another source or type.";
+    const changeCategory = (next: MiraFileCategory | "all") => {
+        setCategory(next);
+        setOpened(undefined);
+    };
+    const categories = fileCategories.map((entry) => ({
+        value: entry.value,
+        label: entry.label,
+        ...(counts ? { count: counts.types[entry.value] } : {}),
+    }));
+    // The page sets the rail and the files on cards; the composer's dialog is their surface.
+    const Surface = picker ? "div" : Card;
     return (
         <div className="@container/library">
             <div className="grid gap-4 @4xl/library:grid-cols-[15rem_minmax(0,1fr)] @4xl/library:gap-6">
-                <FileLibraryRail
-                    scope={scope}
-                    onScope={changeScope}
-                    search={search}
-                    onSearch={setSearch}
-                    counts={counts}
-                    className={`@4xl/library:sticky @4xl/library:self-start ${scrollRef ? "@4xl/library:top-0" : "@4xl/library:top-20"}`}
-                />
-                <div className="min-w-0 space-y-4">
+                <Surface
+                    className={`@4xl/library:sticky @4xl/library:self-start ${scrollRef ? "@4xl/library:top-0" : "@4xl/library:top-20"} ${picker ? "" : "@4xl/library:p-3"}`}
+                >
+                    <FileLibraryRail
+                        scope={scope}
+                        onScope={changeScope}
+                        search={search}
+                        onSearch={setSearch}
+                        counts={counts}
+                    >
+                        <Select
+                            label="File type"
+                            value={category}
+                            onChange={changeCategory}
+                            options={categories.map((entry) => {
+                                // Beside the source select, plain "All" would read as all files.
+                                const label =
+                                    entry.value === "all" ? "All types" : entry.label;
+                                return {
+                                    value: entry.value,
+                                    label:
+                                        entry.count === undefined
+                                            ? label
+                                            : `${label} · ${entry.count}`,
+                                };
+                            })}
+                        />
+                    </FileLibraryRail>
+                </Surface>
+                <Surface className="min-w-0 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <h2 className="min-w-0 truncate text-xl font-semibold tracking-tight text-primary-50">
                             {scopeTitle(scope, counts, agents)}
@@ -192,19 +226,12 @@ export function FileLibrary({
                             )}
                         </div>
                     </div>
-                    <div className="-mx-1 overflow-x-auto px-1">
+                    <div className="hidden @2xl/library:block">
                         <ChoiceBar
                             label="File type"
                             value={category}
-                            onChange={(next) => {
-                                setCategory(next);
-                                setOpened(undefined);
-                            }}
-                            options={fileCategories.map((entry) => ({
-                                value: entry.value,
-                                label: entry.label,
-                                ...(counts ? { count: counts.types[entry.value] } : {}),
-                            }))}
+                            onChange={changeCategory}
+                            options={categories}
                         />
                     </div>
                     {selecting && (
@@ -254,8 +281,8 @@ export function FileLibrary({
                             aria-busy={query.isPlaceholderData || undefined}
                             className={
                                 view === "masonry"
-                                    ? "columns-[11rem] gap-3"
-                                    : "grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3"
+                                    ? "columns-[9.5rem] gap-3"
+                                    : "grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3"
                             }
                         >
                             {rows.map((file) => (
@@ -286,7 +313,7 @@ export function FileLibrary({
                                 : query.fetchNextPage())
                         }
                     />
-                </div>
+                </Surface>
             </div>
             {current && !deleting && (
                 <AttachmentPreview

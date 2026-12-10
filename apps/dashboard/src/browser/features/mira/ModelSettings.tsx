@@ -5,48 +5,76 @@ import {
 } from "@homelab/contracts/mira";
 import { FormField, Select } from "@homelab/ui";
 
+import {
+    inheritedModel,
+    keptChoice,
+    type ModelDefaults,
+    ownThinking,
+    thinkingName,
+} from "./modelChoices";
+import { useAgents } from "./useAgents";
+import { useChatModels } from "./useChatModels";
+
 /**
- * Share current ChatGPT model, capability and context limit choices between Chat and
- * Automations.
- * @returns Controlled fields backed by the native Codex model catalog.
+ * Share the model, thinking, speed and context limit choices between Chat and
+ * Automations. A choice left open shows what the work runs on instead.
+ * @returns Controlled fields backed by the providers' model catalog.
  */
 export function ModelSettings({
     draft,
     setDraft,
     models,
-    defaultModel,
     fresh,
     disabled = false,
     label = "Chat model",
+    defaults,
 }: {
     readonly draft: MiraChatSettings;
     readonly setDraft: (settings: MiraChatSettings) => void;
     readonly models: MiraModel[];
-    readonly defaultModel: string | null;
     readonly fresh: boolean;
     readonly disabled?: boolean;
     readonly label?: string;
+    /** Mira's defaults as they are being edited, in place of the saved ones. */
+    readonly defaults?: ModelDefaults | undefined;
 }) {
-    const automaticId = defaultModel ?? models.find((model) => model.isDefault)?.model;
-    const automatic = models.find((model) => model.model === automaticId);
-    const missingDefault = automaticId
-        ? `Default · ${automaticId} (unavailable)`
-        : "Default · unavailable";
-    const selected = models.find((model) => model.model === (draft.model ?? automaticId));
+    const agent = useAgents().data?.find((entry) => entry.id === draft.agent);
+    const catalog = useChatModels().data;
+    const kept = inheritedModel(draft, agent, defaults ?? catalog);
+    const automatic = models.find((model) => model.model === kept.model);
+    const selected = models.find((model) => model.model === (draft.model ?? kept.model));
+    // Thinking left open uses the inherited level with the inherited model, else the
+    // model's own.
+    const keptEffort = draft.model ? null : kept.effort;
     const thinking = selected?.supportedReasoningEfforts.find(
         (entry) =>
-            entry.reasoningEffort === (draft.effort ?? selected.defaultReasoningEffort)
+            entry.reasoningEffort ===
+            (draft.effort ?? keptEffort ?? selected.defaultReasoningEffort)
     );
+    // The thinking option left open names the level it uses and whose it is.
+    let keptThinking: { value: string; label: string; selected?: string } = {
+        value: "",
+        label: ownThinking(selected),
+    };
+    if (keptEffort) keptThinking = keptChoice(thinkingName(keptEffort), kept.effortFrom);
+    else if (selected?.defaultReasoningEffort)
+        keptThinking = keptChoice(ownThinking(selected), "model's own");
     const speed = selected?.serviceTiers.find(
         (entry) => entry.id === (draft.serviceTier ?? selected.defaultServiceTier)
     );
+    // A choice left to another setting shows what that setting chose.
+    const ownSpeed =
+        selected?.serviceTiers.find((entry) => entry.id === selected.defaultServiceTier)
+            ?.name ??
+        selected?.defaultServiceTier ??
+        "Standard";
     const modelOptions = [
-        {
-            value: "",
-            label: automatic
-                ? `Default · ${automatic.displayName || automatic.model}`
-                : missingDefault,
-        },
+        keptChoice(
+            automatic
+                ? automatic.displayName || automatic.model
+                : `${kept.model ?? "Model"} (unavailable)`,
+            kept.modelFrom
+        ),
         ...models.map((model) => ({
             value: model.model,
             label: model.displayName || model.model,
@@ -65,7 +93,7 @@ export function ModelSettings({
                     options={modelOptions}
                     onChange={(model) => {
                         const next = models.find(
-                            (entry) => entry.model === (model || automaticId)
+                            (entry) => entry.model === (model || kept.model)
                         );
                         setDraft({
                             ...draft,
@@ -93,22 +121,13 @@ export function ModelSettings({
                                 value={draft.effort ?? ""}
                                 disabled={!fresh || disabled || !selected}
                                 options={[
-                                    {
-                                        value: "",
-                                        label: selected?.defaultReasoningEffort
-                                            ? `Default (${selected.defaultReasoningEffort})`
-                                            : "Default",
-                                    },
-                                    ...(selected?.supportedReasoningEfforts.map(
+                                    keptThinking,
+                                    ...selected.supportedReasoningEfforts.map(
                                         (entry) => ({
                                             value: entry.reasoningEffort,
-                                            label:
-                                                entry.reasoningEffort
-                                                    .charAt(0)
-                                                    .toUpperCase() +
-                                                entry.reasoningEffort.slice(1),
+                                            label: thinkingName(entry.reasoningEffort),
                                         })
-                                    ) ?? []),
+                                    ),
                                     ...(draft.effort && !thinking
                                         ? [
                                               {
@@ -133,16 +152,13 @@ export function ModelSettings({
                                 value={draft.serviceTier ?? ""}
                                 disabled={!fresh || disabled || !selected}
                                 options={[
-                                    {
-                                        value: "",
-                                        label: selected?.defaultServiceTier
-                                            ? `Default (${selected.serviceTiers.find((entry) => entry.id === selected.defaultServiceTier)?.name ?? selected.defaultServiceTier})`
-                                            : "Standard",
-                                    },
-                                    ...(selected?.serviceTiers.map((entry) => ({
+                                    selected.defaultServiceTier
+                                        ? keptChoice(ownSpeed, "model's own")
+                                        : { value: "", label: ownSpeed },
+                                    ...selected.serviceTiers.map((entry) => ({
                                         value: entry.id,
                                         label: entry.name,
-                                    })) ?? []),
+                                    })),
                                     ...(draft.serviceTier && !speed
                                         ? [
                                               {
@@ -163,16 +179,13 @@ export function ModelSettings({
                         </FormField>
                     )}
             </div>
-            <FormField
-                label="Compact context"
-                description="The conversation is summarised once it fills this share of the model's context window, or by default at the model's own point. Lower uses fewer tokens per message but keeps less of the conversation word for word."
-            >
+            <FormField label="Compact context">
                 <Select
                     label="Share of the context window filled before compaction"
                     value={draft.contextLimit ? String(draft.contextLimit) : ""}
                     disabled={disabled}
                     options={[
-                        { value: "", label: "Model default" },
+                        { value: "", label: "Provider's own point" },
                         ...miraContextLimits.map((limit) => ({
                             value: String(limit),
                             label: `At ${limit}%`,

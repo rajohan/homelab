@@ -3,6 +3,8 @@ import { Popover } from "@homelab/ui";
 import { Brain, ChevronDown, CircleAlert, Cpu, Zap } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ownThinking, thinkingName } from "./modelChoices";
+
 /** Display the current run's frozen model choices or the conversation's next-run choices.
  * @returns A model settings trigger that also works as a read-only summary for archived chats.
  */
@@ -34,10 +36,9 @@ export function ChatModelControl({
         model?.displayName ||
         modelId ||
         (loading ? "Loading model…" : "Model unavailable");
-    const defaultThinking = model?.supportedReasoningEfforts.length ? "Default" : null;
-    const thinking = effort
-        ? effort.charAt(0).toUpperCase() + effort.slice(1)
-        : defaultThinking;
+    let thinking = effort ? thinkingName(effort) : null;
+    if (!thinking && model?.supportedReasoningEfforts.length)
+        thinking = ownThinking(model);
     const speedLabel = speed || (model?.serviceTiers.length ? "Standard" : null);
     const unavailable =
         !resolved &&

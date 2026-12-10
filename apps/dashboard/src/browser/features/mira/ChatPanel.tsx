@@ -4,33 +4,19 @@ import {
     type MiraWorkspaceRequest,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
-import {
-    Button,
-    Card,
-    ConfirmDialog,
-    DropdownMenu,
-    ErrorNotice,
-    FieldsForm,
-    LoadingState,
-    Modal,
-} from "@homelab/ui";
+import { Button, Card, DropdownMenu, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
     AlertCircle,
-    Archive,
     Brain,
-    Cpu,
-    Files,
     Globe,
     Hash,
     Monitor,
     Network,
-    Pencil,
     RotateCcw,
     RotateCw,
     Settings2,
-    Trash2,
     X,
 } from "lucide-react";
 import {
@@ -70,6 +56,7 @@ import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { canSendMessage, sendBlocked } from "./messageSend";
+import { inheritedModel } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -108,7 +95,7 @@ export function ChatPanel({
     initialBrowser,
     onBrowserClose,
     focusMessage,
-    onLibrary,
+    onMemory,
 }: {
     readonly id: string;
     readonly initialBrowser: string | undefined;
@@ -120,7 +107,8 @@ export function ChatPanel({
     readonly auth: ChatgptConnectionState;
     /** The message a link asked to show, revealed once it has loaded. */
     readonly focusMessage?: string | undefined;
-    readonly onLibrary: (library: "memory" | "models") => void;
+    /** Open the Memory library. */
+    readonly onMemory: () => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -128,7 +116,7 @@ export function ChatPanel({
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
     const [selectingFile, setSelectingFile] = useState(false);
-    const [dialog, setDialog] = useState<"rename" | "delete" | "settings" | "computer">();
+    const [dialog, setDialog] = useState<"settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
     const identity = useIdentityClient();
@@ -323,25 +311,6 @@ export function ChatPanel({
     const cancel = useOperation((runId: string) =>
         api.mira.runs.cancel.mutate({ id: runId })
     );
-    const conversationVersion = latest?.conversation.version;
-    const change = useOperation((action: "archive" | "restore" | "delete") => {
-        if (conversationVersion === undefined)
-            throw new Error("The conversation has not loaded yet.");
-        return api.mira.conversations.change.mutate({
-            id,
-            version: conversationVersion,
-            action,
-        });
-    });
-    const rename = useOperation((title: string) => {
-        if (conversationVersion === undefined)
-            throw new Error("The conversation has not loaded yet.");
-        return api.mira.conversations.rename.mutate({
-            id,
-            version: conversationVersion,
-            title,
-        });
-    });
     const active = ["queued", "running"].includes(latest?.run?.state ?? "");
 
     const paneOpen = Boolean(selectedTab && (selectedTab !== "browser" || !archived));
@@ -365,7 +334,7 @@ export function ChatPanel({
             ),
         () => setDialog("computer")
     );
-    const failed = cancel.error ?? change.error ?? rename.error ?? reactions.error;
+    const failed = cancel.error ?? reactions.error;
     const steerable = run?.manual === true && !run.automationId;
     // Try again sends the draft as Send would, so it waits for what Send waits for.
     const sendable = canSendMessage({
@@ -417,8 +386,6 @@ export function ChatPanel({
                     icon: X,
                     onClick: () => {
                         cancel.reset();
-                        change.reset();
-                        rename.reset();
                         reactions.reset();
                     },
                 },
@@ -439,6 +406,9 @@ export function ChatPanel({
             </Card>
         );
     const { conversation } = latest;
+    // An assignment's conversation shows its request under the name of whoever gave it,
+    // and takes no messages.
+    const asker = conversation.assignment && (conversation.assignment.by ?? MIRA.name);
     // Older pages are prepended; the live first page wins if page boundaries overlap.
     const messages = [
         ...new Map(
@@ -446,7 +416,12 @@ export function ChatPanel({
                 ...(history.data?.pages.toReversed().flatMap((page) => page.messages) ??
                     []),
                 ...latest.messages,
-            ].map((message) => [message.id, message])
+            ].map((message) => [
+                message.id,
+                asker && message.role === "user" && !message.sender
+                    ? { ...message, sender: asker }
+                    : message,
+            ])
         ).values(),
     ];
     // Only a finished reply that is still the last word suggests what to send next.
@@ -469,12 +444,14 @@ export function ChatPanel({
         agent?.name ?? MIRA.name,
         ...others.map((entry) => entry.name),
     ].join(", ");
-    // A run takes the agent's model and thinking level when the conversation chose neither.
-    // That is shown, never saved: the editors work on what the conversation itself chose.
+    // A run takes the agent's model and thinking level, or the default model with Mira's
+    // default thinking level, when the conversation chose neither. That is shown, never
+    // saved: the editors work on what the conversation itself chose.
+    const kept = inheritedModel(stored, agent, catalog.data);
     const settings =
-        agent?.model && !stored.model && !stored.effort
-            ? { ...stored, model: agent.model, effort: agent.effort }
-            : stored;
+        stored.model || stored.effort
+            ? stored
+            : { ...stored, model: kept.model, effort: kept.effort };
     const runSettings = active && run ? run : settings;
     const modelId =
         runSettings.model ??
@@ -575,9 +552,6 @@ export function ChatPanel({
                                             }}
                                             settings={stored}
                                             models={catalog.data?.models ?? []}
-                                            defaultModel={
-                                                catalog.data?.defaultModel ?? null
-                                            }
                                             fresh={fresh}
                                             onClose={close}
                                         />
@@ -597,7 +571,6 @@ export function ChatPanel({
                     <DropdownMenu
                         triggerRef={workspaceButton}
                         label="Conversation actions"
-                        disabled={change.isPending || rename.isPending}
                         actions={[
                             {
                                 id: "browser",
@@ -626,48 +599,10 @@ export function ChatPanel({
                                 onSelect: () => setDialog("computer"),
                             },
                             {
-                                id: "files",
-                                label: "Files",
-                                icon: Files,
-                                renderLink: (content) => (
-                                    <Link to="/files">{content}</Link>
-                                ),
-                            },
-                            {
                                 id: "memory",
                                 label: "Memory",
                                 icon: Brain,
-                                onSelect: () => onLibrary("memory"),
-                            },
-                            {
-                                id: "models",
-                                label: "Models",
-                                icon: Cpu,
-                                onSelect: () => onLibrary("models"),
-                            },
-                            {
-                                id: "rename",
-                                label: "Rename",
-                                icon: Pencil,
-                                onSelect: () => setDialog("rename"),
-                            },
-                            {
-                                id: "archive",
-                                label: conversation.archivedAt ? "Restore" : "Archive",
-                                icon: Archive,
-                                disabled: Boolean(active),
-                                onSelect: () =>
-                                    change.mutate(
-                                        conversation.archivedAt ? "restore" : "archive"
-                                    ),
-                            },
-                            {
-                                id: "delete",
-                                label: "Delete conversation",
-                                icon: Trash2,
-                                danger: true,
-                                disabled: Boolean(active),
-                                onSelect: () => setDialog("delete"),
+                                onSelect: onMemory,
                             },
                         ]}
                     />
@@ -729,16 +664,28 @@ export function ChatPanel({
                             <SourceTaskRefresh id={run.taskId} />
                         </div>
                     )}
-                    {conversation.archivedAt ? (
-                        waiting.length > 0 && (
-                            <div className="chat-column shrink-0 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4">
+                    {conversation.archivedAt || asker ? (
+                        <div className="chat-column shrink-0 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
+                            {asker && !conversation.archivedAt && (
+                                <p className="pb-1 text-center text-xs text-primary-400">
+                                    {`This conversation holds ${asker}'s assignment and takes no messages.`}
+                                </p>
+                            )}
+                            {waiting.length > 0 && (
                                 <ComposerSurface attention={attention} />
-                            </div>
-                        )
+                            )}
+                        </div>
                     ) : (
                         <ChatComposer
                             to={agent?.name ?? MIRA.name}
+                            working={run?.agent ?? undefined}
                             channel={channel?.name}
+                            voices={
+                                channel && {
+                                    leader: agent?.id ?? null,
+                                    members: channel.members,
+                                }
+                            }
                             voice={voice}
                             transcript={
                                 voiceState.microphone && !voiceState.paused
@@ -788,7 +735,6 @@ export function ChatPanel({
                         destination={{ id, version: conversation.version }}
                         settings={stored}
                         models={catalog.data?.models ?? []}
-                        defaultModel={catalog.data?.defaultModel ?? null}
                         fresh={fresh}
                         display={display}
                         onDisplayChange={(next) => {
@@ -805,41 +751,6 @@ export function ChatPanel({
                                     resetScroll: false,
                                     replace: true,
                                 });
-                        }}
-                    />
-                )}
-                {dialog === "rename" && (
-                    <Modal
-                        title="Rename conversation"
-                        onClose={() => setDialog(undefined)}
-                    >
-                        <FieldsForm
-                            fields={[
-                                {
-                                    name: "title",
-                                    label: "Title",
-                                    initial: conversation.title,
-                                    maximum: 160,
-                                },
-                            ]}
-                            submitLabel="Save"
-                            onCancel={() => setDialog(undefined)}
-                            onSubmit={async (values) => {
-                                await rename.mutateAsync(values.title ?? "");
-                                setDialog(undefined);
-                            }}
-                        />
-                    </Modal>
-                )}
-                {dialog === "delete" && (
-                    <ConfirmDialog
-                        title="Delete conversation"
-                        description="Remove this conversation and its messages. Execution audit records are retained."
-                        confirmLabel="Delete conversation"
-                        onClose={() => setDialog(undefined)}
-                        onConfirm={async () => {
-                            await change.mutateAsync("delete");
-                            await navigate({ to: "/mira" });
                         }}
                     />
                 )}

@@ -1,13 +1,11 @@
 import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contracts/mira";
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
     AlertCircle,
     Bot,
     Brain,
-    Cpu,
-    Files,
     Globe,
     Hash,
     Network,
@@ -47,7 +45,7 @@ export function ChatWelcome({
     renderHistoryControl,
     connectionControl,
     auth,
-    setLibrary,
+    onMemory,
     onBrowser,
 }: {
     /** The channel the new conversation is a thread of. */
@@ -58,7 +56,8 @@ export function ChatWelcome({
     readonly connectionControl: ReactNode;
     /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
     readonly auth: ChatgptConnectionState;
-    readonly setLibrary: (value: "memory" | "models") => void;
+    /** Open the Memory library. */
+    readonly onMemory: () => void;
     readonly onBrowser: (value: { chat: string; grant: string }) => void;
 }) {
     const client = useQueryClient();
@@ -206,21 +205,7 @@ export function ChatWelcome({
                                 id: "memory",
                                 label: "Memory",
                                 icon: Brain,
-                                onSelect: () => setLibrary("memory"),
-                            },
-                            {
-                                id: "models",
-                                label: "Models",
-                                icon: Cpu,
-                                onSelect: () => setLibrary("models"),
-                            },
-                            {
-                                id: "files",
-                                label: "Files",
-                                icon: Files,
-                                renderLink: (content) => (
-                                    <Link to="/files">{content}</Link>
-                                ),
+                                onSelect: onMemory,
                             },
                         ]}
                     />
@@ -258,6 +243,12 @@ export function ChatWelcome({
                                 onSetup={() => setShowSettings(true)}
                                 to={answering?.name ?? MIRA.name}
                                 channel={room?.name}
+                                voices={
+                                    room && {
+                                        leader: answering?.id ?? null,
+                                        members: room.members,
+                                    }
+                                }
                                 attention={
                                     <AttentionSlot
                                         items={[

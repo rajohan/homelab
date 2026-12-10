@@ -9,6 +9,7 @@ import {
     Timer,
     Upload,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import type { PicturedAgent } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
@@ -26,7 +27,8 @@ interface Entry {
 
 /**
  * Choose the part of the library to show and search it by name. Wide layouts list every
- * source with its count; narrow ones offer the same choice as a single select.
+ * source with its count; narrow ones offer the same choice as a single select, beside the
+ * type select the library passes in for phones.
  * @returns The library's search field and source navigation.
  */
 export function FileLibraryRail({
@@ -35,7 +37,7 @@ export function FileLibraryRail({
     search,
     onSearch,
     counts,
-    className,
+    children,
 }: {
     readonly scope: FileScope;
     readonly onScope: (scope: FileScope) => void;
@@ -43,7 +45,8 @@ export function FileLibraryRail({
     readonly onSearch: (search: string) => void;
     /** The first page's counts; the entries show no count before they load. */
     readonly counts: MiraFileCounts | undefined;
-    readonly className?: string;
+    /** The type select, shown beside the source select where the type bar has no room. */
+    readonly children: ReactNode;
 }) {
     const profiles = useAgents().data;
     const listed = counts?.sources.agents ?? [];
@@ -86,7 +89,7 @@ export function FileLibraryRail({
     ];
     const entries = groups.flatMap((group) => group.entries);
     return (
-        <div className={`min-w-0 space-y-3 ${className ?? ""}`}>
+        <div className="min-w-0 space-y-3">
             <SearchInput
                 label="Search library"
                 placeholder="Search library"
@@ -94,7 +97,7 @@ export function FileLibraryRail({
                 onChange={onSearch}
                 maxLength={160}
             />
-            <div className="@4xl/library:hidden">
+            <div className="grid grid-cols-2 gap-2 @2xl/library:grid-cols-1 @4xl/library:hidden">
                 <Select
                     label="Show files from"
                     value={scope}
@@ -110,6 +113,7 @@ export function FileLibraryRail({
                         };
                     })}
                 />
+                <div className="@2xl/library:hidden">{children}</div>
             </div>
             <nav aria-label="Library sources" className="hidden @4xl/library:block">
                 {groups.map((group) => (

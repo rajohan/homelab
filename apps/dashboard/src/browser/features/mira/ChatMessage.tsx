@@ -2,7 +2,7 @@ import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
 import { Bot, Square, Volume2 } from "lucide-react";
 
-import { AGENT_COLORS, agentPicture, MIRA } from "./agentAppearance";
+import { AGENT_COLORS, agentPicture, MIRA, OPERATOR } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { fallbackLine } from "./fallbackText";
 import { MESSAGE_ACTION } from "./messageAction";
@@ -35,14 +35,15 @@ export function ChatMessage({
     readonly today: Date;
 }) {
     const user = message.role === "user";
-    const written = message.agent?.toLowerCase();
+    // A message Mira or an agent wrote to another agent shows the writer's picture too.
+    const writer = user ? message.sender : (message.agent ?? MIRA.name);
+    const mira = user ? writer === MIRA.name : !message.agent;
+    const written = writer?.toLowerCase();
     const agent = useAgents().data?.find(
-        (entry) => !user && entry.name.toLowerCase() === written
+        (entry) => !mira && entry.name.toLowerCase() === written
     );
     if (!user && !message.content.trim() && message.attachmentIds.length === 0)
         return null;
-    const mira = !user && !message.agent;
-    const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const label = user && !writer ? "Your message" : `${writer} message`;
     // The writer's title, which Mira has as team lead as the sidebar shows it, in the
     // colour of the writer's picture.
@@ -64,8 +65,21 @@ export function ChatMessage({
                 className={`min-w-0 rounded-2xl px-4 py-2.5 text-primary-100 ${user ? "max-w-[90%] rounded-br-md bg-surface-card sm:max-w-[84%]" : "max-w-full rounded-bl-md bg-accent-950"}`}
             >
                 <div
-                    className={`mb-1.5 flex max-w-full min-w-0 items-center gap-2 ${buttons ? "-mt-1 -mr-1.25" : ""}`}
+                    className={`mb-1.5 flex min-w-0 items-center gap-2 ${buttons ? "-mt-1 -mr-1.25" : ""}`}
                 >
+                    {/* The operator's own messages are signed "You" as the owner, so every
+                        bubble names who wrote it the same way. */}
+                    {user && !writer && (
+                        <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
+                            <AgentPicture agent="operator" />
+                            <span className="truncate">{OPERATOR.name}</span>
+                            <Badge
+                                className={`shrink-0 text-white ${OPERATOR.className}`}
+                            >
+                                {OPERATOR.title}
+                            </Badge>
+                        </span>
+                    )}
                     {writer && (
                         <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
                             {agent && <AgentPicture agent={agent} />}

@@ -136,12 +136,12 @@ export function AutomationEditor({
                         draft={settings}
                         setDraft={setSettings}
                         models={models.data?.models ?? []}
-                        defaultModel={models.data?.defaultModel ?? null}
                         fresh={models.data?.fresh === true}
                         disabled={save.isPending}
                         label="Automation model"
                     />
                     <FallbackModels
+                        agent={settings.agent}
                         value={fallbackModels}
                         onChange={setFallbackModels}
                         models={models.data?.models ?? []}

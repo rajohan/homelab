@@ -50,12 +50,16 @@ pub(in crate::mira) enum Outcome {
 /// there is nothing to report. A run needs a final answer to complete, so quiet is said, not
 /// inferred from an empty reply.
 pub(in crate::mira) const QUIET: &str = "Nothing to report.";
+/// Settles the actions a finished run left open. A read that did not complete failed. So
+/// did a Main workspace that did not open: the workspace belongs to the run and closes with
+/// it, so stopping the run there leaves nothing to review. Any other action's outcome is
+/// unknown. Returns whether one is.
 async fn settle_receipts(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
 ) -> Result<bool, Error> {
-    sqlx::query("UPDATE mira_tool_receipts SET state=CASE WHEN read_only THEN 'failed' ELSE 'unknown' END,
-      message=CASE WHEN read_only THEN 'The read did not complete.' ELSE 'Mira could not confirm the outcome of this action.' END,finished_at=clock_timestamp() WHERE run_id=$1 AND state='running'").bind(id).execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_tool_receipts SET state=CASE WHEN read_only OR tool=$2 THEN 'failed' ELSE 'unknown' END,
+      message=CASE WHEN read_only THEN 'The read did not complete.' WHEN tool=$2 THEN 'The workspace did not open. It closed with the run.' ELSE 'Mira could not confirm the outcome of this action.' END,finished_at=clock_timestamp() WHERE run_id=$1 AND state='running'").bind(id).bind("mira_code_workspace_open").execute(&mut **tx).await?;
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts WHERE run_id=$1 AND state='unknown')").bind(id).fetch_one(&mut **tx).await?)
 }
 /// Return a claimed run whose turn never started to the queue. The caller holds the owner's

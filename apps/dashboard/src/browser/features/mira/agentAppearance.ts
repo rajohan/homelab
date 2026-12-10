@@ -12,6 +12,7 @@ import {
     Search,
     ShieldCheck,
     Sparkles,
+    UserRound,
 } from "lucide-react";
 
 /** The colours of agent pictures, each dark enough to hold a white icon at WCAG AA. */
@@ -50,6 +51,14 @@ export const MIRA = {
     title: "Team lead",
     className: "bg-accent-600",
     icon: Crown,
+} as const;
+
+/** How the operator's own messages are signed: "You", the owner, with a neutral picture. */
+export const OPERATOR = {
+    name: "You",
+    title: "Owner",
+    className: "bg-primary-600",
+    icon: UserRound,
 } as const;
 
 const colors = Object.keys(AGENT_COLORS) as MiraAgentColor[];

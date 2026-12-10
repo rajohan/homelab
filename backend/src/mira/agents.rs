@@ -123,6 +123,15 @@ pub(super) async fn pass(
             "You are that agent. Answer in your reply instead.",
         ));
     }
+    // Only the leader and members answer in a channel's thread.
+    if voices(&mut tx, owner, who.chat())
+        .await?
+        .is_some_and(|voices| !voices.contains(&id))
+    {
+        return Err(Error::precondition(&format!(
+            "{agent} is not a member of this channel. Pass to its leader or a member."
+        )));
+    }
     // An addressee still to answer has its turn before anything passed on, so it would
     // answer twice.
     let due = sqlx::query_scalar::<_, bool>(
@@ -717,12 +726,13 @@ pub(super) async fn wait(
     input: Value,
 ) -> Result<Value, Error> {
     let q: Wait = serde_json::from_value(input)?;
-    let until = tokio::time::Instant::now()
-        + std::time::Duration::from_secs(q.seconds.unwrap_or(WAIT).clamp(1, WAIT));
+    let limit = q.seconds.unwrap_or(WAIT).clamp(1, WAIT);
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(limit);
     // Only a message sent after the wait began ends it. One sent before is already on its
     // way to the run.
     let since = Uuid::now_v7();
     let owner = who.owner();
+    let mut title = None;
     loop {
         let mut tx = pool.begin().await?;
         let finished: Vec<Report> =
@@ -743,6 +753,12 @@ pub(super) async fn wait(
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
+        // The activity row names what the wait is for from the start.
+        if title.is_none() {
+            let named = wait_title(&working, q.seconds.map(|_| limit));
+            show_wait(pool, who, &named, "").await?;
+            title = Some(named);
+        }
         let woke = if !finished.is_empty() {
             Some(Woke::Finished)
         } else if wrote {
@@ -755,6 +771,8 @@ pub(super) async fn wait(
             None
         };
         if let Some(woke) = woke {
+            let outcome = wait_outcome(&woke, &finished, &working, limit);
+            show_wait(pool, who, title.as_deref().unwrap_or("Wait"), &outcome).await?;
             return Ok(json!(Waited {
                 woke,
                 finished,
@@ -763,6 +781,112 @@ pub(super) async fn wait(
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         authority::RunPrincipal::check_lease(pool, who.id(), who.lease()).await?;
+    }
+}
+
+/// Names what a wait is for: the agents whose answers it waits for, or a pause when
+/// nothing is outstanding.
+///
+/// @param working The assignments still being worked on.
+/// @param pause The seconds given, when the wait was given a time.
+/// @returns The title of the wait's activity row.
+fn wait_title(working: &[Working], pause: Option<u64>) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for entry in working {
+        if !names.contains(&entry.agent.as_str()) {
+            names.push(&entry.agent);
+        }
+    }
+    match (names.as_slice(), pause) {
+        ([], Some(seconds)) => format!("Pause · up to {}", span(seconds)),
+        ([], None) => "Wait".into(),
+        _ => format!("Wait for {}", spoken_list(&names)),
+    }
+}
+
+/// Says how a wait ended, for the details of its activity row.
+///
+/// @param woke Why it ended.
+/// @param finished The assignments whose answers it returned.
+/// @param working The assignments still being worked on.
+/// @param limit The longest it could last, in seconds.
+/// @returns One line per fact.
+fn wait_outcome(
+    woke: &Woke,
+    finished: &[Report],
+    working: &[Working],
+    limit: u64,
+) -> String {
+    let mut lines = vec![match woke {
+        Woke::Finished => "Ended when an answer came.".to_owned(),
+        Woke::Operator => "Ended when you wrote.".to_owned(),
+        Woke::Elapsed => format!("Ended after {}.", span(limit)),
+        Woke::Idle => "Nothing was outstanding.".to_owned(),
+    }];
+    lines.extend(finished.iter().map(|done| match done.state.as_str() {
+        "completed" => format!("{} answered.", done.agent),
+        state => format!("{} ended: {}.", done.agent, state.replace('_', " ")),
+    }));
+    lines.extend(
+        working
+            .iter()
+            .map(|entry| format!("{} is still working.", entry.agent)),
+    );
+    lines.join("\n")
+}
+
+/// Shows a wait in its activity row while it lasts, and how it ended.
+///
+/// @param pool Database the receipt is recorded in.
+/// @param who The run that waits.
+/// @param title What the wait is for.
+/// @param outcome How it ended. Empty while it lasts.
+/// @returns Nothing; a run without visible activity shows none.
+async fn show_wait(
+    pool: &PgPool,
+    who: &authority::RunPrincipal,
+    title: &str,
+    outcome: &str,
+) -> Result<(), Error> {
+    let Ok(receipt) = crate::mira::RECEIPT.try_with(|id| *id) else {
+        return Ok(());
+    };
+    if !who.manual_activity() {
+        return Ok(());
+    }
+    let record = crate::mira::activity::record::tool("tool", title, "", outcome, false);
+    sqlx::query(
+        "UPDATE mira_tool_receipts SET command_record=$3 WHERE id=$1 AND run_id=$2 AND state='running'",
+    )
+    .bind(receipt)
+    .bind(who.id())
+    .bind(record)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Names a span of seconds as minutes and seconds.
+///
+/// @param seconds The span.
+/// @returns For example `45 s`, `4 min` or `2 min 30 s`.
+fn span(seconds: u64) -> String {
+    match (seconds / 60, seconds % 60) {
+        (0, rest) => format!("{rest} s"),
+        (minutes, 0) => format!("{minutes} min"),
+        (minutes, rest) => format!("{minutes} min {rest} s"),
+    }
+}
+
+/// Joins names as a sentence lists them.
+///
+/// @param names One or more names.
+/// @returns For example `A`, `A and B` or `A, B and C`.
+fn spoken_list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 
@@ -1156,9 +1280,35 @@ async fn everyone(
     Ok(all)
 }
 
+/// Who may answer in a channel's thread: its leader, Mira when she leads, and the
+/// channel's members. None outside a channel, where any agent may.
+///
+/// @param db Database to read the conversation from.
+/// @param owner Owner of the conversation.
+/// @param chat The conversation.
+async fn voices(
+    db: &mut PgConnection,
+    owner: &str,
+    chat: Uuid,
+) -> Result<Option<Vec<Option<Uuid>>>, Error> {
+    let threaded = sqlx::query_scalar::<_, bool>(
+        "SELECT channel_id IS NOT NULL FROM mira_conversations WHERE owner=$1 AND id=$2",
+    )
+    .bind(owner)
+    .bind(chat)
+    .fetch_optional(&mut *db)
+    .await?
+    .unwrap_or(false);
+    Ok(if threaded {
+        Some(everyone(db, owner, chat).await?)
+    } else {
+        None
+    })
+}
+
 /// Everyone a message addresses, in the order it names them: agents by `@Name`, Mira
-/// by `@Mira`, and the conversation's agents by `@all`. A name that matches nothing is
-/// ordinary text.
+/// by `@Mira`, and the conversation's agents by `@all`. In a channel's thread only its
+/// leader and members can be named. A name that matches nothing is ordinary text.
 ///
 /// @param db Database to read the agents from.
 /// @param owner Owner of the conversation.
@@ -1174,6 +1324,7 @@ pub(in crate::mira) async fn mentioned(
     if names.is_empty() {
         return Ok(Vec::new());
     }
+    let voices = voices(db, owner, chat).await?;
     let agents = sqlx::query_as::<_, (Uuid, String, Option<String>, Option<String>)>(
         "SELECT id,lower(name),model,effort FROM mira_agents WHERE owner=$1",
     )
@@ -1192,7 +1343,10 @@ pub(in crate::mira) async fn mentioned(
                 .collect(),
         };
         for id in ids {
-            if found.len() >= ADDRESSED || found.iter().any(|m| m.agent == id) {
+            if found.len() >= ADDRESSED
+                || found.iter().any(|m| m.agent == id)
+                || voices.as_ref().is_some_and(|voices| !voices.contains(&id))
+            {
                 continue;
             }
             let agent = agents.iter().find(|agent| Some(agent.0) == id);

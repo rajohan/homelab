@@ -44,15 +44,7 @@ export function AgentPictureField({
     const Icon = AGENT_ICONS[icon].icon;
     const name = useId();
     return (
-        <Fieldset
-            legend="Picture"
-            disabled={disabled}
-            description={
-                agent
-                    ? "Automatic picks a colour and icon from the agent."
-                    : "Automatic picks a colour and icon from the agent once it is saved."
-            }
-        >
+        <Fieldset legend="Picture" disabled={disabled}>
             <div className="flex flex-wrap items-center gap-3">
                 <span
                     aria-hidden="true"

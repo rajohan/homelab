@@ -27,6 +27,8 @@ export type DropdownMenuAction = {
     /** A heading that groups this action with the ones beside it under the same one. */
     readonly section?: string;
     readonly icon?: LucideIcon;
+    /** A picture shown in place of the icon, such as a person's or an agent's. */
+    readonly picture?: ReactNode;
     readonly disabled?: boolean;
     readonly danger?: boolean;
 } & (
@@ -91,7 +93,8 @@ export function DropdownMenu({
         const Icon = action.icon;
         const content = (
             <>
-                {Icon && <Icon size={16} className="shrink-0" aria-hidden="true" />}
+                {action.picture ??
+                    (Icon && <Icon size={16} className="shrink-0" aria-hidden="true" />)}
                 {action.label}
             </>
         );
