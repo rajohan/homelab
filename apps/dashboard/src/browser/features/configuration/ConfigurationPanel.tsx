@@ -16,27 +16,8 @@ import { useJobOperation } from "../jobs/useJobOperation";
 import type { ConfigurationChange } from "./configurationChange";
 import { ConfigurationDialog } from "./ConfigurationDialog";
 import { ConfigurationHost } from "./ConfigurationHost";
-import { configurationQuery, type HostConfiguration } from "./configurationQuery";
-
-/** Whether a stored report lists anything an operator has to act on.
- * @param report - One host's last report, when it has one.
- * @returns True when a file, unit or account is waiting for a decision.
- */
-function needsAttention(report: HostConfiguration["report"]) {
-    return (
-        report !== null &&
-        report !== undefined &&
-        [
-            report.changed,
-            report.removed,
-            report.notEnabled,
-            report.missing,
-            report.guarded,
-            report.restartRequired,
-            report.retiredAccounts,
-        ].some((list) => list.length > 0)
-    );
-}
+import { configurationQuery } from "./configurationQuery";
+import { configurationSummary } from "./configurationStatus";
 
 /**
  * Review how each host's scripts, units and configuration differ from its installed release.
@@ -46,9 +27,8 @@ export function ConfigurationPanel() {
     const query = useQuery(configurationQuery);
     const hosts = query.data ?? [];
     const [selected, setSelected] = useState<ConfigurationChange>();
-    const attention = hosts.filter((host) => host.error || needsAttention(host.report));
-    const failed = hosts.filter((host) => host.error).length;
-    const unchecked = hosts.filter((host) => !host.error && !host.report).length;
+    const { attention, failed, unchecked } = configurationSummary(hosts);
+    const flagged = hosts.filter((host) => host.error || attention.includes(host));
     const check = useJobOperation(
         (input: ToolContracts["ops_jobs_run"]["input"], signal) =>
             api.jobs.run.mutate(input, { signal }),
@@ -90,18 +70,18 @@ export function ConfigurationPanel() {
                             { label: "Hosts", value: hosts.length },
                             {
                                 label: "Up to date",
-                                value: hosts.length - attention.length - unchecked,
+                                value: hosts.length - flagged.length - unchecked.length,
                                 tone: "positive",
                             },
                             {
                                 label: "Need attention",
-                                value: attention.length - failed,
-                                attention: attention.length - failed > 0,
+                                value: attention.length,
+                                attention: attention.length > 0,
                             },
                             {
                                 label: "Not verified",
-                                value: unchecked + failed,
-                                attention: failed > 0,
+                                value: unchecked.length + failed.length,
+                                attention: failed.length > 0,
                             },
                         ]}
                     />
@@ -110,8 +90,8 @@ export function ConfigurationPanel() {
                         className="divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700"
                     >
                         {[
-                            ...attention,
-                            ...hosts.filter((host) => !attention.includes(host)),
+                            ...flagged,
+                            ...hosts.filter((host) => !flagged.includes(host)),
                         ].map((host) => (
                             <li key={host.source}>
                                 <ConfigurationHost

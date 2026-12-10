@@ -18,6 +18,7 @@ import { useId, useState } from "react";
 import type { ConfigurationChange } from "./configurationChange";
 import { ConfigurationItems } from "./ConfigurationItems";
 import type { HostConfiguration } from "./configurationQuery";
+import { configurationIssues } from "./configurationStatus";
 
 /**
  * Show how one host differs from its installed release and what an operator can do about it.
@@ -52,13 +53,8 @@ export function ConfigurationHost({
                 ? { proxmox: true }
                 : {}),
         });
-    const clear =
-        report &&
-        outdated.length === 0 &&
-        report.missing.length === 0 &&
-        report.guarded.length === 0 &&
-        report.restartRequired.length === 0 &&
-        report.retiredAccounts.length === 0;
+    const issues = configurationIssues(report);
+    const clear = report && issues.length === 0;
     // A guarded file that is in place but has an earlier copy can still be put back.
     const restorable =
         report?.restorable.filter((path) => !report.guarded.includes(path)) ?? [];
@@ -95,21 +91,11 @@ export function ConfigurationHost({
                     <div className="flex flex-wrap items-center gap-1.5">
                         {host.error && <Badge tone="danger">Check failed</Badge>}
                         {!report && !host.error && <Badge>Not checked</Badge>}
-                        {outdated.length > 0 && (
-                            <Badge tone="warning">Configuration outdated</Badge>
-                        )}
-                        {report && report.missing.length > 0 && (
-                            <Badge tone="warning">Configuration missing</Badge>
-                        )}
-                        {report && report.guarded.length > 0 && (
-                            <Badge tone="warning">Manual approval required</Badge>
-                        )}
-                        {report && report.restartRequired.length > 0 && (
-                            <Badge tone="warning">Service restart required</Badge>
-                        )}
-                        {report && report.retiredAccounts.length > 0 && (
-                            <Badge tone="warning">Retired account</Badge>
-                        )}
+                        {issues.map((issue) => (
+                            <Badge key={issue} tone="warning">
+                                {issue}
+                            </Badge>
+                        ))}
                         {clear && !host.error && (
                             <Badge tone="positive">Up to date</Badge>
                         )}
