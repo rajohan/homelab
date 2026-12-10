@@ -42,6 +42,7 @@ import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
+import { AgentFaces } from "./AgentFaces";
 import { AgentPicture } from "./AgentPicture";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
@@ -353,6 +354,17 @@ export function ChatPanel({
     const stored = conversation.settings ?? miraDefaultChatSettings;
     const agent = agents.data?.find((entry) => entry.id === stored.agent);
     const channel = channels.data?.find((entry) => entry.id === conversation.channelId);
+    // Who answers comes first: the agent, a thread's leader, or Mira; then a thread's other
+    // members.
+    const others = (channel?.members ?? []).flatMap((member) =>
+        member === agent?.id
+            ? []
+            : (agents.data?.find((entry) => entry.id === member) ?? [])
+    );
+    const speakers = [
+        agent?.name ?? MIRA.name,
+        ...others.map((entry) => entry.name),
+    ].join(", ");
     // A run takes the agent's model and thinking level when the conversation chose neither.
     // That is shown, never saved: the editors work on what the conversation itself chose.
     const settings =
@@ -421,12 +433,20 @@ export function ChatPanel({
                                     <span className="truncate">{channel.name}</span>
                                 </span>
                             )}
-                            {/* Who answers: the agent, a thread's leader, or Mira. */}
                             <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-1.5 text-xs font-semibold text-primary-100">
-                                <AgentPicture agent={agent ?? "mira"} size="xs" />
-                                <span className="sr-only">Agent</span>
-                                <span className="truncate">
-                                    {agent?.name ?? MIRA.name}
+                                {others.length > 0 ? (
+                                    <AgentFaces
+                                        agents={[agent ?? "mira", ...others]}
+                                        ring="ring-surface-panel"
+                                    />
+                                ) : (
+                                    <AgentPicture agent={agent ?? "mira"} size="xs" />
+                                )}
+                                <span className="sr-only">
+                                    {others.length > 0 ? "Agents" : "Agent"}
+                                </span>
+                                <span title={speakers} className="truncate">
+                                    {speakers}
                                 </span>
                             </span>
                             <ChatModelControl

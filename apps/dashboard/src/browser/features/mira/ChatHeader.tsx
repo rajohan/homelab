@@ -19,12 +19,12 @@ export function ChatHeader({
             <div
                 className={`min-h-chat-header grid grid-cols-[auto_minmax(0,1fr)_auto] items-center px-3 py-1 sm:px-4 ${details ? "grid-rows-[auto_auto]" : ""}`}
             >
-                <div className="col-start-1 row-start-1 flex @min-[34rem]/chat-header:row-span-full [&>button]:me-1">
+                <div className="col-start-1 row-start-1 flex [&>button]:me-1">
                     {historyControl}
                 </div>
                 <h1
                     title={title}
-                    className={`col-start-2 row-start-1 min-w-0 truncate pe-2 text-base font-semibold tracking-tight text-primary-50 @min-[34rem]/chat-header:text-lg ${details ? "@min-[34rem]/chat-header:self-end" : ""}`}
+                    className="col-start-2 row-start-1 min-w-0 truncate pe-2 text-base font-semibold tracking-tight text-primary-50 @min-[34rem]/chat-header:text-lg"
                 >
                     {title}
                 </h1>
@@ -33,7 +33,8 @@ export function ChatHeader({
                         {details}
                     </div>
                 )}
-                <div className="col-start-3 row-start-1 flex items-center @min-[34rem]/chat-header:row-span-full">
+                {/* The controls share the title's row, as the history control does. */}
+                <div className="col-start-3 row-start-1 flex items-center">
                     {children}
                 </div>
             </div>
