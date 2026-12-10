@@ -1,6 +1,5 @@
 //! Private Unix listener shared with the Mira controller. Bootstrap and checks share one network slot.
 mod access;
-mod relay;
 mod session;
 mod transport;
 
@@ -36,15 +35,14 @@ struct Context {
 struct Channel {
     stream: Duplex,
     stop: watch::Receiver<bool>,
-    /// For a tool call, what to check in the guest before the call's slot is free again.
-    settle: Option<Settle>,
+    /// What to check in the guest before the call's slot is free again.
+    settle: Settle,
     _permit: OwnedSemaphorePermit,
 }
 enum Action {
     Prepare,
     Snapshot(String),
-    Exec,
-    /// One Mira workspace tool call.
+    /// One Mira checkout tool call.
     Tool,
     Close,
 }
@@ -166,24 +164,17 @@ impl HostState {
                 let operate = async {
                     match action {
                         Action::Snapshot(base) => live.snapshot(&self.ctx, base).await,
-                        Action::Exec | Action::Tool => {
-                            if matches!(action, Action::Tool) {
-                                live.tool().await
-                            } else {
-                                live.connect().await
+                        Action::Tool => live.tool().await.map(|mut channel| {
+                            if grant.host.is_some() {
+                                channel.stop = access::guest_stop(
+                                    &self.ctx,
+                                    key,
+                                    grant.clone(),
+                                    channel.stop,
+                                );
                             }
-                            .map(|mut channel| {
-                                if grant.host.is_some() {
-                                    channel.stop = access::guest_stop(
-                                        &self.ctx,
-                                        key,
-                                        grant.clone(),
-                                        channel.stop,
-                                    );
-                                }
-                                Reply::Channel(channel)
-                            })
-                        }
+                            Reply::Channel(channel)
+                        }),
                         _ => unreachable!(),
                     }
                 };

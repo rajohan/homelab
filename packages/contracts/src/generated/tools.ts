@@ -4782,7 +4782,6 @@ export interface CheckedSource {
 }
 export interface Workspace {
     commit: string;
-    requiresNextTurn: boolean;
 }
 export interface Capture {
     commit: string;

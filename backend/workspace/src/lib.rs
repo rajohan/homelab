@@ -1,7 +1,5 @@
 //! Shared edit protocol for the offline workspace, checked jobs and publication.
 #[cfg(unix)]
-pub mod bridge;
-#[cfg(unix)]
 pub mod broker;
 pub mod check;
 #[cfg(unix)]

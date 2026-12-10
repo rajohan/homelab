@@ -251,9 +251,6 @@ pub(in crate::mira) async fn call(
             "This result exceeds the tool response size. Narrow the query.",
         ));
     }
-    if operation == "mira_code_workspace_open" {
-        crate::mira::runtime::workspace::Worktree::confirm_open(claim.id);
-    }
     Ok(vec![Content::Text(text)])
 }
 

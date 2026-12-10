@@ -158,7 +158,6 @@ struct CheckedSource {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Workspace {
     commit: String,
-    requires_next_turn: bool,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]

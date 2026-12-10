@@ -60,7 +60,6 @@ RUN rustup component add rustfmt clippy && \
     if getent passwd 1000 >/dev/null; then usermod --shell /bin/bash "$(id -nu 1000)"; \
     else useradd --uid 1000 --no-create-home --home-dir /tmp --shell /bin/bash homelab; fi && \
     test -x /bin/bash && test "$(getent passwd 1000 | cut -d: -f7)" = /bin/bash
-COPY --from=codex-runtime /output/codex /output/codex-code-mode-host /app/mira/runtime/
 COPY --from=codex-runtime /output/rg /usr/local/bin/rg
 COPY --from=release-binaries /homelab-workspace /opt/homelab/workspace
 COPY --from=bun-build /usr/local/bin/bun /usr/local/bin/bun
