@@ -313,10 +313,13 @@ isolated synthetic preview before production deployment.
   opens the actions of a conversation, an archived conversation, a channel, an agent,
   Mira, the Channels or Agents section, or the space below the sections, which offers
   a new chat with Mira, a new channel and a new agent; on a touch screen a menu button
-  beside each row opens them. Mira's menu starts a new chat and nothing else. Dragging a conversation onto a channel, an agent or Mira moves it there; a
-  mouse drags once it moves, and a finger after a short hold. Move to does the same
-  from the keyboard, with the channels, then Mira and the agents. Moving and
-  archiving offer Undo.
+  beside each row opens them. Mira's menu starts a new chat and nothing else.
+  Dragging a conversation onto a channel, an agent or Mira moves it there, and onto
+  Archived archives it; an archived conversation dragged onto a channel, an agent or
+  Mira is restored there. A mouse drags once it moves, and a finger after a short
+  hold. Move to does the same from the keyboard, with the channels, then Mira and the
+  agents, and Archive and Restore are in each conversation's menu. Moving, archiving
+  and restoring by dragging offer Undo.
 - `mira_conversations_file` moves a conversation. Into a channel, it becomes a thread
   of it, and the channel's leader answers it, as in a new thread, unless the move
   names the agent, or null for Mira; Undo names whoever answered it there. Out of a

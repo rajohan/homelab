@@ -47,12 +47,14 @@ export function ConversationRow({
     const menu = useMenuPoint();
     const [moving, setMoving] = useState(false);
     const archived = chat.archivedAt !== null;
+    // Archived conversations drag too, out of the archive. A disabled draggable would be
+    // marked aria-disabled, as a link that cannot be opened, with the not-allowed cursor.
     const { isDragSource } = useDraggable({
         id: key,
         type: "conversation",
         data: { chat },
         element: link,
-        disabled: archived || sidebar.renaming === key,
+        disabled: sidebar.renaming === key,
     });
     if (sidebar.renaming === key)
         return (
@@ -170,6 +172,8 @@ export function ConversationRow({
                 params={{ conversationId: chat.id }}
                 onClick={sidebar.onSelect}
                 draggable={false}
+                // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- The drag library gives an element without a role the button role; this one stays a link.
+                role="link"
                 aria-current={current ? "page" : undefined}
                 aria-keyshortcuts="Shift+F10"
                 onContextMenu={(event) => {

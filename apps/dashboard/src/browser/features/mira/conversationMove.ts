@@ -4,6 +4,12 @@ export type Destination =
     | { readonly to: "channel"; readonly channel: string; readonly agent?: string | null }
     | { readonly to: "agent"; readonly agent: string | null };
 
+/** What dropping a conversation on part of the sidebar does: move it to `destination`,
+ * restoring it there when it is archived, or archive it. */
+export type DropTarget =
+    | { readonly destination: Destination }
+    | { readonly archive: true };
+
 /** Where a conversation is: its channel and the agent that answers it, each `null` for
  * none. Outside a channel, no agent is Mira. */
 export interface Placement {

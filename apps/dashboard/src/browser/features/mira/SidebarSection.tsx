@@ -1,7 +1,9 @@
+import { useDroppable } from "@dnd-kit/react";
 import { buttonStyles, DropdownMenu } from "@homelab/ui";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
+import type { DropTarget } from "./conversationMove";
 import { SIDEBAR_ADD, SIDEBAR_MENU_ROOM } from "./sidebarColumn";
 import { useSidebarOpen } from "./sidebarOpen";
 import { useMenuPoint } from "./useMenuPoint";
@@ -9,7 +11,8 @@ import { useMenuPoint } from "./useMenuPoint";
 /** A titled part of the sidebar, such as Channels or Agents, that opens and closes and
  * stays as the operator left it in this browser. A section that adds something, such as
  * a channel, has an add button, and a right-click, the context-menu key or Shift+F10 in
- * it opens a menu with the same action. Its groups and rows open their own menus.
+ * it opens a menu with the same action. Its groups and rows open their own menus. A
+ * section that takes conversations, such as Archived, takes them dropped anywhere on it.
  * @returns The heading with an optional count and add button, and the section's groups,
  * indented, while it is open.
  */
@@ -20,6 +23,7 @@ export function SidebarSection({
     initiallyOpen = true,
     forceOpen = false,
     add,
+    drop,
     children,
 }: {
     /** The section's key in the remembered open and closed state. */
@@ -31,6 +35,8 @@ export function SidebarSection({
     readonly forceOpen?: boolean;
     /** What the section adds, such as New channel. */
     readonly add?: { readonly label: string; readonly onSelect: () => void };
+    /** What dropping a conversation on the section does, such as archiving it. */
+    readonly drop?: DropTarget;
     readonly children: ReactNode;
 }) {
     const [remembered, setOpen] = useSidebarOpen(`section:${id}`, initiallyOpen);
@@ -38,8 +44,15 @@ export function SidebarSection({
     const content = useId();
     const menu = useMenuPoint();
     const Chevron = open ? ChevronDown : ChevronRight;
+    const { ref: dropRef, isDropTarget } = useDroppable({
+        id: `drop:section:${id}`,
+        accept: ["conversation"],
+        ...(drop && { data: drop }),
+        disabled: !drop,
+    });
     return (
         <section
+            ref={dropRef}
             aria-label={title}
             // A closed section sits right under the one above.
             className={open ? "pb-2" : undefined}
@@ -56,7 +69,10 @@ export function SidebarSection({
                     );
             }}
         >
-            <div className="flex min-h-9 items-center justify-between gap-2">
+            <div
+                data-target={isDropTarget || undefined}
+                className="flex min-h-9 items-center justify-between gap-2 rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
+            >
                 <h3 className="min-w-0 flex-1">
                     <button
                         type="button"

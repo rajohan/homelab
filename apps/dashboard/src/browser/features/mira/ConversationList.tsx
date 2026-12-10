@@ -1,4 +1,4 @@
-import { PointerActivationConstraints } from "@dnd-kit/dom";
+import { Accessibility, PointerActivationConstraints } from "@dnd-kit/dom";
 import { DragDropProvider, DragOverlay, PointerSensor } from "@dnd-kit/react";
 import type {
     MiraAgent,
@@ -24,7 +24,7 @@ import {
     Trash2,
     UserRoundPlus,
 } from "lucide-react";
-import { type Ref, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type Ref, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -35,6 +35,7 @@ import { AgentPicture } from "./AgentPicture";
 import { ChannelForm } from "./ChannelForm";
 import {
     type Destination,
+    type DropTarget,
     groupOf,
     isAt,
     moveInput,
@@ -45,7 +46,7 @@ import { ConversationRows } from "./ConversationRows";
 import { type Sidebar, SidebarContext } from "./sidebarContext";
 import { isSidebarOpen } from "./sidebarOpen";
 import { SidebarSection } from "./SidebarSection";
-import { type GroupTarget, ThreadGroup } from "./ThreadGroup";
+import { ThreadGroup } from "./ThreadGroup";
 import { useAgents } from "./useAgents";
 import { useChannels } from "./useChannels";
 import { useMenuPoint } from "./useMenuPoint";
@@ -60,6 +61,24 @@ const sensors = [
                 ? new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })
                 : new PointerActivationConstraints.Distance({ value: 5 }),
         ],
+    }),
+];
+
+/** The toast reports what a drop did, so the drag library announces nothing of its own:
+ * its announcements read out internal ids. Its instructions, read with each row, give
+ * the keyboard's way instead of a keyboard drag the list does not offer.
+ * @param defaults - The drag library's own plugins.
+ * @returns Them with its accessibility plugin configured so. */
+const plugins: NonNullable<ComponentProps<typeof DragDropProvider>["plugins"]> = (
+    defaults
+) => [
+    ...defaults.filter((plugin) => plugin !== Accessibility),
+    Accessibility.configure({
+        announcements: {},
+        screenReaderInstructions: {
+            draggable:
+                "Drag onto a channel, an agent, Mira or Archived to move it there. From the keyboard, Move to, Archive and Restore are in its menu.",
+        },
     }),
 ];
 
@@ -225,9 +244,11 @@ export function ConversationList({
         await change(chat, version, "restore");
         focusIn(chat, groupOf(placement(chat)));
     };
-    const archive = async (chat: MiraConversationSummary, place: string) => {
+    // A dropped conversation leaves focus where it is; one archived from its menu leaves
+    // it on its group, `place`.
+    const archive = async (chat: MiraConversationSummary, place?: string) => {
         await change(chat, chat.version, "archive");
-        setFocusKey(`group:${place}`);
+        if (place) setFocusKey(`group:${place}`);
         notify(`Archived “${chat.title}”.`, {
             label: "Undo",
             // Archiving raised the conversation's version by one.
@@ -237,6 +258,32 @@ export function ConversationList({
     const restored = async (chat: MiraConversationSummary) => {
         await restore(chat, chat.version);
         notify(`Restored “${chat.title}”.`);
+    };
+    // An archived conversation dropped on a channel, an agent or Mira is restored there;
+    // Undo takes it back and archives it again.
+    const reopen = async (chat: MiraConversationSummary, destination: Destination) => {
+        setToast(undefined);
+        const before = placement(chat);
+        await change(chat, chat.version, "restore");
+        // Restoring raised the conversation's version by one.
+        let version = chat.version + 1;
+        const moving = !isAt(before, destination);
+        if (moving) {
+            const moved = await send(chat, version, destination);
+            version = moved.version;
+        }
+        const undo = async () => {
+            setToast(undefined);
+            if (moving) {
+                const back = await send(chat, version, undoMove(before));
+                version = back.version;
+            }
+            await change(chat, version, "archive");
+        };
+        notify(`Restored “${chat.title}” to ${nameOf(destination)}.`, {
+            label: "Undo",
+            onSelect: () => void undo().catch(fail),
+        });
     };
     const rename = async (chat: MiraConversationSummary, title: string) => {
         await perform((signal) =>
@@ -299,6 +346,7 @@ export function ConversationList({
                 />
                 <DragDropProvider
                     sensors={sensors}
+                    plugins={plugins}
                     onDragStart={({ operation: drag }) => {
                         const data = drag.source?.data as
                             | { chat?: MiraConversationSummary }
@@ -307,13 +355,19 @@ export function ConversationList({
                     }}
                     onDragEnd={({ canceled, operation: drop }) => {
                         setDragging(undefined);
-                        const target = drop.target?.data as GroupTarget | undefined;
+                        const target = drop.target?.data as DropTarget | undefined;
                         const source = drop.source;
                         if (canceled || !target || source?.type !== "conversation")
                             return;
                         const { chat } = source.data as { chat: MiraConversationSummary };
-                        if (!isAt(placement(chat), target.destination))
+                        const archived = chat.archivedAt !== null;
+                        if ("archive" in target) {
+                            if (!archived) void archive(chat).catch(fail);
+                        } else if (archived) {
+                            void reopen(chat, target.destination).catch(fail);
+                        } else if (!isAt(placement(chat), target.destination)) {
                             relocate(chat, target.destination, true);
+                        }
                     }}
                 >
                     <nav
@@ -485,6 +539,7 @@ export function ConversationList({
                             id="archived"
                             title="Archived"
                             count={archivedCount.data?.count}
+                            drop={{ archive: true }}
                             initiallyOpen={false}
                             forceOpen={searching}
                         >
