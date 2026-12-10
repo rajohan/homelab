@@ -317,8 +317,8 @@ pub(super) async fn delegate(
     .bind(who.id().to_string())
     .execute(&mut *tx)
     .await?;
-    let (agent, name) = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT id,name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+    let (agent, name, own_model) = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
+        "SELECT id,name,model FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
     )
     .bind(owner)
     .bind(q.agent.trim())
@@ -350,6 +350,13 @@ pub(super) async fn delegate(
     .await?;
     let mut settings =
         json!({"model":null,"effort":null,"serviceTier":null,"agent":agent});
+    // An agent without a model of its own works on the model and thinking level the
+    // asking run runs on. One with its own model gets it, and its thinking level, when its
+    // run starts.
+    if own_model.is_none() {
+        settings["model"] = queued["model"].clone();
+        settings["effort"] = queued["effort"].clone();
+    }
     for key in ["useMemory", "useHistory"] {
         if queued[key] == false || current[key] == false {
             settings[key] = json!(false);

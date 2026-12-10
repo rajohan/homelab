@@ -154,8 +154,18 @@ environment. With it set, two more are required:
 `HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN`, the subscription token that `claude setup-token`
 prints. Claude Code documents no sign-in that a remote page can drive, so the operator
 runs that command on their own machine and stores the token as a secret; the dashboard
-has no Claude sign-in. `HOMELAB_MIRA_CLAUDE_MODELS` optionally replaces the offered
+has no Claude sign-in. `HOMELAB_MIRA_CLAUDE_MODELS` optionally limits the offered
 model IDs, comma-separated.
+
+The models come from Claude Code itself: Mira sends the `initialize` control request
+the Agent SDK sends, which makes no model request, and offers each selectable model
+under the ID its row resolves to, with the thinking levels Claude Code lists for it
+(low, medium, high, xhigh, max). A newer Claude Code therefore brings its models and
+levels with it. The list is read at start and then hourly; a listing that fails is
+tried again after five minutes and keeps the models offered so far. Until the first
+listing, and when no listing has succeeded, the default IDs (or the deployment's) are
+offered with low, medium and high. Fast mode is not offered: it is billed as extra
+usage, outside the subscription.
 
 Each run starts one `claude -p` process with a cleared environment, its own state
 directory, an empty working directory, no built-in tools, no session persistence and a
@@ -163,7 +173,14 @@ replaced system prompt. The conversation comes from the dashboard's own record o
 run, so no provider session is kept and nothing has to be resumed. The run's tools are
 served to the process by a loopback MCP endpoint that exists only for that run and
 requires a random bearer token; each call goes through the same authority check and
-receipt as a Codex tool call. The reply is read from the relayed model stream. The tools are fitted to what Claude takes: every input is declared as one object, alternatives at the top of an input are merged into it with the valid field sets named in its description, and output shapes are left out because a call is answered with text.
+receipt as a Codex tool call. Tools that only read, whatever their arguments, are
+declared read-only, so Claude Code may send several such calls at once. They run
+alongside each other; any other call waits for the run to itself. Claude Code names the
+model's call in the request's `_meta`, and Mira keys the receipt on it, so a call it
+sends again is refused instead of run twice; without that name the call gets an ID of
+its own. Like Codex, a run takes at most 16,384 calls. Claude Code gives a call 16
+minutes, longer than a delegated agent's 15 and image generation's 5, so Mira's own
+limits end a call first. The reply is read from the relayed model stream. The tools are fitted to what Claude takes: every input is declared as one object, alternatives at the top of an input are merged into it with the valid field sets named in its description, and output shapes are left out because a call is answered with text.
 
 Chat runs and reports get Claude Code's own `WebSearch` tool, the same runs that get
 Codex's web search. The search runs at Anthropic and is covered by the subscription.
@@ -174,7 +191,7 @@ Attached images go to the process as image content in its one user message: PNG,
 GIF and WebP up to 5 MB each. Claude models are therefore offered as reading images,
 which also offers them the screen and browser observation tools; a picture a tool
 returns reaches the model as image content. The thinking level chosen for the run is
-passed on as low, medium or high.
+passed on as Claude Code names it.
 
 Claude makes no images itself. A chat run on Claude is offered `mira_images_generate`
 instead: the tool starts a short Codex turn of its own with only image generation
@@ -217,6 +234,11 @@ work, through `mira_agents_delegate`), native skill discovery, sleep tool, scree
 budget or allowance display. Running a conversation on Claude retires its stored Codex thread, so
 a later Codex turn starts a new thread from the dashboard's record and the old one is
 deleted by cleanup.
+
+A run removes its copies of attached images and its instructions file when it ends.
+What a run the executor did not see to its end leaves behind is swept for every
+provider, from each one's private directory, once the run is no longer queued or
+running and the leftover is a day old.
 
 ## What is exercised
 

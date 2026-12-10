@@ -296,7 +296,7 @@ impl ActiveTurn<'_> {
             .then(|| {
                 super::children::Children::new(pool, claim, thread, turn, self.workspace)
             });
-        let mut receipt_ids = HashSet::new();
+        let mut ledger = tools::Ledger::default();
         let mut provider_items = 0;
         let mut generated = HashSet::new();
         let mut progress = Progress::default();
@@ -400,12 +400,8 @@ impl ActiveTurn<'_> {
                             Err(Error::precondition(
                                 "Finish this turn to compact the previous observations. A new observation can then be obtained.",
                             ))
-                        } else if receipt_ids.len() >= 16384
-                            || !receipt_ids.insert(call.to_owned())
-                        {
-                            Err(Error::conflict(
-                                "This tool call was already received or the call limit was reached.",
-                            ))
+                        } else if let Err(refused) = ledger.admit(&call) {
+                            Err(refused)
                         } else {
                             if interactive && child.is_none() {
                                 progress

@@ -7,7 +7,11 @@ use crate::{
 use rmcp::model::Tool;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use std::collections::HashSet;
 use uuid::Uuid;
+
+/// The most tool calls one run may make, its subagents' included.
+const CALLS: usize = 16_384;
 
 /// One piece of a tool result, in no provider's wire format.
 pub(in crate::mira) enum Content {
@@ -32,6 +36,90 @@ pub(in crate::mira) fn offered<'a>(
                 && (claim.images || !crate::companion::model::handles(op))
         })
         .map(|(_, tool)| tool)
+}
+
+/// The calls a run has taken, by identifier: a provider that repeats a call, or a run
+/// that has made `CALLS` calls, is refused before anything is dispatched.
+#[derive(Default)]
+pub(in crate::mira) struct Ledger(HashSet<String>);
+impl Ledger {
+    pub(in crate::mira) fn admit(&mut self, id: &str) -> Result<(), Error> {
+        if self.0.len() >= CALLS || !self.0.insert(id.to_owned()) {
+            return Err(Error::conflict(
+                "This tool call was already received or the call limit was reached.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The order a run's tool calls run in when the provider sends several at once: calls
+/// that only read overlap, and any other call has the run to itself, so a change never
+/// races another call of the same run.
+#[derive(Default)]
+pub(in crate::mira) struct Order(tokio::sync::RwLock<()>);
+impl Order {
+    /// Run `work`, the call of `tool`, in its turn.
+    pub(in crate::mira) async fn run<T>(
+        &self,
+        tool: &str,
+        work: impl Future<Output = T>,
+    ) -> T {
+        if concurrent(tool) {
+            let _shared = self.0.read().await;
+            work.await
+        } else {
+            let _alone = self.0.write().await;
+            work.await
+        }
+    }
+}
+
+/// Whether a call of `tool` only reads, whatever its arguments, so it may run alongside
+/// other such calls. A provider is told so, and may then send several at once.
+pub(in crate::mira) fn concurrent(tool: &str) -> bool {
+    crate::mcp::operation(tool).is_some_and(|operation| {
+        // Waiting on the screen may also ask the operator to act.
+        operation != "mira_computer_wait" && read_only(operation, &Value::Null)
+    })
+}
+
+/// Whether calling `operation` with `input` changes nothing, so its receipt is read-only.
+fn read_only(operation: &str, input: &Value) -> bool {
+    let browser_mutation = crate::browser::model::handles(operation)
+        && !(matches!(operation, "mira_browser_observe" | "mira_browser_wait")
+            || operation == "mira_browser_tabs" && input["action"] == "list");
+    let dashboard_write =
+        crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
+    operation == "mira_computer_observe"
+        || !dashboard_write
+            && !matches!(
+                operation,
+                crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
+            )
+            && !browser_mutation
+            && operation != "mira_computer_input"
+            && !(operation == "mira_computer_wait" && input.get("requestMode").is_some())
+            && !transactional(operation)
+            && !matches!(
+                operation,
+                "browser_request"
+                    | "browser_stop"
+                    | "mira_code_workspace_open"
+                    | "mira_agents_pass"
+            )
+}
+
+/// Whether `operation` settles its own receipt, because its effect is decided later or
+/// elsewhere.
+fn transactional(operation: &str) -> bool {
+    matches!(
+        operation,
+        "mira_computer_observe"
+            | "mira_computer_input"
+            | "mira_request_user_input"
+            | crate::mira::operations::PROPOSE
+    ) || crate::mira::product::change(operation)
 }
 
 /// One tool call a model made during a run.
@@ -79,34 +167,10 @@ pub(in crate::mira) async fn call(
     let rid = Uuid::now_v7();
     let native_command =
         matches!(operation, "mira_computer_observe" | "mira_computer_input");
-    let transactional = native_command
-        || matches!(
-            operation,
-            "mira_request_user_input" | crate::mira::operations::PROPOSE
-        )
-        || crate::mira::product::change(operation);
-    let browser_mutation = crate::browser::model::handles(operation)
-        && !(matches!(operation, "mira_browser_observe" | "mira_browser_wait")
-            || operation == "mira_browser_tabs" && input["action"] == "list");
+    let transactional = transactional(operation);
     let dashboard_write =
         crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
-    let read_only = operation == "mira_computer_observe"
-        || !dashboard_write
-            && !matches!(
-                operation,
-                crate::mira::operations::PUBLISH | crate::mira::operations::RESUME
-            )
-            && !browser_mutation
-            && operation != "mira_computer_input"
-            && !(operation == "mira_computer_wait" && input.get("requestMode").is_some())
-            && !transactional
-            && !matches!(
-                operation,
-                "browser_request"
-                    | "browser_stop"
-                    | "mira_code_workspace_open"
-                    | "mira_agents_pass"
-            );
+    let read_only = read_only(operation, input);
     let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only,agent_thread_id) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8,$9 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 AND ($9::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=mira_runs.id AND a.thread_id=$9 AND a.state='running')) ON CONFLICT(run_id,call_id) DO NOTHING")
       .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).bind(child).execute(pool).await?;
     if saved.rows_affected() != 1 {

@@ -11,6 +11,7 @@ pub(in crate::mira) mod guidance;
 pub(in crate::mira) mod input;
 pub(in crate::mira) mod progress;
 mod reply;
+pub(in crate::mira) mod scratch;
 pub(in crate::mira) mod search;
 pub(in crate::mira) mod tools;
 pub(in crate::mira) mod visual;

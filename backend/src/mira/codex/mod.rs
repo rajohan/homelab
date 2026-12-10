@@ -34,7 +34,6 @@ impl From<crate::mira::runtime::input::Input> for ClaimInput {
 }
 mod config;
 mod report;
-mod scratch;
 mod steering;
 mod threads;
 pub(in crate::mira) use config::read_regular;
@@ -273,8 +272,10 @@ impl crate::mira::runtime::Runtime for Runtime {
         Self::report(self, pool, claim, reply).await
     }
     async fn cleanup(&self, pool: &sqlx::PgPool) -> Result<(), Error> {
-        let (threads, scratch) =
-            tokio::join!(self.purge_threads(pool), self.cleanup_scratch(pool));
+        let (threads, scratch) = tokio::join!(
+            self.purge_threads(pool),
+            crate::mira::runtime::scratch::sweep(pool, &self.config.codex_home)
+        );
         threads?;
         scratch
     }
