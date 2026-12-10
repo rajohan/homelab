@@ -6,12 +6,17 @@ import type {
 import { createContext, useContext } from "react";
 
 import type { Destination } from "./conversationMove";
+import type { StickyConversation } from "./useUnreadSticky";
 
 /** What every part of the chat sidebar shares: the open conversation, the places a
  * conversation can move to, and the actions its menus and drag and drop take. */
 export interface Sidebar {
     readonly selected: string | undefined;
     readonly onSelect: (() => void) | undefined;
+    /** The operator opened a conversation listed at `place` from its row or menu. */
+    readonly open: (chat: MiraConversationSummary, place: string) => void;
+    /** The conversation the Unread view keeps, shown as read, while the operator reads it. */
+    readonly sticky: StickyConversation | undefined;
     /** The moment every row's time is shown against. */
     readonly now: Date;
     /** The channels and agents a conversation can move to. */
@@ -37,6 +42,9 @@ export interface Sidebar {
     readonly restore: (chat: MiraConversationSummary) => void;
     /** Ask before deleting a conversation listed at `place`. */
     readonly remove: (chat: MiraConversationSummary, place: string) => void;
+    /** Mark a conversation read through its newest message, or unread from the newest
+     * message Mira or an agent sent. */
+    readonly mark: (chat: MiraConversationSummary, read: boolean) => void;
 }
 
 /** The chat sidebar's shared state, present inside its conversation list. */

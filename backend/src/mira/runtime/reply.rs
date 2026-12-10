@@ -150,10 +150,11 @@ impl Reply {
     pub(in crate::mira) fn parts_len(&self) -> usize {
         self.parts.len()
     }
+    /// Whether every part since `start` is complete, so the reply the provider reports as
+    /// finished is the one the dashboard holds. An empty reply is complete too: a turn that
+    /// only reacted says nothing, and the run decides whether that answers or is empty.
     pub(in crate::mira) fn verified_from(&self, start: usize) -> bool {
-        let current = &self.parts[start..];
-        current.iter().any(|p| !p.shown().trim().is_empty())
-            && current.iter().all(|p| p.complete)
+        self.parts[start..].iter().all(|p| p.complete)
     }
     /// The message the final answer suggests the operator send next, on one line.
     pub(in crate::mira) fn suggestion(&self) -> Option<String> {

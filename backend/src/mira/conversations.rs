@@ -13,18 +13,33 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<List>(
         "mira_conversations_list",
-        "Search conversations and page through active or archived chats.",
+        "Search conversations and page through active or archived chats, all or those with unread messages, each with its unread count.",
         READ,
     ),
     Operation::new::<Count>(
         "mira_conversations_count",
-        "Count the active or archived conversations the list shows for a search.",
+        "Count the active or archived conversations the list shows for a search, all or those with unread messages.",
+        READ,
+    ),
+    Operation::new::<unread::Totals>(
+        "mira_conversations_unread",
+        "Count the operator's unread messages in active conversations, in all, in each channel, for each agent and for Mira. A message is unread when it completed after the last one the operator read and came from Mira or an agent.",
         READ,
     ),
     Operation::new::<Read>(
         "mira_conversations_read",
         "Read a conversation, its messages and latest run.",
         READ,
+    ),
+    Operation::new::<unread::MarkRead>(
+        "mira_conversations_mark_read",
+        "Mark a conversation read through one of its messages, by default its newest. Messages already read stay read.",
+        WRITE,
+    ),
+    Operation::new::<unread::MarkUnread>(
+        "mira_conversations_mark_unread",
+        "Mark a conversation unread from one of its messages, by default its newest completed message from Mira or an agent. Messages already unread stay unread.",
+        WRITE,
     ),
     Operation::new::<Create>(
         "mira_conversations_create",
@@ -114,6 +129,9 @@ struct List {
     /// Only Mira's own conversations: in no channel and with no agent.
     #[serde(default)]
     mira: bool,
+    /// Only conversations with unread messages.
+    #[serde(default)]
+    unread: bool,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -123,6 +141,9 @@ struct Count {
     search: String,
     #[serde(default)]
     archived: bool,
+    /// Only conversations with unread messages.
+    #[serde(default)]
+    unread: bool,
 }
 
 /// The conversations the list shows: the owner's own, active or archived as `$2` asks,
@@ -136,6 +157,38 @@ macro_rules! listed {
                 OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))
             AND (strpos(lower(c.title),lower($3))>0 OR EXISTS(SELECT 1 FROM mira_messages m
                 WHERE m.conversation_id=c.id AND strpos(lower(m.content),lower($3))>0))"
+    };
+}
+
+/// The messages of conversation `c` that can be unread: each completed message from Mira or
+/// an agent, as the transcript shows it (`p`), with the record it is part of (`m`). The
+/// operator's own messages never count.
+macro_rules! countable {
+    () => {
+        "mira_message_replies p JOIN mira_messages m ON m.id=p.message_id
+            WHERE p.conversation_id=c.id AND (m.role='assistant' OR m.sender IS NOT NULL)
+            AND (p.completed OR (m.parts='[]'::jsonb AND m.state='completed'))"
+    };
+}
+
+/// The messages of conversation `c` the operator has not read: those after its read marker.
+macro_rules! unread_messages {
+    () => {
+        concat!(
+            countable!(),
+            " AND p.id>coalesce(c.read_through,'00000000-0000-0000-0000-000000000000'::uuid)"
+        )
+    };
+}
+
+/// How many messages of conversation `c` are unread, counted up to 100.
+macro_rules! unread_count {
+    () => {
+        concat!(
+            "(SELECT count(*) FROM (SELECT 1 FROM ",
+            unread_messages!(),
+            " LIMIT 100) u)"
+        )
     };
 }
 #[derive(Deserialize, JsonSchema)]
@@ -168,6 +221,9 @@ macro_rules! agent_of {
         "(SELECT a.id FROM mira_agents a WHERE a.owner=c.owner AND a.id::text=c.settings->>'agent')"
     };
 }
+
+// Declared after the SQL fragments above, which it uses.
+pub(super) mod unread;
 
 /// Move a conversation into a channel, or to an agent or Mira out of any channel. A move
 /// that changes who answers it is refused while a run of it is queued or running.
@@ -295,7 +351,10 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
                 "#,
             agent_of!(),
             r#" AS "agentId",c.archived_at::text AS "archivedAt",
-                c.created_at::text AS "createdAt",c.updated_at::text AS "updatedAt"
+                c.created_at::text AS "createdAt",c.updated_at::text AS "updatedAt",
+                c.read_through AS "readThrough","#,
+            unread_count!(),
+            r#" AS unread
             FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL
         ) s"#
         ),
@@ -314,6 +373,20 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
             .await?;
     messages.reverse();
     let next_cursor = (messages.len() == 50).then(|| messages[0].id);
+    // Each emoji a message was given once, in the order it was first given, with who gave
+    // it in turn.
+    let reactions = sqlx::query_scalar::<_, Json<output::Reaction>>(
+        "SELECT jsonb_build_object('messageId',g.reply_id,'emoji',g.emoji,'reactors',g.reactors)
+         FROM (SELECT x.reply_id,x.emoji,min(x.created_at) AS first,
+                 jsonb_agg(jsonb_strip_nulls(jsonb_build_object('kind',x.reactor,'name',a.name))
+                     ORDER BY x.created_at,x.id) AS reactors
+             FROM mira_message_reactions x LEFT JOIN mira_agents a ON a.id=x.agent_id
+             WHERE x.conversation_id=$1 GROUP BY x.reply_id,x.emoji) g
+         ORDER BY g.reply_id DESC,g.first,g.emoji LIMIT 1000",
+    )
+    .bind(q.id)
+    .fetch_all(&mut *tx)
+    .await?;
     // A run on a fallback model still shows the model it chose, which its settings keep;
     // the reply names the model that answered.
     let run=sqlx::query_scalar::<_,Json<output::Run>>(r#"
@@ -353,6 +426,7 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
         conversation: conversation.0,
         tools: tools.into_iter().map(|r| r.0).collect(),
         messages: messages.into_iter().map(|r| r.0).collect(),
+        reactions: reactions.into_iter().map(|r| r.0).collect(),
         run: run.map(|r| r.0),
         context: context.map(|r| r.0),
         next_cursor
@@ -372,16 +446,18 @@ pub(super) async fn call(
                 SELECT c.id,c.title,c.version,c.channel_id AS "channelId",
                     "#, agent_of!(), r#" AS "agentId",c.archived_at::text AS "archivedAt",
                     c.created_at::text AS "createdAt",
-                    to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
+                    to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt",
+                    "#, unread_count!(), r#" AS unread
                 FROM mira_conversations c WHERE "#, listed!(), r#"
                     AND ($4::uuid IS NULL OR (c.updated_at,c.id)<($5::timestamptz,$4))
                     AND ($6::uuid IS NULL OR c.channel_id=$6)
                     AND ($7::uuid IS NULL OR (c.channel_id IS NULL AND c.settings->>'agent'=$7::text))
                     AND (NOT $8 OR (c.channel_id IS NULL AND "#, agent_of!(), r#" IS NULL))
+                    AND (NOT $9 OR EXISTS(SELECT 1 FROM "#, unread_messages!(), r#"))
                 ORDER BY c.updated_at DESC,c.id DESC LIMIT 30) s"#))
                 .bind(owner).bind(q.archived).bind(bounded(&q.search,0,160)?)
                 .bind(q.before.as_ref().map(|c| c.id)).bind(q.before.as_ref().map(|c| c.updated_at))
-                .bind(q.channel).bind(q.agent).bind(q.mira).fetch_all(pool).await?;
+                .bind(q.channel).bind(q.agent).bind(q.mira).bind(q.unread).fetch_all(pool).await?;
             let next_cursor =
                 rows.last()
                     .filter(|_| rows.len() == 30)
@@ -398,14 +474,28 @@ pub(super) async fn call(
             let q: Count = serde_json::from_value(input)?;
             let count = sqlx::query_scalar::<_, i64>(concat!(
                 "SELECT count(*) FROM mira_conversations c WHERE ",
-                listed!()
+                listed!(),
+                " AND (NOT $4 OR EXISTS(SELECT 1 FROM ",
+                unread_messages!(),
+                "))"
             ))
             .bind(owner)
             .bind(q.archived)
             .bind(bounded(&q.search, 0, 160)?)
+            .bind(q.unread)
             .fetch_one(pool)
             .await?;
             Ok(json!(output::Counted { count }))
+        }
+        "mira_conversations_unread" => {
+            let _: unread::Totals = serde_json::from_value(input)?;
+            unread::totals(pool, owner).await
+        }
+        "mira_conversations_mark_read" => {
+            unread::mark_read(pool, owner, serde_json::from_value(input)?).await
+        }
+        "mira_conversations_mark_unread" => {
+            unread::mark_unread(pool, owner, serde_json::from_value(input)?).await
         }
         "mira_conversations_read" => {
             read(pool, owner, serde_json::from_value(input)?).await

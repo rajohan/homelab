@@ -79,6 +79,9 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_agents_delegate" => serialized_schema::<agents::Delegated>(),
         "mira_wait" => serialized_schema::<agents::Waited>(),
         "mira_agents_pass" => serialized_schema::<agents::Passed>(),
+        "mira_message_react" | "mira_conversations_react" => {
+            serialized_schema::<reactions::Reacted>()
+        }
         "mira_channels_list" => serialized_schema::<Vec<channels::Channel>>(),
         "mira_images_generate" => serialized_schema::<codex::images::Made>(),
         "mira_memory_list" => serialized_schema::<Page<memory::Memory>>(),

@@ -178,3 +178,16 @@ export function mutation<Name extends VerifiedTool>(name: Name) {
             call(name, input, false, options),
     };
 }
+
+/** Bind a change the dashboard makes on its own, such as marking the messages on screen
+ * read. Like a passive read it does not count as the operator's activity, so an untouched
+ * dashboard still signs out when it is idle.
+ * @param name - The deployed MCP tool name.
+ * @returns A mutation typed with the tool's arguments and unwrapped result.
+ */
+export function backgroundMutation<Name extends VerifiedTool>(name: Name) {
+    return {
+        mutate: (input: ToolInput<Name>, options?: Options) =>
+            call(name, input, true, options),
+    };
+}

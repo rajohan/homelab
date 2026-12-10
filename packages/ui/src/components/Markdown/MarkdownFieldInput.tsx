@@ -98,6 +98,10 @@ export function MarkdownFieldInput({
     );
     const offered = suggestion && !value ? suggestion : undefined;
     const hint = useId();
+    // A suggestion that ends its own sentence gets no second full stop.
+    const description =
+        offered &&
+        `Suggested message: ${offered}${/[.!?…]$/u.test(offered) ? "" : "."} Press Tab to use it.`;
     // The suggestion takes the pointer only so that a long one scrolls. A press on its
     // text goes to the field, as on an ordinary placeholder; one on its scrollbar scrolls.
     const pressThrough = (box: HTMLSpanElement | null) => {
@@ -294,7 +298,7 @@ export function MarkdownFieldInput({
                 <div data-markdown-image-layer className="markdown-image-layer" />
             </div>
             <p id={hint} className="sr-only" aria-live="polite">
-                {offered && `Suggested message: ${offered}. Press Tab to use it.`}
+                {description}
             </p>
             <MarkdownCodeLanguage />
             {!disabled && editorPlugin}

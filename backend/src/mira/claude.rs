@@ -82,16 +82,15 @@ const EFFORTS: [(&str, &str); 5] = [
     ),
     ("max", "As much thinking as the model allows."),
 ];
-/// The allowance windows Claude Code reports, by the limit it names and the label the
-/// quota shows. A label ends in the window's length in hours, as Codex's do, so the
-/// session and weekly windows read side by side.
-const WINDOWS: [(&str, &str); 6] = [
+/// The allowance windows the quota shows, by the name Claude Code gives each and the
+/// label shown: the session, the week, and Fable's own week, which Claude Code reports
+/// only for accounts that have one. Claude Code may also name other limits, such as a
+/// model's own week or extra usage; the quota leaves those out. A label ends in the
+/// window's length in hours, as Codex's do, so the windows read side by side.
+const WINDOWS: [(&str, &str); 3] = [
     ("five_hour", "Claude · 5h"),
     ("seven_day", "Claude · 168h"),
-    ("seven_day_opus", "Opus · 168h"),
-    ("seven_day_sonnet", "Sonnet · 168h"),
     ("seven_day_overage_included", "Fable · 168h"),
-    ("overage", "Extra usage"),
 ];
 /// The levels every model is offered while Claude Code has not listed its own.
 const FALLBACK_EFFORTS: [&str; 3] = ["low", "medium", "high"];
@@ -114,7 +113,8 @@ pub(super) struct Runtime {
     /// The model IDs the deployment limits Claude to, when it names any.
     only: Option<Vec<String>>,
     catalog: Mutex<Catalog>,
-    /// The allowance windows Claude Code reported during runs, in the order of `WINDOWS`.
+    /// The allowance windows Claude Code reported during runs, each as last reported, in
+    /// the order of `WINDOWS`.
     limits: Mutex<BTreeMap<usize, Value>>,
 }
 
@@ -190,34 +190,45 @@ impl Runtime {
         }))
     }
 
-    /// Keep the allowance window a `rate_limit_event` reports. Claude Code reports the
-    /// window that limits the account at the time, so the windows known are those it has
-    /// reported, each as of when it did. A report without a share used says nothing
-    /// unless the limit was reached.
+    /// Keep the allowance windows a `rate_limit_event` reports, each in place of its
+    /// earlier report. Claude Code reads the windows from each response and reports them
+    /// when they change, so every run reports them with its first response. Its
+    /// `unifiedWindows` give the windows of `WINDOWS` it knows, whatever their status. The
+    /// window it names as limiting the account carries a share used only once a warning
+    /// threshold is passed, so without one it says nothing unless the limit was reached;
+    /// it is read last, so a refusal shows at once, and is left out when it is not one of
+    /// `WINDOWS`. A share used is a fraction, and a reset is in Unix seconds or an RFC 3339
+    /// time.
     fn limited(&self, info: &Value) {
-        let Some(index) = WINDOWS
+        let unified = WINDOWS.iter().enumerate().filter_map(|(index, (kind, _))| {
+            Some((index, info["unifiedWindows"].get(*kind)?))
+        });
+        let named = WINDOWS
             .iter()
             .position(|(kind, _)| info["rateLimitType"] == *kind)
-        else {
-            return;
-        };
-        let used = info["utilization"].as_f64().filter(|used| used.is_finite());
-        let remaining = match (info["status"].as_str(), used) {
-            (Some("rejected"), _) => 0.,
-            (Some(_), Some(used)) => ((1. - used) * 100.).clamp(0., 100.),
-            _ => return,
-        };
-        let resets = info["resetsAt"]
-            .as_i64()
-            .and_then(|at| DateTime::from_timestamp(at, 0))
-            .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true));
+            .map(|index| (index, info));
         let observed = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-        let window = json!({"label":WINDOWS[index].1,"remainingPercent":remaining,
-            "resetsAt":resets,"observedAt":observed});
-        self.limits
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(index, window);
+        let mut limits = self.limits.lock().unwrap_or_else(PoisonError::into_inner);
+        for (index, window) in unified.chain(named) {
+            let used = window["utilization"]
+                .as_f64()
+                .filter(|used| used.is_finite());
+            let remaining = match (window["status"].as_str(), used) {
+                (Some("rejected"), _) => 0.,
+                (_, Some(used)) => (100. * (1. - used)).round().clamp(0., 100.),
+                _ => continue,
+            };
+            let resets = match &window["resetsAt"] {
+                Value::String(at) => {
+                    DateTime::parse_from_rfc3339(at).ok().map(|at| at.to_utc())
+                }
+                at => at.as_i64().and_then(|at| DateTime::from_timestamp(at, 0)),
+            }
+            .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true));
+            let window = json!({"label":WINDOWS[index].1,"remainingPercent":remaining,
+                "resetsAt":resets,"observedAt":observed});
+            limits.insert(index, window);
+        }
     }
 
     fn catalog(&self) -> MutexGuard<'_, Catalog> {

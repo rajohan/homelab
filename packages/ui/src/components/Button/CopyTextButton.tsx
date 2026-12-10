@@ -6,17 +6,20 @@ import { IconButton } from "./IconButton";
 
 /**
  * Copy caller-owned text only on an explicit click, with accessible outcome feedback.
- * @param props - The text, accessible action label and optional icon-only presentation.
+ * @param props - The text, accessible action label, optional icon-only presentation and
+ * extra classes for the button.
  * @returns A reusable clipboard action; no text is persisted by this component.
  */
 export function CopyTextButton({
     text,
     label,
     iconOnly = false,
+    className,
 }: {
     readonly text: string;
     readonly label: string;
     readonly iconOnly?: boolean;
+    readonly className?: string | undefined;
 }) {
     const [outcome, setOutcome] = useState<{ text: string; copied: boolean }>();
     useEffect(() => {
@@ -63,12 +66,14 @@ export function CopyTextButton({
                     icon={Icon}
                     label={accessibleLabel}
                     onClick={() => void copy()}
+                    className={className}
                 />
             ) : (
                 <Button
                     variant="secondary"
                     size="sm"
                     aria-label={accessibleLabel}
+                    className={className}
                     onClick={() => void copy()}
                 >
                     <Icon aria-hidden="true" className="size-4" />

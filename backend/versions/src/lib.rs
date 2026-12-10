@@ -102,6 +102,13 @@ fn dotted(s: &str) -> Option<Vec<&str>> {
         .is_match(base)
         .then(|| base.split('.').collect())
 }
+/// A native Ubuntu package version such as `3.2.1ubuntu0.1`: a dotted numeric upstream
+/// version and Ubuntu's own revision of it, with no Debian revision.
+fn native(s: &str) -> Option<(&str, Vec<&str>)> {
+    let c = regex!(r"^(?:[0-9]+:)?([0-9]+(?:\.[0-9]+)+)ubuntu([0-9]+(?:\.[0-9]+)*)$")
+        .captures(s)?;
+    Some((c.get(1)?.as_str(), c.get(2)?.as_str().split('.').collect()))
+}
 fn packaging(before: &str, after: &str) -> &'static str {
     use chrono::Datelike;
     match (calendar(before), calendar(after)) {
@@ -111,6 +118,24 @@ fn packaging(before: &str, after: &str) -> &'static str {
                 Ordering::Greater => "major",
                 Ordering::Equal if compare(old, new) == Ordering::Less => "patch",
                 _ => "unknown",
+            };
+        }
+        (None, None) => {}
+        _ => return "unknown",
+    }
+    match (native(before), native(after)) {
+        (Some((a, old)), Some((b, new))) => {
+            return match numeric(
+                &a.split('.').collect::<Vec<_>>(),
+                &b.split('.').collect::<Vec<_>>(),
+            ) {
+                Some(change) => change,
+                // The same upstream release with a higher Ubuntu revision is a packaging
+                // revision, like a higher Debian revision.
+                None if a == b && numeric(&old, &new).is_some_and(|c| c != "unknown") => {
+                    "patch"
+                }
+                None => "unknown",
             };
         }
         (None, None) => {}
@@ -193,6 +218,11 @@ pub fn change(item: &Value) -> &'static str {
 /// Recorded in the operations journal when APT requires explicit review before installation.
 pub const APT_REVIEW: &str = "The APT plan includes a dependency that needs manual approval. Review the package changes before starting this update manually.";
 
+/// Recorded in the operations journal when Nextcloud's update server did not offer the
+/// approved version to the host before anything was changed. Such an automatic attempt
+/// leaves the version eligible again once the server offers it.
+pub const NEXTCLOUD_NOT_OFFERED: &str = "Nextcloud's update server does not offer this version to this server yet. Nothing was changed. The update becomes available again when Nextcloud's rollout reaches this server.";
+
 /// Operator-facing recovery guidance for error codes in host update receipts.
 /// Command output and unrecognized errors stay on the host.
 pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
@@ -225,6 +255,37 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         }
         ("native-install", "release_download_failed") => {
             "The official release could not be downloaded. Refresh the source before retrying."
+        }
+        ("native-install", "invalid_nextcloud_upgrade") => NEXTCLOUD_NOT_OFFERED,
+        ("native-install", "invalid_nextcloud_feed") => {
+            "Nextcloud's update server answered without a release its updater can verify: an updater release, the official archive or its signature was missing. Nothing was changed."
+        }
+        ("native-install", "nextcloud_requires_recovery") => {
+            "Nextcloud reports maintenance mode, a pending database upgrade or unfinished updater state. Recover it on its host and refresh its software report before retrying."
+        }
+        ("native-install", "nextcloud_integrity_changed") => {
+            "Nextcloud's core files differ from its signed release. Nothing was changed. Restore the core files before updating."
+        }
+        ("native-install", "nextcloud_exact_update_unavailable") => {
+            "The installed Nextcloud updater lacks the options to install one exact signed release. Nothing was changed. Update Nextcloud by hand."
+        }
+        ("native-install", "nextcloud_version_changed") => {
+            "Nextcloud's installed version or PHP version changed, or the update would skip a major version. Nothing was changed. Refresh its software report and review the version."
+        }
+        ("native-install", "nextcloud_version_unknown") => {
+            "Nextcloud's version file could not be read. Nothing was changed. Check version.php on the host."
+        }
+        ("native-install", "native_version_changed") => {
+            "The installed version no longer matches this update. The program was not replaced. Refresh this host's software report and review the current version."
+        }
+        ("native-install", "native_version_requires_review") => {
+            "This version change needs review: a prerelease, a downgrade or, for an automatic update, a major upgrade. Nothing was changed."
+        }
+        ("native-install", "native_activation_failed") => {
+            "The update ran, but the new version or its service could not be verified afterwards. Check the application on its host and refresh its software report before retrying."
+        }
+        ("native-install", "native_recipe_changed") => {
+            "The host tool registers this application differently from the dashboard. Nothing was changed. Update the host tool to the dashboard's release first."
         }
         (
             "apt-install",

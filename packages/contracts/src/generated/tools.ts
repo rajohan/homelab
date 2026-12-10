@@ -856,6 +856,10 @@ export type DecisionResult =
           state: "queued";
       };
 export type ArrayOf_Pending = {
+    /**
+     * The specialist agent whose turn made the request, when its run was one's.
+     */
+    agent?: string | null;
     createdAt: string;
     decision?:
         | (
@@ -2326,6 +2330,18 @@ export interface ToolContracts {
         input: List1;
         output: Page6;
     };
+    mira_conversations_mark_read: {
+        input: MarkRead;
+        output: Marked;
+    };
+    mira_conversations_mark_unread: {
+        input: MarkUnread;
+        output: Marked;
+    };
+    mira_conversations_react: {
+        input: Mark;
+        output: Reacted;
+    };
     mira_conversations_read: {
         input: Read1;
         output: Transcript;
@@ -2333,6 +2349,10 @@ export interface ToolContracts {
     mira_conversations_rename: {
         input: Rename;
         output: null;
+    };
+    mira_conversations_unread: {
+        input: Empty;
+        output: Unread;
     };
     mira_dashboard_publish_inventory: {
         input: Publish;
@@ -2525,6 +2545,10 @@ export interface ToolContracts {
     mira_memory_update: {
         input: Update2;
         output: Record1;
+    };
+    mira_message_react: {
+        input: React;
+        output: Reacted;
     };
     mira_moltbook_activity: {
         input: Empty;
@@ -3730,9 +3754,14 @@ export interface Revoke1 {
     version: number;
 }
 export interface Timeline {
+    /**
+     * The previous page's `nextCursor`, to read the entries before it.
+     */
     before?: string | null;
-    id: string;
-    kind: "tools" | "notes" | "timeline";
+    /**
+     * The conversation whose runs to read, every agent's included.
+     */
+    conversationId: string;
 }
 export interface Timeline1 {
     nextCursor: string | null;
@@ -3755,6 +3784,10 @@ export interface Timeline1 {
             jobId: string;
         };
         message: string | null;
+        /**
+         * The run that recorded the entry, where its command output is read.
+         */
+        runId: string;
         state: string;
         tool: string;
     }[];
@@ -4957,6 +4990,10 @@ export interface BrowsePage {
         excerpt: string;
         messageId: string;
         partId: string;
+        /**
+         * Who reacted to it with which emoji: the operator, Mira or an agent by name.
+         */
+        reactions?: string | null;
         role: "user" | "assistant";
         sourceMessageId: string;
         state: "streaming" | "completed" | "interrupted" | "failed";
@@ -4972,6 +5009,10 @@ export interface Change1 {
 export interface Count {
     archived?: boolean;
     search?: string;
+    /**
+     * Only conversations with unread messages.
+     */
+    unread?: boolean;
 }
 export interface Counted {
     count: number;
@@ -5024,6 +5065,10 @@ export interface List1 {
      */
     mira?: boolean;
     search?: string;
+    /**
+     * Only conversations with unread messages.
+     */
+    unread?: boolean;
 }
 export interface Cursor {
     id: string;
@@ -5048,9 +5093,68 @@ export interface Page6 {
         createdAt: string;
         id: string;
         title: string;
+        /**
+         * Completed messages from Mira or an agent the operator has not read, counted up to
+         * 100. The operator's own messages never count.
+         */
+        unread: number;
         updatedAt: string;
         version: number;
     }[];
+}
+export interface MarkRead {
+    id: string;
+    /**
+     * The newest message read, as the transcript lists it. Leave out for the
+     * conversation's newest message.
+     */
+    through?: string | null;
+}
+/**
+ * A conversation's unread messages once it is marked.
+ */
+export interface Marked {
+    unread: number;
+}
+export interface MarkUnread {
+    /**
+     * The first message to show unread, as the transcript lists it. Leave out for the
+     * newest completed message from Mira or an agent.
+     */
+    from?: string | null;
+    id: string;
+}
+export interface Mark {
+    /**
+     * One emoji, such as 👍.
+     */
+    emoji: string;
+    /**
+     * The conversation.
+     */
+    id: string;
+    /**
+     * The message, as the transcript lists it.
+     */
+    messageId: string;
+    /**
+     * Take the reaction with this emoji away instead of giving it.
+     */
+    remove?: boolean;
+}
+export interface Reacted {
+    /**
+     * The emoji, as the message shows it.
+     */
+    emoji: string;
+    /**
+     * The message reacted to.
+     */
+    messageId: string;
+    /**
+     * Whether your reaction with it is on the message now.
+     */
+    reacted: boolean;
 }
 export interface Read1 {
     before?: string | null;
@@ -5083,6 +5187,10 @@ export interface Transcript {
         channelId: string | null;
         createdAt: string;
         id: string;
+        /**
+         * The newest message the operator has read. Messages after it are unread.
+         */
+        readThrough: string | null;
         settings: {
             /**
              * The specialist agent this conversation runs as. Leave out for Mira herself.
@@ -5108,15 +5216,15 @@ export interface Transcript {
             useMemory?: boolean;
         };
         title: string;
+        /**
+         * Completed messages from Mira or an agent the operator has not read, counted up to
+         * 100. The operator's own messages never count.
+         */
+        unread: number;
         updatedAt: string;
         version: number;
     };
     messages: {
-        activity?: {
-            notes: boolean;
-            runId: string;
-            tools: boolean;
-        };
         /**
          * The specialist agent that wrote the reply, when its run was one's.
          */
@@ -5170,6 +5278,32 @@ export interface Transcript {
         suggestion?: string | null;
     }[];
     nextCursor: string | null;
+    /**
+     * The emoji given to the conversation's messages, not only this page's, so that
+     * every message shown keeps its reactions current: at most 1000, the latest
+     * messages' first.
+     *
+     * Items: One emoji given to a message of the conversation, with everyone who gave it.
+     */
+    reactions: {
+        emoji: string;
+        /**
+         * The message, as the transcript lists it.
+         */
+        messageId: string;
+        /**
+         * Who gave it, in the order they did.
+         *
+         * Items: Who gave a reaction.
+         */
+        reactors: {
+            kind: "operator" | "mira" | "agent";
+            /**
+             * The agent's name.
+             */
+            name?: string | null;
+        }[];
+    }[];
     run: {
         activity: {
             phase:
@@ -5234,6 +5368,41 @@ export interface Rename {
     id: string;
     title: string;
     version: number;
+}
+/**
+ * The unread messages in the operator's active conversations, each conversation counted
+ * up to 100, in all and by where the sidebar lists them.
+ */
+export interface Unread {
+    /**
+     * In the conversations outside channels of each agent that has any.
+     *
+     * Items: The unread messages in one group of conversations.
+     */
+    agents: {
+        /**
+         * The channel or agent.
+         */
+        id: string;
+        unread: number;
+    }[];
+    /**
+     * In the threads of each channel that has any.
+     *
+     * Items: The unread messages in one group of conversations.
+     */
+    channels: {
+        /**
+         * The channel or agent.
+         */
+        id: string;
+        unread: number;
+    }[];
+    /**
+     * In Mira's own conversations: in no channel and with no agent.
+     */
+    mira: number;
+    total: number;
 }
 export interface Publish {
     source: string;
@@ -6320,6 +6489,21 @@ export interface Update2 {
     id: string;
     title: string;
     version: number;
+}
+export interface React {
+    /**
+     * One emoji, such as 👍.
+     */
+    emoji: string;
+    /**
+     * The message, as mira_conversation_history gives its messageId. Leave out for the
+     * message your turn answers.
+     */
+    messageId?: string | null;
+    /**
+     * Take your reaction with this emoji away instead of giving it.
+     */
+    remove?: boolean;
 }
 export interface ResultData7 {
     data: {
@@ -8539,6 +8723,11 @@ export interface Plan {
             installedVersion?: string;
             kind: "application" | "container" | "os" | "runtime";
             name: string;
+            /**
+             * The release the vendor's update server offers this installation, as its host
+             * asked: null when it offers none. Missing when the host could not ask.
+             */
+            offered?: string | null;
             pinned?: boolean;
             platform?: {
                 architecture: string;
@@ -8567,6 +8756,11 @@ export interface Plan {
                 | "smartctl-exporter"
                 | "traefik"
                 | "victoriametrics";
+            /**
+             * A newer published release that the vendor's update server does not offer this
+             * installation yet. It becomes available when the vendor's rollout reaches it.
+             */
+            rollout?: string;
             security: boolean;
             status: "available" | "current" | "unknown";
             [k: string]: unknown;
@@ -8670,6 +8864,11 @@ export interface Updates {
         kind: "application" | "container" | "os" | "runtime";
         manualReview: boolean;
         name: string;
+        /**
+         * The release the vendor's update server offers this installation, as its host
+         * asked: null when it offers none. Missing when the host could not ask.
+         */
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8698,6 +8897,11 @@ export interface Updates {
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
+        /**
+         * A newer published release that the vendor's update server does not offer this
+         * installation yet. It becomes available when the vendor's rollout reaches it.
+         */
+        rollout?: string;
         security: boolean;
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
@@ -8754,6 +8958,11 @@ export interface UpdatePlan {
         installedVersion?: string;
         kind: "application" | "container" | "os" | "runtime";
         name: string;
+        /**
+         * The release the vendor's update server offers this installation, as its host
+         * asked: null when it offers none. Missing when the host could not ask.
+         */
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8782,6 +8991,11 @@ export interface UpdatePlan {
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
+        /**
+         * A newer published release that the vendor's update server does not offer this
+         * installation yet. It becomes available when the vendor's rollout reaches it.
+         */
+        rollout?: string;
         security: boolean;
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
@@ -8857,6 +9071,7 @@ export interface OpsUpdatesPublishInput {
         installedVersion?: string;
         kind: "os" | "runtime" | "application" | "container";
         name: string;
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8864,6 +9079,7 @@ export interface OpsUpdatesPublishInput {
             variant?: string;
         };
         release?: string;
+        rollout?: string;
         security?: boolean;
         status: "current" | "available" | "unknown";
     }[];

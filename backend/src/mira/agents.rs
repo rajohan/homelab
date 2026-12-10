@@ -38,7 +38,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Pass>(
         "mira_agents_pass",
-        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. Find agents with mira_agents_list.",
+        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. An agent the operator's message also addressed, by name or with @all, already answers in a turn of its own after yours: leave its part to it. Find agents with mira_agents_list.",
     ),
 ];
 
@@ -97,17 +97,17 @@ pub(super) async fn pass(
     .ok_or_else(|| Error::forbidden("This run can no longer pass its conversation on."))?;
     let sender = current.unwrap_or_else(|| "Mira".into());
     let wanted = q.agent.trim().trim_start_matches('@');
-    let (agent, text) = if wanted.eq_ignore_ascii_case("mira") {
+    // No agent stands for Mira, as in the addressees of a message.
+    let (id, agent) = if wanted.eq_ignore_ascii_case("mira") {
         if let Some(default) = default {
             return Err(Error::precondition(&format!(
                 "This conversation belongs to the agent {default}, which answers messages without a name. Pass to {default} instead."
             )));
         }
-        // Named like any addressee, so nothing the message opens with is read as one.
-        ("Mira".to_owned(), format!("@Mira {message}"))
+        (None, "Mira".to_owned())
     } else {
-        let name = sqlx::query_scalar::<_, String>(
-            "SELECT name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+        let (id, name) = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id,name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
         )
         .bind(owner)
         .bind(wanted)
@@ -116,14 +116,35 @@ pub(super) async fn pass(
         .ok_or_else(|| {
             Error::missing("No agent has this name. Read mira_agents_list.")
         })?;
-        let text = format!("@{name} {message}");
-        (name, text)
+        (Some(id), name)
     };
     if agent == sender {
         return Err(Error::bad(
             "You are that agent. Answer in your reply instead.",
         ));
     }
+    // An addressee still to answer has its turn before anything passed on, so it would
+    // answer twice.
+    let due = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mira_addressees WHERE owner=$1 AND conversation_id=$2
+             AND agent IS NOT DISTINCT FROM $3 AND state='pending')",
+    )
+    .bind(owner)
+    .bind(who.chat())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if due {
+        return Err(Error::conflict(&format!(
+            "{agent} already answers in a turn of its own after this one, as the operator's message addressed it. Leave its part to {agent}."
+        )));
+    }
+    // Named once, at the start, so nothing the message opens with is read as an addressee.
+    let request = unnamed(message, &agent);
+    if request.is_empty() {
+        return Err(Error::bad(&format!("Write what you ask of {agent}.")));
+    }
+    let text = format!("@{agent} {request}");
     let waiting = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE run_id=$1 AND handoff AND state IN ('pending','sending'))",
     )
@@ -156,6 +177,26 @@ pub(super) async fn pass(
         agent,
         remaining: PASSES - passed - 1,
     }))
+}
+
+/// The message without the agent's own `@Name` it may open with, once or repeated, since
+/// the turn passed on names the agent itself. A name not followed by white space, such
+/// as `@Name:`, is kept.
+fn unnamed<'a>(message: &'a str, name: &str) -> &'a str {
+    let mut rest = message;
+    while let Some(after) = rest.strip_prefix('@') {
+        let word = after
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        let tail = &after[word..];
+        if after[..word].to_lowercase() != name.to_lowercase()
+            || !(tail.is_empty() || tail.starts_with(char::is_whitespace))
+        {
+            break;
+        }
+        rest = tail.trim_start();
+    }
+    rest
 }
 
 #[derive(Deserialize, JsonSchema)]

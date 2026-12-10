@@ -124,7 +124,17 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         component: "dashboard",
         revision: 22,
-        sql: include_str!("../../sql/migrations/dashboard/0022-fallback-models.sql"),
+        sql: include_str!("../../sql/migrations/dashboard/0022-message-reactions.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 23,
+        sql: include_str!("../../sql/migrations/dashboard/0023-read-markers.sql"),
+    },
+    Migration {
+        component: "dashboard",
+        revision: 24,
+        sql: include_str!("../../sql/migrations/dashboard/0024-fallback-models.sql"),
     },
 ];
 

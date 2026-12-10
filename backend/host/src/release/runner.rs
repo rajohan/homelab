@@ -1,5 +1,6 @@
 use super::*;
 use std::{collections::BTreeSet, fs, io::Read};
+mod auth;
 mod configuration;
 use configuration::{Documents, Environment, replace_images};
 
@@ -389,6 +390,7 @@ pub(super) async fn install(
         let (images, wanted) = pull(target, release).await?;
         journal::preflight(hash, release.value, approval).await?;
         let plan = Change::prepare(dir, target, release, approval, &images).await?;
+        target.check_auth(release, &plan.config).await?;
         change.insert(plan).replace(&mut j, release, &wanted).await
     }
     .await;
@@ -398,8 +400,12 @@ pub(super) async fn install(
             let recovered=if j.value["changesStarted"]==false{true}
                 else if j.value["migrationStarted"]==false && let Some(plan)=change.as_mut(){plan.recover().await.is_ok()}else{false};
             let err=e.to_string();
-            let code=match err.as_str(){"backup_size_limit"|"backup_space"|"backup_verification"|"service_verification"|"configuration_changed"|"confirmation_changed"|"image_verification"|"browser_proxy_verification"|"stop_verification"|"release_not_newer"|"configuration_ambiguous"|"command_timeout"=>err.as_str(),_=>"operation_failed"};
-            j.phase("failed",json!({"state":"failed","recovered":recovered,"code":code}))
+            let code=match err.as_str(){"backup_size_limit"|"backup_space"|"backup_verification"|"service_verification"|"configuration_changed"|"confirmation_changed"|"image_verification"|"browser_proxy_verification"|"stop_verification"|"release_not_newer"|"configuration_ambiguous"|"command_timeout"|"auth_configuration"=>err.as_str(),_=>"operation_failed"};
+            let mut fields=json!({"state":"failed","recovered":recovered,"code":code});
+            if let Some(reason)=e.downcast_ref::<auth::Refused>().and_then(|r|r.0.as_deref()){
+                fields["reason"]=reason.into();
+            }
+            j.phase("failed",fields)
         }
     }
 }
