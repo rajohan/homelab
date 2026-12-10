@@ -322,6 +322,23 @@ isolated synthetic preview before production deployment.
   chat run. Nor is it a new request to retry a restart the operator rejected, and
   waiting for its turn does not hold back task changes from the running turn. The
   history a run restores names the agent that wrote each entry.
+- Mira and the agents react to messages with emoji, as in a chat app, with
+  `mira_message_react`: to the operator's messages and to the other agents' replies,
+  never their own. Without a message named, the reaction goes to the message the turn
+  answers; `mira_conversation_history` gives the others. A reaction is one emoji, a
+  flag, keycap or joined sequence included, of at most 16 code points, and one that
+  shows as text by default is kept in its emoji form. Each agent, and Mira, gives one
+  message each emoji once and at most three; giving one again changes nothing, and
+  `remove` takes it back. A chat run is told it may react instead of replying when an
+  emoji says all it would, and to leave out reactions that add nothing; a turn that
+  reacted completes without a reply. Under the message each emoji is a small chip with
+  the pictures of those who gave it and their number; their names are in its tooltip
+  and in what a screen reader reads, and an open chat shows a reaction as it is given.
+  Only a turn in the operator's own conversation reacts: Mira's or an agent's, also one
+  a pass or an assignment's answer started, since a reaction is shown like its reply.
+  Automations, reminders, task turns and delegated assignments do not, as no one reads
+  along there. Deleting a conversation removes its reactions, and deleting an agent
+  removes the agent's. The operator does not react.
 - A channel is a named group of up to seven agents with a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it

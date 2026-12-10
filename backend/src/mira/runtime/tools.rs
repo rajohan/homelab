@@ -112,6 +112,7 @@ fn read_only(operation: &str, input: &Value) -> bool {
                     | "mira_checkout_write"
                     | "mira_checkout_edit"
                     | "mira_agents_pass"
+                    | "mira_message_react"
             )
 }
 

@@ -2456,6 +2456,10 @@ export interface ToolContracts {
         input: Update2;
         output: Record1;
     };
+    mira_message_react: {
+        input: React;
+        output: Reacted;
+    };
     mira_moltbook_activity: {
         input: Empty;
         output: ResultData7;
@@ -5019,6 +5023,18 @@ export interface Transcript {
         content: string;
         createdAt: string;
         id: string;
+        /**
+         * The emoji Mira and the agents reacted to the message with.
+         *
+         * Items: One emoji given to a message, with everyone who gave it.
+         */
+        reactions?: {
+            /**
+             * Who reacted with it, in the order they did: agents by name, and Mira.
+             */
+            agents: string[];
+            emoji: string;
+        }[];
         role: "user" | "assistant";
         /**
          * The agent that wrote a user message to another agent. The operator's own
@@ -6183,6 +6199,35 @@ export interface Update2 {
     id: string;
     title: string;
     version: number;
+}
+export interface React {
+    /**
+     * One emoji, such as 👍.
+     */
+    emoji: string;
+    /**
+     * The message, as mira_conversation_history gives its messageId. Leave out for the
+     * message your turn answers.
+     */
+    messageId?: string | null;
+    /**
+     * Take your reaction with this emoji away instead of giving it.
+     */
+    remove?: boolean;
+}
+export interface Reacted {
+    /**
+     * The emoji, as the message shows it.
+     */
+    emoji: string;
+    /**
+     * The message reacted to.
+     */
+    messageId: string;
+    /**
+     * Whether your reaction with it is on the message now.
+     */
+    reacted: boolean;
 }
 export interface ResultData7 {
     data: {

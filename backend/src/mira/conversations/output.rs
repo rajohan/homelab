@@ -84,6 +84,18 @@ pub(super) struct Message {
     /// own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     suggestion: Option<String>,
+    /// The emoji Mira and the agents reacted to the message with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reactions: Vec<Reaction>,
+}
+
+/// One emoji given to a message, with everyone who gave it.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Reaction {
+    emoji: String,
+    /// Who reacted with it, in the order they did: agents by name, and Mira.
+    agents: Vec<String>,
 }
 
 /// Older releases recorded operator instructions in otherwise immutable run history.

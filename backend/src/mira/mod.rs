@@ -35,6 +35,7 @@ pub(crate) mod output;
 pub(crate) mod product;
 mod proposals;
 mod questions;
+mod reactions;
 pub(crate) use questions::proposal_questions_transport;
 pub(crate) mod reminders;
 mod reports;
@@ -118,6 +119,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
         .chain(agents::OPS)
+        .chain(reactions::OPS)
         .chain(codex::images::OPS)
         .chain(reports::OPS)
         .chain(operations::OPS)
@@ -315,6 +317,9 @@ pub async fn call(
     if op == "mira_agents_pass" {
         return agents::pass(pool, &active_run()?, input).await;
     }
+    if op == reactions::TOOL {
+        return reactions::react(pool, &active_run()?, input).await;
+    }
     if op == codex::images::TOOL {
         return codex::images::generate(pool, &active_run()?, input).await;
     }
@@ -472,6 +477,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_agents_delegate"
             | "mira_wait"
             | "mira_agents_pass"
+            | "mira_message_react"
             | "mira_images_generate"
     )
 }

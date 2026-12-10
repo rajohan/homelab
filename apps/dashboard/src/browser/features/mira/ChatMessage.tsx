@@ -5,6 +5,7 @@ import { Bot, Square, Volume2 } from "lucide-react";
 import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { MessageAttachments } from "./MessageAttachments";
+import { MessageReactions } from "./MessageReactions";
 import { miraStatusTone } from "./statusTone";
 import { useAgents } from "./useAgents";
 
@@ -58,6 +59,7 @@ export function ChatMessage({
                     <MessageAttachments ids={message.attachmentIds} />
                 )}
             </div>
+            <MessageReactions reactions={message.reactions} />
             <div className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-primary-400">
                 <time
                     dateTime={message.createdAt}
