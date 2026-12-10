@@ -102,6 +102,13 @@ fn dotted(s: &str) -> Option<Vec<&str>> {
         .is_match(base)
         .then(|| base.split('.').collect())
 }
+/// A native Ubuntu package version such as `3.2.1ubuntu0.1`: a dotted numeric upstream
+/// version and Ubuntu's own revision of it, with no Debian revision.
+fn native(s: &str) -> Option<(&str, Vec<&str>)> {
+    let c = regex!(r"^(?:[0-9]+:)?([0-9]+(?:\.[0-9]+)+)ubuntu([0-9]+(?:\.[0-9]+)*)$")
+        .captures(s)?;
+    Some((c.get(1)?.as_str(), c.get(2)?.as_str().split('.').collect()))
+}
 fn packaging(before: &str, after: &str) -> &'static str {
     use chrono::Datelike;
     match (calendar(before), calendar(after)) {
@@ -111,6 +118,24 @@ fn packaging(before: &str, after: &str) -> &'static str {
                 Ordering::Greater => "major",
                 Ordering::Equal if compare(old, new) == Ordering::Less => "patch",
                 _ => "unknown",
+            };
+        }
+        (None, None) => {}
+        _ => return "unknown",
+    }
+    match (native(before), native(after)) {
+        (Some((a, old)), Some((b, new))) => {
+            return match numeric(
+                &a.split('.').collect::<Vec<_>>(),
+                &b.split('.').collect::<Vec<_>>(),
+            ) {
+                Some(change) => change,
+                // The same upstream release with a higher Ubuntu revision is a packaging
+                // revision, like a higher Debian revision.
+                None if a == b && numeric(&old, &new).is_some_and(|c| c != "unknown") => {
+                    "patch"
+                }
+                None => "unknown",
             };
         }
         (None, None) => {}

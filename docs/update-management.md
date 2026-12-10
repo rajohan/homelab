@@ -96,10 +96,15 @@ leaves Core's own restart requirement unknown.
   data releases of the APT `tzdata` package (for example `2026e` to `2026f`).
   For APT packages with dotted numeric upstream versions, the first component is
   the major version. With the same epoch, an increase in a later component can be
-  installed automatically, including `1.2.15.3-1` to `1.2.15.4-1`. This applies
+  installed automatically, including `1.2.15.3-1` to `1.2.15.4-1`. Ubuntu's native
+  packages have no Debian revision and append Ubuntu's own after the upstream version;
+  they follow the same rule, so `3.2.1ubuntu0.1` to `3.2.2ubuntu0.1` (apt and
+  libapt-pkg) is a patch and `3.2.1ubuntu1` to `4.0ubuntu1` a major upgrade. This applies
   to every package in the proposed transaction. APT also accepts a higher numeric
   package revision within the same packaging series when the upstream version is
-  unchanged, including date-versioned firmware rebuilt for the same backport.
+  unchanged, including date-versioned firmware rebuilt for the same backport and
+  `2.4.13ubuntu0.1` to `2.4.13ubuntu0.2`. A version with Ubuntu's suffix compared with
+  one without it, or with another vendor's, cannot be compared and needs review.
   The host checks its full APT transaction, including dependency versions and holds.
   Major upgrades, prereleases, downgrades and stale observations require review.
   The admission job reports available, queued and skipped counts and sample reasons.
