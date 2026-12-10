@@ -161,6 +161,9 @@ pub(in crate::mira) async fn call(
     if !input.is_object() {
         return Err(Error::bad("Tool arguments must be an object."));
     }
+    if let Some(refused) = super::continuation::refused(operation) {
+        return Err(refused);
+    }
     let rid = Uuid::now_v7();
     let native_command =
         matches!(operation, "mira_computer_observe" | "mira_computer_input");
@@ -237,21 +240,24 @@ pub(in crate::mira) async fn call(
         }
     }
     let result = result?;
-    if super::visual::observation(operation) {
-        return super::visual::content(result, operation);
-    }
-    let result = if crate::ops::read_only(operation) {
-        crate::ops::projection::for_model(result)?
+    let mut content = if super::visual::observation(operation) {
+        super::visual::content(result, operation)?
     } else {
-        result
+        let result = if crate::ops::read_only(operation) {
+            crate::ops::projection::for_model(result)?
+        } else {
+            result
+        };
+        let text = serde_json::to_string(&result)?;
+        if text.len() > 256_000 {
+            return Err(Error::bad(
+                "This result exceeds the tool response size. Narrow the query.",
+            ));
+        }
+        vec![Content::Text(text)]
     };
-    let text = serde_json::to_string(&result)?;
-    if text.len() > 256_000 {
-        return Err(Error::bad(
-            "This result exceeds the tool response size. Narrow the query.",
-        ));
-    }
-    Ok(vec![Content::Text(text)])
+    super::continuation::record(operation, &mut content);
+    Ok(content)
 }
 
 /// A tool call the provider ran itself, such as its own web search.

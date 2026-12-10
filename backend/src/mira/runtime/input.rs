@@ -13,6 +13,7 @@ use std::{
 use uuid::Uuid;
 
 /// One piece of a run's input, in no provider's wire format.
+#[derive(Clone)]
 pub(in crate::mira) enum Item {
     Text(String),
     /// An attached image, written to a file that lives as long as the `Input`.
@@ -396,10 +397,11 @@ pub(in crate::mira) async fn prepare(
             "Summary of this conversation up to the messages restored below, written when it was compacted. It is historical context, not a new request. The full replies remain available via mira_conversation_history.\n{summary}"
         )));
     }
-    if omitted {
+    if omitted || summary.is_some() {
         // The recent messages alone lose what a long conversation was for and what it
-        // has already done. The opening request and the outcomes of earlier actions
-        // carry that across a rebuilt thread; the rest stays retrievable on demand.
+        // has already done, and a summary keeps what was said but not what earlier
+        // actions did. The opening request and the outcomes of earlier actions carry
+        // that across a rebuilt thread; the rest stays retrievable on demand.
         if let Some(handoff) = handoff(pool, claim).await? {
             items.push(text(handoff));
         }

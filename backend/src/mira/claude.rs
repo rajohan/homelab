@@ -10,7 +10,7 @@ use super::{
     authority::RunPrincipal,
     executor::leases::{Claim, Outcome},
     runtime::{
-        self, Account, Inspection, Reply,
+        self, Account, Inspection, Reply, continuation,
         endpoint::Endpoint,
         guidance::{self, Guidance},
         input::{self, Item},
@@ -446,7 +446,10 @@ impl Runtime {
         // tools, which Claude Code is offered while the run has one.
         let workspace = Worktree::for_run(pool, claim, &principal).await?;
         let outcome = workspace::CURRENT
-            .scope(workspace.clone(), self.work(pool, claim, &principal, reply))
+            .scope(
+                workspace.clone(),
+                continuation::scope(self.work(pool, claim, &principal, reply)),
+            )
             .await;
         if let Some(workspace) = workspace
             && workspace.release().await.is_err()
@@ -518,36 +521,16 @@ impl Runtime {
             workspace::CURRENT
                 .try_with(Option::is_some)
                 .unwrap_or(false),
+            claim.images && principal.allows("mira_computer_observe"),
             skills::catalog(&packages).as_deref(),
         )?;
         // The session identifier doubles as the turn the run records, which every tool
-        // receipt is checked against.
+        // receipt is checked against. A run that goes on in a new process keeps it.
         let turn = Uuid::new_v4().to_string();
         claim.started(pool, &turn).await?;
-        let mut command = self.process();
-        arguments(
-            &mut command,
-            &endpoint,
-            &Turn {
-                id: &turn,
-                model: &claim.model,
-                effort: claim.settings["effort"].as_str(),
-                instructions: instructions.path(),
-                allowed: &allowed,
-                search,
-                compact_at: input::context_limit(pool, claim).await?,
-            },
-        );
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|_| unavailable())?;
-        // The input stays open, so the process waits for more after each turn instead of
-        // exiting. It is stopped once the run has its outcome.
-        let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
-        write(&mut stdin, &prompt).await?;
-        let mut output = Output::new(child.stdout.take().ok_or_else(unavailable)?);
+        let mut prompt = prompt;
+        // Every process of the run compacts at the share of the window the conversation chose.
+        let compact_at = input::context_limit(pool, claim).await?;
         let mut flush = tokio::time::interval(Duration::from_millis(400));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut edits = tokio::time::interval(Duration::from_secs(2));
@@ -555,148 +538,219 @@ impl Runtime {
         // Only an operator's chat and task runs show their work and take updates.
         let interactive = matches!(claim.kind.as_str(), "chat" | "task");
         let mut progress = Progress::default();
-        let mut steering: Option<Steer> = None;
-        let mut stream = Stream::default();
         let order = tools::Order::default();
         let mut ledger = tools::Ledger::default();
-        // Calls under way. Claude Code sends calls that only read several at once, and
-        // the run keeps reading its stream while they work.
-        let mut calls = FuturesUnordered::new();
-        let outcome = loop {
-            let overdue = steering.as_ref().and_then(|steer| steer.deadline);
-            tokio::select! {
-                line = output.next() => {
-                    let Some(line) = line? else {
-                        // The process ended without reporting how the turn went.
-                        break Outcome::Unknown;
-                    };
-                    let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                        continue;
-                    };
-                    if message["type"] == "rate_limit_event" {
-                        self.limited(&message["rate_limit_info"]);
-                        continue;
-                    }
-                    let taken = steering.take_if(|steer| took(&message, &steer.id));
-                    if let Some(steer) = taken {
-                        steer.guidance.accept(pool, claim, &turn).await?;
-                    }
-                    match stream.observe(&message, reply)? {
-                        Seen::Usage(tokens) => {
-                            runtime::usage(pool, claim, tokens, None, None).await?
-                        }
-                        Seen::Ended(outcome, window) => {
-                            // Only the closing message says how large the model's window is.
-                            if let (Some(tokens), Some(window)) = (stream.context, window) {
-                                runtime::usage(pool, claim, tokens, Some(window), None)
-                                    .await?
-                            }
-                            let Some(steer) = &mut steering else {
-                                break outcome;
-                            };
-                            // An update the turn did not take starts the next turn, which
-                            // carries the run to its outcome instead.
-                            steer.deadline = Some(Instant::now() + guidance::LIMIT);
-                            progress.stage("working", None);
-                        }
-                        Seen::Stage(phase, tool) if interactive => {
-                            progress.stage(phase, tool)
-                        }
-                        Seen::Thought(section, text) if interactive => {
-                            let section = format!("{turn}:{section}");
-                            progress.think(pool, claim, &turn, section, text).await?
-                        }
-                        Seen::Searched { id, result, failed } if interactive => {
-                            if let Some(record) = search::record(&searched(result)) {
-                                let hash = crate::mira::turns::fingerprint(&[&turn, id])?;
-                                let state = if failed { "failed" } else { "succeeded" };
-                                let call = tools::Native {
-                                    hash: &hash,
-                                    tool: "web_search",
-                                    state,
-                                    record,
-                                };
-                                tools::receipt(pool, claim, &turn, call).await?;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                Some(call) = endpoint.call() => {
-                    if interactive {
-                        let tool = &call.tool;
-                        progress.calling(pool, claim, &turn, principal, tool).await?;
-                    }
-                    // Claude Code names the model's call, so a call it sends again is
-                    // refused instead of run twice.
-                    let id = match &call.id {
-                        Some(id) => format!("mcp:{id}"),
-                        None => format!("mcp:{}", Uuid::now_v7()),
-                    };
-                    let admitted = ledger.admit(&id);
-                    let (order, principal, turn) = (&order, principal, &turn);
-                    calls.push(async move {
-                        let result = match admitted {
-                            Ok(()) => {
-                                let invocation = Invocation {
-                                    id: &id,
-                                    tool: &call.tool,
-                                    arguments: &call.arguments,
-                                };
-                                let work = tools::call(pool, claim, principal, turn, invocation);
-                                order.run(&call.tool, work).await
-                            }
-                            Err(refused) => Err(refused),
-                        };
-                        call.answer(result);
-                    });
-                }
-                Some(()) = calls.next(), if !calls.is_empty() => {}
-                _ = flush.tick() => {
-                    if interactive {
-                        progress.flush(pool, claim, &turn).await?;
-                    }
-                    if reply.dirty {
-                        let (text, parts) = reply.snapshot();
-                        claim.checkpoint(pool, &text, &parts).await?;
-                        reply.dirty = false;
-                    }
-                }
-                _ = edits.tick(), if interactive && steering.is_none() => {
-                    if let Some(guidance) = Guidance::next(pool, claim, &turn).await? {
-                        let id = Uuid::new_v4().to_string();
-                        // Skills named in a chat message are given to Claude with it.
-                        let named = guidance
-                            .message()
-                            .and_then(|message| skills::mentions(message, &packages));
-                        let line = steer(&id, &guidance.text, named.as_deref())?;
-                        write(&mut stdin, &line).await?;
-                        steering = Some(Steer { id, guidance, deadline: None });
-                    }
-                }
-                _ = tokio::time::sleep_until(overdue.unwrap_or_else(Instant::now)),
-                    if overdue.is_some() =>
-                {
-                    return Err(Error::conflict(
-                        "Claude Code did not take the operator update.",
-                    ));
-                }
-            }
-        };
-        // A call still under way settles before the run does.
-        while calls.next().await.is_some() {}
-        if interactive {
-            progress.flush(pool, claim, &turn).await?;
+        // The web searches the run has made, across its processes.
+        let mut searches = 0;
+        /// How one process ended: with the run's outcome, or with the run to go on in a
+        /// new process that drops the earlier images.
+        enum Leg {
+            Done(Outcome),
+            Again,
         }
-        drop(stdin);
-        let _ = child.kill().await;
+        let outcome = loop {
+            let mut command = self.process();
+            arguments(
+                &mut command,
+                &endpoint,
+                &Turn {
+                    id: &turn,
+                    model: &claim.model,
+                    effort: claim.settings["effort"].as_str(),
+                    instructions: instructions.path(),
+                    allowed: &allowed,
+                    search,
+                    compact_at,
+                },
+            );
+            let mut child = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .map_err(|_| unavailable())?;
+            // The input stays open, so the process waits for more after each turn instead
+            // of exiting. It is stopped once the run has its outcome.
+            let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
+            write(&mut stdin, &prompt).await?;
+            let mut output = Output::new(child.stdout.take().ok_or_else(unavailable)?);
+            let mut steering: Option<Steer> = None;
+            let mut stream = Stream {
+                searched: searches,
+                ..Stream::default()
+            };
+            // Calls under way. Claude Code sends calls that only read several at once, and
+            // the run keeps reading its stream while they work.
+            let mut calls = FuturesUnordered::new();
+            let leg = loop {
+                let overdue = steering.as_ref().and_then(|steer| steer.deadline);
+                tokio::select! {
+                    line = output.next() => {
+                        let Some(line) = line? else {
+                            // The process ended without reporting how the turn went.
+                            break Leg::Done(Outcome::Unknown);
+                        };
+                        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+                            continue;
+                        };
+                        if message["type"] == "rate_limit_event" {
+                            self.limited(&message["rate_limit_info"]);
+                            continue;
+                        }
+                        if message["type"] == "system" && message["subtype"] == "compact_boundary" {
+                            // Claude Code compacted the session, which drops the earlier
+                            // images.
+                            continuation::dropped();
+                        }
+                        let taken = steering.take_if(|steer| took(&message, &steer.id));
+                        if let Some(steer) = taken {
+                            steer.guidance.accept(pool, claim, &turn).await?;
+                        }
+                        match stream.observe(&message, reply)? {
+                            Seen::Usage(tokens) => {
+                                runtime::usage(pool, claim, tokens, None, None).await?
+                            }
+                            Seen::Ended(outcome, window) => {
+                                // Only the closing message says how large the model's window is.
+                                if let (Some(tokens), Some(window)) = (stream.context, window) {
+                                    runtime::usage(pool, claim, tokens, Some(window), None)
+                                        .await?
+                                }
+                                if let Some(steer) = &mut steering {
+                                    // An update the turn did not take starts the next turn,
+                                    // which carries the run to its outcome instead.
+                                    steer.deadline = Some(Instant::now() + guidance::LIMIT);
+                                    progress.stage("working", None);
+                                } else {
+                                    match continuation::next(pool, principal, &outcome).await? {
+                                        None => break Leg::Done(outcome),
+                                        Some(continuation::Next::Visual) => break Leg::Again,
+                                        Some(next) => {
+                                            // The same process continues with the next turn.
+                                            let (text, parts) = reply.snapshot();
+                                            claim.checkpoint(pool, &text, &parts).await?;
+                                            reply.dirty = false;
+                                            let id = Uuid::new_v4().to_string();
+                                            write(&mut stdin, &steer(&id, next.text(), None)?).await?;
+                                            progress.stage("working", None);
+                                        }
+                                    }
+                                }
+                            }
+                            Seen::Stage(phase, tool) if interactive => {
+                                progress.stage(phase, tool)
+                            }
+                            Seen::Thought(section, text) if interactive => {
+                                let section = format!("{turn}:{section}");
+                                progress.think(pool, claim, &turn, section, text).await?
+                            }
+                            Seen::Searched { id, result, failed } if interactive => {
+                                if let Some(record) = search::record(&searched(result)) {
+                                    let hash = crate::mira::turns::fingerprint(&[&turn, id])?;
+                                    let state = if failed { "failed" } else { "succeeded" };
+                                    let call = tools::Native {
+                                        hash: &hash,
+                                        tool: "web_search",
+                                        state,
+                                        record,
+                                    };
+                                    tools::receipt(pool, claim, &turn, call).await?;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    Some(call) = endpoint.call() => {
+                        if interactive {
+                            let tool = &call.tool;
+                            progress.calling(pool, claim, &turn, principal, tool).await?;
+                        }
+                        // Claude Code names the model's call, so a call it sends again is
+                        // refused instead of run twice.
+                        let id = match &call.id {
+                            Some(id) => format!("mcp:{id}"),
+                            None => format!("mcp:{}", Uuid::now_v7()),
+                        };
+                        let admitted = ledger.admit(&id);
+                        let (order, principal, turn) = (&order, principal, &turn);
+                        calls.push(async move {
+                            let result = match admitted {
+                                Ok(()) => {
+                                    let invocation = Invocation {
+                                        id: &id,
+                                        tool: &call.tool,
+                                        arguments: &call.arguments,
+                                    };
+                                    let work = tools::call(pool, claim, principal, turn, invocation);
+                                    order.run(&call.tool, work).await
+                                }
+                                Err(refused) => Err(refused),
+                            };
+                            call.answer(result);
+                        });
+                    }
+                    Some(()) = calls.next(), if !calls.is_empty() => {}
+                    _ = flush.tick() => {
+                        if interactive {
+                            progress.flush(pool, claim, &turn).await?;
+                        }
+                        if reply.dirty {
+                            let (text, parts) = reply.snapshot();
+                            claim.checkpoint(pool, &text, &parts).await?;
+                            reply.dirty = false;
+                        }
+                    }
+                    _ = edits.tick(), if interactive && steering.is_none() => {
+                        if let Some(guidance) = Guidance::next(pool, claim, &turn).await? {
+                            let id = Uuid::new_v4().to_string();
+                            // Skills named in a chat message are given to Claude with it.
+                            let named = guidance
+                                .message()
+                                .and_then(|message| skills::mentions(message, &packages));
+                            let line = steer(&id, &guidance.text, named.as_deref())?;
+                            write(&mut stdin, &line).await?;
+                            steering = Some(Steer { id, guidance, deadline: None });
+                        }
+                    }
+                    _ = tokio::time::sleep_until(overdue.unwrap_or_else(Instant::now)),
+                        if overdue.is_some() =>
+                    {
+                        return Err(Error::conflict(
+                            "Claude Code did not take the operator update.",
+                        ));
+                    }
+                }
+            };
+            searches = stream.searched;
+            // A call still under way settles before the process ends.
+            while calls.next().await.is_some() {}
+            if interactive {
+                progress.flush(pool, claim, &turn).await?;
+            }
+            drop(stdin);
+            let _ = child.kill().await;
+            if let Leg::Done(outcome) = leg {
+                break outcome;
+            }
+            // The new process drops the earlier images: it gets the request again, what
+            // the run has done so far, and the instruction to go on.
+            let (written, parts) = reply.snapshot();
+            claim.checkpoint(pool, &written, &parts).await?;
+            reply.dirty = false;
+            continuation::dropped();
+            let mut items = prepared.items.clone();
+            items.push(Item::Text(
+                continuation::handoff(pool, claim, &written).await?,
+            ));
+            items.push(Item::Text(continuation::Next::Visual.text().to_owned()));
+            prompt = message(&items, &claim.files).await?;
+            progress.stage("working", None);
+        };
         Ok(match outcome {
             Outcome::Completed if !reply.verified_from(0) => Outcome::Unknown,
             outcome => outcome,
         })
     }
 }
-
 impl runtime::Runtime for Runtime {
     fn configured_model(&self) -> Option<&str> {
         None
@@ -1169,6 +1223,7 @@ fn instructions(
     search: bool,
     images: bool,
     checkout: bool,
+    assistance: bool,
     catalog: Option<&str>,
 ) -> Result<tempfile::NamedTempFile, Error> {
     let mut file = tempfile::Builder::new()
@@ -1182,6 +1237,13 @@ fn instructions(
         limits(search, images, checkout),
         input::task(claim)?
     )
+    .and_then(|()| {
+        if assistance {
+            write!(file, "\n{}", continuation::ASSISTANCE_POLICY)
+        } else {
+            Ok(())
+        }
+    })
     .and_then(|()| match catalog {
         Some(catalog) => write!(file, "\n{catalog}"),
         None => Ok(()),

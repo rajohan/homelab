@@ -239,9 +239,13 @@ first 24,000 characters of each file, paged as `mira_skills_read` pages it, and 
 from there. Claude Code's own bundled skills stay off, and no skill's bundled scripts
 run. See [Mira skills](mira-skills.md).
 
-Current limits: no screenshot budget. Delegated work and waiting for it are Homelab
-tools, `mira_agents_delegate` and `mira_wait`, and work the same as with
-Codex.
+Delegated work and waiting for it are Homelab tools, `mira_agents_delegate` and
+`mira_wait`, and work the same as with Codex. So do the screenshot budget and continued
+computer assistance (see below): when a run's images fill the budget, Mira ends the
+Claude Code process and starts a new one in the same session. It gets the run's request
+again, what the run has written so far and its 64 most recent tool outcomes, and goes on
+with a fresh observation. A `compact_boundary` from Claude Code drops the earlier images
+as well. Continued assistance writes its next turn into the same process.
 
 Claude's allowance comes from the `rate_limit_event` messages Claude Code streams during
 runs; nothing is read from its credentials or asked of the API outside a run. Each event
@@ -430,11 +434,15 @@ Explicit automation/task budgets and timed live-assistance choices still apply.
 
 ### Long conversations and screenshot expiry
 
-Visual history has a separate transport budget from the model's token window.
-After twelve image results or eight MiB of encoded images, the Codex adapter asks
-for a completed model turn before accepting another tool action. The executor
-continues the same product run after context maintenance; no existing action is
-replayed. Maintenance never starts while a tool or provider turn is active.
+Visual history has a separate transport budget from the model's token window, kept
+the same way for every provider. After twelve image results or eight MiB of encoded
+images, the tool result asks for a completed model turn and the next screen observation
+is refused until then. The executor continues the same product run once the provider
+has dropped the earlier images: Codex compacts its thread, and Claude starts a new
+process. No existing action is replayed. Maintenance never starts while a tool or
+provider turn is active. A run that observed the operator's screen and has not finished
+assistance continues the same way while the operator's assistance goes on, and the
+instruction to finish it is given to both providers.
 
 Chat distinguishes connection setup, context preparation and native compaction. `Compacting context…` is reported only after maintenance selects a compaction path or Codex emits a `contextCompaction` item; completion returns the status to ordinary work. Both pre-turn maintenance and automatic compaction during a model turn feed the same persisted activity used by web and Windows.
 
