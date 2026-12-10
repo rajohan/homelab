@@ -330,7 +330,8 @@ isolated synthetic preview before production deployment.
 - Mira and the agents react to messages with emoji, as in a chat app, with
   `mira_message_react`: to the operator's messages and to the other agents' replies,
   never their own. Without a message named, the reaction goes to the message the turn
-  answers; `mira_conversation_history` gives the others. A chat run is told it may
+  answers, and to the operator's first answer in one that answers questions;
+  `mira_conversation_history` gives the others. A chat run is told it may
   react instead of replying when an emoji says all it would, and to leave out reactions
   that add nothing; a turn that reacted completes without a reply, as Codex and
   Claude report it, while one that neither replied nor reacted fails as empty. Only a turn in the
@@ -363,8 +364,10 @@ isolated synthetic preview before production deployment.
   as they are given, also on older messages: the transcript carries the reactions of
   the whole conversation, up to 1000 emoji on its latest messages. Agents see who
   reacted with what: restored history and `mira_conversation_history` give each
-  reacted message one short line, and a provider thread that already holds the
-  conversation is told the reactions given since the turn before, other than its own.
+  reacted message one short line. A provider thread that already holds the
+  conversation is told the reactions given since the turn before, and one that restores
+  history the reactions to the message the turn answers, which an agent that answered
+  it first may have given instead of a reply; neither repeats the turn's own.
   Deleting a conversation removes its reactions, and deleting an agent removes the
   agent's.
 - Questions a turn asks with `mira_request_user_input` wait above the composer under
