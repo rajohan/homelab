@@ -1,14 +1,24 @@
-//! Emoji reactions the running agent, or Mira, gives the messages of its conversation, as
-//! in a chat app. A reaction is shown under the message it is given to.
+//! Emoji reactions to the messages of a conversation, as in a chat app: the operator's,
+//! and those the running agent, or Mira, gives. A reaction is shown under the message it
+//! is given to, and never starts a turn.
 use super::*;
+use sqlx::{Postgres, Transaction};
 use unicode_properties::{EmojiStatus, UnicodeEmoji, emoji::is_zwj};
 
 pub(in crate::mira) const TOOL: &str = "mira_message_react";
+/// The operator's own reactions, given in the dashboard.
+pub(super) const OPERATOR: &str = "mira_conversations_react";
 
-pub(super) const OPS: &[Operation] = &[Operation::operator::<React>(
-    TOOL,
-    "React with one emoji to a message in this conversation, the operator's or another agent's, as in a chat app. The reaction is shown under the message, with your name, to the operator and the agents. Leave out messageId to react to the message your turn answers; mira_conversation_history gives the others. Reacting again with the same emoji changes nothing, and remove takes your reaction away. You can give one message at most three.",
-)];
+pub(super) const OPS: &[Operation] = &[
+    Operation::operator::<React>(
+        TOOL,
+        "React with one emoji to a message in this conversation, the operator's or another agent's, as in a chat app. The reaction is shown under the message, with your name, to the operator and the agents. Leave out messageId to react to the message your turn answers; mira_conversation_history gives the others. Reacting again with the same emoji changes nothing, and remove takes your reaction away. You can give one message at most three.",
+    ),
+    Operation::operator::<Mark>(
+        OPERATOR,
+        "Give or take away the operator's emoji reaction to a message of a live conversation. Giving one again changes nothing; the operator gives one message at most three.",
+    ),
+];
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,6 +34,21 @@ struct React {
     remove: bool,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Mark {
+    /// The conversation.
+    id: Uuid,
+    /// The message, as the transcript lists it.
+    message_id: Uuid,
+    /// One emoji, such as 👍.
+    #[schemars(length(min = 1, max = 16))]
+    emoji: String,
+    /// Take the reaction with this emoji away instead of giving it.
+    #[serde(default)]
+    remove: bool,
+}
+
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Reacted {
@@ -35,11 +60,44 @@ pub(super) struct Reacted {
     reacted: bool,
 }
 
-/// Emoji one agent, or Mira, may give one message.
+/// Emoji one reactor may give one message.
 const EACH: i64 = 3;
 /// Code points one emoji holds at most: enough for a couple with two skin tones or a
 /// subdivision's flag.
 const LENGTH: usize = 16;
+
+/// Who gives a reaction.
+#[derive(Clone, Copy)]
+enum Reactor {
+    Operator,
+    Mira,
+    Agent(Uuid),
+}
+
+impl Reactor {
+    /// The reactor as the reactions table records it.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Mira => "mira",
+            Self::Agent(_) => "agent",
+        }
+    }
+    fn agent(self) -> Option<Uuid> {
+        match self {
+            Self::Agent(id) => Some(id),
+            Self::Operator | Self::Mira => None,
+        }
+    }
+}
+
+/// A reply of a conversation a reaction is given to, with the message it is part of.
+struct Target {
+    reply: Uuid,
+    message: Uuid,
+    /// The agent that wrote it, or Mira; none for the operator.
+    writer: Option<String>,
+}
 
 /// Give or take away the running turn's reaction to a message of its conversation.
 ///
@@ -52,9 +110,7 @@ pub(super) async fn react(
     input: Value,
 ) -> Result<Value, Error> {
     let q: React = serde_json::from_value(input)?;
-    let emoji = emoji(&q.emoji).ok_or_else(|| {
-        Error::bad("Give one emoji, such as 👍, without text around it.")
-    })?;
+    let emoji = valid(&q.emoji)?;
     let mut tx = pool.begin().await?;
     // Who reacts, the agent's id and name or Mira, and the message the turn answers.
     let (agent, name, request) = sqlx::query_as::<_, (Option<Uuid>, String, Uuid)>(
@@ -72,9 +128,92 @@ pub(super) async fn react(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| Error::forbidden("This run can no longer react to messages."))?;
-    // A message is reacted to on the reply the transcript shows: the one named, or a
-    // message's first. Its writer is the agent that sent it, or none for the operator.
-    let (reply, message, writer) = sqlx::query_as::<_, (Uuid, Uuid, Option<String>)>(
+    let target = target(&mut tx, who.chat(), q.message_id.unwrap_or(request))
+        .await?
+        .ok_or_else(|| {
+            Error::missing(
+                "This conversation has no such message. Read mira_conversation_history.",
+            )
+        })?;
+    if target
+        .writer
+        .as_ref()
+        .is_some_and(|writer| writer.eq_ignore_ascii_case(&name))
+    {
+        return Err(Error::bad(
+            "That message is your own. React to the operator's or another agent's.",
+        ));
+    }
+    let reactor = agent.map_or(Reactor::Mira, Reactor::Agent);
+    let actor = format!("mira:{}", who.id());
+    let reacted = give(
+        &mut tx,
+        (who.owner(), &actor),
+        who.chat(),
+        &target,
+        reactor,
+        &emoji,
+        q.remove,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!(reacted))
+}
+
+/// Give or take away the operator's reaction to a message of a live conversation they own.
+///
+/// @param pool Database the conversation lives in.
+/// @param owner The operator.
+/// @param input The conversation, the message, the emoji and whether to remove it.
+pub(super) async fn mark(
+    pool: &PgPool,
+    owner: &str,
+    input: Value,
+) -> Result<Value, Error> {
+    let q: Mark = serde_json::from_value(input)?;
+    let emoji = valid(&q.emoji)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mira_conversations WHERE id=$1 AND owner=$2
+             AND archived_at IS NULL AND deleted_at IS NULL FOR SHARE",
+    )
+    .bind(q.id)
+    .bind(owner)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| Error::missing("Conversation not found, or archived."))?;
+    let target = target(&mut tx, q.id, q.message_id)
+        .await?
+        .ok_or_else(|| Error::missing("This conversation has no such message."))?;
+    let actor = crate::actor(owner);
+    let reacted = give(
+        &mut tx,
+        (owner, &actor),
+        q.id,
+        &target,
+        Reactor::Operator,
+        &emoji,
+        q.remove,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!(reacted))
+}
+
+/// `text` as one emoji, or why it is not one.
+fn valid(text: &str) -> Result<String, Error> {
+    emoji(text)
+        .ok_or_else(|| Error::bad("Give one emoji, such as 👍, without text around it."))
+}
+
+/// The reply of conversation `chat` that `id` names, as the transcript shows it: the
+/// reply itself, or a message's first.
+async fn target(
+    tx: &mut Transaction<'_, Postgres>,
+    chat: Uuid,
+    id: Uuid,
+) -> Result<Option<Target>, Error> {
+    let found = sqlx::query_as::<_, (Uuid, Uuid, Option<String>)>(
         "SELECT p.id,p.message_id,
              CASE WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
                   ELSE coalesce((SELECT a.name FROM mira_runs w JOIN mira_agents a
@@ -87,79 +226,82 @@ pub(super) async fn react(
          WHERE p.conversation_id=$1 AND (p.id=$2 OR (p.message_id=$2 AND p.offset=0))
          ORDER BY p.id LIMIT 1",
     )
-    .bind(who.chat())
-    .bind(q.message_id.unwrap_or(request))
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| {
-        Error::missing(
-            "This conversation has no such message. Read mira_conversation_history.",
-        )
-    })?;
-    if writer.is_some_and(|writer| writer.eq_ignore_ascii_case(&name)) {
-        return Err(Error::bad(
-            "That message is your own. React to the operator's or another agent's.",
-        ));
-    }
-    let event = if q.remove {
+    .bind(chat)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(found.map(|(reply, message, writer)| Target {
+        reply,
+        message,
+        writer,
+    }))
+}
+
+/// Give `reactor`'s reaction with `emoji` to `target` in conversation `chat`, or take it
+/// away, and tell the operator's views as `actor` when that changed anything.
+async fn give(
+    tx: &mut Transaction<'_, Postgres>,
+    (owner, actor): (&str, &str),
+    chat: Uuid,
+    target: &Target,
+    reactor: Reactor,
+    emoji: &str,
+    remove: bool,
+) -> Result<Reacted, Error> {
+    let event = if remove {
         let removed = sqlx::query(
             "DELETE FROM mira_message_reactions WHERE message_id=$1 AND reply_id=$2
-                 AND agent_id IS NOT DISTINCT FROM $3 AND emoji=$4",
+                 AND reactor=$3 AND agent_id IS NOT DISTINCT FROM $4 AND emoji=$5",
         )
-        .bind(message)
-        .bind(reply)
-        .bind(agent)
-        .bind(&emoji)
-        .execute(&mut *tx)
+        .bind(target.message)
+        .bind(target.reply)
+        .bind(reactor.kind())
+        .bind(reactor.agent())
+        .bind(emoji)
+        .execute(&mut **tx)
         .await?;
         (removed.rows_affected() > 0).then_some("conversation.reaction_removed")
     } else {
         let others = sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM mira_message_reactions WHERE message_id=$1 AND reply_id=$2
-                 AND agent_id IS NOT DISTINCT FROM $3 AND emoji<>$4",
+                 AND reactor=$3 AND agent_id IS NOT DISTINCT FROM $4 AND emoji<>$5",
         )
-        .bind(message)
-        .bind(reply)
-        .bind(agent)
-        .bind(&emoji)
-        .fetch_one(&mut *tx)
+        .bind(target.message)
+        .bind(target.reply)
+        .bind(reactor.kind())
+        .bind(reactor.agent())
+        .bind(emoji)
+        .fetch_one(&mut **tx)
         .await?;
         if others >= EACH {
             return Err(Error::precondition(
-                "You have given this message three reactions. Remove one before you give another.",
+                "This message already has three of your reactions. Remove one before you give another.",
             ));
         }
         let added = sqlx::query(
-            "INSERT INTO mira_message_reactions(id,conversation_id,message_id,reply_id,agent_id,emoji)
-             VALUES($1,$2,$3,$4,$5,$6)
-             ON CONFLICT(message_id,reply_id,agent_id,emoji) DO NOTHING",
+            "INSERT INTO mira_message_reactions(id,conversation_id,message_id,reply_id,reactor,agent_id,emoji)
+             VALUES($1,$2,$3,$4,$5,$6,$7)
+             ON CONFLICT(message_id,reply_id,reactor,agent_id,emoji) DO NOTHING",
         )
         .bind(Uuid::now_v7())
-        .bind(who.chat())
-        .bind(message)
-        .bind(reply)
-        .bind(agent)
-        .bind(&emoji)
-        .execute(&mut *tx)
+        .bind(chat)
+        .bind(target.message)
+        .bind(target.reply)
+        .bind(reactor.kind())
+        .bind(reactor.agent())
+        .bind(emoji)
+        .execute(&mut **tx)
         .await?;
         (added.rows_affected() > 0).then_some("conversation.reacted")
     };
     if let Some(kind) = event {
-        crate::event_as(
-            &mut tx,
-            who.owner(),
-            &format!("mira:{}", who.id()),
-            kind,
-            &who.chat().to_string(),
-        )
-        .await?;
+        crate::event_as(tx, owner, actor, kind, &chat.to_string()).await?;
     }
-    tx.commit().await?;
-    Ok(json!(Reacted {
-        message_id: reply,
-        emoji,
-        reacted: !q.remove,
-    }))
+    Ok(Reacted {
+        message_id: target.reply,
+        emoji: emoji.to_owned(),
+        reacted: !remove,
+    })
 }
 
 /// The regions whose flags Unicode recommends, by their letters: the countries and

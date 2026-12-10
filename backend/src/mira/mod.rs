@@ -232,6 +232,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_conversations_change"
             | "mira_conversations_rename"
             | "mira_conversations_file"
+            | "mira_conversations_react"
             | "mira_channels_list"
             | "mira_channels_save"
             | "mira_channels_delete"
@@ -433,6 +434,7 @@ pub async fn call(
         name if name.starts_with("mira_channels_") => {
             channels::call(pool, owner, op, input).await
         }
+        reactions::OPERATOR => reactions::mark(pool, owner, input).await,
         name if name.starts_with("mira_conversations_") => {
             conversations::call(pool, owner, op, input).await
         }

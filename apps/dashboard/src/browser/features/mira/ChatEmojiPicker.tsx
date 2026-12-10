@@ -1,8 +1,7 @@
-import { LoadingState, Popover } from "@homelab/ui";
+import { Popover } from "@homelab/ui";
 import { Smile } from "lucide-react";
-import { lazy, Suspense } from "react";
 
-const Picker = lazy(() => import("emoji-picker-react"));
+import { EmojiPickerPanel } from "./EmojiPickerPanel";
 
 /** Insert a native emoji into the draft at its current selection.
  * @returns An anchored picker shared by web and Windows chat.
@@ -23,22 +22,12 @@ export function ChatEmojiPicker({
             panelClassName="w-[min(22rem,calc(100vw-1rem))] p-0 sm:p-0"
         >
             {({ close }) => (
-                <Suspense fallback={<LoadingState label="Loading emojis…" />}>
-                    <Picker
-                        className="mira-emoji-picker"
-                        cssLayer="epr"
-                        width="100%"
-                        height="min(24rem, 48dvh)"
-                        colorScheme="dark"
-                        emojiStyle="native"
-                        previewConfig={{ showPreview: false }}
-                        autoFocusSearch={globalThis.matchMedia("(pointer: fine)").matches}
-                        onEmojiClick={({ emoji }) => {
-                            close();
-                            onInsert(emoji);
-                        }}
-                    />
-                </Suspense>
+                <EmojiPickerPanel
+                    onPick={(emoji) => {
+                        close();
+                        onInsert(emoji);
+                    }}
+                />
             )}
         </Popover>
     );

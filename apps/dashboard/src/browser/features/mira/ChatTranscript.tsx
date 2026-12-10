@@ -1,4 +1,4 @@
-import type { MiraMessage } from "@homelab/contracts/mira";
+import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import {
     Button,
     type InfiniteScrollContinuation,
@@ -12,12 +12,16 @@ import type { ChatDisplaySettings } from "./chatDisplay";
 import { ChatMessage } from "./ChatMessage";
 import { LiveChatActivity } from "./LiveChatActivity";
 
+const NO_REACTIONS: readonly MiraReaction[] = [];
+
 /**
  * Keep the transcript inside the workspace and follow new replies without moving a reader in history.
  * @returns A bounded, accessible message log with automatic history loading.
  */
 export function ChatTranscript({
     messages,
+    reactions,
+    onReact,
     continuation,
     activity,
     display,
@@ -37,6 +41,10 @@ export function ChatTranscript({
     readonly currentRunId?: string | undefined;
     readonly display?: ChatDisplaySettings;
     readonly messages: MiraMessage[];
+    /** The reactions of each message, by its id. */
+    readonly reactions: ReadonlyMap<string, readonly MiraReaction[]>;
+    /** Give the operator's reaction to a message, or take it back. */
+    readonly onReact?: ((messageId: string, emoji: string) => void) | undefined;
     readonly continuation: InfiniteScrollContinuation;
 }) {
     const viewport = useRef<HTMLDivElement>(null);
@@ -146,6 +154,10 @@ export function ChatTranscript({
                             <div key={message.id} data-message-id={message.id}>
                                 <ChatMessage
                                     message={message}
+                                    reactions={reactions.get(message.id) ?? NO_REACTIONS}
+                                    onReact={
+                                        onReact && ((emoji) => onReact(message.id, emoji))
+                                    }
                                     onReadAloud={onReadAloud}
                                     reading={readingId === message.id}
                                 />

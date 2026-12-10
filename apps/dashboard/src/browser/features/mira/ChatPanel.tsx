@@ -1,5 +1,6 @@
 import {
     miraDefaultChatSettings,
+    type MiraReaction,
     type MiraWorkspaceRequest,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
@@ -72,6 +73,7 @@ import { useChannels } from "./useChannels";
 import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
+import { useMessageReactions } from "./useMessageReactions";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
 
@@ -80,6 +82,7 @@ function onVisibilityChange(notify: () => void) {
     return () => document.removeEventListener("visibilitychange", notify);
 }
 const pageVisible = () => !document.hidden;
+const NO_REACTIONS: readonly MiraReaction[] = [];
 
 /**
  * Send durable messages, observe streamed text and stop or manage an owned conversation.
@@ -140,6 +143,7 @@ export function ChatPanel({
         },
     });
     const latest = query.data;
+    const reactions = useMessageReactions(id, latest?.reactions ?? NO_REACTIONS);
     const browserQuery = useBrowserAccess(id);
     const openedByMira = latest?.tools?.find(
         (tool) => tool.tool === "mira_browser_open" && tool.state === "succeeded"
@@ -327,7 +331,8 @@ export function ChatPanel({
                   "The browser is unavailable. Check the browser integration and try again."
               )
             : null);
-    const error = send.error ?? cancel.error ?? change.error ?? rename.error;
+    const error =
+        send.error ?? cancel.error ?? change.error ?? rename.error ?? reactions.error;
     if (query.isPending)
         return (
             <Card>
@@ -591,6 +596,8 @@ export function ChatPanel({
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}
                         messages={messages}
+                        reactions={reactions.shown}
+                        onReact={conversation.archivedAt ? undefined : reactions.toggle}
                         display={display}
                         currentRunId={run?.id}
                         onReadAloud={

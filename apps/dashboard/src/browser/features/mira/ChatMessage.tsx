@@ -1,4 +1,4 @@
-import type { MiraMessage } from "@homelab/contracts/mira";
+import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
 import { Bot, Square, Volume2 } from "lucide-react";
 
@@ -6,6 +6,7 @@ import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { MessageAttachments } from "./MessageAttachments";
 import { MessageReactions } from "./MessageReactions";
+import { ReactionPicker } from "./ReactionPicker";
 import { miraStatusTone } from "./statusTone";
 import { useAgents } from "./useAgents";
 
@@ -14,10 +15,16 @@ import { useAgents } from "./useAgents";
  */
 export function ChatMessage({
     message,
+    reactions,
+    onReact,
     onReadAloud,
     reading = false,
 }: {
     readonly message: MiraMessage;
+    /** The emoji the message was given. */
+    readonly reactions: readonly MiraReaction[];
+    /** Give the operator's reaction with an emoji, or take it back. */
+    readonly onReact?: ((emoji: string) => void) | undefined;
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly reading?: boolean;
 }) {
@@ -34,7 +41,7 @@ export function ChatMessage({
     return (
         <article
             aria-label={label}
-            className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
+            className={`group flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
             {writer && (
                 <div className="mb-2 flex max-w-full min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
@@ -59,7 +66,7 @@ export function ChatMessage({
                     <MessageAttachments ids={message.attachmentIds} />
                 )}
             </div>
-            <MessageReactions reactions={message.reactions} />
+            <MessageReactions reactions={reactions} onToggle={onReact} />
             <div className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-primary-400">
                 <time
                     dateTime={message.createdAt}
@@ -89,6 +96,17 @@ export function ChatMessage({
                             />
                         )}
                     </>
+                )}
+                {onReact && (
+                    <ReactionPicker
+                        given={reactions.flatMap((reaction) =>
+                            reaction.reactors.some((who) => who.kind === "operator")
+                                ? [reaction.emoji]
+                                : []
+                        )}
+                        onReact={onReact}
+                        anchor={user ? "bottom end" : "bottom start"}
+                    />
                 )}
             </div>
         </article>

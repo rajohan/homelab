@@ -325,22 +325,36 @@ isolated synthetic preview before production deployment.
 - Mira and the agents react to messages with emoji, as in a chat app, with
   `mira_message_react`: to the operator's messages and to the other agents' replies,
   never their own. Without a message named, the reaction goes to the message the turn
-  answers; `mira_conversation_history` gives the others. A reaction is one emoji of at
-  most 16 code points: a flag Unicode recommends, a keycap, or emoji joined into one
-  that starts with one standing on its own. A skin tone, hair, a lone regional letter
-  or a joiner is none by itself, and an emoji shown as text by default is kept in its
-  emoji form. Each agent, and Mira, gives one
-  message each emoji once and at most three; giving one again changes nothing, and
-  `remove` takes it back. A chat run is told it may react instead of replying when an
-  emoji says all it would, and to leave out reactions that add nothing; a turn that
-  reacted completes without a reply. Under the message each emoji is a small chip with
-  the pictures of those who gave it and their number; their names are in its tooltip
-  and in what a screen reader reads, and an open chat shows a reaction as it is given.
-  Only a turn in the operator's own conversation reacts: Mira's or an agent's, also one
-  a pass or an assignment's answer started, since a reaction is shown like its reply.
-  Automations, reminders, task turns and delegated assignments do not, as no one reads
-  along there. Deleting a conversation removes its reactions, and deleting an agent
-  removes the agent's. The operator does not react.
+  answers; `mira_conversation_history` gives the others. A chat run is told it may
+  react instead of replying when an emoji says all it would, and to leave out reactions
+  that add nothing; a turn that reacted completes without a reply. Only a turn in the
+  operator's own conversation reacts: Mira's or an agent's, also one a pass or an
+  assignment's answer started, since a reaction is shown like its reply. Automations,
+  reminders, task turns and delegated assignments do not, as no one reads along there.
+- The operator reacts to any message of a live conversation, their own included, with
+  the "Add reaction" button beside a message's copy and read-aloud actions. With a mouse
+  it shows while the message is hovered or focused, and on touch it always shows. It
+  opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and More, the composer's emoji picker; Escape closes it
+  and gives focus back to the button. Under the message each emoji is a small chip with
+  the pictures of the agents who gave it and how many reacted. Its tooltip and what a
+  screen reader reads name them, the operator as "You", such as "You, Ada and Mira
+  reacted with 👍". A chip of the operator's own is highlighted and pressed, and
+  clicking a chip gives or takes back the operator's reaction with its emoji. The
+  change shows at once and is undone, with the error, when the server refuses it.
+  Archived conversations show their reactions without these controls.
+- A reaction is one emoji of at most 16 code points: a flag Unicode recommends, a
+  keycap, or emoji joined into one that starts with one standing on its own. A skin
+  tone, hair, a lone regional letter or a joiner is none by itself, and an emoji shown
+  as text by default is kept in its emoji form. The operator, Mira and each agent give
+  a message each emoji once and at most three; giving one again changes nothing, and
+  removing takes it back. A reaction never starts a turn. An open chat shows reactions
+  as they are given, also on older messages: the transcript carries the reactions of
+  the whole conversation, up to 1000 emoji on its latest messages. Agents see who
+  reacted with what: restored history and `mira_conversation_history` give each
+  reacted message one short line, and a provider thread that already holds the
+  conversation is told the reactions given since the turn before, other than its own.
+  Deleting a conversation removes its reactions, and deleting an agent removes the
+  agent's.
 - A channel is a named group of up to seven agents with a purpose and a leader, Mira
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it

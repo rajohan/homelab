@@ -30,8 +30,6 @@ SELECT (to_jsonb(replies)-'message_id'-'sender'-'suggestion') || CASE WHEN repli
     THEN jsonb_build_object('activity',to_jsonb(activity)) ELSE '{}'::jsonb END
     || CASE WHEN answered.agent IS NOT NULL
     THEN jsonb_build_object('agent',answered.agent) ELSE '{}'::jsonb END
-    || CASE WHEN reacted.reactions IS NOT NULL
-    THEN jsonb_build_object('reactions',reacted.reactions) ELSE '{}'::jsonb END
 FROM replies
 LEFT JOIN LATERAL (
     SELECT r.id AS "runId",
@@ -46,15 +44,4 @@ LEFT JOIN LATERAL (
     WHERE r.assistant_message_id=replies.message_id AND r.conversation_id=$2 AND r.owner=$1
         AND replies.role='assistant'
 ) answered ON true
-LEFT JOIN LATERAL (
-    -- Each emoji once, in the order it was first given, with who gave it: an agent by
-    -- name, or Mira.
-    SELECT jsonb_agg(jsonb_build_object('emoji',given.emoji,'agents',given.agents)
-        ORDER BY given.first,given.emoji) AS reactions
-    FROM (SELECT x.emoji,min(x.created_at) AS first,
-            jsonb_agg(coalesce(a.name,'Mira') ORDER BY x.created_at,x.id) AS agents
-        FROM mira_message_reactions x LEFT JOIN mira_agents a ON a.id=x.agent_id
-        WHERE x.message_id=replies.message_id AND x.reply_id=replies.id
-        GROUP BY x.emoji) given
-) reacted ON true
 ORDER BY replies.id DESC
