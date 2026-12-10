@@ -802,6 +802,10 @@ export type DecisionResult =
           state: "queued";
       };
 export type ArrayOf_Pending = {
+    /**
+     * The specialist agent whose turn made the request, when its run was one's.
+     */
+    agent?: string | null;
     createdAt: string;
     decision?:
         | (
