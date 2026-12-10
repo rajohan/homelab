@@ -2,7 +2,7 @@ import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
 import { Bot, Square, Volume2 } from "lucide-react";
 
-import { MIRA } from "./agentAppearance";
+import { AGENT_COLORS, agentPicture, MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { MESSAGE_ACTION } from "./messageAction";
 import { MessageAttachments } from "./MessageAttachments";
@@ -43,6 +43,12 @@ export function ChatMessage({
     const mira = !user && !message.agent;
     const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const label = user && !writer ? "Your message" : `${writer} message`;
+    // The writer's title, which Mira has as team lead as the sidebar shows it, in the
+    // colour of the writer's picture.
+    const title = mira ? MIRA.title : agent?.title;
+    const tint = mira
+        ? MIRA.className
+        : agent && AGENT_COLORS[agentPicture(agent).color].className;
     const completed = !user && Boolean(message.content) && message.state === "completed";
     const buttons = completed || Boolean(onReact);
     // Every message is a bubble, the operator's own in the card colour on the right and
@@ -71,8 +77,10 @@ export function ChatMessage({
                                 />
                             )}
                             <span className="truncate">{writer}</span>
-                            {agent?.title && (
-                                <Badge className="shrink-0">{agent.title}</Badge>
+                            {title && (
+                                <Badge className={`shrink-0 text-white ${tint ?? ""}`}>
+                                    {title}
+                                </Badge>
                             )}
                         </span>
                     )}
@@ -91,6 +99,19 @@ export function ChatMessage({
                     </span>
                     {buttons && (
                         <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+                            {onReact && (
+                                <ReactionPicker
+                                    given={reactions.flatMap((reaction) =>
+                                        reaction.reactors.some(
+                                            (who) => who.kind === "operator"
+                                        )
+                                            ? [reaction.emoji]
+                                            : []
+                                    )}
+                                    onReact={onReact}
+                                    anchor={user ? "bottom end" : "bottom start"}
+                                />
+                            )}
                             {completed && (
                                 <>
                                     <CopyTextButton
@@ -112,19 +133,6 @@ export function ChatMessage({
                                         />
                                     )}
                                 </>
-                            )}
-                            {onReact && (
-                                <ReactionPicker
-                                    given={reactions.flatMap((reaction) =>
-                                        reaction.reactors.some(
-                                            (who) => who.kind === "operator"
-                                        )
-                                            ? [reaction.emoji]
-                                            : []
-                                    )}
-                                    onReact={onReact}
-                                    anchor={user ? "bottom end" : "bottom start"}
-                                />
                             )}
                         </span>
                     )}
