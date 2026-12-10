@@ -273,7 +273,9 @@ isolated synthetic preview before production deployment.
   on one says so in its run's message. The chat header keeps showing the model the
   conversation chose. When no model can run the work, the run fails with a message
   naming each model tried and why, which a chat shows under the turn. A run that
-  returns to the queue tries its own model first again. Changing a list needs Mira
+  returns to the queue tries its own model first again. An assignment it gives a
+  helper, or an agent without a model of its own, runs on the model and thinking level
+  the run is on, a fallback model included. Changing a list needs Mira
   connected and adds only models she offers; a list kept as it was saves while she is
   disconnected. A conversation keeps its list in its settings as `fallbackModels`; an
   automation keeps its own beside its settings. Mira's own tools cannot change a task's
