@@ -1,7 +1,8 @@
 import { cn } from "../../lib/classNames";
 
 /**
- * Offer a short set of mutually exclusive filters without opening a menu.
+ * Offer a short set of mutually exclusive filters without opening a menu. The choices meet
+ * edge to edge, so only the outer corners of the bar are rounded.
  * @returns Labelled buttons with the selected choice exposed to assistive technology.
  */
 export function ChoiceBar<T extends string>({
@@ -23,7 +24,7 @@ export function ChoiceBar<T extends string>({
         <fieldset
             aria-label={label}
             className={cn(
-                "max-w-full items-center gap-0.5 rounded-lg border border-primary-700 bg-primary-950 p-0.5",
+                "max-w-full items-center rounded-lg border border-primary-700 bg-primary-950 p-0.5",
                 size === "field" && "min-h-form-control items-stretch",
                 fullWidth
                     ? "grid w-full auto-cols-fr grid-flow-col"
@@ -37,7 +38,7 @@ export function ChoiceBar<T extends string>({
                     aria-pressed={item.value === value}
                     onClick={() => onChange(item.value)}
                     className={cn(
-                        "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 text-sm font-medium",
+                        "inline-flex items-center justify-center gap-1.5 px-2.5 text-sm font-medium first:rounded-l-md last:rounded-r-md",
                         size === "field"
                             ? "min-h-[calc(var(--spacing-form-control)-var(--spacing)-2px)]"
                             : "min-h-11 pointer-fine:min-h-8",
