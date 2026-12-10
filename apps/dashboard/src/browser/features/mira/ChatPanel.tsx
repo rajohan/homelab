@@ -671,7 +671,7 @@ export function ChatPanel({
                             onStop={() => {
                                 if (run) cancel.mutate(run.id);
                             }}
-                            onSend={() => send.mutate(undefined)}
+                            onSend={() => send.mutateAsync(undefined)}
                             onBrowse={() => setSelectingFile(true)}
                             suggestion={suggestion}
                         />
