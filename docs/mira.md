@@ -238,8 +238,8 @@ isolated synthetic preview before production deployment.
   sidebar, on its messages, in chat settings, the channel form, @ suggestions and its
   conversation's header; the title shows beside the name in the sidebar, in Move to
   and on its messages. Mira has a picture of her own, which no setting changes. The
-  composer and an empty conversation name the agent who answers, a thread's leader
-  in a channel, or Mira. An owner keeps at most 24. Chat settings give a conversation an
+  conversation's header, the composer and an empty conversation name the agent who
+  answers, a thread's leader in a channel, or Mira. An owner keeps at most 24. Chat settings give a conversation an
   agent, and its runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither.
