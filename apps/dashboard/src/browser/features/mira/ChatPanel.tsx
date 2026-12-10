@@ -15,7 +15,7 @@ import {
     Modal,
 } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
     Archive,
     Brain,
@@ -61,7 +61,7 @@ import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { ComputerAccessPanel } from "./ComputerAccessPanel";
 import { chatMessageSource } from "./desktopClient";
-import { FileLibrary } from "./FileLibrary";
+import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
@@ -97,6 +97,7 @@ export function ChatPanel({
     settingsOpen,
     initialBrowser,
     onBrowserClose,
+    focusMessage,
     onLibrary,
 }: {
     readonly id: string;
@@ -106,7 +107,9 @@ export function ChatPanel({
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly onLibrary: (library: "files" | "memory" | "models") => void;
+    /** The message a link asked to show, revealed once it has loaded. */
+    readonly focusMessage?: string | undefined;
+    readonly onLibrary: (library: "memory" | "models") => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -544,7 +547,9 @@ export function ChatPanel({
                                 id: "files",
                                 label: "Files",
                                 icon: Files,
-                                onSelect: () => onLibrary("files"),
+                                renderLink: (content) => (
+                                    <Link to="/files">{content}</Link>
+                                ),
                             },
                             {
                                 id: "memory",
@@ -609,6 +614,7 @@ export function ChatPanel({
                         newFrom={read.newFrom}
                         onEndInView={read.onEndInView}
                         onReaderScroll={read.onScrolled}
+                        focus={focusMessage}
                         onReadAloud={
                             conversation.archivedAt
                                 ? undefined
@@ -692,12 +698,10 @@ export function ChatPanel({
                     )}
                 </div>
                 {selectingFile && (
-                    <FileLibrary
+                    <FileLibraryPicker
+                        attached={attachments.length}
+                        onAttach={addFile}
                         onClose={() => setSelectingFile(false)}
-                        onSelect={(file) => {
-                            addFile(file);
-                            setSelectingFile(false);
-                        }}
                     />
                 )}
                 {dialog === "computer" && (

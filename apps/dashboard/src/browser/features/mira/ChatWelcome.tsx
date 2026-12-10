@@ -1,7 +1,7 @@
 import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contracts/mira";
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Bot, Brain, Cpu, Files, Globe, Hash, Network } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
@@ -14,7 +14,7 @@ import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
-import { FileLibrary } from "./FileLibrary";
+import { FileLibraryPicker } from "./FileLibraryPicker";
 import { ProposedChanges } from "./ProposedChanges";
 import { useAgents } from "./useAgents";
 import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
@@ -40,7 +40,7 @@ export function ChatWelcome({
     readonly renderHistoryControl: (paneOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly setLibrary: (value: "files" | "memory" | "models") => void;
+    readonly setLibrary: (value: "memory" | "models") => void;
     readonly onBrowser: (value: { chat: string; grant: string }) => void;
 }) {
     const client = useQueryClient();
@@ -165,7 +165,9 @@ export function ChatWelcome({
                                 id: "files",
                                 label: "Files",
                                 icon: Files,
-                                onSelect: () => setLibrary("files"),
+                                renderLink: (content) => (
+                                    <Link to="/files">{content}</Link>
+                                ),
                             },
                         ]}
                     />
@@ -206,12 +208,10 @@ export function ChatWelcome({
                                 channel={room?.name}
                             />
                             {selectingFile && (
-                                <FileLibrary
+                                <FileLibraryPicker
+                                    attached={draft.attachments.length}
+                                    onAttach={draft.addFile}
                                     onClose={() => setSelectingFile(false)}
-                                    onSelect={(file) => {
-                                        draft.addFile(file);
-                                        setSelectingFile(false);
-                                    }}
                                 />
                             )}
                             {showSettings && (

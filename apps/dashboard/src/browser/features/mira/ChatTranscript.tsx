@@ -39,6 +39,7 @@ export function ChatTranscript({
     readingId,
     to = "Mira",
     channel,
+    focus,
     newFrom,
     onEndInView,
     onReaderScroll,
@@ -57,6 +58,8 @@ export function ChatTranscript({
     /** Give the operator's reaction to a message, or take it back. */
     readonly onReact?: ((messageId: string, emoji: string) => void) | undefined;
     readonly continuation: InfiniteScrollContinuation;
+    /** A message to scroll to and mark, loading at most 20 older pages to find it. */
+    readonly focus?: string | undefined;
     /** The first unread message, which a New divider goes above. */
     readonly newFrom?: string | undefined;
     /** The end of the newest message came into view or left it, or the transcript was
@@ -116,6 +119,32 @@ export function ChatTranscript({
         }
         if (!continuation.loading) anchor.current = null;
     }, [messages, activity, continuation.loading]);
+    const sought = useRef<{ id: string; pages: number; found: boolean }>(null);
+    const loadEarlier = useEffectEvent(() => continuation.onLoadMore());
+    useLayoutEffect(() => {
+        if (!focus) return;
+        if (sought.current?.id !== focus)
+            sought.current = { id: focus, pages: 0, found: false };
+        const search = sought.current;
+        if (search.found) return;
+        const element = content.current?.querySelector<HTMLElement>(
+            `[data-message-id="${CSS.escape(focus)}"]`
+        );
+        if (element) {
+            search.found = true;
+            following.current = false;
+            element.dataset.focused = "true";
+            element.scrollIntoView({ block: "center" });
+        } else if (
+            continuation.hasMore &&
+            !continuation.loading &&
+            !continuation.error &&
+            search.pages < 20
+        ) {
+            search.pages += 1;
+            loadEarlier();
+        }
+    }, [focus, messages, continuation.hasMore, continuation.loading, continuation.error]);
     useLayoutEffect(() => {
         const node = viewport.current;
         const body = content.current;
@@ -197,7 +226,11 @@ export function ChatTranscript({
                         </p>
                     )}
                     {shown.map((message) => (
-                        <div key={message.id} data-message-id={message.id}>
+                        <div
+                            key={message.id}
+                            data-message-id={message.id}
+                            className="rounded-xl data-focused:outline-2 data-focused:outline-offset-8 data-focused:outline-accent-400/50"
+                        >
                             {message.id === divider && (
                                 <p className="mb-6 flex items-center gap-3 text-xs font-semibold text-accent-300 sm:mb-8">
                                     <span

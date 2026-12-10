@@ -11,6 +11,13 @@ export declare const attachmentDelete: {
     readonly name: "attachmentDelete";
     readonly checkParams: typeof checkAttachmentDeleteParams;
 };
+export declare function checkAttachmentDeleteManyInput(
+    value: unknown
+): value is HttpContracts["attachmentDeleteMany"]["input"];
+export declare const attachmentDeleteMany: {
+    readonly name: "attachmentDeleteMany";
+    readonly checkInput: typeof checkAttachmentDeleteManyInput;
+};
 export declare function checkAttachmentDownloadParams(
     value: unknown
 ): value is HttpContracts["attachmentDownload"]["params"];
@@ -28,6 +35,13 @@ export declare const attachmentText: {
     readonly name: "attachmentText";
     readonly checkOutput: typeof checkAttachmentTextOutput;
     readonly checkParams: typeof checkAttachmentTextParams;
+};
+export declare function checkAttachmentThumbnailParams(
+    value: unknown
+): value is HttpContracts["attachmentThumbnail"]["params"];
+export declare const attachmentThumbnail: {
+    readonly name: "attachmentThumbnail";
+    readonly checkParams: typeof checkAttachmentThumbnailParams;
 };
 export declare function checkAttachmentUploadOutput(
     value: unknown

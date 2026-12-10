@@ -145,16 +145,18 @@ impl Runtime {
             )
             .await?;
         }
-        let mut prepared: super::ClaimInput = crate::mira::runtime::input::prepare(
-            pool,
-            &self.config.codex_home,
-            claim,
-            principal,
-            resumed.is_none(),
-            &mut reply.unavailable,
+        let mut prepared = super::ClaimInput::new(
+            crate::mira::runtime::input::prepare(
+                pool,
+                &self.config.codex_home,
+                claim,
+                principal,
+                resumed.is_none(),
+                &mut reply.unavailable,
+            )
+            .await?,
         )
-        .await?
-        .into();
+        .await;
         let durable = resumed.is_some()
             || spec.persistent
                 && !prepared.items.iter().any(|v| v["type"] == "localImage");

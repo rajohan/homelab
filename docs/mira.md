@@ -100,11 +100,14 @@ isolated synthetic preview before production deployment.
   Observed thinking/reply/tool stages and durable tool receipts can be displayed;
   local display preferences do not expose private reasoning or tool arguments.
   Jobs uses the shared responsive table for named conversations and run outcomes.
-- Uploads accept verified PNG/JPEG/WebP, PDF and UTF-8 text up to 25 MiB per file and
-  eight files per message. Storage uses owned paths, bounded quotas, content checks
+- Uploads accept verified PNG/JPEG/GIF/WebP, PDF and UTF-8 text up to 25 MiB per file
+  and eight files per message. Storage uses owned paths, bounded quotas, content checks
   and garbage collection. PDF extraction runs in a credential-free bounded child;
   text extraction is limited to 100 pages / 256,000 characters. Images and extracted
-  document context were exercised with the real isolated runtime.
+  document context were exercised with the real isolated runtime. Claude reads a GIF
+  as it is; OpenAI models read no animated GIF, so Codex gets a PNG of its first frame,
+  made by the thumbnail helper (see File library), or a note when that fails. The
+  format never fails a turn.
 - Manual conversations can create downloadable UTF-8 artifacts using `mira_file_create`,
   including Markdown, JSON, HTML and source code, up to 1 MiB each. Generated files
   use the same private file store, attachment buttons, downloads and deletion as
@@ -743,8 +746,8 @@ Saved memories and conversation history remain in the owner-scoped database with
 
 Run details retain each tool outcome. Mira receives the previous interrupted run's recorded actions when work continues in the chat. She checks current task, job or destination state before deciding what remains. New actions use their usual permissions.
 
-Conversation history, conversation lists, reports, automations, task columns/progress
-and the file and memory libraries load additional
+Conversation history, conversation lists, reports, automations, task columns/progress,
+the file library and memory load additional
 pages automatically when their scroll boundary becomes visible. Failed page requests
 retain the loaded content and offer retry. Chat prepends history without moving the
 reader, keeps live replies below it, and catches up missed live pages after reconnecting.
@@ -778,7 +781,8 @@ finishes. Code checks return `changes.txt` with the normalized Git patch or a no
 that no patch was supplied. Large text diffs use Git's binary patch format when needed
 to keep a complete, applicable change within the attachment limit. Pending jobs, reviews and publications keep their inputs
 available. Files sent in either direction as chat attachments stay in **Files** until the
-operator deletes them, even after the chat is deleted. Existing files with uncertain
+operator deletes them, even after the chat is deleted; the library then lists them as
+**Not in a chat**. Existing files with uncertain
 sharing history also require manual deletion.
 
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
@@ -804,3 +808,65 @@ limits are unchanged.
 Automation presets and new automation forms default to 15 minutes. The editor allows up
 to 60 minutes. The migration raises existing shorter automation budgets to 15 minutes,
 without changing schedules, pause controls, previous outcomes or follow-up decisions.
+
+## File library
+
+**Files** in the navigation lists every file uploaded to Mira or made by her agents. The
+composer's attachment dialog opens the same library to choose files for a message. The
+rail searches file names and selects a source: **All files**, **Recent** (the last seven
+days), **Uploads**, **Mira**, each specialist agent that made files, **Automations**,
+**Tasks** and **Not in a chat**. Tabs narrow the source to images, documents, code,
+spreadsheets, audio and video, or other files. Every source and tab shows its count; the
+type counts follow the chosen source and the search. Narrow windows replace the rail
+with a source menu.
+
+The grid shows images, SVG drawings and PDFs as thumbnails and other files as a coloured
+type badge. A JPEG photo fills its tile; other thumbnails, such as a transparent logo, a
+GIF's first frame, a drawing or a PDF page, show whole inside it. The masonry layout keeps each picture's proportions, and the list adds type, size and date.
+A file's menu opens or downloads it, shows it in its chat at the message that carries it,
+attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
+through the listed files with its arrows or the left and right arrow keys. It shows the
+original image, animated for a GIF; an SVG drawing as an image, where it runs no script
+and loads nothing; a PDF in the browser's own viewer; and other documents as extracted
+text. Files keep the sandboxing content security policy of every file response, and a
+drawing opened on its own downloads. **Select** chooses several files to download, delete or attach together;
+a message still carries at most eight. Up to 100 selected files are deleted in one
+request and one transaction: when one is missing or still in use, none is deleted and the
+reason names that file.
+
+Thumbnails are made on the server the first time the library asks for one
+(`?preview=thumbnail` on the file's route, with the same owner check). Stored PNG, JPEG,
+GIF and WebP images, at most 12,000 pixels on a side and 192 MiB decoded, are turned
+upright and reduced to 640 pixels on the longer side; animated images use their first
+frame. SVG drawings up to 5 MiB are drawn with resvg at 640 pixels on the longer side,
+at most 128 elements deep. Only pictures embedded as `data:` URLs, of at most 16 million
+pixels, are drawn, never files, URLs or nested drawings, and text uses the system's
+fonts. A PDF's first page is drawn on white at the same size with hayro, in Rust.
+Thumbnails with transparent pixels are PNG, others JPEG at quality 80.
+
+Each thumbnail is made by a child of the backend binary (`homelab-backend picture`) with
+no environment. It is killed after 10 seconds and, on Linux, limited to 512 MiB of
+address space and 15 seconds of processor time; at most two run at a time. When the
+child fails, crashes or hits a limit, an empty marker records that the file has no
+thumbnail, so it is never tried again. The thumbnail is kept beside the stored file and
+removed with it; the browser may keep it privately, as it never changes. Retention
+cleanup also removes, at most every ten minutes, temporary thumbnail files older than
+ten minutes and thumbnails of files that are deleted or gone. Other files, and files the
+child cannot draw, have no thumbnail and show their type badge; the original is never
+sent instead.
+
+A file's source is derived when the library is read; nothing new is stored. The earliest
+message of a live conversation that carries the file decides. The operator's message
+makes it an upload, and an assistant reply makes it the work of that reply's run: its
+agent, or Mira, and its automation or task. A code-job result or run file that no message
+carries belongs to the job's or run's work. Files in no live conversation, such as an
+upload that was never sent or a file of a deleted chat, are **Not in a chat**. Sources
+overlap: Automations and Tasks contain agents' files, and Not in a chat keeps a file's
+agent.
+Images and PDFs are grouped by their verified type; the extension sorts the rest into
+documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
+the same filters, pages and counts as the dashboard, and never returns storage paths.
+What a file's source names is read under its own grant as well as `mira:files:read`: a
+token without the conversations, agents, automations or tasks read grant gets no
+conversation, agent or automation on a file, no count of the sources by them, and is
+refused those sources as filters.
