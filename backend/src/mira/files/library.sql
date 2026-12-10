@@ -1,7 +1,9 @@
 -- One owner's files whose name contains $2, each with its type and source, and the page
 -- after $3 that matches type $4 and source $5. With $7 it also counts the files of every
 -- source and, within source $5, of every type. The type rules use the extension lists
--- $8 to $13 of library.rs, so the dashboard and MCP group files the same way.
+-- $8 to $13 of library.rs, so the dashboard and MCP group files the same way. $14 to $17
+-- say whether the caller may read conversations, agents, automations and tasks: a file's
+-- source names them only then, and the counts by them are left out otherwise.
 WITH owned AS MATERIALIZED (
     SELECT a.id,a.name,a.media_type,a.bytes,a.created_at,a.work_run_id,a.work_job_id,
         CASE WHEN a.media_type LIKE 'image/%' THEN 'image'
@@ -66,10 +68,11 @@ WITH owned AS MATERIALIZED (
 SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
         'id',p.id,'name',p.name,'mediaType',p.media_type,'bytes',p.bytes,
         'createdAt',p.created_at::text,'category',p.category,'origin',p.origin,
-        'agent',CASE WHEN p.agent IS NOT NULL THEN jsonb_build_object('id',p.agent,'name',p.agent_name) END,
-        'automation',CASE WHEN p.automation_title IS NOT NULL
+        'agent',CASE WHEN $15 AND p.agent IS NOT NULL
+            THEN jsonb_build_object('id',p.agent,'name',p.agent_name) END,
+        'automation',CASE WHEN $16 AND p.automation_title IS NOT NULL
             THEN jsonb_build_object('id',p.automation_id,'name',p.automation_title) END,
-        'conversation',CASE WHEN p.chat IS NOT NULL
+        'conversation',CASE WHEN $14 AND p.chat IS NOT NULL
             THEN jsonb_build_object('id',p.chat,'title',p.title,'messageId',p.reply) END
     ) ORDER BY p.created_at DESC,p.id DESC) FROM (
         SELECT * FROM scoped WHERE ($4::text IS NULL OR category=$4)
@@ -80,12 +83,12 @@ SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
             'all',count(*),
             'recent',count(*) FILTER (WHERE recent),
             'uploads',count(*) FILTER (WHERE origin='upload'),
-            'mira',count(*) FILTER (WHERE mira),
-            'automations',count(*) FILTER (WHERE automation_id IS NOT NULL),
-            'tasks',count(*) FILTER (WHERE task_id IS NOT NULL),
-            'notInChat',count(*) FILTER (WHERE chat IS NULL),
-            'agents',coalesce((SELECT jsonb_agg(jsonb_build_object('id',a.agent,'name',a.name,'count',a.count) ORDER BY lower(a.name),a.agent)
-                FROM (SELECT agent,min(agent_name) AS name,count(*) AS count FROM files WHERE agent IS NOT NULL GROUP BY agent) a),'[]'::jsonb)),
+            'mira',CASE WHEN $15 THEN count(*) FILTER (WHERE mira) END,
+            'automations',CASE WHEN $16 THEN count(*) FILTER (WHERE automation_id IS NOT NULL) END,
+            'tasks',CASE WHEN $17 THEN count(*) FILTER (WHERE task_id IS NOT NULL) END,
+            'notInChat',CASE WHEN $14 THEN count(*) FILTER (WHERE chat IS NULL) END,
+            'agents',CASE WHEN $15 THEN coalesce((SELECT jsonb_agg(jsonb_build_object('id',a.agent,'name',a.name,'count',a.count) ORDER BY lower(a.name),a.agent)
+                FROM (SELECT agent,min(agent_name) AS name,count(*) AS count FROM files WHERE agent IS NOT NULL GROUP BY agent) a),'[]'::jsonb) END),
         'types',(SELECT jsonb_build_object(
             'all',count(*),
             'image',count(*) FILTER (WHERE category='image'),

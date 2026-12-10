@@ -860,3 +860,7 @@ agent.
 Images and PDFs are grouped by their verified type; the extension sorts the rest into
 documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
 the same filters, pages and counts as the dashboard, and never returns storage paths.
+What a file's source names is read under its own grant as well as `mira:files:read`: a
+token without the conversations, agents, automations or tasks read grant gets no
+conversation, agent or automation on a file, no count of the sources by them, and is
+refused those sources as filters.
