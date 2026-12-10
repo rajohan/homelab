@@ -34,17 +34,7 @@ pub(super) fn invalid_skills() -> Error {
     Error::precondition("The installed Codex skills do not match the reviewed release.")
 }
 
-pub(super) fn is_link(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        meta.file_type().is_symlink()
-    }
-}
+use crate::mira::runtime::scratch::is_link;
 fn absent(path: &Path) -> Result<bool, Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(false),

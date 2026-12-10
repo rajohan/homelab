@@ -15,11 +15,12 @@ use super::{
         guidance::{self, Guidance},
         input::{self, Item},
         progress::Progress,
-        search,
+        scratch, search,
         tools::{self, Invocation},
     },
 };
 use crate::Error;
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
@@ -27,6 +28,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 use tokio::{
@@ -45,9 +47,19 @@ pub(super) static ACCOUNT: Account = Account {
 
 /// The name the run's tools are served under. Claude Code prefixes tool names with it.
 const SERVER: &str = "homelab";
-/// The models offered when the deployment does not list its own.
+/// The models offered until Claude Code has listed the account's own, and whenever it
+/// cannot, when the deployment does not limit them.
 const MODELS: &str =
     "claude-fable-5-2,claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5";
+/// How long the models Claude Code listed are offered before they are listed again. A new
+/// version of Claude Code comes with a restart, which lists them at once.
+const LISTED: Duration = Duration::from_secs(3600);
+/// How long a failed listing is left before it is tried again.
+const RELIST: Duration = Duration::from_secs(300);
+/// How long Claude Code waits for one Homelab tool call, in milliseconds: longer than a
+/// delegated agent's 15 minutes and image generation's 5, so Mira's own limits end a call
+/// first and the model reads why.
+const TOOL_TIMEOUT_MS: u64 = 960_000;
 /// The longest line the process may write: one complete message.
 const LINE: usize = 16 * 1024 * 1024;
 /// How Claude Code starts every user message it writes, its own input repeated included.
@@ -56,12 +68,20 @@ const POLICY: &str = include_str!("codex/AGENTS.md");
 /// Claude Code's own search tool. The search runs at Anthropic, so it reaches nothing on
 /// the network this process is on. WebFetch is left off because it fetches from here.
 const SEARCH: &str = "WebSearch";
-/// The thinking levels offered for every Claude model, as Claude Code names them.
-const EFFORTS: [(&str, &str); 3] = [
+/// The thinking levels Claude Code knows, as it names them. A model is offered the ones
+/// Claude Code lists for it.
+const EFFORTS: [(&str, &str); 5] = [
     ("low", "Quick answers with little deliberation."),
     ("medium", "Balanced thinking for everyday work."),
     ("high", "More deliberate thinking for hard problems."),
+    (
+        "xhigh",
+        "Extra deliberate thinking for the hardest problems.",
+    ),
+    ("max", "As much thinking as the model allows."),
 ];
+/// The levels every model is offered while Claude Code has not listed its own.
+const FALLBACK_EFFORTS: [&str; 3] = ["low", "medium", "high"];
 /// Bytes of one attached image the process is given.
 const IMAGE: u64 = 5_000_000;
 /// The most searches of one run that are kept among its receipts.
@@ -78,7 +98,25 @@ pub(super) struct Runtime {
     command: PathBuf,
     home: PathBuf,
     token: String,
-    models: Vec<String>,
+    /// The model IDs the deployment limits Claude to, when it names any.
+    only: Option<Vec<String>>,
+    catalog: Mutex<Catalog>,
+}
+
+/// A Claude model the account can use.
+#[derive(Clone)]
+struct Model {
+    id: String,
+    name: String,
+    /// The thinking levels it takes, in the order of `EFFORTS`.
+    efforts: Vec<&'static str>,
+}
+
+/// The models offered, and when Claude Code is asked for them next.
+struct Catalog {
+    models: Vec<Model>,
+    /// `None` until Claude Code has been asked once.
+    due: Option<Instant>,
 }
 
 impl Runtime {
@@ -107,25 +145,42 @@ impl Runtime {
                 "HOMELAB_MIRA_CLAUDE_COMMAND and HOMELAB_MIRA_CLAUDE_HOME must be absolute paths.",
             ));
         }
-        let models = std::env::var("HOMELAB_MIRA_CLAUDE_MODELS")
+        let only: Option<Vec<String>> = std::env::var("HOMELAB_MIRA_CLAUDE_MODELS")
             .ok()
             .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| MODELS.to_owned())
-            .split(',')
-            .map(|model| model.trim().to_owned())
-            .filter(|model| !model.is_empty())
+            .map(|value| {
+                value
+                    .split(',')
+                    .map(|model| model.trim().to_owned())
+                    .filter(|model| !model.is_empty())
+                    .collect()
+            });
+        let models = only
+            .clone()
+            .unwrap_or_else(|| MODELS.split(',').map(str::to_owned).collect())
+            .into_iter()
+            .map(|id| Model {
+                name: id.clone(),
+                id,
+                efforts: FALLBACK_EFFORTS.to_vec(),
+            })
             .collect();
         Ok(Some(Self {
             command,
             home,
             token: required("HOMELAB_MIRA_CLAUDE_OAUTH_TOKEN")?,
-            models,
+            only,
+            catalog: Mutex::new(Catalog { models, due: None }),
         }))
+    }
+
+    fn catalog(&self) -> MutexGuard<'_, Catalog> {
+        self.catalog.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether this runtime, and not another provider's, runs `model`.
     pub(super) fn runs(&self, model: &str) -> bool {
-        self.models.iter().any(|known| known == model)
+        self.catalog().models.iter().any(|known| known.id == model)
     }
 
     fn workspace(&self) -> PathBuf {
@@ -191,17 +246,21 @@ impl Runtime {
             ))
     }
 
-    fn catalog(&self) -> Result<Vec<Value>, Error> {
-        self.models
+    /// The models offered, in the shape of the shared model catalog.
+    fn offered(&self) -> Result<Vec<Value>, Error> {
+        let models = self.catalog().models.clone();
+        models
             .iter()
             .map(|model| {
                 super::settings::provider_model(json!({
-                    "model": model, "isDefault": false, "displayName": model,
+                    "model": model.id, "isDefault": false, "displayName": model.name,
                     "description": "Claude, through the operator's Claude subscription.",
                     "defaultReasoningEffort": null,
-                    "supportedReasoningEfforts": EFFORTS.iter().map(|(level, what)| json!({
-                        "reasoningEffort": level, "description": what,
-                    })).collect::<Vec<_>>(),
+                    "supportedReasoningEfforts": EFFORTS.iter()
+                        .filter(|(level, _)| model.efforts.contains(level))
+                        .map(|(level, what)| json!({
+                            "reasoningEffort": level, "description": what,
+                        })).collect::<Vec<_>>(),
                     "defaultServiceTier": null, "serviceTiers": [],
                     "inputModalities": ["text", "image"], "provider": "claude",
                 }))
@@ -209,17 +268,87 @@ impl Runtime {
             .collect()
     }
 
+    /// Ask Claude Code again for the account's models once they are due. A listing that
+    /// fails or names none keeps the models offered so far.
+    async fn relist(&self) {
+        if self.catalog().due.is_some_and(|due| Instant::now() < due) {
+            return;
+        }
+        let listed = self.listed().await.ok().filter(|models| !models.is_empty());
+        let mut catalog = self.catalog();
+        catalog.due =
+            Some(Instant::now() + if listed.is_some() { LISTED } else { RELIST });
+        if let Some(models) = listed {
+            catalog.models = models;
+        }
+    }
+
+    /// The models Claude Code offers the account, with the thinking levels of each, as its
+    /// `initialize` control request reports them, the same request the Agent SDK makes. No
+    /// model request is made.
+    async fn listed(&self) -> Result<Vec<Model>, Error> {
+        let mut child = self
+            .process()
+            .args(["-p", "--output-format", "stream-json", "--verbose"])
+            .args(["--input-format", "stream-json"])
+            .arg("--no-session-persistence")
+            .arg("--disable-slash-commands")
+            .arg("--strict-mcp-config")
+            .args(["--tools", ""])
+            .args(["--permission-mode", "dontAsk"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| unavailable())?;
+        let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
+        let mut output = Output::new(child.stdout.take().ok_or_else(unavailable)?);
+        let id = Uuid::new_v4().to_string();
+        let mut request = serde_json::to_string(&json!({
+            "type":"control_request","request_id":id,"request":{"subtype":"initialize"},
+        }))?;
+        request.push(char::from(10));
+        let listed = tokio::time::timeout(Duration::from_secs(30), async {
+            write(&mut stdin, &request).await?;
+            while let Some(line) = output.next().await? {
+                let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+                    continue;
+                };
+                let response = &message["response"];
+                if message["type"] == "control_response"
+                    && response["request_id"] == id.as_str()
+                {
+                    if response["subtype"] != "success" {
+                        return Err(unavailable());
+                    }
+                    return Ok(models(
+                        &response["response"]["models"],
+                        self.only.as_deref(),
+                    ));
+                }
+            }
+            Err(unexpected())
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        drop(stdin);
+        let _ = child.kill().await;
+        listed
+    }
+
     /// Whether the subscription token is accepted, and the models it is offered with.
     pub(super) async fn inspect(&self) -> Inspection {
         match self.signed_in().await {
-            Ok(true) => match self.catalog() {
-                Ok(models) => {
-                    let mut status = Inspection::new(&ACCOUNT, "connected");
-                    status.models = models;
-                    status
+            Ok(true) => {
+                self.relist().await;
+                match self.offered() {
+                    Ok(models) => {
+                        let mut status = Inspection::new(&ACCOUNT, "connected");
+                        status.models = models;
+                        status
+                    }
+                    Err(_) => Inspection::new(&ACCOUNT, "error"),
                 }
-                Err(_) => Inspection::new(&ACCOUNT, "error"),
-            },
+            }
             Ok(false) => Inspection::new(&ACCOUNT, "disconnected"),
             Err(_) => Inspection::new(&ACCOUNT, "error"),
         }
@@ -333,11 +462,7 @@ impl Runtime {
         // exiting. It is stopped once the run has its outcome.
         let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
         write(&mut stdin, &prompt).await?;
-        let mut output = Output {
-            reader: BufReader::new(child.stdout.take().ok_or_else(unavailable)?),
-            line: Vec::new(),
-            skipping: false,
-        };
+        let mut output = Output::new(child.stdout.take().ok_or_else(unavailable)?);
         let mut flush = tokio::time::interval(Duration::from_millis(400));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut edits = tokio::time::interval(Duration::from_secs(2));
@@ -347,6 +472,11 @@ impl Runtime {
         let mut progress = Progress::default();
         let mut steering: Option<Steer> = None;
         let mut stream = Stream::default();
+        let order = tools::Order::default();
+        let mut ledger = tools::Ledger::default();
+        // Calls under way. Claude Code sends calls that only read several at once, and
+        // the run keeps reading its stream while they work.
+        let mut calls = FuturesUnordered::new();
         let outcome = loop {
             let overdue = steering.as_ref().and_then(|steer| steer.deadline);
             tokio::select! {
@@ -409,22 +539,32 @@ impl Runtime {
                         let tool = &call.tool;
                         progress.calling(pool, claim, &turn, &principal, tool).await?;
                     }
-                    let id = format!("mcp:{}", Uuid::now_v7());
-                    let result = tools::call(
-                        pool,
-                        claim,
-                        &principal,
-                        &turn,
-                        Invocation {
-                            id: &id,
-                            tool: &call.tool,
-                            arguments: &call.arguments,
-                            child: None,
-                        },
-                    )
-                    .await;
-                    call.answer(result);
+                    // Claude Code names the model's call, so a call it sends again is
+                    // refused instead of run twice.
+                    let id = match &call.id {
+                        Some(id) => format!("mcp:{id}"),
+                        None => format!("mcp:{}", Uuid::now_v7()),
+                    };
+                    let admitted = ledger.admit(&id);
+                    let (order, principal, turn) = (&order, &principal, &turn);
+                    calls.push(async move {
+                        let result = match admitted {
+                            Ok(()) => {
+                                let invocation = Invocation {
+                                    id: &id,
+                                    tool: &call.tool,
+                                    arguments: &call.arguments,
+                                    child: None,
+                                };
+                                let work = tools::call(pool, claim, principal, turn, invocation);
+                                order.run(&call.tool, work).await
+                            }
+                            Err(refused) => Err(refused),
+                        };
+                        call.answer(result);
+                    });
                 }
+                Some(()) = calls.next(), if !calls.is_empty() => {}
                 _ = flush.tick() => {
                     if interactive {
                         progress.flush(pool, claim, &turn).await?;
@@ -451,6 +591,8 @@ impl Runtime {
                 }
             }
         };
+        // A call still under way settles before the run does.
+        while calls.next().await.is_some() {}
         if interactive {
             progress.flush(pool, claim, &turn).await?;
         }
@@ -485,9 +627,10 @@ impl runtime::Runtime for Runtime {
     ) -> Result<Outcome, Error> {
         Self::report(self, pool, claim, reply).await
     }
-    /// No provider state outlives the run that made it.
-    async fn cleanup(&self, _: &PgPool) -> Result<(), Error> {
-        Ok(())
+    /// No session outlives its run. What a run the executor did not see to its end left
+    /// in the private directory is swept.
+    async fn cleanup(&self, pool: &PgPool) -> Result<(), Error> {
+        scratch::sweep(pool, &self.home).await
     }
 }
 
@@ -510,6 +653,14 @@ struct Output {
 }
 
 impl Output {
+    fn new(stdout: ChildStdout) -> Self {
+        Self {
+            reader: BufReader::new(stdout),
+            line: Vec::new(),
+            skipping: false,
+        }
+    }
+
     /// The next line, or `None` once the process has closed its output. A run waiting
     /// on other things as well may stop waiting for it at any point without losing a
     /// line.
@@ -613,6 +764,10 @@ struct Turn<'a> {
 /// shape of its output, so that declaration is left out.
 fn fitted(mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
     tool.output_schema = None;
+    // Claude Code runs calls of tools that only read alongside each other.
+    if tools::concurrent(&tool.name) {
+        tool.annotations = Some(rmcp::model::ToolAnnotations::new().read_only(true));
+    }
     let mut shape = (*tool.input_schema).clone();
     let alternatives = shape.remove("oneOf").or_else(|| shape.remove("anyOf"));
     shape.remove("$schema");
@@ -720,6 +875,7 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
     let servers = json!({"mcpServers":{SERVER:{
         "type":"http","url":endpoint.url,
         "headers":{"Authorization":"Bearer ${HOMELAB_RUN_TOKEN}"},
+        "timeout":TOOL_TIMEOUT_MS,
     }}});
     command
         .env("HOMELAB_RUN_TOKEN", &endpoint.token)
@@ -753,6 +909,58 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
             tokens.max(100_000).to_string(),
         );
     }
+}
+
+/// The selectable models in Claude Code's list, by the model ID each row resolves to and
+/// limited to `only` when the deployment names some. A row that resolves to no Claude
+/// model ID is passed over. The default row repeats one of the others, so it is read last
+/// and only adds a model no other row lists.
+fn models(rows: &Value, only: Option<&[String]>) -> Vec<Model> {
+    let rows = rows.as_array().map(Vec::as_slice).unwrap_or_default();
+    let default = |row: &&Value| row["value"] == "default";
+    let own = rows.iter().filter(|row| !default(row));
+    let mut models: Vec<Model> = vec![];
+    for row in own.chain(rows.iter().filter(default)) {
+        let Some(id) = row["resolvedModel"].as_str().or(row["value"].as_str()) else {
+            continue;
+        };
+        let known = |model: &Model| model.id == id;
+        if row["disabled"] == true
+            || id.len() > 160
+            || !id.starts_with("claude-")
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+            || models.iter().any(known)
+            || only.is_some_and(|only| !only.iter().any(|model| model == id))
+        {
+            continue;
+        }
+        let levels = row["supportedEffortLevels"].as_array();
+        let efforts = EFFORTS
+            .iter()
+            .map(|(level, _)| *level)
+            .filter(|level| {
+                row["supportsEffort"] == true
+                    && levels
+                        .is_some_and(|levels| levels.iter().any(|named| named == level))
+            })
+            .collect();
+        let name = row["displayName"]
+            .as_str()
+            .filter(|name| {
+                !default(&row)
+                    && !name.trim().is_empty()
+                    && name.encode_utf16().count() <= 160
+            })
+            .unwrap_or(id);
+        models.push(Model {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            efforts,
+        });
+    }
+    models
 }
 
 /// The run's request as the one user message the process reads: its text parts and the

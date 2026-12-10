@@ -31,6 +31,14 @@ use tokio::sync::{mpsc, oneshot};
 
 /// The largest request a provider may send: a tool call with its arguments.
 const REQUEST_BYTES: usize = 1024 * 1024;
+/// How many calls may wait for the run at once. A provider that sends several at once
+/// has them all taken; the run decides which of them overlap.
+const WAITING: usize = 32;
+/// The longest call identifier a provider's own is kept as.
+const ID_BYTES: usize = 128;
+/// Where Claude Code puts the identifier of the model's tool call in a request's
+/// metadata. It is not part of MCP, so a call without it is still taken.
+const CLAUDE_CALL: &str = "claudecode/toolUseId";
 
 fn unavailable() -> Error {
     Error::precondition("Mira could not open the tool endpoint for this run.")
@@ -38,6 +46,9 @@ fn unavailable() -> Error {
 
 /// One tool call waiting for the run to execute it.
 pub(in crate::mira) struct Call {
+    /// The provider's identifier for the call, when it sends one, so a call it repeats
+    /// is recognised.
+    pub id: Option<String>,
     pub tool: String,
     pub arguments: Value,
     reply: oneshot::Sender<Result<Vec<Content>, String>>,
@@ -73,12 +84,22 @@ impl ServerHandler for Server {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let ended = || ErrorData::internal_error("The run has ended.", None);
         let (reply, outcome) = oneshot::channel();
+        let id = context
+            .meta
+            .get(CLAUDE_CALL)
+            .and_then(Value::as_str)
+            .filter(|id| {
+                !id.is_empty()
+                    && id.len() <= ID_BYTES
+                    && id.bytes().all(|byte| byte.is_ascii_graphic())
+            });
         self.calls
             .send(Call {
+                id: id.map(str::to_owned),
                 tool: request.name.into_owned(),
                 arguments: Value::Object(request.arguments.unwrap_or_default()),
                 reply,
@@ -123,8 +144,7 @@ impl Endpoint {
             .await
             .map_err(|_| unavailable())?;
         let port = listener.local_addr().map_err(|_| unavailable())?.port();
-        // One call at a time: the run settles each receipt before it takes the next.
-        let (sender, calls) = mpsc::channel(1);
+        let (sender, calls) = mpsc::channel(WAITING);
         let server = Server {
             tools: Arc::new(tools),
             calls: sender,

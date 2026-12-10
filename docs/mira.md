@@ -371,7 +371,8 @@ isolated synthetic preview before production deployment.
   or publish, send or approve anything: those stay with the run
   that asked. It recalls no more memory or history than the asking conversation, also when that
   conversation's setting is turned off while the agent works. One run
-  delegates at most eight assignments, each stopped after 15 minutes. The agent's run
+  delegates at most eight assignments, each stopped after 15 minutes. An agent without
+  a model of its own works on the asking run's model and thinking level. The agent's run
   is claimed and keeps its access only while the asking run is running, and is stopped
   when that run stops waiting. It sends no notification, is not reviewed for
   memories and is left out of recall from other conversations. Deleting the asking
