@@ -404,7 +404,7 @@ export function ConversationList({
                             value: "unread",
                             label: "Unread",
                             ...(totals && totals.total > 0
-                                ? { count: unreadCount(totals.total) }
+                                ? { badge: unreadCount(totals.total) }
                                 : {}),
                         },
                     ]}
