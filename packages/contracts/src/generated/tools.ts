@@ -2285,8 +2285,8 @@ export interface ToolContracts {
         output: Page7;
     };
     mira_files_list: {
-        input: FilePage;
-        output: Page8;
+        input: Filter2;
+        output: Library;
     };
     mira_files_metadata: {
         input: Metadata;
@@ -2313,7 +2313,7 @@ export interface ToolContracts {
         output: ResultData2;
     };
     mira_github_work: {
-        input: Page9;
+        input: Page8;
         output: ResultData3;
     };
     mira_herenow_account: {
@@ -2322,7 +2322,7 @@ export interface ToolContracts {
     };
     mira_herenow_publications: {
         input: Before;
-        output: Page10;
+        output: Page9;
     };
     mira_herenow_publish: {
         input: Request3;
@@ -2406,11 +2406,11 @@ export interface ToolContracts {
     };
     mira_mail_deliveries: {
         input: Before;
-        output: Page11;
+        output: Page10;
     };
     mira_mail_drafts_list: {
         input: Filter1;
-        output: Page11;
+        output: Page10;
     };
     mira_mail_list: {
         input: Window;
@@ -2442,7 +2442,7 @@ export interface ToolContracts {
     };
     mira_memory_list: {
         input: List2;
-        output: Page12;
+        output: Page11;
     };
     mira_memory_restore: {
         input: Versioned;
@@ -2482,15 +2482,15 @@ export interface ToolContracts {
     };
     mira_moltbook_submissions: {
         input: Before;
-        output: Page13;
+        output: Page12;
     };
     mira_proposals_action: {
         input: Action;
         output: Action1;
     };
     mira_proposals_actions: {
-        input: Page14;
-        output: Page15;
+        input: Page13;
+        output: Page14;
     };
     mira_proposals_answer: {
         input: Answer;
@@ -2514,7 +2514,7 @@ export interface ToolContracts {
     };
     mira_publications_list: {
         input: Filter1;
-        output: Page10;
+        output: Page9;
     };
     mira_publications_save: {
         input: Save3;
@@ -2530,7 +2530,7 @@ export interface ToolContracts {
     };
     mira_reports_list: {
         input: List3;
-        output: Page16;
+        output: Page15;
     };
     mira_reports_read: {
         input: Record;
@@ -2546,7 +2546,7 @@ export interface ToolContracts {
     };
     mira_runs_list: {
         input: List4;
-        output: Page17;
+        output: Page16;
     };
     mira_runs_read: {
         input: Read1;
@@ -2595,7 +2595,7 @@ export interface ToolContracts {
     };
     mira_social_list: {
         input: Filter1;
-        output: Page18;
+        output: Page17;
     };
     mira_social_save: {
         input: Save4;
@@ -2744,8 +2744,8 @@ export interface ToolContracts {
     };
     ops_logs_query: {
         input: Input6;
-        output: Page19 | Projected16;
-        unpagedOutput: Page19;
+        output: Page18 | Projected16;
+        unpagedOutput: Page18;
     };
     ops_logs_sources: {
         input: OpsReleasesOverviewInput;
@@ -2948,11 +2948,11 @@ export interface ToolContracts {
     };
     tasks_list: {
         input: Filters;
-        output: Page20;
+        output: Page19;
     };
     tasks_progress: {
         input: ProgressPage;
-        output: Page21;
+        output: Page20;
     };
     tasks_read: {
         input: Lookup;
@@ -5228,17 +5228,111 @@ export interface Page7 {
         kind: "attachment" | "check" | "workspace";
     }[];
 }
-export interface FilePage {
+export interface Filter2 {
+    /**
+     * The specialist agent whose files to list, with source `agent` only.
+     */
+    agent?: string | null;
+    /**
+     * Continue after this file: the previous page's nextCursor. The first page also
+     * carries the counts.
+     */
     before?: string | null;
+    /**
+     * Only files of this type.
+     */
+    category?:
+        | ("image" | "document" | "code" | "spreadsheet" | "audioVideo" | "other")
+        | null;
+    /**
+     * Only files whose name contains this text, in any case.
+     */
+    search?: string;
+    /**
+     * Only files from this source.
+     */
+    source?:
+        | ("recent" | "uploads" | "mira" | "agent" | "automations" | "tasks" | "unused")
+        | null;
 }
-export interface Page8 {
+export interface Library {
+    /**
+     * The counts of the library's sources and types, on the first page only.
+     */
+    counts?: {
+        /**
+         * Files per source. Only the search narrows them.
+         */
+        sources: {
+            /**
+             * The specialist agents that made files, by name.
+             */
+            agents: {
+                count: number;
+                id: string;
+                name: string;
+            }[];
+            all: number;
+            automations: number;
+            mira: number;
+            recent: number;
+            tasks: number;
+            unused: number;
+            uploads: number;
+        };
+        /**
+         * Files per type, within the search and the chosen source.
+         */
+        types: {
+            all: number;
+            audioVideo: number;
+            code: number;
+            document: number;
+            image: number;
+            other: number;
+            spreadsheet: number;
+        };
+    } | null;
     nextCursor: string | null;
     rows: {
+        /**
+         * The specialist agent that made it. None is Mira's work or the operator's upload.
+         */
+        agent: {
+            id: string;
+            name: string;
+        } | null;
+        /**
+         * The automation whose run made it.
+         */
+        automation: {
+            id: string;
+            name: string;
+        } | null;
         bytes: number;
+        /**
+         * The kind of content a file holds, as the library groups it.
+         */
+        category: "image" | "document" | "code" | "spreadsheet" | "audioVideo" | "other";
+        /**
+         * The live conversation that has it.
+         */
+        conversation: {
+            id: string;
+            /**
+             * The message that shows the file, when a message carries it.
+             */
+            messageId: string | null;
+            title: string;
+        } | null;
         createdAt: string;
         id: string;
         mediaType: string;
         name: string;
+        /**
+         * How a file came into the library.
+         */
+        origin: "upload" | "agent" | "unused";
     }[];
 }
 export interface Metadata {
@@ -5451,7 +5545,7 @@ export interface ResultData2 {
     observedAt: string;
     trust: "untrusted_repository_content";
 }
-export interface Page9 {
+export interface Page8 {
     page?: number;
 }
 export interface ResultData3 {
@@ -5497,7 +5591,7 @@ export interface ResultData4 {
     };
     trust: "untrusted_site_metadata";
 }
-export interface Page10 {
+export interface Page9 {
     nextCursor: string | null;
     rows: {
         accountId: string;
@@ -5942,7 +6036,7 @@ export interface Imported {
     };
     trust: "untrusted_mail_attachment";
 }
-export interface Page11 {
+export interface Page10 {
     nextCursor: string | null;
     rows: {
         content: {
@@ -6133,7 +6227,7 @@ export interface List2 {
     deleted?: boolean;
     search?: string;
 }
-export interface Page12 {
+export interface Page11 {
     nextCursor: string | null;
     rows: {
         content: string;
@@ -6367,7 +6461,7 @@ export interface Submission2 {
     updatedAt: string;
     version: number;
 }
-export interface Page13 {
+export interface Page12 {
     nextCursor: string | null;
     rows: {
         agentName: string;
@@ -6409,7 +6503,7 @@ export interface Action {
     id: string;
     kind: "code" | "job" | "mail" | "publication" | "social";
 }
-export interface Page14 {
+export interface Page13 {
     before?: Cursor2 | null;
     id?: string | null;
 }
@@ -6419,7 +6513,7 @@ export interface Cursor2 {
     kind: "code" | "job" | "mail" | "publication" | "social";
     pending: boolean;
 }
-export interface Page15 {
+export interface Page14 {
     nextCursor: {
         createdAt: string;
         id: string;
@@ -6552,7 +6646,7 @@ export interface List3 {
     source?: ("manual" | "chat" | "automation") | null;
     until?: string | null;
 }
-export interface Page16 {
+export interface Page15 {
     nextCursor: string | null;
     rows: {
         archivedAt: string | null;
@@ -6631,7 +6725,7 @@ export interface Cursor3 {
     sort: Sort;
     value: unknown;
 }
-export interface Page17 {
+export interface Page16 {
     nextCursor: {
         id: string;
         sort: {
@@ -6958,7 +7052,7 @@ export interface Social {
     updatedAt: string;
     version: number;
 }
-export interface Page18 {
+export interface Page17 {
     nextCursor: string | null;
     rows: {
         agentName: string;
@@ -7957,7 +8051,7 @@ export interface Field {
         | "sqlstate";
     value: string;
 }
-export interface Page19 {
+export interface Page18 {
     entries: {
         fields: {
             [k: string]: string;
@@ -8836,7 +8930,7 @@ export interface Filters {
     search?: string;
     status?: "todo" | "in_progress" | "blocked" | "done";
 }
-export interface Page20 {
+export interface Page19 {
     nextCursor:
         | (
               | string
@@ -8878,7 +8972,7 @@ export interface ProgressPage {
     before?: string;
     id: string;
 }
-export interface Page21 {
+export interface Page20 {
     nextCursor: string | null;
     /**
      * @maxItems 30

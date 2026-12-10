@@ -72,7 +72,7 @@ pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
         "mira_files_changes" => {
             serialized_schema::<super::super::output::Page<Change, Next>>()
         }
-        "mira_files_list" => serialized_schema::<super::super::output::Page<File>>(),
+        "mira_files_list" => serialized_schema::<super::library::Library>(),
         "mira_files_metadata" => serialized_schema::<Vec<File>>(),
         "mira_attachment_read" => serialized_schema::<Attached>(),
         "mira_file_create" => serialized_schema::<Created>(),

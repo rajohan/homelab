@@ -1,0 +1,96 @@
+-- One owner's files whose name contains $2, each with its type and source, and the page
+-- after $3 that matches type $4 and source $5. With $7 it also counts the files of every
+-- source and, within source $5, of every type. The type rules use the extension lists
+-- $8 to $13 of library.rs, so the dashboard and MCP group files the same way.
+WITH owned AS MATERIALIZED (
+    SELECT a.id,a.name,a.media_type,a.bytes,a.created_at,a.work_run_id,a.work_job_id,
+        CASE WHEN a.media_type LIKE 'image/%' THEN 'image'
+            WHEN a.media_type LIKE 'audio/%' OR a.media_type LIKE 'video/%' OR n.extension=ANY($8) THEN 'audioVideo'
+            WHEN a.media_type='application/pdf' OR n.extension=ANY($9) THEN 'document'
+            WHEN n.extension=ANY($10) THEN 'spreadsheet'
+            WHEN n.extension=ANY($11) OR n.base=ANY($12) OR n.base LIKE ANY($13) THEN 'code'
+            ELSE 'other' END AS category
+    FROM mira_attachments a
+    CROSS JOIN LATERAL (SELECT lower(a.name) AS base,lower(substring(a.name FROM '\.([^.]+)$')) AS extension) n
+    WHERE a.owner=$1 AND a.deleted_at IS NULL AND a.ready_at IS NOT NULL AND strpos(n.base,lower($2))>0
+), sent AS MATERIALIZED (
+    -- The earliest message of a live chat that carries each file, and the reply showing it.
+    SELECT DISTINCT ON (f.id) f.id,m.role,m.id AS message,c.id AS chat,
+        coalesce(m.attachment_replies->>e.value,m.id::text)::uuid AS reply
+    FROM mira_conversations c
+    JOIN mira_messages m ON m.conversation_id=c.id AND m.attachment_ids<>'[]'::jsonb
+    CROSS JOIN LATERAL jsonb_array_elements_text(m.attachment_ids) e
+    JOIN owned f ON f.id::text=e.value
+    WHERE c.owner=$1 AND c.deleted_at IS NULL
+    ORDER BY f.id,m.created_at,m.id
+), linked AS MATERIALIZED (
+    -- An operator's message makes a file an upload. A reply, or the code job or run whose
+    -- work file it still is, makes it the work of that reply's or job's run.
+    SELECT f.id,s.reply,
+        CASE WHEN s.role='user' THEN 'upload'
+            WHEN s.id IS NOT NULL OR j.id IS NOT NULL OR w.id IS NOT NULL THEN 'agent'
+            ELSE 'unused' END AS origin,
+        coalesce(s.chat,j.conversation_id,w.conversation_id) AS chat,
+        coalesce(made.id,t.run_id,w.id) AS run
+    FROM owned f
+    LEFT JOIN sent s ON s.id=f.id
+    LEFT JOIN LATERAL (SELECT r.id FROM mira_runs r WHERE s.role='assistant' AND r.owner=$1
+        AND r.conversation_id=s.chat AND r.assistant_message_id=s.message ORDER BY r.id LIMIT 1) made ON true
+    LEFT JOIN mira_code_jobs j ON s.id IS NULL AND j.id=f.work_job_id AND j.owner=$1
+    LEFT JOIN mira_tool_receipts t ON t.id=j.source_receipt_id
+    LEFT JOIN mira_runs w ON s.id IS NULL AND j.id IS NULL AND w.id=f.work_run_id AND w.owner=$1
+), files AS MATERIALIZED (
+    SELECT f.id,f.name,f.media_type,f.bytes,f.created_at,f.category,l.origin,
+        f.created_at>now()-interval '7 days' AS recent,
+        c.id AS chat,c.title,CASE WHEN c.id IS NOT NULL THEN l.reply END AS reply,
+        g.id AS agent,g.name AS agent_name,
+        l.origin='agent' AND g.id IS NULL AS mira,
+        r.automation_id,au.title AS automation_title,r.task_id
+    FROM owned f JOIN linked l ON l.id=f.id
+    LEFT JOIN mira_conversations c ON c.id=l.chat AND c.owner=$1 AND c.deleted_at IS NULL
+    LEFT JOIN mira_runs r ON r.id=l.run AND r.owner=$1
+    LEFT JOIN mira_agents g ON g.owner=$1 AND g.id::text=r.settings->>'agent'
+    LEFT JOIN mira_automations au ON au.id=r.automation_id AND au.owner=$1
+), scoped AS (
+    SELECT * FROM files WHERE CASE $5::text
+        WHEN 'recent' THEN recent
+        WHEN 'uploads' THEN origin='upload'
+        WHEN 'mira' THEN mira
+        WHEN 'agent' THEN agent IS NOT DISTINCT FROM $6::uuid
+        WHEN 'automations' THEN automation_id IS NOT NULL
+        WHEN 'tasks' THEN task_id IS NOT NULL
+        WHEN 'unused' THEN origin='unused'
+        ELSE true END
+)
+SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
+        'id',p.id,'name',p.name,'mediaType',p.media_type,'bytes',p.bytes,
+        'createdAt',p.created_at::text,'category',p.category,'origin',p.origin,
+        'agent',CASE WHEN p.agent IS NOT NULL THEN jsonb_build_object('id',p.agent,'name',p.agent_name) END,
+        'automation',CASE WHEN p.automation_title IS NOT NULL
+            THEN jsonb_build_object('id',p.automation_id,'name',p.automation_title) END,
+        'conversation',CASE WHEN p.chat IS NOT NULL
+            THEN jsonb_build_object('id',p.chat,'title',p.title,'messageId',p.reply) END
+    ) ORDER BY p.created_at DESC,p.id DESC) FROM (
+        SELECT * FROM scoped WHERE ($4::text IS NULL OR category=$4)
+            AND ($3::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM mira_attachments WHERE id=$3 AND owner=$1))
+        ORDER BY created_at DESC,id DESC LIMIT 31) p),'[]'::jsonb) AS rows,
+    CASE WHEN $7 THEN (SELECT jsonb_build_object(
+        'sources',jsonb_build_object(
+            'all',count(*),
+            'recent',count(*) FILTER (WHERE recent),
+            'uploads',count(*) FILTER (WHERE origin='upload'),
+            'mira',count(*) FILTER (WHERE mira),
+            'automations',count(*) FILTER (WHERE automation_id IS NOT NULL),
+            'tasks',count(*) FILTER (WHERE task_id IS NOT NULL),
+            'unused',count(*) FILTER (WHERE origin='unused'),
+            'agents',coalesce((SELECT jsonb_agg(jsonb_build_object('id',a.agent,'name',a.name,'count',a.count) ORDER BY lower(a.name),a.agent)
+                FROM (SELECT agent,min(agent_name) AS name,count(*) AS count FROM files WHERE agent IS NOT NULL GROUP BY agent) a),'[]'::jsonb)),
+        'types',(SELECT jsonb_build_object(
+            'all',count(*),
+            'image',count(*) FILTER (WHERE category='image'),
+            'document',count(*) FILTER (WHERE category='document'),
+            'code',count(*) FILTER (WHERE category='code'),
+            'spreadsheet',count(*) FILTER (WHERE category='spreadsheet'),
+            'audioVideo',count(*) FILTER (WHERE category='audioVideo'),
+            'other',count(*) FILTER (WHERE category='other')) FROM scoped))
+    FROM files) END AS counts

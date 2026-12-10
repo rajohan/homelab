@@ -1,3 +1,4 @@
+mod library;
 mod output;
 use super::*;
 use crate::attachments::Metadata as File;
@@ -19,9 +20,9 @@ pub(super) const OPS: &[Operation] = &[
         "Page through attachments and recorded edits in one chat.",
         "mira:files:read",
     ),
-    Operation::new::<FilePage>(
+    Operation::new::<library::Filter>(
         "mira_files_list",
-        "List available chat attachments, newest first.",
+        "List the owner's files, newest first, by type, source or name. The first page also counts the files of every source and type.",
         "mira:files:read",
     ),
     Operation::new::<Metadata>(
@@ -30,11 +31,6 @@ pub(super) const OPS: &[Operation] = &[
         "mira:files:read",
     ),
 ];
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct FilePage {
-    before: Option<Uuid>,
-}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Chat {
@@ -86,12 +82,7 @@ pub(super) async fn call(
                 next_cursor: last
             }))
         }
-        "mira_files_list" => {
-            let q: FilePage = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,Json<File>>(files_query!("AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM mira_attachments WHERE id=$2 AND owner=$1)) ORDER BY created_at DESC,id DESC LIMIT 30"))
-                .bind(owner).bind(q.before).fetch_all(pool).await?;
-            Ok(super::output::Page::from_rows(rows, 30, |f| f.id))
-        }
+        "mira_files_list" => library::list(pool, owner, input).await,
         "mira_files_metadata" => {
             let q: Metadata = serde_json::from_value(input)?;
             if q.ids.len() > 100 {
