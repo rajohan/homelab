@@ -243,8 +243,8 @@ Delegated work and waiting for it are Homelab tools, `mira_agents_delegate` and
 `mira_wait`, and work the same as with Codex. So do the screenshot budget and continued
 computer assistance (see below): when a run's images fill the budget, Mira ends the
 Claude Code process and starts a new one in the same session. It gets the run's request
-again, what the run has written so far and its 64 most recent tool outcomes, and goes on
-with a fresh observation. A `compact_boundary` from Claude Code drops the earlier images
+again, the updates the operator sent while the run worked, what the run has written so
+far and its 64 most recent tool outcomes, and goes on with a fresh observation. A `compact_boundary` from Claude Code drops the earlier images
 as well. Continued assistance writes its next turn into the same process.
 
 Claude's allowance comes from the `rate_limit_event` messages Claude Code streams during

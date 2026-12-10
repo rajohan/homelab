@@ -542,6 +542,8 @@ impl Runtime {
         let mut ledger = tools::Ledger::default();
         // The web searches the run has made, across its processes.
         let mut searches = 0;
+        // What the operator's updates gave the model, for a process that continues the run.
+        let mut updates = Vec::new();
         /// How one process ended: with the run's outcome, or with the run to go on in a
         /// new process that drops the earlier images.
         enum Leg {
@@ -603,6 +605,7 @@ impl Runtime {
                         }
                         let taken = steering.take_if(|steer| took(&message, &steer.id));
                         if let Some(steer) = taken {
+                            updates.push(steer.guidance.text.clone());
                             steer.guidance.accept(pool, claim, &turn).await?;
                         }
                         match stream.observe(&message, reply)? {
@@ -738,6 +741,17 @@ impl Runtime {
             reply.dirty = false;
             continuation::dropped();
             let mut items = prepared.items.clone();
+            if !updates.is_empty() {
+                items.push(Item::Text(format!(
+                    "Updates the operator sent while this run worked, oldest first:
+{}",
+                    updates.join(
+                        "
+
+"
+                    )
+                )));
+            }
             items.push(Item::Text(
                 continuation::handoff(pool, claim, &written).await?,
             ));
