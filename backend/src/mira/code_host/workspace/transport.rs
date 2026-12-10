@@ -71,19 +71,38 @@ async fn tool(
         mut stop,
         _permit,
     } = channel;
+    // The request is one line, and the helper's input stays open while the call runs. The
+    // helper ends the command, and everything it started, once its input closes.
+    if body.contains(&b'\n') {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     let (mut src, mut dst) = tokio::io::split(stream);
-    let call = async {
+    let mut reply = Vec::new();
+    let answered = async {
         dst.write_all(&body).await?;
-        dst.shutdown().await?;
-        let mut reply = Vec::new();
-        stdout_to(&mut src, &mut reply, tool::REPLY_BYTES as u64).await?;
-        io::Result::Ok(reply)
+        dst.write_all(b"\n").await?;
+        stdout_to(&mut src, &mut reply, tool::REPLY_BYTES as u64).await
     };
-    let reply = tokio::select! {
-        _ = stop.wait_for(|s| *s) => return Err(StatusCode::FORBIDDEN),
-        result = tokio::time::timeout(std::time::Duration::from_secs(tool::CALL_SECONDS), call) => {
-            result.map_err(|_| UNAVAILABLE)?.map_err(|_| UNAVAILABLE)?
+    let outcome = tokio::select! {
+        _ = stop.wait_for(|s| *s) => None,
+        result = tokio::time::timeout(std::time::Duration::from_secs(tool::CALL_SECONDS), answered) => {
+            Some(result.ok().and_then(Result::ok))
         }
+    };
+    let Some(Some(())) = outcome else {
+        // A call given up, or one that failed, ends in the guest before its channel is
+        // released: the helper sees its input close, stops what the command started and
+        // exits.
+        let _ = dst.shutdown().await;
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            tokio::io::copy(&mut src, &mut tokio::io::sink()),
+        )
+        .await;
+        return Err(match outcome {
+            None => StatusCode::FORBIDDEN,
+            Some(_) => UNAVAILABLE,
+        });
     };
     if !serde_json::from_slice::<serde_json::Value>(&reply).is_ok_and(|v| v.is_object()) {
         return Err(UNAVAILABLE);

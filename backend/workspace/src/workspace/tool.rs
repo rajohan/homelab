@@ -9,24 +9,39 @@ use homelab_workspace::tool::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs,
-    io::{self, Read, Write},
+    io::{self, BufRead, Read, Write},
     os::unix::process::CommandExt,
     path::{Component, Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
 
 type Answer<T> = std::result::Result<T, String>;
 
+/// The caller gave the call up: the command and everything it started end.
+static GIVEN_UP: AtomicBool = AtomicBool::new(false);
+
 pub(super) fn run() -> Result<()> {
+    // Processes the command leaves behind come to this one when their parents end, even
+    // those that left its process group or session, so none outlives the call.
+    // SAFETY: prctl only changes how this process's orphaned descendants are reparented.
+    unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
     let mut input = Vec::new();
     io::stdin()
         .lock()
         .take(REQUEST_BYTES as u64 + 1)
-        .read_to_end(&mut input)?;
+        .read_until(b'\n', &mut input)?;
+    // The caller keeps the input open while it waits for the answer, and closes it when it
+    // gives the call up.
+    thread::spawn(|| {
+        let mut rest = [0; 64];
+        while matches!(io::stdin().read(&mut rest), Ok(read) if read > 0) {}
+        GIVEN_UP.store(true, Ordering::SeqCst);
+    });
     let reply = match serde_json::from_slice::<Request>(&input) {
         Ok(request) => answer(request).unwrap_or_else(|error| json!({"error":error})),
         Err(_) => json!({"error":"The workspace tool call is invalid."}),
@@ -133,9 +148,64 @@ struct Finished {
     output: Output,
 }
 
+/// The processes descended from `root`, from each process's parent in /proc.
+fn descendants(root: i32) -> Vec<i32> {
+    let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
+    for entry in fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse().ok())
+        else {
+            continue;
+        };
+        // The parent follows the command name, which ends at the last parenthesis.
+        let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let parent = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+            .and_then(|parent| parent.parse().ok());
+        if let Some(parent) = parent {
+            children.entry(parent).or_default().push(pid);
+        }
+    }
+    let mut found = Vec::new();
+    let mut next = vec![root];
+    while let Some(pid) = next.pop() {
+        for &child in children.get(&pid).into_iter().flatten() {
+            found.push(child);
+            next.push(child);
+        }
+    }
+    found
+}
+
+/// End every process this one started, however it left the command's process group:
+/// stop them all first, so none starts another meanwhile, then kill and reap them.
+fn end_descendants() {
+    let me = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
+    for _ in 0..100 {
+        let all = descendants(me);
+        if all.is_empty() {
+            return;
+        }
+        for signal in [libc::SIGSTOP, libc::SIGKILL] {
+            for &pid in &all {
+                // SAFETY: kill only signals; each process descends from this one.
+                unsafe { libc::kill(pid, signal) };
+            }
+        }
+        // SAFETY: waitpid reaps this process's ended children and writes through no pointer.
+        while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Run `command` in a process group of its own, its output and errors together, until it
-/// ends or `seconds` pass. The group ends with it, so nothing it left running holds the
-/// output open.
+/// ends, `seconds` pass or the caller gives the call up. Everything it started ends with
+/// it, so nothing it left running keeps working or holds the output open.
 fn bounded(command: &mut Command, seconds: u64) -> Answer<Finished> {
     let fail = |error: io::Error| format!("The command could not start: {error}.");
     let (mut reader, writer) = io::pipe().map_err(fail)?;
@@ -165,7 +235,7 @@ fn bounded(command: &mut Command, seconds: u64) -> Answer<Finished> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => {
+            Ok(None) if Instant::now() < deadline && !GIVEN_UP.load(Ordering::SeqCst) => {
                 thread::sleep(Duration::from_millis(20));
             }
             _ => break None,
@@ -176,9 +246,13 @@ fn bounded(command: &mut Command, seconds: u64) -> Answer<Finished> {
     if status.is_none() {
         let _ = child.wait();
     }
+    end_descendants();
     let output = collect
         .join()
         .map_err(|_| "The command's output could not be read.")?;
+    if GIVEN_UP.load(Ordering::SeqCst) {
+        return Err("The call was given up, and its command stopped.".into());
+    }
     Ok(Finished { status, output })
 }
 
@@ -293,8 +367,7 @@ fn search(call: Search) -> Answer<Found> {
     command
         .current_dir(ROOT)
         .args(["--line-number", "--no-heading", "--color", "never"])
-        .args(["--max-columns", "400", "--max-columns-preview"])
-        .args(["--max-count", "100"]);
+        .args(["--max-columns", "400", "--max-columns-preview"]);
     if call.ignore_case == Some(true) {
         command.arg("--ignore-case");
     }
