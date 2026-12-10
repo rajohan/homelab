@@ -17,6 +17,7 @@ pub(in crate::mira) mod search;
 pub(in crate::mira) mod skills;
 pub(in crate::mira) mod tools;
 pub(in crate::mira) mod visual;
+pub(in crate::mira) mod workspace;
 pub(in crate::mira) use reply::Reply;
 
 use super::executor::leases::{Claim, Outcome};

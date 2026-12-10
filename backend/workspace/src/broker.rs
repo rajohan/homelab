@@ -223,6 +223,30 @@ impl Lease {
         })
     }
 
+    /// Run one Mira workspace tool call in the open checkout, and return its result
+    /// document: what the call found or did, or `{"error": …}` for the model to read.
+    pub async fn tool(&self, request: &crate::tool::Request) -> io::Result<Bytes> {
+        if self.checkout.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Open the Main workspace with mira_code_workspace_open first.",
+            ));
+        }
+        let body = serde_json::to_vec(request).map_err(io::Error::other)?;
+        let (status, bytes) = self
+            .post(
+                "/tool",
+                Bytes::from(body),
+                crate::tool::CALL_SECONDS + 30,
+                crate::tool::REPLY_BYTES,
+            )
+            .await?;
+        if status != StatusCode::OK {
+            return Err(unavailable());
+        }
+        Ok(bytes)
+    }
+
     /// Checkpoint the guest before the parent run gives up its lease. Safe to retry after a lost response.
     pub async fn release(&mut self) -> io::Result<()> {
         if self.needs_close {

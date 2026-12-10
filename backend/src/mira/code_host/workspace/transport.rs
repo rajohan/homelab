@@ -2,6 +2,7 @@ use super::*;
 use crate::mira::socket::{SocketFile, listen};
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{DefaultBodyLimit, State, ws::WebSocketUpgrade},
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
@@ -52,6 +53,42 @@ async fn snapshot(
         return Err(StatusCode::BAD_REQUEST);
     }
     request(queue, headers, Action::Snapshot(body.commit)).await
+}
+/// One Mira workspace tool call. The guest reads the request and writes the result, so
+/// a long command holds only this call, not the broker.
+async fn tool(
+    State(queue): State<Queue>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ResultReply {
+    use homelab_workspace::{engine::guest::stdout_to, tool};
+    use tokio::io::AsyncWriteExt;
+    let Reply::Channel(channel) = request(queue, headers, Action::Tool).await? else {
+        return Err(UNAVAILABLE);
+    };
+    let Channel {
+        stream,
+        mut stop,
+        _permit,
+    } = channel;
+    let (mut src, mut dst) = tokio::io::split(stream);
+    let call = async {
+        dst.write_all(&body).await?;
+        dst.shutdown().await?;
+        let mut reply = Vec::new();
+        stdout_to(&mut src, &mut reply, tool::REPLY_BYTES as u64).await?;
+        io::Result::Ok(reply)
+    };
+    let reply = tokio::select! {
+        _ = stop.wait_for(|s| *s) => return Err(StatusCode::FORBIDDEN),
+        result = tokio::time::timeout(std::time::Duration::from_secs(tool::CALL_SECONDS), call) => {
+            result.map_err(|_| UNAVAILABLE)?.map_err(|_| UNAVAILABLE)?
+        }
+    };
+    if !serde_json::from_slice::<serde_json::Value>(&reply).is_ok_and(|v| v.is_object()) {
+        return Err(UNAVAILABLE);
+    }
+    Ok(Reply::Json(StatusCode::OK, reply))
 }
 async fn exec(
     State(queue): State<Queue>,
@@ -128,6 +165,12 @@ impl Broker {
             )
             .route("/snapshot", post(snapshot))
             .route("/exec", get(exec))
+            .route(
+                "/tool",
+                post(tool).layer(DefaultBodyLimit::max(
+                    homelab_workspace::tool::REQUEST_BYTES,
+                )),
+            )
             .layer(DefaultBodyLimit::max(256))
             .layer(axum::middleware::from_fn(crate::logging::request))
             .with_state(tx);

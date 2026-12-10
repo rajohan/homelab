@@ -44,8 +44,10 @@ impl Runtime {
         })
         .await
         .map_err(|_| super::invalid_skills())??;
-        let workspace =
-            super::worktree::Worktree::for_run(pool, claim, &principal).await?;
+        let workspace = crate::mira::runtime::workspace::Worktree::for_run(
+            pool, claim, &principal, true,
+        )
+        .await?;
         let (mut rpc, skills) = self.connect_with(&installed).await?;
         rpc.image_frames = principal.manual_activity()
             && claim.kind == "chat"
@@ -55,7 +57,7 @@ impl Runtime {
             catalog: catalog.as_deref(),
             selections: &skills,
         };
-        let outcome = super::worktree::CURRENT
+        let outcome = crate::mira::runtime::workspace::CURRENT
             .scope(
                 workspace.clone(),
                 self.run_turn(&mut rpc, pool, claim, &principal, &skills, reply),
@@ -156,7 +158,7 @@ impl Runtime {
         prepared
             .items
             .extend(super::native_skills::mentions(&claim.prompt, skills));
-        let worktree = super::worktree::CURRENT.with(Clone::clone);
+        let worktree = crate::mira::runtime::workspace::CURRENT.with(Clone::clone);
         let mut input = json!(prepared.items);
         let mut assistance = Assistance::default();
         loop {

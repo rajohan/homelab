@@ -1,0 +1,330 @@
+//! One Mira workspace tool call in the checkout: the request on stdin, the result on
+//! stdout. A call that cannot be carried out answers with `{"error": …}`, which the model
+//! reads.
+use super::{ROOT, Result};
+use homelab_workspace::tool::{
+    EXEC_SECONDS, EXEC_SECONDS_MAX, Edit, Edited, Exec, FILE_BYTES, Found, LINE_CHARS,
+    Lines, OUTPUT_HEAD, OUTPUT_TAIL, READ_BYTES, READ_LINES, REQUEST_BYTES, Ran,
+    Read as ReadFile, Request, SEARCH_SECONDS, Search, Write as WriteFile, Written,
+};
+use serde_json::{Value, json};
+use std::{
+    collections::VecDeque,
+    fs,
+    io::{self, Read, Write},
+    os::unix::process::CommandExt,
+    path::{Component, Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+type Answer<T> = std::result::Result<T, String>;
+
+pub(super) fn run() -> Result<()> {
+    let mut input = Vec::new();
+    io::stdin()
+        .lock()
+        .take(REQUEST_BYTES as u64 + 1)
+        .read_to_end(&mut input)?;
+    let reply = match serde_json::from_slice::<Request>(&input) {
+        Ok(request) => answer(request).unwrap_or_else(|error| json!({"error":error})),
+        Err(_) => json!({"error":"The workspace tool call is invalid."}),
+    };
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &reply)?;
+    out.write_all(b"\n")?;
+    Ok(())
+}
+
+fn answer(request: Request) -> Answer<Value> {
+    fn value(result: impl serde::Serialize) -> Answer<Value> {
+        serde_json::to_value(result).map_err(|e| e.to_string())
+    }
+    match request {
+        Request::Exec(call) => value(exec(call)?),
+        Request::Read(call) => value(read(call)?),
+        Request::Write(call) => value(write(call)?),
+        Request::Edit(call) => value(edit(call)?),
+        Request::Search(call) => value(search(call)?),
+    }
+}
+
+/// The checkout path a call names. A path is relative to the checkout, or absolute inside
+/// it, and may not leave it through `..` or through a link.
+fn inside(path: &str) -> Answer<PathBuf> {
+    let outside = || format!("{path} is outside the checkout {ROOT}.");
+    let root = Path::new(ROOT);
+    let named = Path::new(path);
+    let mut out = root.to_path_buf();
+    for part in named.strip_prefix(root).unwrap_or(named).components() {
+        match part {
+            Component::Normal(name) => out.push(name),
+            Component::CurDir => {}
+            _ => return Err(outside()),
+        }
+    }
+    // A link can still lead out, so the nearest part that exists must resolve inside.
+    let mut existing = out.as_path();
+    while fs::symlink_metadata(existing).is_err() {
+        existing = existing.parent().ok_or_else(outside)?;
+    }
+    let real = existing.canonicalize().map_err(|_| outside())?;
+    let base = root.canonicalize().map_err(|_| outside())?;
+    if !real.starts_with(&base) {
+        return Err(outside());
+    }
+    Ok(out)
+}
+
+fn failed(path: &str, error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::NotFound => format!("{path} does not exist."),
+        io::ErrorKind::IsADirectory => format!("{path} is a directory."),
+        _ => format!("{path} could not be used: {error}."),
+    }
+}
+
+/// A file's text, when it is a text file small enough to work with.
+fn text(path: &str, file: &Path) -> Answer<String> {
+    let size = fs::metadata(file).map_err(|e| failed(path, &e))?.len();
+    if size > FILE_BYTES as u64 {
+        return Err(format!(
+            "{path} is larger than {} MiB. Read parts of it with a command.",
+            FILE_BYTES >> 20
+        ));
+    }
+    let bytes = fs::read(file).map_err(|e| failed(path, &e))?;
+    if bytes[..bytes.len().min(8192)].contains(&0) {
+        return Err(format!("{path} is not a text file."));
+    }
+    String::from_utf8(bytes).map_err(|_| format!("{path} is not UTF-8 text."))
+}
+
+/// What a process wrote, kept from its start and its end.
+#[derive(Default)]
+struct Output {
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    dropped: usize,
+}
+impl Output {
+    fn push(&mut self, bytes: &[u8]) {
+        let room = OUTPUT_HEAD.saturating_sub(self.head.len()).min(bytes.len());
+        self.head.extend_from_slice(&bytes[..room]);
+        self.tail.extend(&bytes[room..]);
+        let over = self.tail.len().saturating_sub(OUTPUT_TAIL);
+        self.tail.drain(..over);
+        self.dropped += over;
+    }
+    fn text(mut self) -> (String, bool) {
+        let mut text = String::from_utf8_lossy(&self.head).into_owned();
+        if self.dropped > 0 {
+            text.push_str(&format!("\n[… {} bytes left out …]\n", self.dropped));
+        }
+        text.push_str(&String::from_utf8_lossy(self.tail.make_contiguous()));
+        (text, self.dropped > 0)
+    }
+}
+
+/// How a process ended: its status, or none when it was stopped at its deadline.
+struct Finished {
+    status: Option<ExitStatus>,
+    output: Output,
+}
+
+/// Run `command` in a process group of its own, its output and errors together, until it
+/// ends or `seconds` pass. The group ends with it, so nothing it left running holds the
+/// output open.
+fn bounded(command: &mut Command, seconds: u64) -> Answer<Finished> {
+    let fail = |error: io::Error| format!("The command could not start: {error}.");
+    let (mut reader, writer) = io::pipe().map_err(fail)?;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(writer.try_clone().map_err(fail)?)
+        .stderr(writer)
+        .process_group(0)
+        .spawn()
+        .map_err(fail)?;
+    // The command keeps its copies of the pipe; drop this side's so the output ends.
+    drop(std::mem::replace(command, Command::new("/bin/true")));
+    let group =
+        i32::try_from(child.id()).map_err(|_| "The command has no process ID.")?;
+    let collect = thread::spawn(move || {
+        let mut output = Output::default();
+        let mut buffer = [0; 8192];
+        while let Ok(read) = reader.read(&mut buffer) {
+            if read == 0 {
+                break;
+            }
+            output.push(&buffer[..read]);
+        }
+        output
+    });
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            _ => break None,
+        }
+    };
+    // SAFETY: kill only signals; the group is the one the command was started in.
+    unsafe { libc::kill(-group, libc::SIGKILL) };
+    if status.is_none() {
+        let _ = child.wait();
+    }
+    let output = collect
+        .join()
+        .map_err(|_| "The command's output could not be read.")?;
+    Ok(Finished { status, output })
+}
+
+fn exec(call: Exec) -> Answer<Ran> {
+    let cwd = call.cwd.as_deref().unwrap_or(".");
+    let dir = inside(cwd)?;
+    if !dir.is_dir() {
+        return Err(format!("{cwd} is not a directory in the checkout."));
+    }
+    let seconds = call
+        .timeout_seconds
+        .unwrap_or(EXEC_SECONDS)
+        .clamp(1, EXEC_SECONDS_MAX);
+    let ran = bounded(
+        Command::new("/bin/bash")
+            .args(["-c", &call.command])
+            .current_dir(dir),
+        seconds,
+    )?;
+    let (output, truncated) = ran.output.text();
+    Ok(Ran {
+        exit_code: ran.status.and_then(|s| s.code()),
+        timed_out: ran.status.is_none(),
+        output,
+        truncated,
+    })
+}
+
+fn read(call: ReadFile) -> Answer<Lines> {
+    let content = text(&call.path, &inside(&call.path)?)?;
+    let lines: Vec<&str> = content.lines().collect();
+    let from = call.offset.unwrap_or(1).max(1);
+    let limit = call.limit.unwrap_or(READ_LINES).clamp(1, READ_LINES);
+    let mut numbered = String::new();
+    let mut shown = 0;
+    for (index, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
+        let line = match line.char_indices().nth(LINE_CHARS) {
+            Some((end, _)) => &line[..end],
+            None => line,
+        };
+        let entry = format!("{:>6}\t{line}\n", index + 1);
+        if numbered.len() + entry.len() > READ_BYTES {
+            break;
+        }
+        numbered.push_str(&entry);
+        shown += 1;
+    }
+    Ok(Lines {
+        total_lines: lines.len(),
+        path: call.path,
+        content: numbered,
+        from_line: from,
+        lines: shown,
+    })
+}
+
+fn write(call: WriteFile) -> Answer<Written> {
+    let file = inside(&call.path)?;
+    if call.content.len() > FILE_BYTES {
+        return Err(format!(
+            "The content is larger than {} MiB.",
+            FILE_BYTES >> 20
+        ));
+    }
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| failed(&call.path, &e))?;
+    }
+    fs::write(&file, call.content.as_bytes()).map_err(|e| failed(&call.path, &e))?;
+    Ok(Written {
+        bytes: call.content.len(),
+        path: call.path,
+    })
+}
+
+fn edit(call: Edit) -> Answer<Edited> {
+    if call.old_text.is_empty() {
+        return Err("Give the text to replace.".into());
+    }
+    let file = inside(&call.path)?;
+    let content = text(&call.path, &file)?;
+    let found = content.matches(&call.old_text).count();
+    let every = call.replace_all == Some(true);
+    if found == 0 {
+        return Err(format!("The text to replace is not in {}.", call.path));
+    }
+    if found > 1 && !every {
+        return Err(format!(
+            "The text to replace occurs {found} times in {}. Include more of the text around it, or set replaceAll.",
+            call.path
+        ));
+    }
+    let changed = if every {
+        content.replace(&call.old_text, &call.new_text)
+    } else {
+        content.replacen(&call.old_text, &call.new_text, 1)
+    };
+    if changed.len() > FILE_BYTES {
+        return Err(format!(
+            "The edited file would be larger than {} MiB.",
+            FILE_BYTES >> 20
+        ));
+    }
+    fs::write(&file, changed).map_err(|e| failed(&call.path, &e))?;
+    Ok(Edited {
+        path: call.path,
+        replacements: if every { found } else { 1 },
+    })
+}
+
+fn search(call: Search) -> Answer<Found> {
+    let mut command = Command::new("/usr/local/bin/rg");
+    command
+        .current_dir(ROOT)
+        .args(["--line-number", "--no-heading", "--color", "never"])
+        .args(["--max-columns", "400", "--max-columns-preview"])
+        .args(["--max-count", "100"]);
+    if call.ignore_case == Some(true) {
+        command.arg("--ignore-case");
+    }
+    if let Some(glob) = &call.glob {
+        command.arg("--glob").arg(glob);
+    }
+    command.arg("--regexp").arg(&call.pattern);
+    if let Some(path) = &call.path {
+        let target = inside(path)?;
+        let relative = target.strip_prefix(ROOT).unwrap_or(&target);
+        command.arg("--").arg(if relative.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            relative
+        });
+    }
+    let ran = bounded(&mut command, SEARCH_SECONDS)?;
+    let (output, truncated) = ran.output.text();
+    match ran.status.and_then(|s| s.code()) {
+        Some(0) => Ok(Found {
+            matches: output,
+            truncated,
+        }),
+        Some(1) => Ok(Found {
+            matches: String::new(),
+            truncated: false,
+        }),
+        Some(_) => Err(output.trim().to_owned()),
+        None => Err(format!(
+            "The search did not finish within {SEARCH_SECONDS} seconds. Narrow it with a path or a glob."
+        )),
+    }
+}

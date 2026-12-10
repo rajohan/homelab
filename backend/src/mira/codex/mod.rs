@@ -40,7 +40,7 @@ mod subscription;
 pub(in crate::mira) use subscription::ACCOUNT;
 mod summary;
 mod transport;
-pub(in crate::mira) mod worktree;
+mod worktree;
 use crate::Error;
 use crate::mira::runtime::{Inspection, Reply};
 use config::{Config, Manifest, invalid, invalid_skills};

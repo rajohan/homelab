@@ -42,6 +42,8 @@ enum Action {
     Prepare,
     Snapshot(String),
     Exec,
+    /// One Mira workspace tool call.
+    Tool,
     Close,
 }
 enum Reply {
@@ -162,17 +164,24 @@ impl HostState {
                 let operate = async {
                     match action {
                         Action::Snapshot(base) => live.snapshot(&self.ctx, base).await,
-                        Action::Exec => live.connect().await.map(|mut channel| {
-                            if grant.host.is_some() {
-                                channel.stop = access::guest_stop(
-                                    &self.ctx,
-                                    key,
-                                    grant.clone(),
-                                    channel.stop,
-                                );
+                        Action::Exec | Action::Tool => {
+                            if matches!(action, Action::Tool) {
+                                live.tool().await
+                            } else {
+                                live.connect().await
                             }
-                            Reply::Channel(channel)
-                        }),
+                            .map(|mut channel| {
+                                if grant.host.is_some() {
+                                    channel.stop = access::guest_stop(
+                                        &self.ctx,
+                                        key,
+                                        grant.clone(),
+                                        channel.stop,
+                                    );
+                                }
+                                Reply::Channel(channel)
+                            })
+                        }
                         _ => unreachable!(),
                     }
                 };

@@ -91,12 +91,22 @@ impl Live {
             && !*self.stop.borrow()
     }
     pub async fn connect(&self) -> Result<Channel, StatusCode> {
+        self.channel(self.guest.connect()).await
+    }
+    /// A stream to one Mira workspace tool call in the guest.
+    pub async fn tool(&self) -> Result<Channel, StatusCode> {
+        self.channel(self.guest.tool()).await
+    }
+    async fn channel(
+        &self,
+        stream: impl Future<Output = std::io::Result<Duplex>>,
+    ) -> Result<Channel, StatusCode> {
         let permit = self
             .peers
             .clone()
             .try_acquire_owned()
             .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-        let stream = self.guest.connect().await.map_err(|_| UNAVAILABLE)?;
+        let stream = stream.await.map_err(|_| UNAVAILABLE)?;
         Ok(Channel {
             stream,
             stop: self.cancelled(),

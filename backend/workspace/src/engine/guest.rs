@@ -320,6 +320,13 @@ impl Guest {
         .await
         .map(|(_, s)| s)
     }
+    /// Start one Mira workspace tool call, which reads its request from the stream and
+    /// writes its result back.
+    pub async fn tool(&self) -> io::Result<Duplex> {
+        self.start_exec(&["/opt/homelab/workspace", "tool"], false, true)
+            .await
+            .map(|(_, s)| s)
+    }
     pub async fn close(self) -> io::Result<()> {
         let (status, row) = self
             .engine

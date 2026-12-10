@@ -86,7 +86,7 @@ pub(super) fn validate(
 }
 
 pub(super) fn remote_env(id: &str) -> Value {
-    let root = super::worktree::ROOT;
+    let root = crate::mira::runtime::workspace::ROOT;
     json!({"environmentId":id,"cwd":root,"runtimeWorkspaceRoots":[root]})
 }
 fn local_env(env: &Value, id: &str, workspace: &Path) -> bool {
@@ -114,7 +114,7 @@ pub(super) fn validate_bound(
     let scope = match (&binding, envs.as_slice()) {
         (Binding::Local, [env]) => local_env(env, "local", workspace),
         (Binding::Checkout(id) | Binding::ResumedCheckout(id), [env]) => {
-            let root = super::worktree::ROOT;
+            let root = crate::mira::runtime::workspace::ROOT;
             env["environmentId"] == *id
                 && env["cwd"] == root
                 && env["runtimeWorkspaceRoots"] == json!([root])
