@@ -25,6 +25,7 @@ hyper-util.workspace = true
 iana-time-zone.workspace = true
 icu_collator.workspace = true
 icu_locale.workspace = true
+image.workspace = true
 imagesize.workspace = true
 indexmap.workspace = true
 jose-rs.workspace = true

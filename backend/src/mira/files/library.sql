@@ -25,11 +25,12 @@ WITH owned AS MATERIALIZED (
     ORDER BY f.id,m.created_at,m.id
 ), linked AS MATERIALIZED (
     -- An operator's message makes a file an upload. A reply, or the code job or run whose
-    -- work file it still is, makes it the work of that reply's or job's run.
+    -- work file it still is, makes it the work of that reply's or job's run. Without either
+    -- the origin is unknown, as for an upload that was never sent.
     SELECT f.id,s.reply,
         CASE WHEN s.role='user' THEN 'upload'
             WHEN s.id IS NOT NULL OR j.id IS NOT NULL OR w.id IS NOT NULL THEN 'agent'
-            ELSE 'unused' END AS origin,
+            ELSE 'unknown' END AS origin,
         coalesce(s.chat,j.conversation_id,w.conversation_id) AS chat,
         coalesce(made.id,t.run_id,w.id) AS run
     FROM owned f
@@ -59,7 +60,7 @@ WITH owned AS MATERIALIZED (
         WHEN 'agent' THEN agent IS NOT DISTINCT FROM $6::uuid
         WHEN 'automations' THEN automation_id IS NOT NULL
         WHEN 'tasks' THEN task_id IS NOT NULL
-        WHEN 'unused' THEN origin='unused'
+        WHEN 'notInChat' THEN chat IS NULL
         ELSE true END
 )
 SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
@@ -82,7 +83,7 @@ SELECT coalesce((SELECT jsonb_agg(jsonb_build_object(
             'mira',count(*) FILTER (WHERE mira),
             'automations',count(*) FILTER (WHERE automation_id IS NOT NULL),
             'tasks',count(*) FILTER (WHERE task_id IS NOT NULL),
-            'unused',count(*) FILTER (WHERE origin='unused'),
+            'notInChat',count(*) FILTER (WHERE chat IS NULL),
             'agents',coalesce((SELECT jsonb_agg(jsonb_build_object('id',a.agent,'name',a.name,'count',a.count) ORDER BY lower(a.name),a.agent)
                 FROM (SELECT agent,min(agent_name) AS name,count(*) AS count FROM files WHERE agent IS NOT NULL GROUP BY agent) a),'[]'::jsonb)),
         'types',(SELECT jsonb_build_object(

@@ -41,7 +41,7 @@ export const fileSources = {
     mira: "Mira",
     automations: "Automations",
     tasks: "Tasks",
-    unused: "Unused",
+    notInChat: "Not in a chat",
 } as const satisfies Readonly<Record<Exclude<FileScope, `agent:${string}`>, string>>;
 
 /**
@@ -121,7 +121,7 @@ export function fileOrigin(file: MiraLibraryFile): string {
     if (file.agent) return file.agent.name;
     if (file.automation) return file.automation.name;
     if (file.origin === "agent") return "Mira";
-    return file.origin === "upload" ? "Uploaded" : "Not in a chat";
+    return fileSources.notInChat;
 }
 
 /**
@@ -144,16 +144,27 @@ export function libraryAttachment(file: MiraLibraryFile): MiraAttachment {
 }
 
 /**
- * Delete a stored file, keeping the server's reason when it refuses.
- * @param id - The file to delete.
+ * Delete stored files in one request: all of them, or none when the server refuses one.
+ * @param ids - The files to delete, at most `httpOperations.attachmentDeleteMany.maxItems`.
  * @param signal - Cancels the request.
  * @throws {Error} When the server refuses, with its explanation when it gave one.
  */
-export async function deleteLibraryFile(id: string, signal?: AbortSignal) {
-    const response = await fetch(attachmentUrl(id, "delete"), {
-        method: httpOperations.attachmentDelete.method,
-        ...(signal ? { signal } : {}),
-    });
+export async function deleteLibraryFiles(ids: readonly string[], signal?: AbortSignal) {
+    const { attachmentDelete, attachmentDeleteMany } = httpOperations;
+    const [only] = ids;
+    // One file uses its own route; a selection is deleted together through the collection.
+    const response =
+        ids.length === 1 && only
+            ? await fetch(attachmentUrl(only, "delete"), {
+                  method: attachmentDelete.method,
+                  ...(signal ? { signal } : {}),
+              })
+            : await fetch(attachmentDeleteMany.path, {
+                  method: attachmentDeleteMany.method,
+                  headers: { "content-type": attachmentDeleteMany.requestMediaType },
+                  body: JSON.stringify({ ids }),
+                  ...(signal ? { signal } : {}),
+              });
     if (response.ok) return;
     const body: unknown = await response.json().catch(() => null);
     throw new Error(
@@ -162,7 +173,7 @@ export async function deleteLibraryFile(id: string, signal?: AbortSignal) {
             "message" in body &&
             typeof body.message === "string"
             ? body.message
-            : "The file could not be removed. Refresh and try again."
+            : "The files could not be removed. Refresh and try again."
     );
 }
 

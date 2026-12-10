@@ -45,6 +45,13 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 iana-time-zone = "0.1"
+# Library thumbnails decode only these raster formats and encode only JPEG and PNG.
+image = { version = "0.25", default-features = false, features = [
+    "gif",
+    "jpeg",
+    "png",
+    "webp",
+] }
 icu_collator = "2"
 icu_locale = "2"
 imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png"] }

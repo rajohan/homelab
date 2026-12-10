@@ -26,7 +26,9 @@ pub(crate) async fn cleanup(pool: &PgPool) -> Result<usize, Error> {
     let mut retry = false;
     for row in rows {
         let id: Uuid = row.get("id");
-        if remove(&root.join(id.to_string())).await.is_err() {
+        if remove(&super::thumbnail::path(&root, id)).await.is_err()
+            || remove(&root.join(id.to_string())).await.is_err()
+        {
             sqlx::query("UPDATE mira_attachments SET purge_retry_at=now()+interval '5 minutes' WHERE id=$1").bind(id).execute(&mut *tx).await?;
             retry = true;
             continue;

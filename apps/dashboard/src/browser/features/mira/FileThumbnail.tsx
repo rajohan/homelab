@@ -5,7 +5,8 @@ import { attachmentUrl } from "./attachmentUrl";
 import { FileTypeBadge } from "./FileTypeBadge";
 
 /**
- * Show an image file as a lazily loaded picture and any other file as its type badge.
+ * Show an image file as its lazily loaded server thumbnail, and any other file, or an image
+ * without a thumbnail, as its type badge.
  * @returns A decorative preview: the file's name is given in text beside it.
  */
 export function FileThumbnail({
@@ -27,7 +28,7 @@ export function FileThumbnail({
         >
             {picture ? (
                 <img
-                    src={attachmentUrl(file.id, "inline")}
+                    src={attachmentUrl(file.id, "thumbnail")}
                     alt=""
                     loading="lazy"
                     decoding="async"

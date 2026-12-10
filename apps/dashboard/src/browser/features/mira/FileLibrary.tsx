@@ -24,7 +24,7 @@ import { FileLibraryRow } from "./FileLibraryRow";
 import { FileLibrarySelection } from "./FileLibrarySelection";
 import { type FileLibraryView, FileLibraryViewSwitch } from "./FileLibraryViewSwitch";
 import {
-    deleteLibraryFile,
+    deleteLibraryFiles,
     downloadFiles,
     fileCategories,
     type FileScope,
@@ -93,9 +93,11 @@ export function FileLibrary({
         placeholderData: keepPreviousData,
     });
     const remove = useOperation(
-        async (files: readonly MiraLibraryFile[], signal: AbortSignal) => {
-            for (const file of files) await deleteLibraryFile(file.id, signal);
-        }
+        (files: readonly MiraLibraryFile[], signal: AbortSignal) =>
+            deleteLibraryFiles(
+                files.map((file) => file.id),
+                signal
+            )
     );
     const agents = useAgents().data;
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];

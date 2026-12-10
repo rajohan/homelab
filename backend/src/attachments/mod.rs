@@ -1,11 +1,11 @@
 pub(crate) mod preview;
 pub(crate) mod resources;
 mod retention;
+pub(crate) mod thumbnail;
 pub(crate) use retention::cleanup;
 
 use crate::Error;
 use serde::Serialize;
-use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::{
@@ -339,6 +339,28 @@ pub(crate) async fn read(
     ))
 }
 
+/// Open a file of the store without following a link. `None` is anything but a regular file.
+async fn open_plain(
+    path: &Path,
+) -> std::io::Result<Option<(fs::File, std::fs::Metadata)>> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(windows)]
+    options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    let file = options.open(path).await?;
+    let metadata = file.metadata().await?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Ok(None);
+        }
+    }
+    Ok(metadata.is_file().then_some((file, metadata)))
+}
+
 /// Read only the regular file named by an owned metadata snapshot and verify its contents.
 pub(crate) async fn verified_bytes(
     id: Uuid,
@@ -349,22 +371,11 @@ pub(crate) async fn verified_bytes(
         return Err(unavailable());
     }
     let path = directory().await?.join(id.to_string());
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    #[cfg(windows)]
-    options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
-    let file = options.open(&path).await.map_err(io)?;
-    let metadata = file.metadata().await.map_err(io)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x400 != 0 {
-            return Err(unavailable());
-        }
-    }
-    if !metadata.is_file() || metadata.len() != bytes as u64 {
+    let (file, metadata) = open_plain(&path)
+        .await
+        .map_err(io)?
+        .ok_or_else(unavailable)?;
+    if metadata.len() != bytes as u64 {
         return Err(unavailable());
     }
     let mut body = Vec::with_capacity(bytes as usize);
@@ -378,12 +389,23 @@ pub(crate) async fn verified_bytes(
     Ok(body)
 }
 
+/// The most files one request deletes.
+pub(crate) const DELETE_LIMIT: usize = 100;
+
+/// Delete the owner's files together: either every file is deleted or, when one is missing
+/// or still in use, none is. The stored bytes and thumbnails are removed after the commit.
 pub(crate) async fn delete(
     pool: &PgPool,
     owner: &str,
     actor: &str,
-    id: Uuid,
+    ids: &[Uuid],
 ) -> Result<(), Error> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > DELETE_LIMIT {
+        return Err(Error::bad("Delete between 1 and 100 files at a time."));
+    }
     let root = directory().await?;
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
@@ -391,29 +413,51 @@ pub(crate) async fn delete(
         .execute(&mut *tx)
         .await?;
     lock(&mut tx).await?;
-    let row: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM mira_attachments WHERE id=$1 AND owner=$2 FOR UPDATE",
+    let found: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM mira_attachments WHERE id=ANY($1) AND owner=$2 FOR UPDATE",
     )
-    .bind(id)
+    .bind(&ids)
     .bind(owner)
-    .fetch_optional(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
-    if row.is_none() {
-        return Err(Error::missing("File not found."));
+    if found.len() != ids.len() {
+        return Err(Error::missing(if ids.len() == 1 {
+            "File not found."
+        } else {
+            "One of the files was not found. Refresh and try again."
+        }));
     }
-    let conflict:Option<String>=sqlx::query_scalar("SELECT CASE
-        WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE id=$1 AND owner=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before deleting its edit file.'
-        WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$2 AND state IN ('queued','publishing') AND content->'edits'->>'id'=$1::text) THEN 'Cancel or finish code publication before deleting its tested input.'
-        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$2 AND (state IN ('queued','running') OR cleanup='pending') AND content->'inputs' @> $3) THEN 'Cancel or finish the code job before deleting its input file.'
-        WHEN EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id WHERE r.owner=$2 AND r.state IN ('queued','running') AND m.attachment_ids @> $4) THEN 'Stop or finish the queued or running conversation before deleting this file.' END")
-        .bind(id).bind(owner).bind(json!([{"id":id}])).bind(json!([id])).fetch_one(&mut *tx).await?;
-    if let Some(reason) = conflict {
-        return Err(Error::conflict(&reason));
+    let conflict:Option<(String,String)>=sqlx::query_as("SELECT a.name,c.reason FROM mira_attachments a CROSS JOIN LATERAL (SELECT CASE
+        WHEN EXISTS(SELECT 1 FROM mira_improvements WHERE id=a.id AND owner=$2 AND state IN ('queued','checking','publishing','needs_attention')) THEN 'Finish or review automatic code work before deleting its edit file.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_publications WHERE owner=$2 AND state IN ('queued','publishing') AND content->'edits'->>'id'=a.id::text) THEN 'Cancel or finish code publication before deleting its tested input.'
+        WHEN EXISTS(SELECT 1 FROM mira_code_jobs WHERE owner=$2 AND (state IN ('queued','running') OR cleanup='pending') AND content->'inputs' @> jsonb_build_array(jsonb_build_object('id',a.id::text))) THEN 'Cancel or finish the code job before deleting its input file.'
+        WHEN EXISTS(SELECT 1 FROM mira_runs r JOIN mira_messages m ON m.conversation_id=r.conversation_id WHERE r.owner=$2 AND r.state IN ('queued','running') AND m.attachment_ids @> jsonb_build_array(a.id::text)) THEN 'Stop or finish the queued or running conversation before deleting this file.' END AS reason) c
+        WHERE a.id=ANY($1) AND c.reason IS NOT NULL ORDER BY a.name,a.id LIMIT 1")
+        .bind(&ids).bind(owner).fetch_optional(&mut *tx).await?;
+    if let Some((name, reason)) = conflict {
+        return Err(Error::conflict(&if ids.len() == 1 {
+            reason
+        } else {
+            format!("{name}: {reason} No file was deleted.")
+        }));
     }
-    sqlx::query("UPDATE mira_attachments SET deleted_at=COALESCE(deleted_at,now()),name='Deleted file' WHERE id=$1").bind(id).execute(&mut *tx).await?;
-    crate::event_as(&mut tx, owner, actor, "file.deleted", &id.to_string()).await?;
+    sqlx::query("UPDATE mira_attachments SET deleted_at=COALESCE(deleted_at,now()),name='Deleted file' WHERE id=ANY($1)").bind(&ids).execute(&mut *tx).await?;
+    for id in &ids {
+        crate::event_as(&mut tx, owner, actor, "file.deleted", &id.to_string()).await?;
+    }
     tx.commit().await?;
-    remove(&root.join(id.to_string())).await?;
-    sqlx::query("UPDATE mira_attachments SET purged_at=now(),sha256='' WHERE id=$1 AND owner=$2 AND deleted_at IS NOT NULL").bind(id).bind(owner).execute(pool).await?;
+    // A file left on disk keeps its row unpurged, and retention cleanup removes it later.
+    let mut purged = Vec::with_capacity(ids.len());
+    for id in ids {
+        if remove(&thumbnail::path(&root, id)).await.is_ok()
+            && remove(&root.join(id.to_string())).await.is_ok()
+        {
+            purged.push(id);
+        }
+    }
+    sqlx::query("UPDATE mira_attachments SET purged_at=now(),sha256='' WHERE id=ANY($1) AND owner=$2 AND deleted_at IS NOT NULL").bind(&purged).bind(owner).execute(pool).await?;
+    if purged.len() != found.len() {
+        return Err(Error::precondition("Mira file storage is unavailable."));
+    }
     Ok(())
 }

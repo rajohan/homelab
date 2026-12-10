@@ -1,3 +1,4 @@
+import { httpOperations } from "@homelab/contracts/generated/http";
 import { Button } from "@homelab/ui";
 import { Download, Paperclip, Trash2, X } from "lucide-react";
 
@@ -24,6 +25,7 @@ export function FileLibrarySelection({
     readonly onCancel: () => void;
 }) {
     const tooMany = room !== undefined && count > room;
+    const { maxItems } = httpOperations.attachmentDeleteMany;
     return (
         <div
             role="toolbar"
@@ -37,6 +39,11 @@ export function FileLibrarySelection({
                         {room === 0
                             ? "The message already carries 8 files."
                             : `The message can carry ${room} more.`}
+                    </span>
+                )}
+                {count > maxItems && (
+                    <span className="block text-xs text-primary-400">
+                        {`Delete up to ${maxItems} files at a time.`}
                     </span>
                 )}
             </p>
@@ -63,7 +70,7 @@ export function FileLibrarySelection({
                 icon={Trash2}
                 size="sm"
                 variant="danger"
-                disabled={count === 0}
+                disabled={count === 0 || count > maxItems}
                 onClick={onDelete}
             >
                 Delete

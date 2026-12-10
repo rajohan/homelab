@@ -121,7 +121,7 @@ impl Category {
 
 /// A part of the library, by where its files came from.
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 enum Source {
     /// Added in the last seven days.
     Recent,
@@ -135,8 +135,8 @@ enum Source {
     Automations,
     /// Made by a run that worked on a task.
     Tasks,
-    /// In no live chat, such as an upload never sent or a file of a deleted chat.
-    Unused,
+    /// Not in a chat: an upload never sent, or a file whose chat was deleted.
+    NotInChat,
 }
 impl Source {
     fn value(self) -> &'static str {
@@ -147,7 +147,7 @@ impl Source {
             Self::Agent => "agent",
             Self::Automations => "automations",
             Self::Tasks => "tasks",
-            Self::Unused => "unused",
+            Self::NotInChat => "notInChat",
         }
     }
 }
@@ -172,14 +172,15 @@ pub(super) struct Filter {
 
 /// How a file came into the library.
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 enum Origin {
     /// The operator sent it in a chat.
     Upload,
     /// Mira or a specialist agent made, imported or downloaded it.
     Agent,
-    /// No live chat or job refers to it.
-    Unused,
+    /// No chat message, run or job records where it came from, as for an upload that was
+    /// never sent.
+    Unknown,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -227,7 +228,7 @@ struct AgentCount {
 
 /// Files per source. Only the search narrows them.
 #[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SourceCounts {
     all: i64,
     recent: i64,
@@ -235,7 +236,7 @@ struct SourceCounts {
     mira: i64,
     automations: i64,
     tasks: i64,
-    unused: i64,
+    not_in_chat: i64,
     /// The specialist agents that made files, by name.
     agents: Vec<AgentCount>,
 }

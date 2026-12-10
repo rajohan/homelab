@@ -5252,7 +5252,15 @@ export interface Filter2 {
      * Only files from this source.
      */
     source?:
-        | ("recent" | "uploads" | "mira" | "agent" | "automations" | "tasks" | "unused")
+        | (
+              | "recent"
+              | "uploads"
+              | "mira"
+              | "agent"
+              | "automations"
+              | "tasks"
+              | "notInChat"
+          )
         | null;
 }
 export interface Library {
@@ -5275,9 +5283,9 @@ export interface Library {
             all: number;
             automations: number;
             mira: number;
+            notInChat: number;
             recent: number;
             tasks: number;
-            unused: number;
             uploads: number;
         };
         /**
@@ -5332,7 +5340,7 @@ export interface Library {
         /**
          * How a file came into the library.
          */
-        origin: "upload" | "agent" | "unused";
+        origin: "upload" | "agent" | "unknown";
     }[];
 }
 export interface Metadata {

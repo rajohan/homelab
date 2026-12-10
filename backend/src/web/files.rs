@@ -3,7 +3,7 @@ use crate::{App, attachments};
 use axum::{
     Json, Router,
     body::to_bytes,
-    extract::{Path, Query, Request, State},
+    extract::{Path, Query, Request, State, rejection::JsonRejection},
     http::{HeaderMap, Method, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
@@ -21,10 +21,21 @@ const FILE_ID: &str = "x-file-id";
 const FILE_NAME: &str = "x-file-name";
 const TEXT_PREVIEW: &str = "text";
 const INLINE_PREVIEW: &str = "1";
+const THUMBNAIL_PREVIEW: &str = "thumbnail";
+/// Thumbnails never change: a file's id names the same content for its whole life.
+const THUMBNAIL_CACHE: &str = "private, max-age=31536000, immutable";
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct FileId {
     id: Uuid,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    /// The files to delete together: all of them, or none when one cannot be deleted.
+    #[schemars(length(min = 1, max = 100))]
+    ids: Vec<Uuid>,
 }
 
 pub(crate) fn transports() -> Vec<serde_json::Value> {
@@ -39,8 +50,13 @@ pub(crate) fn transports() -> Vec<serde_json::Value> {
             "paramsSchema":item, "inlinePreview":INLINE_PREVIEW, "responseBody":"bytes"}),
         json!({"name":"attachmentText", "transport":"http", "method":Method::GET.as_str(), "path":ITEM, "paramsSchema":item,
             "preview":TEXT_PREVIEW,"outputSchema":serialized_schema::<attachments::preview::Text>()}),
+        json!({"name":"attachmentThumbnail", "transport":"http", "method":Method::GET.as_str(), "path":ITEM,
+            "paramsSchema":item, "preview":THUMBNAIL_PREVIEW, "responseBody":"bytes"}),
         json!({"name":"attachmentDelete", "transport":"http", "method":Method::DELETE.as_str(), "path":ITEM,
             "paramsSchema":item,"responseStatus":StatusCode::NO_CONTENT.as_u16()}),
+        json!({"name":"attachmentDeleteMany", "transport":"http", "method":Method::DELETE.as_str(), "path":COLLECTION,
+            "requestMediaType":"application/json", "inputSchema":schemars::schema_for!(Selection),
+            "maxItems":attachments::DELETE_LIMIT, "responseStatus":StatusCode::NO_CONTENT.as_u16()}),
     ]
 }
 impl IntoResponse for crate::Error {
@@ -53,6 +69,7 @@ impl IntoResponse for crate::Error {
             StatusCode::CONFLICT => "CONFLICT",
             StatusCode::PRECONDITION_FAILED => "PRECONDITION_FAILED",
             StatusCode::PAYLOAD_TOO_LARGE => "PAYLOAD_TOO_LARGE",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => "UNSUPPORTED_MEDIA_TYPE",
             _ => "UNAVAILABLE",
         };
         (
@@ -99,10 +116,12 @@ async fn authorize(
             "default-src 'none'; sandbox; frame-ancestors 'self'",
         ),
     );
-    headers.insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("private, no-store"),
-    );
+    if !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-store"),
+        );
+    }
     Ok(response)
 }
 #[derive(Clone)]
@@ -165,6 +184,20 @@ async fn read(
     Path(FileId { id }): Path<FileId>,
     Query(opts): Query<Options>,
 ) -> Result<Response, crate::Error> {
+    if opts.preview.as_deref() == Some(THUMBNAIL_PREVIEW) {
+        let (media_type, body) =
+            attachments::thumbnail::read(&app.pool, &owner, id).await?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, media_type),
+                (header::CONTENT_DISPOSITION, "inline"),
+                (header::CACHE_CONTROL, THUMBNAIL_CACHE),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            body,
+        )
+            .into_response());
+    }
     let (file, bytes) = attachments::read(&app.pool, &owner, id).await?;
     if opts.preview.as_deref() == Some(TEXT_PREVIEW) {
         return Ok(Json(attachments::preview::text(&file, &bytes).await?).into_response());
@@ -193,13 +226,23 @@ async fn delete(
     axum::Extension(Owner(owner)): axum::Extension<Owner>,
     Path(FileId { id }): Path<FileId>,
 ) -> Result<StatusCode, crate::Error> {
-    attachments::delete(&app.pool, &owner, &format!("human:{owner}"), id).await?;
+    attachments::delete(&app.pool, &owner, &format!("human:{owner}"), &[id]).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn delete_many(
+    State((app, _)): State<Web>,
+    axum::Extension(Owner(owner)): axum::Extension<Owner>,
+    selection: Result<Json<Selection>, JsonRejection>,
+) -> Result<StatusCode, crate::Error> {
+    let Json(Selection { ids }) = selection
+        .map_err(|_| crate::Error::bad("Name between 1 and 100 files to delete."))?;
+    attachments::delete(&app.pool, &owner, &format!("human:{owner}"), &ids).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 pub(super) fn router(app: Arc<App>, identity: Arc<Identity>) -> Router {
     let state = (app, identity);
     Router::new()
-        .route(COLLECTION, post(upload))
+        .route(COLLECTION, post(upload).delete(delete_many))
         .route(ITEM, get(read).delete(delete))
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
         .with_state(state)

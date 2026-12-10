@@ -5,8 +5,8 @@ import {
     History,
     ListTodo,
     type LucideIcon,
+    MessageSquareOff,
     Timer,
-    Unlink,
     Upload,
 } from "lucide-react";
 
@@ -76,7 +76,11 @@ export function FileLibraryRail({
                 ...agents,
                 { scope: "automations", label: fileSources.automations, icon: Timer },
                 { scope: "tasks", label: fileSources.tasks, icon: ListTodo },
-                { scope: "unused", label: fileSources.unused, icon: Unlink },
+                {
+                    scope: "notInChat",
+                    label: fileSources.notInChat,
+                    icon: MessageSquareOff,
+                },
             ],
         },
     ];

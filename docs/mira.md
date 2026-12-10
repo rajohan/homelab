@@ -653,7 +653,7 @@ that no patch was supplied. Large text diffs use Git's binary patch format when 
 to keep a complete, applicable change within the attachment limit. Pending jobs, reviews and publications keep their inputs
 available. Files sent in either direction as chat attachments stay in **Files** until the
 operator deletes them, even after the chat is deleted; the library then lists them as
-**Unused**. Existing files with uncertain
+**Not in a chat**. Existing files with uncertain
 sharing history also require manual deletion.
 
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
@@ -684,7 +684,7 @@ without changing schedules, pause controls, previous outcomes or follow-up decis
 composer's attachment dialog opens the same library to choose files for a message. The
 rail searches file names and selects a source: **All files**, **Recent** (the last seven
 days), **Uploads**, **Mira**, each specialist agent that made files, **Automations**,
-**Tasks** and **Unused**. Tabs narrow the source to images, documents, code,
+**Tasks** and **Not in a chat**. Tabs narrow the source to images, documents, code,
 spreadsheets, audio and video, or other files. Every source and tab shows its count; the
 type counts follow the chosen source and the search. Narrow windows replace the rail
 with a source menu.
@@ -693,17 +693,30 @@ The grid shows images as thumbnails and other files as a coloured type badge. Th
 masonry layout keeps each picture's proportions, and the list adds type, size and date.
 A file's menu opens or downloads it, shows it in its chat at the message that carries it,
 attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
-through the listed files with its arrows or the left and right arrow keys. **Select**
-chooses several files to download, delete or attach together; a message still carries at
-most eight. Thumbnails load the original image when it scrolls into view: the server does
-not make smaller copies.
+through the listed files with its arrows or the left and right arrow keys and shows the
+original image. **Select** chooses several files to download, delete or attach together;
+a message still carries at most eight. Up to 100 selected files are deleted in one
+request and one transaction: when one is missing or still in use, none is deleted and the
+reason names that file.
+
+Thumbnails are made on the server the first time the library asks for one
+(`?preview=thumbnail` on the file's route, with the same owner check). Stored PNG, JPEG
+and WebP images, at most 12,000 pixels on a side and 192 MiB decoded, are turned upright
+and reduced to 640 pixels on the longer side: PNG when they have transparent pixels,
+otherwise JPEG at quality 80. Animated images use their first frame. At most two decode
+at a time, outside the request threads. The thumbnail is kept beside the stored file and
+removed with it; the browser may keep it privately, as it never changes. Other files and
+images that do not decode have no thumbnail and show their type badge; the original is
+never sent instead.
 
 A file's source is derived when the library is read; nothing new is stored. The earliest
 message of a live conversation that carries the file decides. The operator's message
 makes it an upload, and an assistant reply makes it the work of that reply's run: its
 agent, or Mira, and its automation or task. A code-job result or run file that no message
-carries belongs to the job's or run's work. Files in no live conversation, including
-those of deleted chats, are **Unused**. Automations and Tasks overlap the agents' files.
+carries belongs to the job's or run's work. Files in no live conversation, such as an
+upload that was never sent or a file of a deleted chat, are **Not in a chat**. Sources
+overlap: Automations and Tasks contain agents' files, and Not in a chat keeps a file's
+agent.
 Images and PDFs are grouped by their verified type; the extension sorts the rest into
 documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
 the same filters, pages and counts as the dashboard, and never returns storage paths.
