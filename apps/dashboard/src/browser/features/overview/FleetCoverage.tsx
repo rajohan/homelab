@@ -9,6 +9,10 @@ const colors = {
     stopped: "bg-amber-300",
 };
 
+// The segment under the pointer grows and the others in its bar fade, without moving anything.
+const segment =
+    "min-w-0 transition first:rounded-l-xs last:rounded-r-xs group-has-hover/bar:opacity-45 hover:scale-y-200 hover:opacity-100 motion-reduce:transition-none";
+
 /** Link each part of the monitored estate to its inventory, using one mark per resource for small inventories.
  * @returns Named health counts and accessible links for hosts, applications and probes.
  */
@@ -43,26 +47,34 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                         </span>
                         <span
                             aria-hidden="true"
-                            className="flex h-1.5 w-full gap-px overflow-hidden rounded-xs bg-primary-700/50"
+                            className="group/bar flex h-1.5 w-full gap-px rounded-xs bg-primary-700/50"
                         >
                             {rows.length <= 96
                                 ? rows.map((item) => (
                                       <span
                                           key={item.id}
-                                          className={`min-w-0 flex-1 ${colors[item.state]}`}
+                                          className={`flex-1 ${segment} ${colors[item.state]}`}
                                           title={`${item.name} · ${item.state}`}
                                       />
                                   ))
                                 : (Object.keys(colors) as (keyof typeof colors)[]).map(
-                                      (state) => (
-                                          <span
-                                              key={state}
-                                              className={colors[state]}
-                                              style={{
-                                                  width: `${(100 * rows.filter((item) => item.state === state).length) / rows.length}%`,
-                                              }}
-                                          />
-                                      )
+                                      (state) => {
+                                          const count = rows.filter(
+                                              (item) => item.state === state
+                                          ).length;
+                                          return (
+                                              count > 0 && (
+                                                  <span
+                                                      key={state}
+                                                      className={`${segment} ${colors[state]}`}
+                                                      title={`${count} ${state}`}
+                                                      style={{
+                                                          width: `${(100 * count) / rows.length}%`,
+                                                      }}
+                                                  />
+                                              )
+                                          );
+                                      }
                                   )}
                         </span>
                     </Link>
