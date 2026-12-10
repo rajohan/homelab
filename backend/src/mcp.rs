@@ -284,15 +284,27 @@ impl ServerHandler for Homelab {
         let op = operation(&r.name)
             .ok_or_else(|| ErrorData::invalid_params("Unknown Homelab tool.", None))?;
         let caller = caller(&context)?;
+        // The dashboard reads only the structured result. Other clients also get the
+        // text copy MCP adds for clients that read only `content`.
+        let browser = matches!(caller, Caller::Browser(_));
         let input = Value::Object(r.arguments.unwrap_or_default());
-        let result = match self.0.call(caller, op, input).await {
-            Ok(value) => CallToolResult::structured(json!({"result":value})),
-            Err(e) => CallToolResult::structured_error(
-                json!({"status": e.0.as_u16(), "message": e.1}),
-            ),
+        let (value, failed) = match self.0.call(caller, op, input).await {
+            Ok(value) => (json!({"result":value}), false),
+            Err(e) => (json!({"status": e.0.as_u16(), "message": e.1}), true),
+        };
+        let result = match (browser, failed) {
+            (true, false) => structured_only(CallToolResult::success(Vec::new()), value),
+            (true, true) => structured_only(CallToolResult::error(Vec::new()), value),
+            (false, false) => CallToolResult::structured(value),
+            (false, true) => CallToolResult::structured_error(value),
         };
         Ok(result.into())
     }
+}
+
+fn structured_only(mut result: CallToolResult, value: Value) -> CallToolResult {
+    result.structured_content = Some(value);
+    result
 }
 
 const REQUEST_BYTES: usize = 128 * 1024;
