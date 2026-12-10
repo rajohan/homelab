@@ -368,7 +368,7 @@ isolated synthetic preview before production deployment.
   sections choose between every conversation and the active ones with unread messages,
   in the channels and agents that have any. Unread keeps the conversation open when it
   was chosen, or opened from it since, in its place and shown as read, until another is
-  opened, All is chosen or the page is reloaded. Each conversation's menu has Mark as read,
+  opened, All is chosen, the page is reloaded or it is deleted. Each conversation's menu has Mark as read,
   or Mark as unread, which makes the newest message from Mira or an agent unread.
   Opening a conversation shows a New divider above its first unread message; it goes
   once that message is read and the operator scrolls or sends. A conversation marked

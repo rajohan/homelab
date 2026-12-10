@@ -2,7 +2,7 @@ import type { MiraConversationSummary } from "@homelab/contracts/mira";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useState, useSyncExternalStore } from "react";
 
-import type { api } from "../../api/client";
+import { type api, dashboardErrorStatus } from "../../api/client";
 
 type Page = Awaited<ReturnType<typeof api.mira.conversations.list.query>>;
 type Transcript = Awaited<ReturnType<typeof api.mira.conversations.read.query>>;
@@ -113,8 +113,20 @@ export function useUnreadSticky({
             : undefined
     );
 
+    // A read that finds the conversation gone, such as one deleted in another tab, ends
+    // the hold: the cached copies would otherwise keep listing it.
+    const gone = useSyncExternalStore(
+        subscribe,
+        () =>
+            Boolean(held) &&
+            dashboardErrorStatus(
+                client.getQueryState(["operations", "mira", "conversation", held?.id])
+                    ?.error
+            ) === 404
+    );
+
     let sticky: StickyConversation | undefined;
-    if (held) {
+    if (held && !gone) {
         const known = inList ?? held.row;
         const fresh = read && {
             id: read.id,
