@@ -173,9 +173,10 @@ replaced system prompt. The conversation comes from the dashboard's own record o
 run, so no provider session is kept and nothing has to be resumed. The run's tools are
 served to the process by a loopback MCP endpoint that exists only for that run and
 requires a random bearer token; each call goes through the same authority check and
-receipt as a Codex tool call. Tools that only read, whatever their arguments, are
-declared read-only, so Claude Code may send several such calls at once. They run
-alongside each other; any other call waits for the run to itself. Claude Code names the
+receipt as a Codex tool call. The dashboard's report-only readers, such as inventories,
+logs and status, are declared read-only, so Claude Code may send several such calls at
+once. They run alongside each other; any other call, including the browser, the screen
+and Mira's own tools, waits for the run to itself. Claude Code names the
 model's call in the request's `_meta`, and Mira keys the receipt on it, so a call it
 sends again is refused instead of run twice; without that name the call gets an ID of
 its own. Like Codex, a run takes at most 16,384 calls. Claude Code gives a call 16

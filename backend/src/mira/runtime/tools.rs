@@ -76,11 +76,12 @@ impl Order {
 }
 
 /// Whether a call of `tool` only reads, whatever its arguments, so it may run alongside
-/// other such calls. A provider is told so, and may then send several at once.
+/// other such calls. A provider is told so, and may then send several at once. Only the
+/// dashboard's report-only readers do: the browser and the screen take one command at a
+/// time, and Mira's own tools keep the order the model called them in.
 pub(in crate::mira) fn concurrent(tool: &str) -> bool {
     crate::mcp::operation(tool).is_some_and(|operation| {
-        // Waiting on the screen may also ask the operator to act.
-        operation != "mira_computer_wait" && read_only(operation, &Value::Null)
+        crate::ops::grant(operation).is_some() && crate::ops::read_only(operation)
     })
 }
 
