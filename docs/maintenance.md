@@ -143,6 +143,10 @@ instances once the update job has left the queue. It uses the same host permissi
 identity checks, health probes and independent controllers. A cleared requirement is
 skipped. A failed verification stops further work on that host for the batch and
 generates an operator notification. An unavailable Linux measurement remains unknown.
+The hourly host configuration check starts the same follow-up for units that Proxmox
+restarts and that run with an earlier release's unit files, which Linux does not report.
+Each run of such a unit is tried once, without the Linux requirement, and only while it
+is still the run the host reported.
 Independent hosts can progress concurrently within general worker capacity. A batch
 admits one service per host and respects shared resource locks. Controller and
 connectivity restarts run alone within the batch. After a successful service restart,

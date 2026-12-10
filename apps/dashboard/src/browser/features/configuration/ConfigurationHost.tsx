@@ -46,6 +46,11 @@ export function ConfigurationHost({
             host: host.label,
             action,
             ...(item === undefined ? {} : { item }),
+            ...(action === "restart" &&
+            item !== undefined &&
+            host.proxmoxRestarts.includes(item)
+                ? { proxmox: true }
+                : {}),
         });
     const clear =
         report &&
@@ -182,7 +187,11 @@ export function ConfigurationHost({
                             <ConfigurationItems
                                 title="Service restart required"
                                 icon={RotateCw}
-                                note="These units still run with the files of an earlier release."
+                                note={
+                                    host.proxmoxRestarts.length > 0
+                                        ? "These units still run with the files of an earlier release. Proxmox restarts those the worker depends on while jobs pause, and once on its own after the hourly check."
+                                        : "These units still run with the files of an earlier release."
+                                }
                                 items={report.restartRequired}
                                 disabled={locked}
                                 actions={[

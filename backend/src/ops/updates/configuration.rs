@@ -5,6 +5,7 @@ use crate::{
     Error,
     ops::{
         audit, empty, host, lock_queue,
+        maintenance::{self, Restart},
         registry::{self, Definition},
         responses::updates::{HostConfiguration, HostFiles},
         runtime::{Completion, Registry, claims::Claim},
@@ -27,7 +28,7 @@ const OTHER_HOST: &str =
 const UNCONFIRMED: &str = "The host took the change but did not answer the check after it. Check its configuration again.";
 const PEER: &str = "A host that shares a critical service with this one did not answer its configuration check. Nothing was changed.";
 const MOVED: &str = "The host's configuration is no longer what was confirmed. Nothing was changed. Check it again and confirm what it lists now.";
-const EXTERNAL: &str = "The worker cannot verify the restart of this unit, so it is not restarted from here. Nothing was changed.";
+const EXTERNAL: &str = "The dashboard cannot verify the restart of this unit, so it is not restarted from here. Nothing was changed.";
 const EXPIRED: &str = "The confirmation expired in the queue. Nothing was changed.";
 
 /// One connection per host: the one its operating system updates use.
@@ -161,6 +162,15 @@ pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
             Some((kept, at, _)) => (kept, Some(at)),
             None => (Stored::default(), None),
         };
+        let mut proxmox_restarts = Vec::new();
+        for unit in kept.report.iter().flat_map(|r| &r.restart_required) {
+            if matches!(
+                maintenance::restart_plan(&conf.targets, &target.id, unit)?,
+                Some(Restart::Proxmox)
+            ) {
+                proxmox_restarts.push(unit.clone());
+            }
+        }
         rows.push(HostConfiguration {
             label: conf
                 .sources
@@ -173,6 +183,7 @@ pub(super) async fn read(pool: &PgPool, conf: &Config) -> Result<Value, Error> {
             error: kept.error,
             report: kept.report,
             critical: !peers(&conf.targets, target)?.is_empty(),
+            proxmox_restarts,
         });
     }
     Ok(json!(rows))
@@ -232,17 +243,19 @@ fn permits(report: &HostFiles, action: Action, item: Option<&str>) -> bool {
     }
 }
 
-/// Why the worker must not carry out this change itself. A unit whose restart plan
-/// keeps it away from the worker stays listed, and is restarted outside the dashboard.
-fn external(
+/// The restart plan of the unit a change restarts, if it has one. A unit whose plan has
+/// neither the worker nor Proxmox restart it stays listed, and is restarted outside the
+/// dashboard.
+fn plan(
     targets: &[Target],
     host: &Target,
     action: Action,
     item: Option<&str>,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<(String, Restart)>, Error> {
     match (action, item) {
         (Action::Restart, Some(unit)) => {
-            Ok(crate::ops::maintenance::restart_plan(targets, &host.id, unit)?.flatten())
+            Ok(maintenance::restart_plan(targets, &host.id, unit)?
+                .map(|plan| (unit.to_owned(), plan)))
         }
         _ => Ok(None),
     }
@@ -326,7 +339,9 @@ pub(super) async fn request(
             "The host's configuration changed. Check it again and confirm what it lists now.",
         ));
     }
-    if let Some(reason) = external(&conf.targets, target, p.action, p.item.as_deref())? {
+    if let Some((_, Restart::External(reason))) =
+        plan(&conf.targets, target, p.action, p.item.as_deref())?
+    {
         return Err(Error::precondition(&reason));
     }
     for peer in peers(&conf.targets, target)? {
@@ -382,6 +397,7 @@ pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), 
     for target in waiting.by_ref().take(4) {
         checks.push(check(target));
     }
+    let mut outdated = Vec::new();
     while let Some((target, since, observed)) = checks.next().await {
         if let Some(next) = waiting.next() {
             checks.push(check(next));
@@ -392,6 +408,15 @@ pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), 
         let mut tx = claim.transaction(pool).await?;
         save(&mut tx, &target.source, since, &observed).await?;
         tx.commit().await?;
+        if let Ok(report) = observed
+            && !report.restart_invocations.is_empty()
+        {
+            outdated.push((target, report.restart_invocations));
+        }
+    }
+    // Once every host has answered: the checks still running would wait meanwhile.
+    for (target, units) in outdated {
+        maintenance::batch::outdated(pool, claim, &targets, target, &units).await?;
     }
     failed.sort_unstable();
     let message = if failed.is_empty() {
@@ -400,6 +425,18 @@ pub(in crate::ops) async fn inspect(pool: &PgPool, claim: &Claim) -> Result<(), 
         format!("No answer from: {}.", failed.join(", "))
     };
     claim.progress(pool, &message).await
+}
+
+/// Brings the hourly check forward to now, after Proxmox restarted a unit that a host
+/// may list as waiting for a restart.
+pub(in crate::ops) async fn soon(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE job_schedules SET next_run_at=now() WHERE action=$1 AND enabled AND next_run_at>now()")
+        .bind(INSPECT)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 fn changed() -> Error {
@@ -456,7 +493,8 @@ pub(in crate::ops) async fn apply(
         claim.progress(pool, MOVED).await?;
         return Ok(Completion::Refused(MOVED));
     }
-    if external(&targets, target, change.action, change.item.as_deref())?.is_some() {
+    let planned = plan(&targets, target, change.action, change.item.as_deref())?;
+    if matches!(planned, Some((_, Restart::External(_)))) {
         claim.progress(pool, EXTERNAL).await?;
         return Ok(Completion::Refused(EXTERNAL));
     }
@@ -473,13 +511,6 @@ pub(in crate::ops) async fn apply(
     // A unit with a restart plan is restarted the way that plan says: the host checks
     // what the plan requires first, such as the other DNS server, and the unit's health
     // afterwards. Before that, systemd reads the files the unit waits for.
-    let planned = match (change.action, change.item.as_deref()) {
-        (Action::Restart, Some(unit)) => {
-            crate::ops::maintenance::restart_plan(&targets, &target.id, unit)?
-                .map(|_| unit)
-        }
-        _ => None,
-    };
     if planned.is_some() {
         request.insert("action".into(), json!("reload"));
         request.remove("target");
@@ -491,14 +522,23 @@ pub(in crate::ops) async fn apply(
         Duration::from_secs(840),
     )
     .await;
-    if let (Some(unit), Ok(reloaded)) = (planned, &receipt)
+    // For a unit Proxmox restarts: whether it was asked to, or why not.
+    let mut admitted = None;
+    if let (Some((unit, plan)), Ok(reloaded)) = (&planned, &receipt)
         && reloaded["refused"].is_null()
     {
-        receipt = crate::ops::maintenance::restart::planned(
-            pool, claim, &targets, target, unit,
-        )
-        .await
-        .map(|()| Value::Null);
+        if matches!(plan, Restart::Proxmox) {
+            match maintenance::restart::controlled(pool, claim, &targets, target, unit)
+                .await
+            {
+                Ok(refusal) => admitted = Some(refusal),
+                Err(e) => receipt = Err(e),
+            }
+        } else {
+            receipt = maintenance::restart::planned(pool, claim, &targets, target, unit)
+                .await
+                .map(|()| Value::Null);
+        }
     }
     // Whatever the host answered, what it reports now replaces the reviewed report.
     let since = Utc::now();
@@ -513,13 +553,24 @@ pub(in crate::ops) async fn apply(
         claim.progress(pool, message).await?;
         return Ok(Completion::Refused(message));
     }
+    if let Some(Some(refusal)) = admitted {
+        claim.progress(pool, refusal).await?;
+        return Ok(Completion::Refused(refusal));
+    }
     if observed.is_err() {
         // Without the check after it, the page would show the old report as current.
         claim.progress(pool, UNCONFIRMED).await?;
         return Err(Error::precondition(UNCONFIRMED));
     }
     claim
-        .progress(pool, "The host confirmed the change.")
+        .progress(
+            pool,
+            if admitted.is_some() {
+                "Proxmox restarts the unit once running jobs have finished. Worker activity shows the result, and the host is checked again after it."
+            } else {
+                "The host confirmed the change."
+            },
+        )
         .await?;
     Ok(Completion::Succeeded)
 }

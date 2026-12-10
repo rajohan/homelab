@@ -304,14 +304,23 @@ pub(super) fn plans_schema() -> Value {
     crate::mcp::serialized_schema::<Vec<plans::Plan>>()
 }
 
+/// Who restarts the unit of a service plan.
+pub(in crate::ops) enum Restart {
+    /// The worker, which verifies the restart itself.
+    Worker,
+    /// Proxmox while jobs are paused, because the worker depends on the unit.
+    Proxmox,
+    /// Nobody from the dashboard, for this reason.
+    External(String),
+}
+
 /// The restart plan of this unit on the host of `connection`, which may use another
-/// connection to that host. `Some(reason)` when the worker cannot carry the plan out,
-/// such as for its own service; `Some(None)` when it can.
+/// connection to that host.
 pub(in crate::ops) fn restart_plan(
     connections: &[super::updates::config::Target],
     connection: &str,
     unit: &str,
-) -> Result<Option<Option<String>>, Error> {
+) -> Result<Option<Restart>, Error> {
     let host = connections.iter().find(|t| t.id == connection);
     Ok(recipe::load(connections)?
         .into_iter()
@@ -323,10 +332,17 @@ pub(in crate::ops) fn restart_plan(
                 })
         })
         .map(|r| {
-            (!r.worker_independent).then(|| {
-                r.external_reason
-                    .unwrap_or_else(|| "Restart this unit outside the dashboard.".into())
-            })
+            if r.worker_independent {
+                Restart::Worker
+            } else if r.proxmox.is_some() {
+                Restart::Proxmox
+            } else {
+                Restart::External(
+                    r.external_reason.unwrap_or_else(|| {
+                        "Restart this unit outside the dashboard.".into()
+                    }),
+                )
+            }
         }))
 }
 

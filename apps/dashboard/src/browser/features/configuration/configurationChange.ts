@@ -6,6 +6,8 @@ export type ConfigurationChange = {
     readonly host: string;
     readonly action: ToolContracts["ops_updates_configurationRequest"]["input"]["action"];
     readonly item?: string;
+    /** The unit to restart is one the worker depends on, so Proxmox restarts it while jobs pause. */
+    readonly proxmox?: boolean;
 };
 
 /**
@@ -48,7 +50,9 @@ export function describeChange(change: ConfigurationChange): {
         case "restart": {
             return {
                 title: `Restart ${item} on ${host}?`,
-                description: `${item} still runs with the files of an earlier release. It will be unavailable briefly while it restarts, and the job fails if it is not active afterwards.`,
+                description: change.proxmox
+                    ? `${item} still runs with the files of an earlier release, and the worker depends on it. Jobs pause, and once running jobs have finished Proxmox restarts it and checks its health. Clients connected to it, such as those of a connection pool, are disconnected briefly. Worker activity shows the result.`
+                    : `${item} still runs with the files of an earlier release. It will be unavailable briefly while it restarts, and the job fails if it is not active afterwards.`,
                 confirmLabel: "Restart",
                 danger: true,
             };
