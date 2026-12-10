@@ -8372,6 +8372,11 @@ export interface Plan {
             installedVersion?: string;
             kind: "application" | "container" | "os" | "runtime";
             name: string;
+            /**
+             * The release the vendor's update server offers this installation, as its host
+             * asked: null when it offers none. Missing when the host could not ask.
+             */
+            offered?: string | null;
             pinned?: boolean;
             platform?: {
                 architecture: string;
@@ -8400,6 +8405,11 @@ export interface Plan {
                 | "smartctl-exporter"
                 | "traefik"
                 | "victoriametrics";
+            /**
+             * A newer published release that the vendor's update server does not offer this
+             * installation yet. It becomes available when the vendor's rollout reaches it.
+             */
+            rollout?: string;
             security: boolean;
             status: "available" | "current" | "unknown";
             [k: string]: unknown;
@@ -8503,6 +8513,11 @@ export interface Updates {
         kind: "application" | "container" | "os" | "runtime";
         manualReview: boolean;
         name: string;
+        /**
+         * The release the vendor's update server offers this installation, as its host
+         * asked: null when it offers none. Missing when the host could not ask.
+         */
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8531,6 +8546,11 @@ export interface Updates {
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
+        /**
+         * A newer published release that the vendor's update server does not offer this
+         * installation yet. It becomes available when the vendor's rollout reaches it.
+         */
+        rollout?: string;
         security: boolean;
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
@@ -8587,6 +8607,11 @@ export interface UpdatePlan {
         installedVersion?: string;
         kind: "application" | "container" | "os" | "runtime";
         name: string;
+        /**
+         * The release the vendor's update server offers this installation, as its host
+         * asked: null when it offers none. Missing when the host could not ask.
+         */
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8615,6 +8640,11 @@ export interface UpdatePlan {
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
+        /**
+         * A newer published release that the vendor's update server does not offer this
+         * installation yet. It becomes available when the vendor's rollout reaches it.
+         */
+        rollout?: string;
         security: boolean;
         status: "available" | "current" | "unknown";
         [k: string]: unknown;
@@ -8690,6 +8720,7 @@ export interface OpsUpdatesPublishInput {
         installedVersion?: string;
         kind: "os" | "runtime" | "application" | "container";
         name: string;
+        offered?: string | null;
         pinned?: boolean;
         platform?: {
             architecture: string;
@@ -8697,6 +8728,7 @@ export interface OpsUpdatesPublishInput {
             variant?: string;
         };
         release?: string;
+        rollout?: string;
         security?: boolean;
         status: "current" | "available" | "unknown";
     }[];

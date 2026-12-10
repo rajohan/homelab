@@ -110,6 +110,8 @@ pub(super) fn checked_item(item: &mut Value, worker: bool) -> Result<(), Error> 
             "availableChecksum",
             "imageTag",
             "platform",
+            "offered",
+            "rollout",
         ],
     ) {
         return Err(invalid());
@@ -158,12 +160,19 @@ pub(super) fn checked_item(item: &mut Value, worker: bool) -> Result<(), Error> 
         ("availableImage", 300),
         ("installedVersion", 100),
         ("availableVersion", 100),
+        ("rollout", 100),
     ] {
         if item.get(k).is_some() {
             text(item, k, size)?;
         }
     }
-    if item.get("imageTag").is_some_and(|v| {
+    // The release the vendor's update server offers this installation, or null for none.
+    if item.get("offered").is_some_and(|v| {
+        !v.is_null()
+            && !v.as_str().is_some_and(|s| {
+                s.len() <= 100 && regex!(r"^[0-9]+\.[0-9]+\.[0-9]+$").is_match(s)
+            })
+    }) || item.get("imageTag").is_some_and(|v| {
         !v.as_str()
             .is_some_and(|s| regex!(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$").is_match(s))
     }) || item.get("availableChecksum").is_some_and(|v| {
@@ -193,6 +202,7 @@ pub(super) fn checked_item(item: &mut Value, worker: bool) -> Result<(), Error> 
         "availableVersion",
         "candidateVerified",
         "digestOnly",
+        "rollout",
     ] {
         map.remove(field);
     }
@@ -359,10 +369,12 @@ pub(super) fn schema() -> Value {
         ("installedVersion", 100),
         ("availableVersion", 100),
         ("imageTag", 128),
+        ("rollout", 100),
     ] {
         fields[k] = text(n);
     }
     fields["availableChecksum"] = json!({"type":"string","pattern":"^[a-f0-9]{64}$"});
+    fields["offered"] = json!({"anyOf":[{"type":"string","maxLength":100,"pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+$"},{"type":"null"}]});
     fields["platform"] = crate::ops::object(
         json!({"os":text(32),"architecture":text(32),"variant":text(32)}),
         &["os", "architecture"],

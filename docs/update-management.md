@@ -117,7 +117,10 @@ leaves Core's own restart requirement unknown.
 - Installers use the existing queue, resource leases, audit trail, progress events,
   notifications and worker-activity UI. An installer has **one attempt**, not retries.
   A failed/expired automatic candidate is not silently requeued while its run remains
-  in retained history. Hosts are never rebooted automatically.
+  in retained history. The exception is a Nextcloud version that its update server
+  stopped offering before installation: nothing was changed, and the version is
+  admitted again once the server offers it (see Nextcloud under Native software).
+  Hosts are never rebooted automatically.
 
 ## Current package observations
 
@@ -489,16 +492,38 @@ bulk and opt-in automatic queues, permissions, version fences and receipts.
   60 seconds for the restarted HTTP service to pass its health check. Only this probe is retried.
 - **Nextcloud:** `recipe` contains `application: "nextcloud"`, installation `directory`,
   absolute `php` executable and service `user`.
-  The release checker prefers the installed major's latest stable point release before
-  proposing the next major; its cache is specific to the installed version. Missing
-  release series in the bounded official catalog are unknown, never a guessed jump.
+  Nextcloud publishes a release on GitHub and then rolls it out gradually: its update
+  server offers the release to more servers over time. Only what that server offers
+  this installation can be installed. The host asks it on every software inventory
+  exactly as an update does, with the installed version and build from `version.php`
+  and the PHP version of the recipe's `php`, and reports the answer. That offered
+  version is the available update. The release checker still names the newest
+  published release, preferring the installed major's latest stable point release
+  before proposing the next major; its cache is specific to the installed version, and
+  missing release series in the bounded official catalog are unknown, never a guessed
+  jump. A newer published release that the server does not offer this server yet shows
+  as **Waiting for Nextcloud's rollout** with that version; it is not counted as
+  available, cannot be installed from the dashboard and is not admitted automatically,
+  and it becomes available on the first inventory after the server offers it. When the
+  host cannot ask the server, or the server's answer has no updater release, official
+  archive or signature, a newer published release stays **Not checked** instead of
+  available, and the update action names the reason. The host tool that asks has to be
+  updated to this release first; until then the entry is **Not checked** as well.
   Before mutation it checks that the installed updater's help advertises `--url`,
   `--signature`, `--no-backup` and `--no-interaction`, as well as status, core
   integrity and absence of unfinished updater state. The official stable update feed
   must offer the exact approved version for this installation/PHP combination, with
   its signature and canonical release archive. It invokes the installed updater with
   that pinned URL/signature, never `--no-verify` or `--ignore-state`. Unsupported
-  candidate hops, legacy updaters without these options and modified core files fail before installation. Nextcloud's own
+  candidate hops, legacy updaters without these options and modified core files fail before installation.
+  Each refusal names its reason in the job: the server does not offer the version yet,
+  its answer could not be verified, Nextcloud needs recovery (maintenance mode, a
+  pending database upgrade or unfinished updater state), modified core files, an
+  updater without the exact-release options, a changed or unreadable installed version,
+  or a version that needs review. A refusal because the server does not offer the
+  version yet changes nothing and does not use up the automatic attempt: the version is
+  admitted again once the server offers it, at most 24 further times. Every other
+  failure ends the automatic attempt for that version and notifies the operator. Nextcloud's own
   updater preserves non-shipped apps/configuration and performs its database upgrade;
   Homelab verifies both resulting version and completed maintenance/database state.
   The invocation uses `--no-backup`: a current, tested PBS backup is a prerequisite to
