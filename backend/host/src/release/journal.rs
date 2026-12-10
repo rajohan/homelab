@@ -312,6 +312,7 @@ pub async fn status(req: Lookup) -> Result<Value> {
                 | "changesStarted"
                 | "migrationStarted"
                 | "code"
+                | "reason"
                 | "recovered"
                 | "version"
                 | "revision"
