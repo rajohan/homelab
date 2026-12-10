@@ -576,6 +576,7 @@ export function ChatPanel({
                     <ChatTranscript
                         key={`transcript:${id}`}
                         to={agent?.name ?? MIRA.name}
+                        channel={channel?.name}
                         messages={messages}
                         display={display}
                         currentRunId={run?.id}
@@ -636,6 +637,7 @@ export function ChatPanel({
                     {!conversation.archivedAt && (
                         <ChatComposer
                             to={agent?.name ?? MIRA.name}
+                            channel={channel?.name}
                             voice={voice}
                             transcript={
                                 voiceState.microphone && !voiceState.paused

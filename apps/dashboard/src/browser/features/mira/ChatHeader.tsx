@@ -28,8 +28,10 @@ export function ChatHeader({
                 >
                     {title}
                 </h1>
+                {/* The details start under the history icon on a narrow header and under the
+                    title on a wide one: each item's inset lines its icon up with them. */}
                 {details && (
-                    <div className="col-span-full row-start-2 -ms-1.5 flex min-w-0 flex-wrap items-center gap-x-1 @min-[34rem]/chat-header:col-span-1 @min-[34rem]/chat-header:col-start-2 [&>div]:max-w-full">
+                    <div className="col-span-full row-start-2 ms-1.5 flex min-w-0 flex-wrap items-center gap-x-1 @min-[34rem]/chat-header:col-span-1 @min-[34rem]/chat-header:col-start-2 @min-[34rem]/chat-header:-ms-1.5 [&>div]:max-w-full">
                         {details}
                     </div>
                 )}

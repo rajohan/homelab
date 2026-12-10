@@ -3,6 +3,9 @@ import { ActivityPanel, formatDateTime, Popover } from "@homelab/ui";
 import { Gauge } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
+/** The share left, in percent, at or below which a quota counts as low. */
+const LOW_PERCENT = 20;
+
 function subscribeClock(notify: () => void) {
     const timer = setInterval(notify, 10_000);
     return () => clearInterval(timer);
@@ -52,6 +55,11 @@ export function ProviderQuota({
     const periodPrefix = onlyDuration ? `${onlyDuration} · ` : "";
     const compact =
         remaining === null ? "Quota unavailable" : `${periodPrefix}${remaining}% left`;
+    // A narrow header shows the gauge alone: amber when the quota is unknown or low,
+    // red when it is spent.
+    let warning = "";
+    if (remaining === 0) warning = "text-red-300";
+    else if (remaining === null || remaining <= LOW_PERCENT) warning = "text-amber-300";
     const summary = paired
         ? windows
               .map(
@@ -64,13 +72,25 @@ export function ProviderQuota({
         <Popover
             label={`ChatGPT quota · ${summary}`}
             triggerStyle="label"
-            triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8"
+            triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8 @max-[34rem]/chat-header:min-w-8 @max-[34rem]/chat-header:justify-center"
             layout="feed"
             panelClassName="w-[min(21rem,calc(100vw-1rem))]"
             trigger={
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-300">
-                    <Gauge aria-hidden="true" size={14} />
-                    <span className={paired ? "@min-[34rem]/chat-header:hidden" : ""}>
+                    <Gauge
+                        aria-hidden="true"
+                        size={14}
+                        className={
+                            warning
+                                ? `${warning} @min-[34rem]/chat-header:text-inherit`
+                                : undefined
+                        }
+                    />
+                    <span
+                        className={
+                            paired ? "hidden" : "hidden @min-[34rem]/chat-header:inline"
+                        }
+                    >
                         {compact}
                     </span>
                     {paired && (

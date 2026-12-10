@@ -89,7 +89,7 @@ export function ThreadGroup({
             <div
                 ref={dropRef}
                 data-target={isDropTarget || undefined}
-                className="group/row flex items-center gap-0.5 rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
+                className="group/row flex items-center rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
             >
                 <button
                     ref={focus}
@@ -111,7 +111,9 @@ export function ThreadGroup({
                     buttonStyles({
                         variant: "ghost",
                         size: "sm",
-                        className: `${SIDEBAR_ADD} opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100`,
+                        // The gap sits before the add button: the menu after it is empty on a
+                        // mouse, and a gap before it would move the button off the column.
+                        className: `${SIDEBAR_ADD} ms-0.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100`,
                     }),
                     start.title
                 )}

@@ -240,8 +240,9 @@ isolated synthetic preview before production deployment.
   and on its messages. Mira has a picture of her own, which no setting changes. The
   conversation's header, the composer and an empty conversation name the agent who
   answers, a thread's leader in a channel, or Mira. A thread's header follows it with
-  the channel's other members. An owner keeps at most 24. Chat settings give a conversation an
-  agent, and its runs then carry the agent's instructions after Mira's own; they
+  the channel's other members, and its composer and an empty thread name the channel.
+  An owner keeps at most 24. Chat settings give a conversation an agent, and its
+  runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither.
   The agent is read when a run starts, so an edit applies from the next run, and a
@@ -602,7 +603,9 @@ sharing history also require manual deletion.
 **ChatGPT quota** shows provider-reported remaining percentages,
 reset times when supplied, and observation time. Missing or stale telemetry is shown as
 unavailable and never interpreted as a full allowance. Quotas do not independently
-prove model availability.
+prove model availability. On a narrow chat header the model and the quota show their
+icons alone: the model's turns amber when its settings are unavailable, and the
+quota's amber when it is unavailable or at 20 % or less, red when it is spent.
 
 Generated, imported and browser-downloaded files allow up to 100 attachments per run.
 Files retain their originating reply even as more commentary arrives; files created before

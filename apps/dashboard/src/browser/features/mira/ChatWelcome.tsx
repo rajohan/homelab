@@ -203,6 +203,7 @@ export function ChatWelcome({
                                 onSend={() => start.mutate(undefined)}
                                 onSetup={() => setShowSettings(true)}
                                 to={answering?.name ?? MIRA.name}
+                                channel={room?.name}
                             />
                             {selectingFile && (
                                 <FileLibrary

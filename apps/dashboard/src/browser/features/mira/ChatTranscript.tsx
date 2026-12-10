@@ -25,11 +25,14 @@ export function ChatTranscript({
     onReadAloud,
     readingId,
     to = "Mira",
+    channel,
 }: {
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly readingId?: string | null;
     /** Who answers the conversation: an agent, or Mira. */
     readonly to?: string;
+    /** The channel's name in a thread, whose agents all take part. */
+    readonly channel?: string | undefined;
     readonly activity?: ReactNode;
     readonly currentRunId?: string | undefined;
     readonly display?: ChatDisplaySettings;
@@ -126,7 +129,9 @@ export function ChatTranscript({
                     />
                     {messages.length === 0 && (
                         <p className="grid min-h-[min(32dvh,14rem)] place-items-center px-4 text-center text-lg font-medium tracking-tight text-primary-200">
-                            Start a conversation with {to}.
+                            {channel
+                                ? `Start a conversation in #${channel}.`
+                                : `Start a conversation with ${to}.`}
                         </p>
                     )}
                     {messages
