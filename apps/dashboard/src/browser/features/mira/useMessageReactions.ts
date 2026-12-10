@@ -1,6 +1,6 @@
 import type { MiraReaction } from "@homelab/contracts/mira";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -29,6 +29,9 @@ export function useMessageReactions(
 ) {
     const client = useQueryClient();
     const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
+    // The last request for each message and emoji. A new one waits for it, so the server
+    // gets the operator's changes in the order they were made.
+    const queues = useRef(new Map<string, Promise<unknown>>());
     const operation = useOperation(
         (input: { messageId: string; emoji: string; remove: boolean }) =>
             api.mira.conversations.react.mutate({ id: conversationId, ...input })
@@ -67,8 +70,13 @@ export function useMessageReactions(
         setPending((current) => new Map(current).set(key, change));
         // The change shows until the transcript is read again after it, or is undone
         // when the server refuses it. A later change to the same emoji outlives it.
-        void operation
-            .mutateAsync({ messageId, emoji, remove: !change.given })
+        const request = (queues.current.get(key) ?? Promise.resolve())
+            .catch(() => {})
+            .then(() =>
+                operation.mutateAsync({ messageId, emoji, remove: !change.given })
+            );
+        queues.current.set(key, request);
+        void request
             .then(() =>
                 client.refetchQueries({
                     queryKey: ["operations", "mira", "conversation", conversationId],
@@ -76,14 +84,15 @@ export function useMessageReactions(
                 })
             )
             .catch(() => {})
-            .finally(() =>
+            .finally(() => {
+                if (queues.current.get(key) === request) queues.current.delete(key);
                 setPending((current) => {
                     if (current.get(key) !== change) return current;
                     const next = new Map(current);
                     next.delete(key);
                     return next;
-                })
-            );
+                });
+            });
     }
     return { shown, toggle, error: operation.error };
 }

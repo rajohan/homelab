@@ -426,7 +426,7 @@ pub(in crate::mira) async fn prepare(
                  AND x.created_at>(SELECT max(o.created_at) FROM mira_runs o
                      WHERE o.owner=$3 AND o.conversation_id=$1 AND o.id<$2)
                  AND NOT (x.reactor='mira' AND me.settings->>'agent' IS NULL)
-                 AND NOT (x.reactor='agent' AND x.agent_id::text=me.settings->>'agent')",
+                 AND NOT (x.reactor='agent' AND x.agent_id::text IS NOT DISTINCT FROM me.settings->>'agent')",
         )
         .bind(claim.chat)
         .bind(claim.id)

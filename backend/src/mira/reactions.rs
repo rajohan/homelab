@@ -262,6 +262,17 @@ async fn give(
         .await?;
         (removed.rows_affected() > 0).then_some("conversation.reaction_removed")
     } else {
+        // Two additions by the same reactor at once must not both count the reactions
+        // before either adds its own, or together they pass the limit.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!(
+                "mira:reactions:{}:{}:{}",
+                target.reply,
+                reactor.kind(),
+                reactor.agent().map(|id| id.to_string()).unwrap_or_default()
+            ))
+            .execute(&mut **tx)
+            .await?;
         let others = sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM mira_message_reactions WHERE message_id=$1 AND reply_id=$2
                  AND reactor=$3 AND agent_id IS NOT DISTINCT FROM $4 AND emoji<>$5",
