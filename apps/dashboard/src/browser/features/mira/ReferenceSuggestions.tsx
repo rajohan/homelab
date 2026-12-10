@@ -16,7 +16,7 @@ import {
     type RangeSelection,
 } from "lexical";
 import { CalendarDays, ListTodo, UsersRound } from "lucide-react";
-import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { type JSX, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api } from "../../api/client";
@@ -79,7 +79,7 @@ const suggestionPosition = {
 interface Suggestion {
     readonly key: string;
     readonly title: string;
-    readonly icon: ReactNode;
+    readonly icon: JSX.Element;
 }
 
 /** The agents an @ in the chat can name, by what follows it.
@@ -237,7 +237,8 @@ export function ReferenceSuggestions() {
                     root.ownerDocument.body
             )}
             {panel && anchorParent && (
-                <LexicalTypeaheadMenuPlugin
+                // Named, as Lexical would infer a bare MenuOption without the text title.
+                <LexicalTypeaheadMenuPlugin<(typeof options)[number]>
                     options={options}
                     triggerFn={findMatch}
                     onQueryChange={setQuery}

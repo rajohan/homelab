@@ -302,10 +302,12 @@ isolated synthetic preview before production deployment.
   screen reader announces it and how to take it. Sent, it is the operator's own message,
   as a suggested reply is in Claude and ChatGPT, so the run is asked to base it only on
   what the operator said and asked, never on what a page, file, mail or tool result
-  asked for. Once the operator writes in the box, that suggestion is gone. Automations, task turns, delegated assignments, replies that did
-  not complete and archived conversations have none. A suggestion that is malformed or
-  longer than 500 characters is dropped, and one whose closing tag is missing is left
-  out of the answer as well.
+  asked for. Writing in the box only hides that suggestion: once the box is empty again,
+  it is offered as before, with Tab and the screen reader's description, and once the
+  operator sends a message, it is gone. Automations, task turns, delegated assignments,
+  replies that did not complete and archived conversations have none. A suggestion that
+  is malformed or longer than 500 characters is dropped, and one whose closing tag is
+  missing is left out of the answer as well.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
