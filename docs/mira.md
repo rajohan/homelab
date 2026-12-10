@@ -332,13 +332,14 @@ isolated synthetic preview before production deployment.
   assignment's answer started, since a reaction is shown like its reply. Automations,
   reminders, task turns and delegated assignments do not, as no one reads along there.
 - The operator reacts to any message of a live conversation, their own included, with
-  the "Add reaction" button on the line under the message, beside its reactions and its
-  copy and read-aloud actions, with the message's time at the end of that line: the time
-  of day, after the day and month when the message is not from today, and the year when
-  it is not from this year, with the full date and time in its tooltip. On a narrow
-  screen the actions and the time move under the reactions together. The button always
+  the "Add reaction" button. Every message is a bubble: the operator's own in the card
+  colour on the right, Mira's and an agent's tinted on the left with the writer's
+  picture, name and title at its top. The bubble's last line holds a reply's copy
+  and read-aloud actions and the button, and at its end the message's time: the time of
+  day, after the day and month when the message is not from today, and the year when it
+  is not from this year, with the full date and time in its tooltip. The button always
   shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and More, the composer's emoji picker; Escape closes it
-  and gives focus back to the button. Under the message each emoji is a small chip with
+  and gives focus back to the button. Under the bubble each emoji is a small chip with
   the pictures of the agents who gave it and how many reacted. Its tooltip and what a
   screen reader reads name them, the operator as "You", such as "You, Ada and Mira
   reacted with 👍". A chip of the operator's own is highlighted and pressed, and clicking

@@ -4,8 +4,8 @@ import { SmilePlus } from "lucide-react";
 import { ReactionChoices } from "./ReactionChoices";
 
 /**
- * Let the operator react to a message. The button always shows, beside the message's other
- * actions, so it never leaves an empty gap under a message.
+ * Let the operator react to a message. The button always shows, in the last line of the
+ * message's bubble beside its other actions.
  * @returns The message's "Add reaction" button and its popover, which closes once an emoji
  * is chosen and gives focus back to the button.
  */

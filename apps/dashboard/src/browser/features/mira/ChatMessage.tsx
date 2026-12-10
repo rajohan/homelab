@@ -42,28 +42,37 @@ export function ChatMessage({
     const mira = !user && !message.agent;
     const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const label = user && !writer ? "Your message" : `${writer} message`;
-    // The line under the message holds its reactions, its actions and its time, so every
-    // message, the operator's own included, ends in one line. On a narrow screen the
-    // actions and the time move under the reactions together, the time still at the end.
+    const completed = !user && Boolean(message.content) && message.state === "completed";
+    const buttons = completed || Boolean(onReact);
+    // Every message is a bubble, the operator's own in the card colour on the right and
+    // a reply tinted on the left, with who wrote it at its top. Its last line holds its
+    // actions and, at the end, its time; the buttons reach into the bubble's padding so
+    // their icons line up with the text. The reactions follow under the bubble.
     return (
         <article
             aria-label={label}
             className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
-            {writer && (
-                <div className="mb-2 flex max-w-full min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
-                    {agent && <AgentPicture agent={agent} />}
-                    {mira && <AgentPicture agent="mira" />}
-                    {!agent && !mira && (
-                        <Bot size={18} className="text-accent-300" aria-hidden="true" />
-                    )}
-                    <span className="truncate">{writer}</span>
-                    {agent?.title && <Badge className="shrink-0">{agent.title}</Badge>}
-                </div>
-            )}
             <div
-                className={`min-w-0 text-primary-100 ${user ? "max-w-[90%] rounded-2xl rounded-br-md bg-surface-card px-4 py-2.5 sm:max-w-[84%]" : "w-full"}`}
+                className={`min-w-0 rounded-2xl px-4 py-2.5 text-primary-100 ${user ? "max-w-[90%] rounded-br-md bg-surface-card sm:max-w-[84%]" : "max-w-full rounded-bl-md bg-accent-950"}`}
             >
+                {writer && (
+                    <div className="mb-1.5 flex max-w-full min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
+                        {agent && <AgentPicture agent={agent} />}
+                        {mira && <AgentPicture agent="mira" />}
+                        {!agent && !mira && (
+                            <Bot
+                                size={18}
+                                className="text-accent-300"
+                                aria-hidden="true"
+                            />
+                        )}
+                        <span className="truncate">{writer}</span>
+                        {agent?.title && (
+                            <Badge className="shrink-0">{agent.title}</Badge>
+                        )}
+                    </div>
+                )}
                 {message.content && (
                     <Markdown externalImages={user && !message.sender ? "show" : "ask"}>
                         {message.content}
@@ -72,13 +81,10 @@ export function ChatMessage({
                 {message.attachmentIds.length > 0 && (
                     <MessageAttachments ids={message.attachmentIds} />
                 )}
-            </div>
-            <div
-                className={`mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 text-xs text-primary-400 ${user ? "justify-end" : "w-full"}`}
-            >
-                <MessageReactions reactions={reactions} onToggle={onReact} />
-                <div className={`flex items-center gap-1.5 ${user ? "" : "grow"}`}>
-                    {!user && message.content && message.state === "completed" && (
+                <div
+                    className={`mt-1 flex flex-wrap items-center ${buttons ? "-mb-1.5 -ml-3" : ""}`}
+                >
+                    {completed && (
                         <>
                             <CopyTextButton
                                 iconOnly
@@ -109,7 +115,7 @@ export function ChatMessage({
                             anchor={user ? "bottom end" : "bottom start"}
                         />
                     )}
-                    <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <span className="ml-auto flex items-center gap-1.5 pl-3 text-xs text-primary-400">
                         {["failed", "interrupted"].includes(message.state) && (
                             <Badge tone={miraStatusTone(message.state)}>
                                 {message.state.replaceAll("_", " ")}
@@ -124,6 +130,11 @@ export function ChatMessage({
                     </span>
                 </div>
             </div>
+            {reactions.length > 0 && (
+                <div className={`mt-1.5 flex max-w-full ${user ? "justify-end" : ""}`}>
+                    <MessageReactions reactions={reactions} onToggle={onReact} />
+                </div>
+            )}
         </article>
     );
 }
