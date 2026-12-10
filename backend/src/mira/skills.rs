@@ -69,10 +69,17 @@ struct Bundle {
     packages: Vec<Package>,
 }
 
+/// UTF-16 code units of a skill file given in one piece.
+pub(super) const PAGE: usize = 24_000;
+
 /// A release-verified package view. The static strings and file map are shared across
 /// requests. Resource discovery can inspect names without copying document bodies.
 pub(crate) struct SkillPackage {
     pub id: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    /// The hash `mira_skills_read` is given to read the package.
+    pub hash: &'static str,
     pub entrypoint: &'static str,
     pub repository_context: bool,
     pub files: &'static BTreeMap<String, String>,
@@ -101,6 +108,9 @@ pub(crate) async fn permitted_packages(
         })
         .map(|p| SkillPackage {
             id: &p.source.meta.id,
+            title: &p.source.meta.title,
+            description: &p.source.meta.description,
+            hash: &p.hash,
             entrypoint: &p.source.meta.entrypoint,
             repository_context: p.source.meta.repository_context,
             files: &p.source.files,
@@ -330,7 +340,7 @@ pub(super) async fn call(
                 .files
                 .get(path)
                 .ok_or_else(|| Error::missing("Skill file not found."))?;
-            let page = super::text_page::Page::read(source, q.offset, 24_000)
+            let page = super::text_page::Page::read(source, q.offset, PAGE)
                 .ok_or_else(|| Error::bad("Invalid skill file offset."))?;
             Ok(json!(output::Document {
                 id: &q.id,
