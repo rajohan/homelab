@@ -61,7 +61,6 @@ export function useChatgptConnection() {
         description = login.message;
     }
     const canStart = !!(needsSignIn && data?.online && data.canManage && !pending);
-    const canOpen = canStart || active;
     if (needsSignIn && data?.online && !data.canManage && !active)
         description = `An operator with worker-control permission can reconnect ${data.account.name}.`;
     const startLabel = state === "expired" ? "Sign in again" : "Sign in";
@@ -71,7 +70,6 @@ export function useChatgptConnection() {
         login,
         active,
         canStart,
-        canOpen,
         needsSignIn,
         label,
         description,
@@ -80,6 +78,12 @@ export function useChatgptConnection() {
         action,
         start,
         cancel,
+        /** Request a new one-time code, when the operator may and none is on its way. */
+        signIn: () => {
+            if (!canStart || start.isPending) return;
+            cancel.reset();
+            start.mutate(undefined);
+        },
     };
 }
 

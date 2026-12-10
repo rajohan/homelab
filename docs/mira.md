@@ -347,6 +347,24 @@ isolated synthetic preview before production deployment.
   replies that did not complete and archived conversations have none. A suggestion that
   is malformed or longer than 500 characters is dropped, and one whose closing tag is
   missing is left out of the answer as well.
+- What needs the operator shares one attention slot, docked on the composer's top
+  edge: Mira offline, a provider account to sign in again, a message or action that
+  failed, a computer Mira waits for or holds, questions and approvals. The most
+  urgent shows first, in that order; up to five pictures beside its title switch to the others,
+  and with more, Previous and Next step through them; both say how many wait. A
+  question is answered in the slot, and a half-written answer survives a look at
+  another item or folding the slot; an approval or action request opens its review
+  dialog. ChatGPT signs in right in the slot: **Sign in** brings it forward with the
+  one-time code, Copy and the OpenAI page, and on a narrow screen only that box is
+  centred. The slot folds to one line whose Open button brings it back; an item whose
+  main action is its primary one, such as Review or Try again, also offers that action
+  there, and a sign-in under way only opens. Try again on a failed message waits for
+  what Send waits for, such as an upload. An archived
+  conversation shows the slot without the composer. Every button in it has an icon,
+  and it shows no keyboard hints. The header keeps the Connections menu, whose dot takes
+  the worst state: red while Mira is offline, amber while an account needs the operator.
+  A browser verification stays a dialog: closing it declines the action, and the
+  desktop's verification window shares it.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
@@ -409,7 +427,7 @@ isolated synthetic preview before production deployment.
   it first may have given instead of a reply; neither repeats the turn's own.
   Deleting a conversation removes its reactions, and deleting an agent removes the
   agent's.
-- Questions a turn asks with `mira_request_user_input` wait above the composer under
+- Questions a turn asks with `mira_request_user_input` wait in the attention slot under
   the name of the agent that asked, or Mira, and their answers go back to it. The
   answer opens with that name, and its questions are shown under the agent's name and
   picture. The answer guides the turn that asked while it runs, and no other turn:

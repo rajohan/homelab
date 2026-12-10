@@ -20,8 +20,8 @@ const mine = (reaction: MiraReaction | undefined) =>
  * server has them, and as they were again when it refuses one.
  * @param conversationId - The conversation the reactions belong to.
  * @param reactions - The reactions the server last reported.
- * @returns Each message's reactions, a toggle for the operator's own and the latest
- * failure.
+ * @returns Each message's reactions, a toggle for the operator's own, the latest
+ * failure and a way to clear it.
  */
 export function useMessageReactions(
     conversationId: string,
@@ -94,5 +94,5 @@ export function useMessageReactions(
                 });
             });
     }
-    return { shown, toggle, error: operation.error };
+    return { shown, toggle, error: operation.error, reset: operation.reset };
 }

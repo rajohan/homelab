@@ -2,12 +2,26 @@ import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contrac
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Bot, Brain, Cpu, Files, Globe, Hash, Network } from "lucide-react";
+import {
+    AlertCircle,
+    Bot,
+    Brain,
+    Cpu,
+    Files,
+    Globe,
+    Hash,
+    Network,
+    RotateCcw,
+    X,
+} from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
+import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
+import { AttentionIcon } from "./AttentionIcon";
+import { AttentionSlot } from "./AttentionSlot";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatPaneDivider } from "./ChatPaneDivider";
@@ -15,11 +29,14 @@ import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibraryPicker } from "./FileLibraryPicker";
-import { ProposedChanges } from "./ProposedChanges";
+import { canSendMessage } from "./messageSend";
 import { useAgents } from "./useAgents";
 import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatDraft } from "./useChatDraft";
+import type { ChatgptConnectionState } from "./useChatgptConnection";
+import { useConnectionAttention } from "./useConnectionAttention";
+import { useRequestAttention } from "./useRequestAttention";
 
 /** Start typing before a conversation exists, with an explicit path to its model, voice and attachment controls.
  * @returns A first-message composer that retains its draft and request identity after an error.
@@ -29,7 +46,7 @@ export function ChatWelcome({
     agent,
     renderHistoryControl,
     connectionControl,
-    connectionNotice,
+    auth,
     setLibrary,
     onBrowser,
 }: {
@@ -39,7 +56,8 @@ export function ChatWelcome({
     readonly agent?: string | undefined;
     readonly renderHistoryControl: (paneOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
-    readonly connectionNotice: ReactNode;
+    /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
+    readonly auth: ChatgptConnectionState;
     readonly setLibrary: (value: "memory" | "models") => void;
     readonly onBrowser: (value: { chat: string; grant: string }) => void;
 }) {
@@ -116,6 +134,41 @@ export function ChatWelcome({
         if (client.getQueryData(["mira-new-chat-id"]) === conversationId)
             client.removeQueries({ queryKey: ["mira-new-chat-id"], exact: true });
     });
+    const connections = useConnectionAttention(auth);
+    // Before a conversation exists, the slot shows every action request that waits.
+    const requests = useRequestAttention();
+    const failures: AttentionItem[] = start.error
+        ? [
+              {
+                  id: "failed:send",
+                  priority: ATTENTION_PRIORITY.failed,
+                  title: "Message not sent",
+                  line: start.error.message,
+                  picture: <AttentionIcon icon={AlertCircle} tone="danger" />,
+                  body: <ErrorNotice error={start.error} />,
+                  actions: [
+                      {
+                          label: "Dismiss",
+                          icon: X,
+                          variant: "secondary",
+                          onClick: () => start.reset(),
+                      },
+                      {
+                          label: "Try again",
+                          icon: RotateCcw,
+                          // Try again sends the draft as Send would.
+                          disabled: !canSendMessage({
+                              text,
+                              uploading,
+                              sending: start.isPending,
+                              blocked: false,
+                          }),
+                          onClick: () => start.mutate(undefined),
+                      },
+                  ],
+              },
+          ]
+        : [];
     const browserContent = open.error ? (
         <ErrorNotice error={open.error} />
     ) : (
@@ -172,7 +225,6 @@ export function ChatWelcome({
                         ]}
                     />
                 </ChatHeader>
-                {connectionNotice}
                 <div className="chat-welcome-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                     <section className="chat-column my-auto shrink-0 py-5 sm:py-8 [@media(max-height:28rem)]:py-1">
                         <div className="w-full">
@@ -206,6 +258,15 @@ export function ChatWelcome({
                                 onSetup={() => setShowSettings(true)}
                                 to={answering?.name ?? MIRA.name}
                                 channel={room?.name}
+                                attention={
+                                    <AttentionSlot
+                                        items={[
+                                            ...connections,
+                                            ...failures,
+                                            ...requests.items,
+                                        ]}
+                                    />
+                                }
                             />
                             {selectingFile && (
                                 <FileLibraryPicker
@@ -222,11 +283,10 @@ export function ChatWelcome({
                                     onClose={() => setShowSettings(false)}
                                 />
                             )}
-                            {start.error && <ErrorNotice error={start.error} />}
                         </div>
                     </section>
-                    <ProposedChanges />
                 </div>
+                {requests.dialog}
             </section>
             {tab && (
                 <>

@@ -4,9 +4,7 @@ import { History, PanelLeftOpen } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as v from "valibot";
 
-import { ChatConnectionNotice } from "../features/mira/ChatConnectionNotice";
 import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
-import { ChatgptConnection } from "../features/mira/ChatgptConnection";
 import { ChatPanel } from "../features/mira/ChatPanel";
 import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
@@ -30,25 +28,9 @@ export function Mira() {
             (rail ? hideHistory : showHistory).current?.focus({ preventScroll: true });
         }
     }, [rail]);
-    const [library, setLibrary] = useState<"memory" | "models" | "connection">();
+    const [library, setLibrary] = useState<"memory" | "models">();
     const auth = useChatgptConnection();
-    if (
-        library === "connection" &&
-        auth.data?.online &&
-        auth.data.account.state === "connected" &&
-        !auth.active
-    ) {
-        setLibrary(undefined);
-    }
-    function openSignIn() {
-        setLibrary("connection");
-        if (auth.canStart && !auth.start.isPending) {
-            auth.cancel.reset();
-            auth.start.mutate(undefined);
-        }
-    }
-    const connectionControl = <ChatConnectionsMenu auth={auth} onSignIn={openSignIn} />;
-    const connectionNotice = <ChatConnectionNotice auth={auth} onSignIn={openSignIn} />;
+    const connectionControl = <ChatConnectionsMenu auth={auth} />;
     const parsed = v.safeParse(
         v.object({ conversationId: v.optional(v.pipe(v.string(), v.uuid())) }),
         useParams({ strict: false })
@@ -114,7 +96,7 @@ export function Mira() {
                         onBrowserClose={() => setLaunched(undefined)}
                         renderHistoryControl={renderHistoryControl}
                         connectionControl={connectionControl}
-                        connectionNotice={connectionNotice}
+                        auth={auth}
                         settingsOpen={settingsOpen}
                         focusMessage={focus.success ? focus.output.message : undefined}
                         onLibrary={setLibrary}
@@ -126,7 +108,7 @@ export function Mira() {
                         agent={agent}
                         renderHistoryControl={renderHistoryControl}
                         connectionControl={connectionControl}
-                        connectionNotice={connectionNotice}
+                        auth={auth}
                         setLibrary={setLibrary}
                         onBrowser={setLaunched}
                     />
@@ -143,13 +125,6 @@ export function Mira() {
                         onSelect={() => setChoosingConversation(false)}
                     />
                 </Modal>
-            )}
-            {library === "connection" && (
-                <ChatgptConnection
-                    auth={auth}
-                    onStart={openSignIn}
-                    onClose={() => setLibrary(undefined)}
-                />
             )}
             {library === "models" && (
                 <ModelLibrary onClose={() => setLibrary(undefined)} />

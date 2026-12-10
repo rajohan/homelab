@@ -17,6 +17,7 @@ import {
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+    AlertCircle,
     Archive,
     Brain,
     Cpu,
@@ -26,9 +27,11 @@ import {
     Monitor,
     Network,
     Pencil,
+    RotateCcw,
     RotateCw,
     Settings2,
     Trash2,
+    X,
 } from "lucide-react";
 import {
     type ReactNode,
@@ -46,6 +49,9 @@ import { MIRA } from "./agentAppearance";
 import { AgentFaces } from "./AgentFaces";
 import { AgentPicture } from "./AgentPicture";
 import { AssignmentPanel } from "./AssignmentPanel";
+import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
+import { AttentionIcon } from "./AttentionIcon";
+import { AttentionSlot } from "./AttentionSlot";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatChanges } from "./ChatChanges";
@@ -58,12 +64,12 @@ import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
 import { ChatTranscript } from "./ChatTranscript";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
+import { ComposerSurface } from "./ComposerSurface";
 import { ComputerAccessDialog } from "./ComputerAccessDialog";
-import { ComputerAccessPanel } from "./ComputerAccessPanel";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
-import { ProposedChanges } from "./ProposedChanges";
+import { canSendMessage, sendBlocked } from "./messageSend";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -72,9 +78,13 @@ import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
+import type { ChatgptConnectionState } from "./useChatgptConnection";
 import { useChatModels } from "./useChatModels";
+import { useComputerAttention } from "./useComputerAttention";
+import { useConnectionAttention } from "./useConnectionAttention";
 import { useConversationRead } from "./useConversationRead";
 import { useMessageReactions } from "./useMessageReactions";
+import { useRequestAttention } from "./useRequestAttention";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
 
@@ -93,7 +103,7 @@ export function ChatPanel({
     id,
     renderHistoryControl,
     connectionControl,
-    connectionNotice,
+    auth,
     settingsOpen,
     initialBrowser,
     onBrowserClose,
@@ -106,7 +116,8 @@ export function ChatPanel({
     readonly settingsOpen: boolean;
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
-    readonly connectionNotice: ReactNode;
+    /** The operator's ChatGPT sign-in, which signs in from the attention slot. */
+    readonly auth: ChatgptConnectionState;
     /** The message a link asked to show, revealed once it has loaded. */
     readonly focusMessage?: string | undefined;
     readonly onLibrary: (library: "memory" | "models") => void;
@@ -342,8 +353,79 @@ export function ChatPanel({
                   "The browser is unavailable. Check the browser integration and try again."
               )
             : null);
-    const error =
-        send.error ?? cancel.error ?? change.error ?? rename.error ?? reactions.error;
+    const run = latest?.run ?? null;
+    const connections = useConnectionAttention(auth);
+    const requests = useRequestAttention(id);
+    const computer = useComputerAttention(
+        run,
+        run?.state === "running" &&
+            !run.cancelRequested &&
+            (latest?.tools ?? []).some(
+                (tool) => tool.tool === "mira_computer_wait" && tool.state === "running"
+            ),
+        () => setDialog("computer")
+    );
+    const failed = cancel.error ?? change.error ?? rename.error ?? reactions.error;
+    const steerable = run?.manual === true && !run.automationId;
+    // Try again sends the draft as Send would, so it waits for what Send waits for.
+    const sendable = canSendMessage({
+        text,
+        uploading,
+        sending: send.isPending,
+        blocked: sendBlocked({
+            active,
+            steerable,
+            stopping: run?.cancelRequested ?? false,
+            stopPending: cancel.isPending,
+        }),
+    });
+    const failures: AttentionItem[] = [];
+    if (send.error)
+        failures.push({
+            id: "failed:send",
+            priority: ATTENTION_PRIORITY.failed,
+            title: "Message not sent",
+            line: send.error.message,
+            picture: <AttentionIcon icon={AlertCircle} tone="danger" />,
+            body: <ErrorNotice error={send.error} />,
+            actions: [
+                {
+                    label: "Dismiss",
+                    icon: X,
+                    variant: "secondary",
+                    onClick: () => send.reset(),
+                },
+                {
+                    label: "Try again",
+                    icon: RotateCcw,
+                    disabled: !sendable,
+                    onClick: () => send.mutate(undefined),
+                },
+            ],
+        });
+    if (failed)
+        failures.push({
+            id: "failed:action",
+            priority: ATTENTION_PRIORITY.failed,
+            title: "Action failed",
+            line: failed.message,
+            picture: <AttentionIcon icon={AlertCircle} tone="danger" />,
+            body: <ErrorNotice error={failed} />,
+            actions: [
+                {
+                    label: "Dismiss",
+                    icon: X,
+                    onClick: () => {
+                        cancel.reset();
+                        change.reset();
+                        rename.reset();
+                        reactions.reset();
+                    },
+                },
+            ],
+        });
+    const waiting = [...connections, ...failures, ...computer, ...requests.items];
+    const attention = <AttentionSlot items={waiting} />;
     if (query.isPending)
         return (
             <Card>
@@ -356,7 +438,7 @@ export function ChatPanel({
                 <ErrorNotice error={query.error} />
             </Card>
         );
-    const { conversation, run } = latest;
+    const { conversation } = latest;
     // Older pages are prepended; the live first page wins if page boundaries overlap.
     const messages = [
         ...new Map(
@@ -590,18 +672,12 @@ export function ChatPanel({
                         ]}
                     />
                 </ChatHeader>
-                {connectionNotice}
                 {!archived && (
                     <VoiceStatus
                         voice={voice}
                         error={voiceState.error}
                         pending={voiceState.pending}
                     />
-                )}
-                {error && (
-                    <div className="shrink-0 px-4 py-2">
-                        <ErrorNotice error={error} />
-                    </div>
                 )}
                 <div className="flex min-h-0 flex-1 flex-col overflow-clip">
                     <ChatTranscript
@@ -648,26 +724,18 @@ export function ChatPanel({
                             </div>
                         }
                     />
-                    <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
-                        <ComputerAccessPanel
-                            run={run}
-                            waiting={
-                                run?.state === "running" &&
-                                !run.cancelRequested &&
-                                (latest.tools ?? []).some(
-                                    (tool) =>
-                                        tool.tool === "mira_computer_wait" &&
-                                        tool.state === "running"
-                                )
-                            }
-                            onManage={() => setDialog("computer")}
-                        />
-                        <ProposedChanges key={`proposals:${id}`} conversationId={id} />
-                        {run?.taskId && !active && !conversation.archivedAt && (
+                    {run?.taskId && !active && !conversation.archivedAt && (
+                        <div className="max-h-[32dvh] shrink-0 overflow-y-auto">
                             <SourceTaskRefresh id={run.taskId} />
-                        )}
-                    </div>
-                    {!conversation.archivedAt && (
+                        </div>
+                    )}
+                    {conversation.archivedAt ? (
+                        waiting.length > 0 && (
+                            <div className="chat-column shrink-0 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4">
+                                <ComposerSurface attention={attention} />
+                            </div>
+                        )
+                    ) : (
                         <ChatComposer
                             to={agent?.name ?? MIRA.name}
                             channel={channel?.name}
@@ -685,7 +753,7 @@ export function ChatPanel({
                             onUploading={setUploading}
                             sending={send.isPending}
                             active={Boolean(active)}
-                            steerable={run?.manual === true && !run.automationId}
+                            steerable={steerable}
                             stopping={run?.cancelRequested ?? false}
                             stopPending={cancel.isPending}
                             onStop={() => {
@@ -694,9 +762,11 @@ export function ChatPanel({
                             onSend={() => send.mutateAsync(undefined)}
                             onBrowse={() => setSelectingFile(true)}
                             suggestion={suggestion}
+                            attention={attention}
                         />
                     )}
                 </div>
+                {requests.dialog}
                 {selectingFile && (
                     <FileLibraryPicker
                         attached={attachments.length}
