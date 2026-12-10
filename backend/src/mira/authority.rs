@@ -253,12 +253,17 @@ impl RunPrincipal {
     ) -> Result<Self, Error> {
         // The conversations the run's work comes from: its own, and each that delegated to
         // the one before, up to the operator's. A delegated run recalls and changes no more
-        // than every conversation above it allows.
+        // than every conversation above it allows, and works only while every run that passed
+        // the work on still stands: none stopped, archived or deleted, each above the
+        // operator's still working, so revoking the top ends every level at once.
         let row=sqlx::query("WITH RECURSIVE chain AS (
-                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
+                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
                 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
                 UNION ALL
-                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1,
+                    NOT p.cancel_requested AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+                    AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))
+                FROM chain
                 JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
                 JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
                 WHERE chain.level<3)
@@ -284,9 +289,7 @@ impl RunPrincipal {
                     AND wake.mira_reminder_run_id=r.id AND wake.mira_reminder_until>clock_timestamp()))
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
-            AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
-                WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
-                AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))))
+            AND EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NULL) AND NOT EXISTS(SELECT 1 FROM chain WHERE NOT chain.standing)
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
