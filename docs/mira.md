@@ -258,10 +258,13 @@ isolated synthetic preview before production deployment.
   conversation's, the agent's, then Mira's. A run moves to the next model, on either
   provider, only when its model cannot run the work: the account that runs it is not
   connected, is signed out, has spent its allowance or is rate-limited, the provider no
-  longer offers the model, or the provider fails before the turn has done anything.
+  longer offers the model, the provider fails before the turn has done anything, or
+  the model cannot read an image the message attaches, such as a text-only model or
+  Claude with an image over 5 MB.
   Codex names the cause of a failed turn, and Claude Code reports a rejected allowance
   or a failed model request. The move happens when the run starts, or during the turn
-  while it has written no reply, called no tool and taken no guidance sent into it;
+  while it has written no reply, called no tool, attached no file, such as an image it
+  made, and taken no guidance sent into it;
   work that ran and then failed or needs attention keeps that outcome. Guidance sent
   while a turn runs still steers that turn as before. Each model is tried at most once
   per run, within the run's time limit. A fallback model keeps the work's thinking
@@ -878,3 +881,7 @@ agent.
 Images and PDFs are grouped by their verified type; the extension sorts the rest into
 documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
 the same filters, pages and counts as the dashboard, and never returns storage paths.
+What a file's source names is read under its own grant as well as `mira:files:read`: a
+token without the conversations, agents, automations or tasks read grant gets no
+conversation, agent or automation on a file, no count of the sources by them, and is
+refused those sources as filters.

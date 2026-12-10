@@ -5260,7 +5260,8 @@ export interface Transcript {
                     | "signedOut"
                     | "limited"
                     | "notOffered"
-                    | "failed";
+                    | "failed"
+                    | "images";
             }[];
         } | null;
         id: string;
@@ -5575,23 +5576,26 @@ export interface Library {
      */
     counts?: {
         /**
-         * Files per source. Only the search narrows them.
+         * Files per source. Only the search narrows them. A source the caller may not read, its
+         * agents, automations, tasks or conversations, is left out.
          */
         sources: {
             /**
              * The specialist agents that made files, by name.
              */
-            agents: {
-                count: number;
-                id: string;
-                name: string;
-            }[];
+            agents?:
+                | {
+                      count: number;
+                      id: string;
+                      name: string;
+                  }[]
+                | null;
             all: number;
-            automations: number;
-            mira: number;
-            notInChat: number;
+            automations?: number | null;
+            mira?: number | null;
+            notInChat?: number | null;
             recent: number;
-            tasks: number;
+            tasks?: number | null;
             uploads: number;
         };
         /**
@@ -5610,14 +5614,15 @@ export interface Library {
     nextCursor: string | null;
     rows: {
         /**
-         * The specialist agent that made it. None is Mira's work or the operator's upload.
+         * The specialist agent that made it. None is Mira's work or the operator's upload,
+         * or a caller that may not read agents.
          */
         agent: {
             id: string;
             name: string;
         } | null;
         /**
-         * The automation whose run made it.
+         * The automation whose run made it, for a caller that may read automations.
          */
         automation: {
             id: string;
@@ -5629,7 +5634,7 @@ export interface Library {
          */
         category: "image" | "document" | "code" | "spreadsheet" | "audioVideo" | "other";
         /**
-         * The live conversation that has it.
+         * The live conversation that has it, for a caller that may read conversations.
          */
         conversation: {
             id: string;
@@ -7150,7 +7155,13 @@ export interface Details {
              * Why a model could not take a run's work. Work that has fallback models goes on with
              * the next one that can, as long as nothing was done yet.
              */
-            reason: "disconnected" | "signedOut" | "limited" | "notOffered" | "failed";
+            reason:
+                | "disconnected"
+                | "signedOut"
+                | "limited"
+                | "notOffered"
+                | "failed"
+                | "images";
         }[];
     };
 }

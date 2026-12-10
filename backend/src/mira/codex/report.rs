@@ -152,6 +152,7 @@ impl Runtime {
                 claim,
                 principal,
                 resumed.is_none(),
+                &mut reply.unavailable,
             )
             .await?,
         )

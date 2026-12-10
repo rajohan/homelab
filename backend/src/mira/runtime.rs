@@ -43,6 +43,8 @@ pub(in crate::mira) enum Unavailable {
     NotOffered,
     /// The provider failed before the turn did any work.
     Failed,
+    /// The model cannot read an image the request attaches.
+    Images,
 }
 impl Unavailable {
     /// Why, as the run's message and activity say it.
@@ -53,6 +55,7 @@ impl Unavailable {
             Self::Limited => "allowance spent or rate-limited",
             Self::NotOffered => "model not offered",
             Self::Failed => "provider failed to start",
+            Self::Images => "cannot read the attached images",
         }
     }
 }

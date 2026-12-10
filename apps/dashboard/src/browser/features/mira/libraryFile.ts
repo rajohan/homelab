@@ -71,7 +71,7 @@ export function scopeTitle(
         return fileSources[scope as keyof typeof fileSources];
     const id = scope.slice(6);
     return (
-        counts?.sources.agents.find((agent) => agent.id === id)?.name ??
+        counts?.sources.agents?.find((agent) => agent.id === id)?.name ??
         agents?.find((agent) => agent.id === id)?.name ??
         "Agent"
     );
@@ -90,9 +90,9 @@ export function scopeCount(
     if (!counts) return undefined;
     if (scope.startsWith("agent:")) {
         const id = scope.slice(6);
-        return counts.sources.agents.find((agent) => agent.id === id)?.count ?? 0;
+        return counts.sources.agents?.find((agent) => agent.id === id)?.count ?? 0;
     }
-    return counts.sources[scope as keyof typeof fileSources];
+    return counts.sources[scope as keyof typeof fileSources] ?? undefined;
 }
 
 /**

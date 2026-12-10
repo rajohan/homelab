@@ -210,11 +210,12 @@ pub(super) struct LibraryFile {
     created_at: String,
     category: Category,
     origin: Origin,
-    /// The specialist agent that made it. None is Mira's work or the operator's upload.
+    /// The specialist agent that made it. None is Mira's work or the operator's upload,
+    /// or a caller that may not read agents.
     agent: Option<Named>,
-    /// The automation whose run made it.
+    /// The automation whose run made it, for a caller that may read automations.
     automation: Option<Named>,
-    /// The live conversation that has it.
+    /// The live conversation that has it, for a caller that may read conversations.
     conversation: Option<Place>,
 }
 
@@ -226,19 +227,25 @@ struct AgentCount {
     count: i64,
 }
 
-/// Files per source. Only the search narrows them.
+/// Files per source. Only the search narrows them. A source the caller may not read, its
+/// agents, automations, tasks or conversations, is left out.
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SourceCounts {
     all: i64,
     recent: i64,
     uploads: i64,
-    mira: i64,
-    automations: i64,
-    tasks: i64,
-    not_in_chat: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mira: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    automations: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tasks: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    not_in_chat: Option<i64>,
     /// The specialist agents that made files, by name.
-    agents: Vec<AgentCount>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agents: Option<Vec<AgentCount>>,
 }
 
 /// Files per type, within the search and the chosen source.
@@ -283,6 +290,23 @@ pub(super) async fn list(
             "Name an agent together with source agent, and only then.",
         ));
     }
+    // What a file's source names is read under that thing's own grant, not the files'.
+    let chats = crate::has_grant("mira:conversations:read");
+    let agents = crate::has_grant("mira:agents:read");
+    let automations = crate::has_grant("mira:automations:read");
+    let tasks = crate::has_grant("tasks:read");
+    let readable = match q.source {
+        Some(Source::Mira | Source::Agent) => agents,
+        Some(Source::Automations) => automations,
+        Some(Source::Tasks) => tasks,
+        Some(Source::NotInChat) => chats,
+        Some(Source::Recent | Source::Uploads) | None => true,
+    };
+    if !readable {
+        return Err(Error::forbidden(
+            "This source needs the grant to read what it names: agents, automations, tasks or conversations.",
+        ));
+    }
     let (rows, counts): (Json<Vec<LibraryFile>>, Option<Json<Counts>>) =
         sqlx::query_as(include_str!("library.sql"))
             .bind(owner)
@@ -298,6 +322,10 @@ pub(super) async fn list(
             .bind(CODE)
             .bind(CODE_NAMES)
             .bind(CODE_PATTERNS)
+            .bind(chats)
+            .bind(agents)
+            .bind(automations)
+            .bind(tasks)
             .fetch_one(pool)
             .await?;
     let mut rows = rows.0;

@@ -518,12 +518,20 @@ impl Runtime {
         .await?;
         // Claude Code's own skills are off, so Mira gives the model the installed ones.
         let packages = skills::permitted(pool, principal).await?;
-        let mut prepared =
-            input::prepare(pool, &self.home, claim, principal, true).await?;
+        let mut prepared = input::prepare(
+            pool,
+            &self.home,
+            claim,
+            principal,
+            true,
+            &mut reply.unavailable,
+        )
+        .await?;
         prepared
             .items
             .extend(skills::mentions(&claim.prompt, &packages).map(Item::Text));
-        let prompt = message(&prepared.items, &claim.files).await?;
+        let prompt =
+            message(&prepared.items, &claim.files, &mut reply.unavailable).await?;
         let instructions = instructions(
             &self.home,
             claim,
@@ -774,7 +782,7 @@ impl Runtime {
                 continuation::handoff(pool, claim, &written).await?,
             ));
             items.push(Item::Text(continuation::Next::Visual.text().to_owned()));
-            prompt = message(&items, &claim.files).await?;
+            prompt = message(&items, &claim.files, &mut reply.unavailable).await?;
             progress.stage("working", None);
         };
         Ok(match outcome {
@@ -1149,8 +1157,13 @@ fn models(rows: &Value, only: Option<&[String]>) -> Vec<Model> {
 /// The run's request as the one user message the process reads: its text parts and the
 /// attached images, in order. `attached` names the files of this request. An image the
 /// model cannot take stops the run when it is one of those, and is left out with a note
-/// when it was restored from an earlier message, which the operator cannot replace.
-async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
+/// when it was restored from an earlier message, which the operator cannot replace. One
+/// of those sets `refused`, so the run can move to a fallback model that reads it.
+async fn message(
+    items: &[Item],
+    attached: &[Uuid],
+    refused: &mut Option<Unavailable>,
+) -> Result<String, Error> {
     use base64::Engine;
     const LEFT_OUT: &str = "An image from an earlier message is not shown here: this model reads PNG, JPEG, GIF and WebP images up to 5 MB.";
     let mut content = Vec::with_capacity(items.len());
@@ -1173,6 +1186,7 @@ async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
                         content.push(json!({"type":"text","text":LEFT_OUT}));
                         continue;
                     }
+                    *refused = Some(Unavailable::Images);
                     return Err(Error::bad(
                         "An attached image is too large for this model. Attach one under 5 MB.",
                     ));
@@ -1190,6 +1204,7 @@ async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
                         continue;
                     }
                     _ => {
+                        *refused = Some(Unavailable::Images);
                         return Err(Error::bad(
                             "This model reads PNG, JPEG, GIF and WebP images. Attach the image in one of those formats.",
                         ));

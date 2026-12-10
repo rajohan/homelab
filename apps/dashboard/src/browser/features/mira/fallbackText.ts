@@ -10,6 +10,7 @@ export const unavailableReasons: Record<Reason, string> = {
     limited: "allowance spent or rate-limited",
     notOffered: "model not offered",
     failed: "provider failed to start",
+    images: "cannot read the attached images",
 };
 
 /** The same, as what is said of the model in a sentence. */
@@ -19,6 +20,7 @@ const unavailableStates: Record<Reason, string> = {
     limited: "is rate-limited or out of allowance",
     notOffered: "is no longer offered",
     failed: "failed to start",
+    images: "cannot read the attached images",
 };
 
 /**

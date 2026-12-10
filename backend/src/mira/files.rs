@@ -22,7 +22,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::new::<library::Filter>(
         "mira_files_list",
-        "List the owner's files, newest first, by type, source or name. The first page also counts the files of every source and type.",
+        "List the owner's files, newest first, by type, source or name. The first page also counts the files of every source and type. A file's conversation, agent and automation, and the sources and counts by conversations, agents, automations and tasks, need the grant to read those as well; without it they are left out.",
         "mira:files:read",
     ),
     Operation::new::<Metadata>(
