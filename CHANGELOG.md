@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.13.0](https://github.com/rajohan/homelab/compare/v1.12.1...v1.13.0) (2026-12-10)
+
+
+### Features
+
+* **mira:** add channels with threads, agent threads and folders ([#510](https://github.com/rajohan/homelab/issues/510)) ([e0d444e](https://github.com/rajohan/homelab/commit/e0d444e9cb63e0ee88cf6a63ef2806b936842a1a))
+* **mira:** add the Memory review preset to installations that already have automations ([#504](https://github.com/rajohan/homelab/issues/504)) ([fe77096](https://github.com/rajohan/homelab/commit/fe77096b2c4f80dcc1aca495d5e5c896a56c50a4))
+* **mira:** address several agents anywhere in a message, and all with [@all](https://github.com/all) ([#509](https://github.com/rajohan/homelab/issues/509)) ([01e1e52](https://github.com/rajohan/homelab/commit/01e1e52d758809bd6c95c6de96a2df0df2f19a5d))
+* **mira:** let a delegated agent change tasks, appointments and reports ([#505](https://github.com/rajohan/homelab/issues/505)) ([ae07a47](https://github.com/rajohan/homelab/commit/ae07a47c25abe660cc0f423d9a077ce05dac6082))
+* **mira:** let a delegated agent edit in the asking run's code workspace ([#507](https://github.com/rajohan/homelab/issues/507)) ([f601392](https://github.com/rajohan/homelab/commit/f601392e4c59fe2664bd792419f57452f7dbc7d1))
+* **mira:** let agents pass the turn to each other in a conversation ([#508](https://github.com/rajohan/homelab/issues/508)) ([c790a0e](https://github.com/rajohan/homelab/commit/c790a0e05c2492c237120930ff210866c72e5492))
+* **mira:** suggest and mark agents after @ in the chat composer ([#511](https://github.com/rajohan/homelab/issues/511)) ([3a48444](https://github.com/rajohan/homelab/commit/3a484441db2b39dbba5f4f4eb65eaa3c60d80402))
+* **release:** carry a release's environment name changes into the host's Compose file ([#503](https://github.com/rajohan/homelab/issues/503)) ([db58e9d](https://github.com/rajohan/homelab/commit/db58e9d54a6751199282403091a366b28467d55d))
+
+
+### Bug Fixes
+
+* **mira:** give Claude the run's tools and show it under Connections ([#502](https://github.com/rajohan/homelab/issues/502)) ([aa80393](https://github.com/rajohan/homelab/commit/aa803938f97b10c21a893cc9d7378aed000be3a0))
+* **mira:** give Main code checks room to build and retry a busy lease ([#518](https://github.com/rajohan/homelab/issues/518)) ([a3b1464](https://github.com/rajohan/homelab/commit/a3b1464334f0e6a59caede6b153d7d73df8afba1))
+* **mira:** keep @ mentions in code blocks from addressing agents, and page threads in a group ([#513](https://github.com/rajohan/homelab/issues/513)) ([58e896a](https://github.com/rajohan/homelab/commit/58e896a4dc00ec8a334e40e5168fb0a7b97ddfb9))
+* **mira:** keep loaded conversations in All chats when a new one arrives ([#514](https://github.com/rajohan/homelab/issues/514)) ([5131498](https://github.com/rajohan/homelab/commit/51314985a3436651c50a6b64c179a1b74833cfbf))
+* **ui:** give the editor's table scroll wrapper a theme class ([#517](https://github.com/rajohan/homelab/issues/517)) ([98efcff](https://github.com/rajohan/homelab/commit/98efcff974763cee50d36b94c668f5de6ae513b6))
+* **ui:** stop the action group rule from restyling the whole page ([#515](https://github.com/rajohan/homelab/issues/515)) ([43341e7](https://github.com/rajohan/homelab/commit/43341e7fe685864dec8f13c9997fd185dcd6e384))
+
+
+### Performance Improvements
+
+* **backend:** cache hashed assets and gzip them and dashboard JSON ([#516](https://github.com/rajohan/homelab/issues/516)) ([856307d](https://github.com/rajohan/homelab/commit/856307d9994aaf3551f69b534ba9e74ae5723fd1))
+
 ## [1.12.1](https://github.com/rajohan/homelab/compare/v1.12.0...v1.12.1) (2026-12-09)
 
 
