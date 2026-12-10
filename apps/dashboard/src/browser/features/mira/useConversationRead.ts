@@ -12,7 +12,9 @@ const SETTLE_MS = 800;
 /**
  * The newest message the operator can have read.
  * @param messages - The newest messages, oldest first.
- * @returns The last message before the first reply that Mira or an agent is still writing.
+ * @returns The last message before the first reply that Mira or an agent is still writing
+ * and that shows something. An empty one, which the transcript hides, is passed over: it
+ * may be a placeholder whose reply came in parts of its own.
  */
 function readable(messages: readonly MiraMessage[]): string | undefined {
     let through: string | undefined;
@@ -20,8 +22,10 @@ function readable(messages: readonly MiraMessage[]): string | undefined {
         if (
             (message.role === "assistant" || message.sender) &&
             (message.state === "queued" || message.state === "streaming")
-        )
+        ) {
+            if (!message.content.trim() && message.attachmentIds.length === 0) continue;
             break;
+        }
         through = message.id;
     }
     return through;
