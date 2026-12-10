@@ -110,7 +110,14 @@ async fn execute(
     };
     let (text, parts) = reply.snapshot();
     claim
-        .finish(pool, outcome, &text, &parts, &reply.published_text())
+        .finish(
+            pool,
+            outcome,
+            &text,
+            &parts,
+            &reply.published_text(),
+            reply.suggestion(),
+        )
         .await
 }
 

@@ -2,12 +2,16 @@ import { $convertFromMarkdownString, $convertToMarkdownString } from "@lexical/m
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import {
+    $createParagraphNode,
     $getNodeByKey,
     $getRoot,
     $getSelection,
+    $isParagraphNode,
     $isRangeSelection,
     $setSelection,
     CLEAR_HISTORY_COMMAND,
+    COMMAND_PRIORITY_CRITICAL,
+    KEY_TAB_COMMAND,
     type RangeSelection,
     SKIP_DOM_SELECTION_TAG,
 } from "lexical";
@@ -15,6 +19,7 @@ import {
     type Ref,
     useContext,
     useEffectEvent,
+    useId,
     useImperativeHandle,
     useLayoutEffect,
     useRef,
@@ -47,6 +52,9 @@ export interface MarkdownFieldProps {
     readonly canSubmitOnEnter?: boolean;
     readonly maxLength: number;
     readonly required?: boolean;
+    /** Text offered while the field is empty: shown in place of the placeholder,
+     * announced to screen readers, and taken with Tab. */
+    readonly suggestion?: string | undefined;
 }
 
 /** Bind a Markdown string to the current Lexical editor while preserving selection across React renders.
@@ -63,6 +71,7 @@ export function MarkdownFieldInput({
     canSubmitOnEnter = false,
     maxLength,
     required = false,
+    suggestion,
 }: MarkdownFieldProps) {
     const editorPlugin = useContext(MarkdownEditorPluginContext);
     const [editor] = useLexicalComposerContext();
@@ -86,6 +95,38 @@ export function MarkdownFieldInput({
     useLayoutEffect(
         () => registerMarkdownKeys(editor, chat, () => submit()),
         [editor, chat]
+    );
+    const offered = suggestion && !value ? suggestion : undefined;
+    const hint = useId();
+    const offer = useEffectEvent(() => offered);
+    useLayoutEffect(
+        () =>
+            editor.registerCommand(
+                KEY_TAB_COMMAND,
+                (event) => {
+                    const text = offer();
+                    const root = $getRoot();
+                    const only = root.getFirstChild();
+                    if (
+                        !text ||
+                        event.shiftKey ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        !editor.isEditable() ||
+                        editor.isComposing() ||
+                        root.getChildrenSize() > 1 ||
+                        (only && !($isParagraphNode(only) && only.isEmpty()))
+                    )
+                        return false;
+                    event.preventDefault();
+                    if (!only) root.append($createParagraphNode());
+                    root.selectEnd().insertText(text);
+                    return true;
+                },
+                COMMAND_PRIORITY_CRITICAL
+            ),
+        [editor]
     );
     const valid = useEffectEvent(
         () => value.length <= maxLength && (!required || Boolean(value.trim()))
@@ -188,15 +229,19 @@ export function MarkdownFieldInput({
                     aria-multiline="true"
                     aria-required={required}
                     aria-invalid={value.length > maxLength}
-                    aria-placeholder={placeholder ?? label}
+                    aria-placeholder={offered ?? placeholder ?? label}
+                    aria-describedby={offered ? hint : undefined}
                     placeholder={
                         <span
                             className={cn(
                                 "pointer-events-none absolute text-primary-400",
-                                chat ? "top-2 left-2" : "top-2 left-3"
+                                chat ? "top-2 left-2" : "top-2 left-3",
+                                // A suggestion keeps to one line; the description reads it whole.
+                                offered &&
+                                    (chat ? "right-2 truncate" : "right-3 truncate")
                             )}
                         >
-                            {placeholder}
+                            {offered ?? placeholder}
                         </span>
                     }
                     className={cn(
@@ -213,6 +258,9 @@ export function MarkdownFieldInput({
                 {/* Controls of images inside a link are drawn here, outside the link. */}
                 <div data-markdown-image-layer className="markdown-image-layer" />
             </div>
+            <p id={hint} className="sr-only" aria-live="polite">
+                {offered && `Suggested message: ${offered}. Press Tab to use it.`}
+            </p>
             <MarkdownCodeLanguage />
             {!disabled && editorPlugin}
             {value.length > maxLength && (

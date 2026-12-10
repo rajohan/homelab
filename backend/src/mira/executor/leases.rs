@@ -407,6 +407,7 @@ impl Claim {
         reply: &str,
         parts: &Value,
         published: &str,
+        suggestion: Option<String>,
     ) -> Result<(), Error> {
         let mut tx = pool.begin().await?;
         sqlx::query(
@@ -487,17 +488,24 @@ impl Claim {
             .await?;
         }
         sqlx::query("UPDATE mira_runs SET state=$3,message=$4,finished_at=clock_timestamp(),lease_expires_at=NULL WHERE id=$1 AND lease_token=$2").bind(self.id).bind(self.token).bind(state).bind(message).execute(&mut *tx).await?;
-        sqlx::query("UPDATE mira_messages SET state=$2,content=$3,parts=$4 WHERE id=$1")
-            .bind(self.assistant)
-            .bind(if state == "needs_attention" {
-                "failed"
-            } else {
-                state
-            })
-            .bind(reply)
-            .bind(parts)
-            .execute(&mut *tx)
-            .await?;
+        // Only the operator's own conversation offers what to send next. An automation, a
+        // task's turn and a delegated assignment answer no one who writes back.
+        let suggestion = suggestion
+            .filter(|_| state == "completed" && self.kind == "chat" && !self.delegated);
+        sqlx::query(
+            "UPDATE mira_messages SET state=$2,content=$3,parts=$4,suggestion=$5 WHERE id=$1",
+        )
+        .bind(self.assistant)
+        .bind(if state == "needs_attention" {
+            "failed"
+        } else {
+            state
+        })
+        .bind(reply)
+        .bind(parts)
+        .bind(suggestion)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "UPDATE mira_conversations SET updated_at=clock_timestamp(),provider_context_ready=(provider_thread IS NOT NULL AND $2) WHERE id=$1 AND owner=$3",
         )

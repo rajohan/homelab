@@ -351,6 +351,12 @@ export function ChatPanel({
             ].map((message) => [message.id, message])
         ).values(),
     ];
+    // Only a finished reply that is still the last word suggests what to send next.
+    const last = messages.at(-1);
+    const suggestion =
+        !active && last?.role === "assistant" && last.suggestion
+            ? { id: last.id, text: last.suggestion }
+            : undefined;
     const stored = conversation.settings ?? miraDefaultChatSettings;
     const agent = agents.data?.find((entry) => entry.id === stored.agent);
     const channel = channels.data?.find((entry) => entry.id === conversation.channelId);
@@ -667,6 +673,7 @@ export function ChatPanel({
                             }}
                             onSend={() => send.mutate(undefined)}
                             onBrowse={() => setSelectingFile(true)}
+                            suggestion={suggestion}
                         />
                     )}
                 </div>

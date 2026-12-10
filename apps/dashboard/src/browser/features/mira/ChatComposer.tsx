@@ -1,7 +1,7 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import { Button, IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
 import { SlidersHorizontal, Square } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
 import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
@@ -38,6 +38,7 @@ export function ChatComposer({
     onBrowse,
     to = "Mira",
     channel,
+    suggestion,
 }: {
     readonly voice?: MiraVoiceConnection;
     readonly transcript?: string;
@@ -60,8 +61,16 @@ export function ChatComposer({
     readonly to?: string;
     /** The channel's name in a thread, which the message goes to. */
     readonly channel?: string | undefined;
+    /** What the latest reply suggests sending next, and that reply's id. */
+    readonly suggestion?: { readonly id: string; readonly text: string } | undefined;
 }) {
     const field = useRef<MarkdownFieldHandle>(null);
+    // Writing in the box sets a reply's suggestion aside for good.
+    const [declined, setDeclined] = useState<string>();
+    const offered =
+        suggestion && suggestion.id !== declined && !active && !sending
+            ? suggestion.text
+            : undefined;
     const agents = useAgents();
     const recipient = channel ? `#${channel}` : to;
     const placeholder = active
@@ -147,7 +156,11 @@ export function ChatComposer({
                                 maxLength={32_000}
                                 ref={field}
                                 value={text}
-                                onChange={onText}
+                                onChange={(value) => {
+                                    if (value && suggestion) setDeclined(suggestion.id);
+                                    onText(value);
+                                }}
+                                suggestion={offered}
                                 canSubmitOnEnter={canSend}
                                 disabled={sending}
                                 placeholder={

@@ -287,6 +287,18 @@ isolated synthetic preview before production deployment.
   `@all`, `@Mira` and the agents by picture, name and role besides the dates it offers
   everywhere, and the names that address someone are marked while typing, read
   from the Markdown the message sends.
+- A reply in the operator's own chat suggests what they might send next. Every
+  provider's chat run is asked to end its final answer with that message, in at most
+  twelve words between `<suggested-reply>` tags. The shared runtime hides the tags while
+  the reply streams, takes the suggestion out of the answer, and stores it with the
+  completed reply, so it costs no model request of its own. Claude Code's own prompt
+  suggestions were passed over: each is an extra request on the subscription, and
+  Codex offers none. While no run is queued or running, the composer shows the latest
+  reply's suggestion as its placeholder. Tab puts it in the empty box, and a screen
+  reader announces it and how to take it. Once the operator writes in the box, that
+  suggestion is gone. Automations, task turns, delegated assignments, replies that did
+  not complete and archived conversations have none. A suggestion that is malformed or
+  longer than 500 characters is dropped.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
