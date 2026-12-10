@@ -248,10 +248,15 @@ far and its 64 most recent tool outcomes, and goes on with a fresh observation. 
 as well. Continued assistance writes its next turn into the same process.
 
 Claude's allowance comes from the `rate_limit_event` messages Claude Code streams during
-runs; nothing is read from its credentials or asked of the API outside a run. Each event
-reports the window that limits the account at the time: the session (5 hours), the week,
-a model's own week, or extra usage. Its share used becomes the share left, and a refused
-request leaves none. A window keeps its last reading, marked with when it was reported,
+runs; nothing is read from its credentials or asked of the API outside a run. Claude
+Code reads the account's windows from every response and reports them when they
+change, so each run reports them with its first response. An event's `unifiedWindows`
+give each window Claude Code knows, the session (5 hours) and the week among them, with
+its share used and reset, whatever its status. The event also names the window that
+limits the account at the time: the session, the week, a model's own week, or extra
+usage. That window carries a share used only once a warning threshold is passed, and a
+refused request leaves none; it is applied last, so a refusal shows at once. A share
+used becomes the share left. A window keeps its last reading, marked with when it was reported,
 until the window resets, or for a week when it names no reset, across checks and
 restarts. Windows Claude Code has not reported are unknown, never full. Running a conversation on Claude retires its stored Codex thread, so
 a later Codex turn starts a new thread from the dashboard's record and the old one is

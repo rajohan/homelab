@@ -658,7 +658,8 @@ sharing history also require manual deletion.
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
 Claude's, and shows provider-reported remaining percentages, reset times when supplied,
 and observation time. Each limit's windows read from the shortest. Claude's windows are
-those Claude Code reported during runs, each marked with when it was reported. Missing
+those Claude Code reads from every response during runs, such as the session and the
+week, whatever their status, each marked with when it was reported. Missing
 or stale telemetry is shown as unavailable and never interpreted as a full allowance. Quotas do not independently
 prove model availability. When the chat header leaves the model, context and quota
 too little room for their words, before the row would wrap, the model and the quota
