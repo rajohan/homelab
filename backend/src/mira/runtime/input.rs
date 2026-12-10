@@ -328,13 +328,15 @@ async fn compacted(
 
 /// Assemble the input of a claimed run. `restore_history` adds the conversation's earlier
 /// messages, for a provider thread that does not already hold them. Attached images are
-/// written under `scratch`.
+/// written under `scratch`. An attached image the model cannot read sets `refused`, so the
+/// run can move to a fallback model.
 pub(in crate::mira) async fn prepare(
     pool: &PgPool,
     scratch: &Path,
     claim: &Claim,
     p: &RunPrincipal,
     restore_history: bool,
+    refused: &mut Option<super::Unavailable>,
 ) -> Result<Input, Error> {
     let restore = restore_history && p.allows("mira_conversation_history");
     let (summary, through) = if restore {
@@ -502,6 +504,8 @@ pub(in crate::mira) async fn prepare(
         )));
         if file.media_type.starts_with("image/") {
             if !claim.images {
+                // A fallback model that reads images can run the request instead.
+                *refused = Some(super::Unavailable::Images);
                 return Err(Error::bad("The selected model does not support images."));
             }
             let dir = match temp.as_ref() {
