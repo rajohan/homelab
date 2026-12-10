@@ -59,6 +59,11 @@ impl RunPrincipal {
     pub(in crate::mira) fn manual_activity(&self) -> bool {
         self.manual
     }
+    /// Whether the run works within an assignment's permissions: on the assignment itself,
+    /// or continuing from its answer.
+    pub(in crate::mira) fn delegated(&self) -> bool {
+        self.delegated
+    }
     pub(in crate::mira) fn web_search(&self) -> bool {
         self.manual || self.report
     }

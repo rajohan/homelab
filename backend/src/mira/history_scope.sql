@@ -1,8 +1,10 @@
 WITH RECURSIVE chain AS (
-    -- The run's conversation and each that delegated to the one before: every one of them
-    -- has to allow history.
+    -- The run's conversation and each that delegated to the one before, and for a run that
+    -- continues from an assignment's answer, that assignment's conversations as well: every
+    -- one of them has to allow history.
     SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
-    JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
+    JOIN mira_conversations c ON c.id IN (r.conversation_id,r.ceiling_conversation_id) AND c.owner=r.owner
+    WHERE r.id=$1
     UNION ALL
     SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
     JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
@@ -11,7 +13,9 @@ WITH RECURSIVE chain AS (
 ), run AS (
     SELECT r.id,r.owner,r.conversation_id,r.user_message_id,r.assistant_message_id,
         (r.settings->>'useHistory' IS DISTINCT FROM 'false'
-            AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.settings->>'useHistory'='false')) AS history
+            AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.settings->>'useHistory'='false')
+            AND (r.ceiling_conversation_id IS NULL
+                OR EXISTS(SELECT 1 FROM chain WHERE chain.id=r.ceiling_conversation_id))) AS history
     FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
     WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested
         AND r.lease_expires_at>clock_timestamp() AND c.archived_at IS NULL AND c.deleted_at IS NULL

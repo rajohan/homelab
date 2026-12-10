@@ -163,9 +163,9 @@ impl<'a> Spec<'a> {
         compact_at: Option<u64>,
     ) -> Result<Self, Error> {
         let workspace = &runtime.config.workspace;
-        // A delegated assignment makes no images.
+        // A delegated assignment makes no images, nor does a turn its answer starts.
         let images =
-            principal.manual_activity() && claim.kind == "chat" && !claim.delegated;
+            principal.manual_activity() && claim.kind == "chat" && !principal.delegated();
         let mut params = json!({
             "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"untrusted",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),

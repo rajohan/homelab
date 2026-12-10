@@ -49,6 +49,7 @@ impl Runtime {
         let (mut rpc, skills) = self.connect_with(&installed).await?;
         rpc.image_frames = principal.manual_activity()
             && claim.kind == "chat"
+            && !principal.delegated()
             && super::generated::configured();
         let skills = Skills {
             catalog: catalog.as_deref(),
