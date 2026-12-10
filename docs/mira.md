@@ -463,7 +463,8 @@ isolated synthetic preview before production deployment.
   opened, All is chosen, the page is reloaded or it is deleted. Each conversation's menu has Mark as read,
   or Mark as unread, which makes the newest message from Mira or an agent unread.
   Opening a conversation shows a New divider above its first unread message; it goes
-  once that message is read and the operator scrolls or sends. A conversation marked
+  once that message is read, there or in another window, and the operator scrolls or
+  sends. A conversation marked
   unread while open stays so until a newer message arrives. The counts follow the
   conversation list's refresh and change notices, and every 30 seconds while the tab
   is hidden.
