@@ -44,8 +44,9 @@ pub(super) async fn read(
         ), entries AS (
           SELECT 'job' AS kind,to_jsonb(j) AS data,j.id::text AS id,j.state IN('queued','running') AS active,
               COALESCE(j."finishedAt",j."createdAt")::timestamptz AS changed FROM (SELECT "#);
+    // Naming the finished states lets the finished_at index serve the recent runs.
     query.push(COLS).push(",").push(MESSAGE).push(r#" AS message FROM job_runs,scope WHERE requested_by=scope.actor AND
-              (state IN('queued','running') OR finished_at>=now()-interval '15 minutes')
+              (state IN('queued','running') OR (state IN('succeeded','failed','timed_out','cancelled') AND finished_at>=now()-interval '15 minutes'))
               AND NOT EXISTS(SELECT 1 FROM children WHERE channel='job' AND id=job_runs.id::text)) j
           UNION ALL SELECT 'batch',value,value->>'id',value->>'phase' IN('waiting','running'),captured_at FROM batches
           UNION ALL SELECT 'controller',jsonb_build_object('id',value->>'id','label',value->>'label','phase',value->>'phase','started',(value->>'started')::bigint),

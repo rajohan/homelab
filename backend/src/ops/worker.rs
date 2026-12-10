@@ -16,7 +16,7 @@ pub(super) async fn overview(pool: &PgPool) -> Result<Value, Error> {
                     OR EXISTS (SELECT 1 FROM job_runs WHERE worker_id=workers.id AND state='running')
                 ORDER BY heartbeat_at DESC LIMIT 20) w), '[]'::jsonb),
             'counts', COALESCE((SELECT jsonb_agg(to_jsonb(c)) FROM (
-                SELECT state, count(*)::int AS count FROM job_runs GROUP BY state) c), '[]'::jsonb),
+                SELECT state, count::int AS count FROM job_run_counts WHERE count>0) c), '[]'::jsonb),
             'control', COALESCE((SELECT jsonb_build_object('paused',paused,'version',version,
                 'updatedAt',updated_at::text,'updatedBy',updated_by) FROM worker_control WHERE id=1),
                 '{"paused":false,"version":1,"updatedAt":null,"updatedBy":null}'::jsonb),
