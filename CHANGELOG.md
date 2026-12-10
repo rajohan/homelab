@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.15.0](https://github.com/rajohan/homelab/compare/v1.14.0...v1.15.0) (2026-12-10)
+
+
+### Features
+
+* **mira:** add a media library with type filters, sources, thumbnails and previews ([#552](https://github.com/rajohan/homelab/issues/552)) ([a389fdc](https://github.com/rajohan/homelab/commit/a389fdc86417ac14f62ee3427f1bc503cb8a3477))
+* **mira:** fall back to other models when work cannot run ([#550](https://github.com/rajohan/homelab/issues/550)) ([e8a0593](https://github.com/rajohan/homelab/commit/e8a0593bc29ae3e4d9bd6cb9851c5bb05ebf14ab))
+* **mira:** let the operator, Mira and every agent react to messages with emoji ([#548](https://github.com/rajohan/homelab/issues/548)) ([f8b84a6](https://github.com/rajohan/homelab/commit/f8b84a665fd1c6134e43fe62db0bed596a61e55c))
+* **mira:** one attention slot on the composer ([#555](https://github.com/rajohan/homelab/issues/555)) ([b20100a](https://github.com/rajohan/homelab/commit/b20100a67a404dc2362b56f01771b158d000dd81))
+* **mira:** show unread counts on conversations ([#549](https://github.com/rajohan/homelab/issues/549)) ([80fcee0](https://github.com/rajohan/homelab/commit/80fcee0062fe8a39b8da542075cdfe27908f0806))
+
+
+### Bug Fixes
+
+* **auth:** name the setting that stops Auth from starting ([#544](https://github.com/rajohan/homelab/issues/544)) ([4db55cf](https://github.com/rajohan/homelab/commit/4db55cfa2067d64886be19d8fcf238363710f663))
+* **mira:** bring the suggestion back to an emptied composer and keep @ entries on one line ([#540](https://github.com/rajohan/homelab/issues/540)) ([3a46bb5](https://github.com/rajohan/homelab/commit/3a46bb5419da3015567972f4e5951fd4478c0c6a))
+* **mira:** gather a conversation's activity in one block at the bottom ([#543](https://github.com/rajohan/homelab/issues/543)) ([c9cc6ec](https://github.com/rajohan/homelab/commit/c9cc6ecc8182d894c25b4c4c1f084e3357424e68))
+* **mira:** pass the turn only to an agent that is not already due to answer ([#539](https://github.com/rajohan/homelab/issues/539)) ([56675b2](https://github.com/rajohan/homelab/commit/56675b233799be64aa3c5b66b8eeb9f2ad057c07))
+* **mira:** read Claude's allowance from every window Claude Code reports ([#547](https://github.com/rajohan/homelab/issues/547)) ([2184c96](https://github.com/rajohan/homelab/commit/2184c96099b95d3838a96554069860713bf4f339))
+* **mira:** send an agent's question answers back to that agent ([#542](https://github.com/rajohan/homelab/issues/542)) ([43df02b](https://github.com/rajohan/homelab/commit/43df02b90d7e32f89a979700a1c03c5691df4883))
+* **overview:** count host configuration and name hovered coverage segments ([#541](https://github.com/rajohan/homelab/issues/541)) ([56128c1](https://github.com/rajohan/homelab/commit/56128c101b8a4e071cb13e567b093b3ecd7e3b5b))
+* **releases:** check Auth's configuration before a release stops anything ([#545](https://github.com/rajohan/homelab/issues/545)) ([acf42b1](https://github.com/rajohan/homelab/commit/acf42b13eb0d63377f7183429b8cfd535422a1b3))
+* **ui:** spin only the icon on a busy button ([#554](https://github.com/rajohan/homelab/issues/554)) ([94cc2e4](https://github.com/rajohan/homelab/commit/94cc2e4b650a2eea3e59d5b7668ac4a5042fa016))
+* **updates:** compare Ubuntu native versions and wait for Nextcloud's rollout ([#553](https://github.com/rajohan/homelab/issues/553)) ([44b8dd9](https://github.com/rajohan/homelab/commit/44b8dd9391d5f42b3b8ac40a267284d4fcf8e126))
+
 ## [1.14.0](https://github.com/rajohan/homelab/compare/v1.13.0...v1.14.0) (2026-12-10)
 
 
