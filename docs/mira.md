@@ -617,9 +617,11 @@ available. Files sent in either direction as chat attachments stay in **Files** 
 operator deletes them, even after the chat is deleted. Existing files with uncertain
 sharing history also require manual deletion.
 
-**ChatGPT quota** shows provider-reported remaining percentages,
-reset times when supplied, and observation time. Missing or stale telemetry is shown as
-unavailable and never interpreted as a full allowance. Quotas do not independently
+The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
+Claude's, and shows provider-reported remaining percentages, reset times when supplied,
+and observation time. Each limit's windows read from the shortest. Claude's windows are
+those Claude Code reported during runs, each marked with when it was reported. Missing
+or stale telemetry is shown as unavailable and never interpreted as a full allowance. Quotas do not independently
 prove model availability. When the chat header leaves the model, context and quota
 too little room for their words, before the row would wrap, the model and the quota
 show their icons alone and the context its number: the model's icon turns amber when

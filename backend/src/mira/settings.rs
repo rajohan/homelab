@@ -225,12 +225,20 @@ struct QuotaWindow {
     remaining_percent: f64,
     #[serde(deserialize_with = "required_option")]
     resets_at: Option<String>,
+    /// When the window was read, for one the provider reported during a run rather than
+    /// at the account's last check.
+    #[serde(default)]
+    observed_at: Option<String>,
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Quota {
-    #[schemars(extend("const" = "chatgpt"))]
+    /// The account the allowance belongs to, as its models name it.
+    #[schemars(extend("enum" = ["chatgpt","claude"]))]
     provider: String,
+    /// The account's name, as people see it.
+    name: String,
+    /// When the executor last checked the account.
     observed_at: String,
     windows: Vec<QuotaWindow>,
 }
@@ -279,7 +287,9 @@ async fn catalog(conn: &mut PgConnection) -> Result<Catalog, Error> {
         .ok()
         .filter(|items| {
             items.iter().all(|q| {
-                q.provider == "chatgpt"
+                matches!(q.provider.as_str(), "chatgpt" | "claude")
+                    && !q.name.is_empty()
+                    && q.name.len() <= 64
                     && q.windows
                         .iter()
                         .all(|w| (0.0..=100.0).contains(&w.remaining_percent))

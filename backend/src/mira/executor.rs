@@ -12,7 +12,7 @@ use super::{
     skills,
 };
 use crate::Error;
-use chrono::SecondsFormat;
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use futures_util::{FutureExt, StreamExt, stream};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgPool, Row};
@@ -87,6 +87,51 @@ impl Integrations {
         result
     }
 }
+/// An account's allowance, in the shape every provider shares. A connected account gives
+/// the windows it reports now. A window read during a run carries when it was read, and
+/// keeps that reading until the window resets, or for a week when it names no reset,
+/// whether or not a later check reports it again. An account that could not be checked
+/// keeps its last allowance.
+fn quota(inspection: &Inspection, stored: Option<&Value>) -> Option<Value> {
+    let now = Utc::now();
+    let time = |at: &Value| {
+        at.as_str()
+            .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+            .map(|at| at.to_utc())
+    };
+    let current = |window: &Value| {
+        let Some(observed) = time(&window["observedAt"]) else {
+            return true;
+        };
+        let until = time(&window["resetsAt"]).unwrap_or(observed + TimeDelta::days(7));
+        now < until
+    };
+    let kept = stored
+        .and_then(|entry| entry["windows"].as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let (at, windows): (Value, Vec<Value>) = match inspection.state {
+        "connected" => {
+            let reported = &inspection.windows;
+            let earlier = kept.iter().filter(|window| {
+                !window["observedAt"].is_null()
+                    && !reported.iter().any(|now| now["label"] == window["label"])
+            });
+            (
+                json!(inspection.at.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                reported.iter().chain(earlier).cloned().collect(),
+            )
+        }
+        "error" => (stored?["observedAt"].clone(), kept.to_vec()),
+        _ => return None,
+    };
+    let windows: Vec<Value> = windows.into_iter().filter(current).collect();
+    Some(
+        json!({"provider":inspection.account.id,"name":inspection.account.name,
+        "observedAt":at,"windows":windows}),
+    )
+}
+
 async fn heartbeat(
     pool: &PgPool,
     worker: Uuid,
@@ -110,15 +155,14 @@ async fn heartbeat(
     let mut models = vec![];
     let mut quotas = vec![];
     for inspection in observed {
+        let own = |entry: &&Value| entry["provider"] == inspection.account.id;
         // An account that could not be checked keeps what it offered at its last check.
         if inspection.state == "error" {
-            let own = |entry: &&Value| entry["provider"] == inspection.account.id;
             models.extend(stored_models.iter().filter(own).cloned());
-            quotas.extend(stored_quotas.iter().filter(own).cloned());
         } else {
             models.extend(inspection.models.iter().cloned());
-            quotas.extend(inspection.quotas.iter().cloned());
         }
+        quotas.extend(quota(inspection, stored_quotas.iter().find(own)));
     }
     let available = models.as_slice();
     let previous = current

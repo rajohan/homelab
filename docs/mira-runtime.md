@@ -231,8 +231,16 @@ run fails and the message is not replayed. A task run takes changes to its task 
 way.
 
 Current limits: no code workspace, Codex subagents (the operator's specialist agents
-work, through `mira_agents_delegate`), native skill discovery, sleep tool, screenshot
-budget or allowance display. Running a conversation on Claude retires its stored Codex thread, so
+work, through `mira_agents_delegate`), native skill discovery, sleep tool or screenshot
+budget.
+
+Claude's allowance comes from the `rate_limit_event` messages Claude Code streams during
+runs; nothing is read from its credentials or asked of the API outside a run. Each event
+reports the window that limits the account at the time: the session (5 hours), the week,
+a model's own week, or extra usage. Its share used becomes the share left, and a refused
+request leaves none. A window keeps its last reading, marked with when it was reported,
+until the window resets, or for a week when it names no reset, across checks and
+restarts. Windows Claude Code has not reported are unknown, never full. Running a conversation on Claude retires its stored Codex thread, so
 a later Codex turn starts a new thread from the dashboard's record and the old one is
 deleted by cleanup.
 

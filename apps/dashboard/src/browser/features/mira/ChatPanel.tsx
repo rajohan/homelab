@@ -482,6 +482,7 @@ export function ChatPanel({
                                 <ChatContextMeter context={latest?.context} />
                                 <ProviderQuota
                                     quotas={catalog.data?.quotas ?? []}
+                                    provider={selectedModel?.provider}
                                     fresh={fresh}
                                 />
                             </div>
