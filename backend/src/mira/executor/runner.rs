@@ -1,4 +1,5 @@
 use super::{
+    fallback,
     leases::{self, Claim, Outcome},
     timer,
 };
@@ -39,8 +40,27 @@ async fn execute(
         None => None,
     };
     let outcome = if let Some(mut clock) = clock {
-        let turn =
-            crate::mira::github::with_cache(runtime.report(pool, &claim, &mut reply));
+        // A model that cannot run the work, before it did any, hands the run to the next
+        // of its fallback models within the same budget.
+        let turn = crate::mira::github::with_cache(async {
+            let mut attempt = claim.clone();
+            loop {
+                let result = runtime.report(pool, &attempt, &mut reply).await;
+                let Some(reason) = reply.unavailable.take() else {
+                    return result;
+                };
+                if reply.parts_len() > 0 {
+                    return result;
+                }
+                match fallback::next(pool, &mut attempt, reason).await? {
+                    fallback::Next::Continue => {}
+                    fallback::Next::Exhausted(message) => {
+                        return Ok(Outcome::Unavailable(message));
+                    }
+                    fallback::Next::Stay => return result,
+                }
+            }
+        });
         tokio::pin!(turn);
         let deadline = async {
             if claim.budget == 0 {

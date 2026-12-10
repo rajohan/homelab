@@ -182,6 +182,12 @@ pub(super) fn receipt(v: &Value) -> bool {
             c.as_str()
                 .is_some_and(|s| regex!(r"^[a-z_]{1,64}\z").is_match(s))
         })
+        // Auth's reason for refusing its configuration names a setting, never its value.
+        && v.get("reason").is_none_or(|r| {
+            r.as_str().is_some_and(|s| {
+                s.len() <= 300 && regex!(r"^HOMELAB_AUTH_[A-Z0-9_]+ [ -~]+\z").is_match(s)
+            })
+        })
         && v.get("recovered").is_none_or(Value::is_boolean)
         && v.get("version").is_none_or(is_version)
         && v.get("revision").is_none_or(|r| hash(r, 40))

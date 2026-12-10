@@ -1,32 +1,48 @@
-import type { MiraMessage } from "@homelab/contracts/mira";
+import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import {
     Button,
     type InfiniteScrollContinuation,
     InfiniteScrollTrigger,
     useOverlayScrollbars,
 } from "@homelab/ui";
+import { startOfTomorrow } from "date-fns";
 import { ArrowDown } from "lucide-react";
-import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+    type ReactNode,
+    useEffect,
+    useEffectEvent,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from "react";
 
-import type { ChatDisplaySettings } from "./chatDisplay";
 import { ChatMessage } from "./ChatMessage";
-import { LiveChatActivity } from "./LiveChatActivity";
+
+const NO_REACTIONS: readonly MiraReaction[] = [];
+
+/** What makes the operator move through the transcript, unlike following new replies. */
+const READER_SCROLL = ["wheel", "touchmove", "keydown"] as const;
 
 /**
  * Keep the transcript inside the workspace and follow new replies without moving a reader in history.
+ * A New divider can mark the first unread message, and the transcript tells when its end,
+ * after the newest message, is in view and when the operator scrolls it.
  * @returns A bounded, accessible message log with automatic history loading.
  */
 export function ChatTranscript({
     messages,
+    reactions,
+    onReact,
     continuation,
     activity,
-    display,
-    currentRunId,
     onReadAloud,
     readingId,
     to = "Mira",
     channel,
     focus,
+    newFrom,
+    onEndInView,
+    onReaderScroll,
 }: {
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly readingId?: string | null;
@@ -34,26 +50,39 @@ export function ChatTranscript({
     readonly to?: string;
     /** The channel's name in a thread, whose agents all take part. */
     readonly channel?: string | undefined;
+    /** The conversation's one Activity and Files and changes, below every message. */
     readonly activity?: ReactNode;
-    readonly currentRunId?: string | undefined;
-    readonly display?: ChatDisplaySettings;
     readonly messages: MiraMessage[];
+    /** The reactions of each message, by its id. */
+    readonly reactions: ReadonlyMap<string, readonly MiraReaction[]>;
+    /** Give the operator's reaction to a message, or take it back. */
+    readonly onReact?: ((messageId: string, emoji: string) => void) | undefined;
     readonly continuation: InfiniteScrollContinuation;
     /** A message to scroll to and mark, loading at most 20 older pages to find it. */
     readonly focus?: string | undefined;
+    /** The first unread message, which a New divider goes above. */
+    readonly newFrom?: string | undefined;
+    /** The end of the newest message came into view or left it, or the transcript was
+     * hidden. */
+    readonly onEndInView?: (inView: boolean) => void;
+    /** The operator scrolled with a wheel, touch or keys. */
+    readonly onReaderScroll?: () => void;
 }) {
     const viewport = useRef<HTMLDivElement>(null);
     useOverlayScrollbars(viewport);
     const content = useRef<HTMLDivElement>(null);
+    const end = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [showJump, setShowJump] = useState(false);
-    const showActivity = (activityRef: MiraMessage["activity"]) =>
-        Boolean(
-            display?.showActivity &&
-            activityRef &&
-            activityRef.runId !== currentRunId &&
-            (activityRef.notes || activityRef.tools)
+    // The day the messages' times are read against, which moves on at midnight.
+    const [today, setToday] = useState(() => new Date());
+    useEffect(() => {
+        const timer = setTimeout(
+            () => setToday(new Date()),
+            startOfTomorrow().getTime() - Date.now()
         );
+        return () => clearTimeout(timer);
+    }, [today]);
     const anchor = useRef<{
         element: HTMLElement;
         top: number;
@@ -129,6 +158,39 @@ export function ChatTranscript({
         resize.observe(body);
         return () => resize.disconnect();
     }, []);
+    const shown = messages.filter(
+        (message) =>
+            message.role === "user" ||
+            message.content.trim() ||
+            message.attachmentIds.length > 0
+    );
+    const newest = shown.at(-1)?.id;
+    const endInView = useEffectEvent((inView: boolean) => onEndInView?.(inView));
+    const readerScroll = useEffectEvent(() => onReaderScroll?.());
+    useEffect(() => {
+        const node = viewport.current;
+        const marker = end.current;
+        if (!node || !marker) return;
+        // A hidden transcript, such as one behind the workspace pane, does not intersect.
+        const observer = new IntersectionObserver(
+            ([entry]) => endInView(entry?.isIntersecting ?? false),
+            { root: node, rootMargin: "0px 0px 80px 0px" }
+        );
+        observer.observe(marker);
+        return () => observer.disconnect();
+    }, [newest]);
+    useEffect(() => {
+        const node = viewport.current;
+        if (!node) return;
+        const scrolled = () => readerScroll();
+        for (const type of READER_SCROLL)
+            node.addEventListener(type, scrolled, { passive: true });
+        return () => {
+            for (const type of READER_SCROLL) node.removeEventListener(type, scrolled);
+        };
+    }, []);
+    // The divider goes above the first unread message shown, which may follow a hidden one.
+    const divider = newFrom && shown.find((message) => message.id >= newFrom)?.id;
     return (
         <div className="relative flex min-h-0 flex-1 flex-col">
             <div
@@ -163,37 +225,42 @@ export function ChatTranscript({
                                 : `Start a conversation with ${to}.`}
                         </p>
                     )}
-                    {messages
-                        .filter(
-                            (message) =>
-                                message.role === "user" ||
-                                message.content.trim() ||
-                                message.attachmentIds.length > 0 ||
-                                showActivity(message.activity)
-                        )
-                        .map((message) => (
-                            <div
-                                key={message.id}
-                                data-message-id={message.id}
-                                className="rounded-xl data-focused:outline-2 data-focused:outline-offset-8 data-focused:outline-accent-400/50"
-                            >
-                                <ChatMessage
-                                    message={message}
-                                    onReadAloud={onReadAloud}
-                                    reading={readingId === message.id}
-                                />
-                                {display &&
-                                    message.activity &&
-                                    showActivity(message.activity) && (
-                                        <div className="mt-2">
-                                            <LiveChatActivity
-                                                historicalRunId={message.activity.runId}
-                                                display={display}
-                                            />
-                                        </div>
-                                    )}
-                            </div>
-                        ))}
+                    {shown.map((message) => (
+                        <div
+                            key={message.id}
+                            data-message-id={message.id}
+                            className="rounded-xl data-focused:outline-2 data-focused:outline-offset-8 data-focused:outline-accent-400/50"
+                        >
+                            {message.id === divider && (
+                                <p className="mb-6 flex items-center gap-3 text-xs font-semibold text-accent-300 sm:mb-8">
+                                    <span
+                                        aria-hidden="true"
+                                        className="h-px flex-1 bg-accent-500/60"
+                                    />
+                                    <span>
+                                        New<span className="sr-only"> messages</span>
+                                    </span>
+                                    <span
+                                        aria-hidden="true"
+                                        className="h-px flex-1 bg-accent-500/60"
+                                    />
+                                </p>
+                            )}
+                            <ChatMessage
+                                message={message}
+                                reactions={reactions.get(message.id) ?? NO_REACTIONS}
+                                onReact={
+                                    onReact && ((emoji) => onReact(message.id, emoji))
+                                }
+                                onReadAloud={onReadAloud}
+                                reading={readingId === message.id}
+                                today={today}
+                            />
+                            {message.id === newest && (
+                                <div ref={end} aria-hidden="true" />
+                            )}
+                        </div>
+                    ))}
                     {activity}
                 </div>
             </div>

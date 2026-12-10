@@ -38,7 +38,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Pass>(
         "mira_agents_pass",
-        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. Find agents with mira_agents_list.",
+        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. An agent the operator's message also addressed, by name or with @all, already answers in a turn of its own after yours: leave its part to it. Find agents with mira_agents_list.",
     ),
 ];
 
@@ -97,17 +97,17 @@ pub(super) async fn pass(
     .ok_or_else(|| Error::forbidden("This run can no longer pass its conversation on."))?;
     let sender = current.unwrap_or_else(|| "Mira".into());
     let wanted = q.agent.trim().trim_start_matches('@');
-    let (agent, text) = if wanted.eq_ignore_ascii_case("mira") {
+    // No agent stands for Mira, as in the addressees of a message.
+    let (id, agent) = if wanted.eq_ignore_ascii_case("mira") {
         if let Some(default) = default {
             return Err(Error::precondition(&format!(
                 "This conversation belongs to the agent {default}, which answers messages without a name. Pass to {default} instead."
             )));
         }
-        // Named like any addressee, so nothing the message opens with is read as one.
-        ("Mira".to_owned(), format!("@Mira {message}"))
+        (None, "Mira".to_owned())
     } else {
-        let name = sqlx::query_scalar::<_, String>(
-            "SELECT name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
+        let (id, name) = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT id,name FROM mira_agents WHERE owner=$1 AND lower(name)=lower($2)",
         )
         .bind(owner)
         .bind(wanted)
@@ -116,14 +116,35 @@ pub(super) async fn pass(
         .ok_or_else(|| {
             Error::missing("No agent has this name. Read mira_agents_list.")
         })?;
-        let text = format!("@{name} {message}");
-        (name, text)
+        (Some(id), name)
     };
     if agent == sender {
         return Err(Error::bad(
             "You are that agent. Answer in your reply instead.",
         ));
     }
+    // An addressee still to answer has its turn before anything passed on, so it would
+    // answer twice.
+    let due = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM mira_addressees WHERE owner=$1 AND conversation_id=$2
+             AND agent IS NOT DISTINCT FROM $3 AND state='pending')",
+    )
+    .bind(owner)
+    .bind(who.chat())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if due {
+        return Err(Error::conflict(&format!(
+            "{agent} already answers in a turn of its own after this one, as the operator's message addressed it. Leave its part to {agent}."
+        )));
+    }
+    // Named once, at the start, so nothing the message opens with is read as an addressee.
+    let request = unnamed(message, &agent);
+    if request.is_empty() {
+        return Err(Error::bad(&format!("Write what you ask of {agent}.")));
+    }
+    let text = format!("@{agent} {request}");
     let waiting = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE run_id=$1 AND handoff AND state IN ('pending','sending'))",
     )
@@ -156,6 +177,26 @@ pub(super) async fn pass(
         agent,
         remaining: PASSES - passed - 1,
     }))
+}
+
+/// The message without the agent's own `@Name` it may open with, once or repeated, since
+/// the turn passed on names the agent itself. A name not followed by white space, such
+/// as `@Name:`, is kept.
+fn unnamed<'a>(message: &'a str, name: &str) -> &'a str {
+    let mut rest = message;
+    while let Some(after) = rest.strip_prefix('@') {
+        let word = after
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        let tail = &after[word..];
+        if after[..word].to_lowercase() != name.to_lowercase()
+            || !(tail.is_empty() || tail.starts_with(char::is_whitespace))
+        {
+            break;
+        }
+        rest = tail.trim_start();
+    }
+    rest
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -847,6 +888,10 @@ struct AgentProfile {
     model: Option<String>,
     /// The thinking level for that model.
     effort: Option<String>,
+    /// The models the agent's work tries in order when its model cannot run it, at most
+    /// three. Leave out or empty to use the fallback models in Mira's settings.
+    #[serde(default, rename = "fallbackModels")]
+    fallback_models: Fallbacks,
     /// Whether an assignment Mira delegates to the agent may change tasks, appointments
     /// and reports. Leave out to let it only read.
     #[serde(default)]
@@ -928,6 +973,9 @@ pub(super) struct Agent {
     code: bool,
     model: Option<String>,
     effort: Option<String>,
+    /// The models the agent's work falls back to. Empty uses the fallback models in
+    /// Mira's settings.
+    fallback_models: Fallbacks,
     version: i32,
     updated_at: String,
 }
@@ -947,12 +995,16 @@ pub(super) struct Profile {
     instructions: String,
     model: Option<String>,
     effort: Option<String>,
+    /// The models the agent's work falls back to. Empty uses the fallback models in
+    /// Mira's settings.
+    fallback_models: Fallbacks,
     changes: bool,
     code: bool,
     version: i32,
 }
 
 /// What a run needs from the agent its conversation is given.
+#[derive(Clone)]
 pub(in crate::mira) struct Persona {
     pub name: String,
     pub instructions: String,
@@ -1339,7 +1391,8 @@ pub(super) async fn call(
                 r#"
                 SELECT to_jsonb(a) FROM (
                     SELECT id,name,title,role,color,icon,may_change AS changes,
-                        may_edit_code AS code,model,effort,version,updated_at::text AS "updatedAt"
+                        may_edit_code AS code,model,effort,fallback_models AS "fallbackModels",
+                        version,updated_at::text AS "updatedAt"
                     FROM mira_agents WHERE owner=$1 ORDER BY lower(name)
                 ) a"#,
             )
@@ -1417,11 +1470,12 @@ pub(super) async fn call(
         "mira_agents_read" => {
             let q: Record = serde_json::from_value(input)?;
             let row = sqlx::query_scalar::<_, sqlx::types::Json<Profile>>(
-                "SELECT to_jsonb(a) FROM (
+                r#"SELECT to_jsonb(a) FROM (
                     SELECT id,name,title,role,color,icon,instructions,model,effort,
+                        fallback_models AS "fallbackModels",
                         may_change AS changes,may_edit_code AS code,version
                     FROM mira_agents WHERE owner=$1 AND id=$2
-                ) a",
+                ) a"#,
             )
             .bind(owner)
             .bind(q.id)
@@ -1449,21 +1503,28 @@ pub(super) async fn call(
             .await?;
             // A model already saved stays valid to keep: the name, role and instructions
             // can be edited while Mira is disconnected or the model is unavailable.
-            let kept = match q.id {
-                Some(id) => sqlx::query_as::<_, (Option<String>, Option<String>)>(
-                    "SELECT model,effort FROM mira_agents WHERE owner=$1 AND id=$2",
+            let saved = match q.id {
+                Some(id) => sqlx::query_as::<_, (Option<String>, Option<String>, Value)>(
+                    "SELECT model,effort,fallback_models FROM mira_agents WHERE owner=$1 AND id=$2",
                 )
                 .bind(owner)
                 .bind(id)
                 .fetch_optional(&mut *tx)
-                .await?
-                .is_some_and(|saved| saved == (q.model.clone(), q.effort.clone())),
-                None => false,
+                .await?,
+                None => None,
             };
+            let kept = saved.as_ref().is_some_and(|(model, effort, _)| {
+                (model, effort) == (&q.model, &q.effort)
+            });
             if q.model.is_some() && !kept {
                 let pair = json!({"model":q.model,"effort":q.effort,"serviceTier":null});
                 settings::validate(&mut tx, &serde_json::from_value(pair)?, true).await?;
             }
+            let fallbacks: Option<Fallbacks> = saved
+                .map(|(_, _, list)| serde_json::from_value(list).unwrap_or_default());
+            q.fallback_models
+                .validate(&mut tx, fallbacks.as_ref())
+                .await?;
             let taken = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM mira_agents WHERE owner=$1
                      AND lower(name)=lower($2) AND id IS DISTINCT FROM $3)",
@@ -1483,7 +1544,7 @@ pub(super) async fn call(
                 let changed = sqlx::query(
                     "UPDATE mira_agents SET name=$4,role=$5,instructions=$6,model=$7,effort=$8,
                          may_change=$9,may_edit_code=$10,title=$11,color=$12,icon=$13,
-                         version=version+1,updated_at=now()
+                         fallback_models=$14,version=version+1,updated_at=now()
                      WHERE id=$1 AND owner=$2 AND version=$3",
                 )
                 .bind(id)
@@ -1499,6 +1560,7 @@ pub(super) async fn call(
                 .bind(title)
                 .bind(&color)
                 .bind(&icon)
+                .bind(json!(q.fallback_models))
                 .execute(&mut *tx)
                 .await?;
                 require_changed(changed.rows_affected())?;
@@ -1518,8 +1580,8 @@ pub(super) async fn call(
                 let id = Uuid::now_v7();
                 sqlx::query(
                     "INSERT INTO mira_agents(id,owner,name,role,instructions,model,effort,may_change,
-                         may_edit_code,title,color,icon)
-                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                         may_edit_code,title,color,icon,fallback_models)
+                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
                 )
                 .bind(id)
                 .bind(owner)
@@ -1533,6 +1595,7 @@ pub(super) async fn call(
                 .bind(title)
                 .bind(&color)
                 .bind(&icon)
+                .bind(json!(q.fallback_models))
                 .execute(&mut *tx)
                 .await?;
                 (id, "agent.created")

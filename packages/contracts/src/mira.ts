@@ -18,6 +18,7 @@ export const miraDefaultChatSettings = {
 type Transcript = ToolContracts["mira_conversations_read"]["output"];
 export type MiraChatSettings = Transcript["conversation"]["settings"];
 export type MiraMessage = Transcript["messages"][number];
+export type MiraReaction = Transcript["reactions"][number];
 export type MiraRun = NonNullable<Transcript["run"]>;
 export type MiraWorkspaceRequest = NonNullable<MiraRun["workspaceRequest"]>;
 export type MiraWorkspaceTab = MiraWorkspaceRequest["tab"];

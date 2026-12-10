@@ -35,12 +35,14 @@ pub(crate) mod output;
 pub(crate) mod product;
 mod proposals;
 mod questions;
+mod reactions;
 pub(crate) use questions::proposal_questions_transport;
 pub(crate) mod reminders;
 mod reports;
 mod runs;
 mod runtime;
 mod settings;
+pub(crate) use settings::Fallbacks;
 mod skill_source;
 pub(crate) mod skills;
 #[cfg(unix)]
@@ -118,6 +120,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
         .chain(agents::OPS)
+        .chain(reactions::OPS)
         .chain(codex::images::OPS)
         .chain(reports::OPS)
         .chain(operations::OPS)
@@ -225,11 +228,15 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_chatgpt_cancel"
             | "mira_conversations_list"
             | "mira_conversations_count"
+            | "mira_conversations_unread"
+            | "mira_conversations_mark_read"
+            | "mira_conversations_mark_unread"
             | "mira_conversations_read"
             | "mira_conversations_create"
             | "mira_conversations_change"
             | "mira_conversations_rename"
             | "mira_conversations_file"
+            | "mira_conversations_react"
             | "mira_channels_list"
             | "mira_channels_save"
             | "mira_channels_delete"
@@ -314,6 +321,9 @@ pub async fn call(
     }
     if op == "mira_agents_pass" {
         return agents::pass(pool, &active_run()?, input).await;
+    }
+    if op == reactions::TOOL {
+        return reactions::react(pool, &active_run()?, input).await;
     }
     if op == codex::images::TOOL {
         return codex::images::generate(pool, &active_run()?, input).await;
@@ -428,6 +438,7 @@ pub async fn call(
         name if name.starts_with("mira_channels_") => {
             channels::call(pool, owner, op, input).await
         }
+        reactions::OPERATOR => reactions::mark(pool, owner, input).await,
         name if name.starts_with("mira_conversations_") => {
             conversations::call(pool, owner, op, input).await
         }
@@ -472,6 +483,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_agents_delegate"
             | "mira_wait"
             | "mira_agents_pass"
+            | "mira_message_react"
             | "mira_images_generate"
     )
 }
@@ -518,7 +530,9 @@ pub(crate) async fn validated_chat_settings(
     db: &mut sqlx::PgConnection,
     raw: Value,
 ) -> Result<Value, Error> {
-    settings::validate(db, &serde_json::from_value(raw)?, false).await
+    let settings: settings::Settings = serde_json::from_value(raw)?;
+    settings.fallbacks().validate(db, None).await?;
+    settings::validate(db, &settings, false).await
 }
 
 /// Settings for a new conversation that is a thread of a channel, led by its leader.

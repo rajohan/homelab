@@ -43,6 +43,17 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
     } else if matches!(&target.driver,Driver::Docker{tracking_tag,..} if !item["release"].is_null()||item["imageTag"].as_str()!=tracking_tag.as_deref())
     {
         Some("The reported image channel does not match the configured update target.")
+    } else if item["rollout"].is_string() {
+        Some(
+            "Nextcloud's update server does not offer this release to this server yet. It becomes available when Nextcloud's rollout reaches this server.",
+        )
+    } else if item["release"] == "nextcloud"
+        && item["status"] == "unknown"
+        && item.get("offered").is_none()
+    {
+        Some(
+            "The host could not confirm which release Nextcloud's update server offers this server. Refresh the software inventory to try again.",
+        )
     } else if (kind != "os" || matches!(target.driver, Driver::HomeAssistant { .. }))
         && (report["checkedAt"].is_null() || item["candidateVerified"] != true)
     {

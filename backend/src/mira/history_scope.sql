@@ -33,10 +33,20 @@ WITH RECURSIVE chain AS (
         p.created_at, rtrim(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),E' \t\n\r') AS body,
         m.content AS source_body,
         CASE WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
+             -- A question an answer quotes names the agent that asked it.
+             WHEN m.role='user' THEN (SELECT a.name FROM mira_agents a
+                   WHERE a.owner=c.owner AND a.id::text=part.value->>'agent')
              ELSE (SELECT a.name FROM mira_runs w JOIN mira_agents a ON a.owner=w.owner AND a.id::text=w.settings->>'agent'
                    WHERE w.assistant_message_id=m.id AND w.owner=c.owner) END AS author,
         coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a
-                  WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS files
+                  WHERE coalesce(m.attachment_replies->>a.value,m.id::text)=p.id::text),'[]'::jsonb) AS files,
+        -- Who reacted to it with which emoji, in one short line such as
+        -- "👍 operator, Ada; 🎉 Mira".
+        (SELECT left(string_agg(g.emoji||' '||g.who,'; ' ORDER BY g.first,g.emoji),240) FROM (
+            SELECT x.emoji,min(x.created_at) AS first,string_agg(CASE x.reactor WHEN 'operator' THEN 'operator'
+                WHEN 'mira' THEN 'Mira' ELSE a.name END,', ' ORDER BY x.created_at,x.id) AS who
+            FROM mira_message_reactions x LEFT JOIN mira_agents a ON a.id=x.agent_id
+            WHERE x.message_id=m.id AND x.reply_id=p.id GROUP BY x.emoji) g) AS reactions
     FROM run r JOIN mira_conversations c ON c.owner=r.owner AND c.deleted_at IS NULL AND c.archived_at IS NULL
     JOIN mira_message_replies p ON p.conversation_id=c.id
     JOIN mira_messages m ON m.id=p.message_id AND m.conversation_id=c.id

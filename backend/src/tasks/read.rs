@@ -5,7 +5,7 @@ use uuid::Uuid;
 macro_rules! task_fields {
     () => {
         r#"id, task_number AS number, title, description, status, assignee,
- priority, labels, auto_start AS "autoStart", due_at AS "dueAt",
+ priority, labels, auto_start AS "autoStart", fallback_models AS "fallbackModels", due_at AS "dueAt",
  completion_criteria AS "completionCriteria", completed_at AS "completedAt",
  conversation_id AS "conversationId", version, created_at AS "createdAt",
  updated_at AS "updatedAt""#

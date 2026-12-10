@@ -1,10 +1,15 @@
-import type { MiraMessage } from "@homelab/contracts/mira";
+import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
 import { Bot, Square, Volume2 } from "lucide-react";
 
-import { MIRA } from "./agentAppearance";
+import { AGENT_COLORS, agentPicture, MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
+import { fallbackLine } from "./fallbackText";
+import { MESSAGE_ACTION } from "./messageAction";
 import { MessageAttachments } from "./MessageAttachments";
+import { MessageReactions } from "./MessageReactions";
+import { messageTime } from "./messageTime";
+import { ReactionPicker } from "./ReactionPicker";
 import { miraStatusTone } from "./statusTone";
 import { useAgents } from "./useAgents";
 
@@ -13,12 +18,21 @@ import { useAgents } from "./useAgents";
  */
 export function ChatMessage({
     message,
+    reactions,
+    onReact,
     onReadAloud,
     reading = false,
+    today,
 }: {
     readonly message: MiraMessage;
+    /** The emoji the message was given. */
+    readonly reactions: readonly MiraReaction[];
+    /** Give the operator's reaction with an emoji, or take it back. */
+    readonly onReact?: ((emoji: string) => void) | undefined;
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly reading?: boolean;
+    /** The present, which decides whether the message's time shows its day. */
+    readonly today: Date;
 }) {
     const user = message.role === "user";
     const written = message.agent?.toLowerCase();
@@ -30,25 +44,100 @@ export function ChatMessage({
     const mira = !user && !message.agent;
     const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const label = user && !writer ? "Your message" : `${writer} message`;
+    // The writer's title, which Mira has as team lead as the sidebar shows it, in the
+    // colour of the writer's picture.
+    const title = mira ? MIRA.title : agent?.title;
+    const tint = mira
+        ? MIRA.className
+        : agent && AGENT_COLORS[agentPicture(agent).color].className;
+    const completed = !user && Boolean(message.content) && message.state === "completed";
+    const buttons = completed || Boolean(onReact);
+    // Every message is a bubble, the operator's own in the card colour on the right and
+    // a reply tinted on the left. Its first line names who wrote it and when, with the
+    // message's actions as small icons at its end. The reactions follow under the bubble.
     return (
         <article
             aria-label={label}
             className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
-            {writer && (
-                <div className="mb-2 flex max-w-full min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
-                    {agent && <AgentPicture agent={agent} />}
-                    {mira && <AgentPicture agent="mira" />}
-                    {!agent && !mira && (
-                        <Bot size={18} className="text-accent-300" aria-hidden="true" />
-                    )}
-                    <span className="truncate">{writer}</span>
-                    {agent?.title && <Badge className="shrink-0">{agent.title}</Badge>}
-                </div>
-            )}
             <div
-                className={`min-w-0 text-primary-100 ${user ? "max-w-[90%] rounded-2xl rounded-br-md bg-surface-card px-4 py-2.5 sm:max-w-[84%]" : "w-full"}`}
+                className={`min-w-0 rounded-2xl px-4 py-2.5 text-primary-100 ${user ? "max-w-[90%] rounded-br-md bg-surface-card sm:max-w-[84%]" : "max-w-full rounded-bl-md bg-accent-950"}`}
             >
+                <div
+                    className={`mb-1.5 flex max-w-full min-w-0 items-center gap-2 ${buttons ? "-mt-1 -mr-1.25" : ""}`}
+                >
+                    {writer && (
+                        <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
+                            {agent && <AgentPicture agent={agent} />}
+                            {mira && <AgentPicture agent="mira" />}
+                            {!agent && !mira && (
+                                <Bot
+                                    size={18}
+                                    className="text-accent-300"
+                                    aria-hidden="true"
+                                />
+                            )}
+                            <span className="truncate">{writer}</span>
+                            {title && (
+                                <Badge className={`shrink-0 text-white ${tint ?? ""}`}>
+                                    {title}
+                                </Badge>
+                            )}
+                        </span>
+                    )}
+                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-primary-400">
+                        <time
+                            dateTime={message.createdAt}
+                            title={formatDateTime(message.createdAt)}
+                        >
+                            {messageTime(message.createdAt, today)}
+                        </time>
+                        {["failed", "interrupted"].includes(message.state) && (
+                            <Badge tone={miraStatusTone(message.state)}>
+                                {message.state.replaceAll("_", " ")}
+                            </Badge>
+                        )}
+                    </span>
+                    {buttons && (
+                        <span className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+                            {onReact && (
+                                <ReactionPicker
+                                    given={reactions.flatMap((reaction) =>
+                                        reaction.reactors.some(
+                                            (who) => who.kind === "operator"
+                                        )
+                                            ? [reaction.emoji]
+                                            : []
+                                    )}
+                                    onReact={onReact}
+                                    anchor={user ? "bottom end" : "bottom start"}
+                                />
+                            )}
+                            {completed && (
+                                <>
+                                    <CopyTextButton
+                                        iconOnly
+                                        text={message.content}
+                                        label="Copy reply"
+                                        className={MESSAGE_ACTION}
+                                    />
+                                    {onReadAloud && (
+                                        <IconButton
+                                            icon={reading ? Square : Volume2}
+                                            label={
+                                                reading
+                                                    ? "Stop reading this message"
+                                                    : "Read aloud"
+                                            }
+                                            onClick={() => onReadAloud(message)}
+                                            className={MESSAGE_ACTION}
+                                        />
+                                    )}
+                                </>
+                            )}
+                        </span>
+                    )}
+                </div>
                 {message.content && (
                     <Markdown externalImages={user && !message.sender ? "show" : "ask"}>
                         {message.content}
@@ -58,37 +147,16 @@ export function ChatMessage({
                     <MessageAttachments ids={message.attachmentIds} />
                 )}
             </div>
-            <div className="mt-1 flex max-w-full flex-wrap items-center gap-x-1.5 text-xs text-primary-400">
-                <time
-                    dateTime={message.createdAt}
-                    title={formatDateTime(message.createdAt)}
-                >
-                    {formatDateTime(message.createdAt)}
-                </time>
-                {["failed", "interrupted"].includes(message.state) && (
-                    <Badge tone={miraStatusTone(message.state)}>
-                        {message.state.replaceAll("_", " ")}
-                    </Badge>
-                )}
-                {!user && message.content && message.state === "completed" && (
-                    <>
-                        <CopyTextButton
-                            iconOnly
-                            text={message.content}
-                            label="Copy reply"
-                        />
-                        {onReadAloud && (
-                            <IconButton
-                                icon={reading ? Square : Volume2}
-                                label={
-                                    reading ? "Stop reading this message" : "Read aloud"
-                                }
-                                onClick={() => onReadAloud(message)}
-                            />
-                        )}
-                    </>
-                )}
-            </div>
+            {reactions.length > 0 && (
+                <div className={`mt-1.5 flex max-w-full ${user ? "justify-end" : ""}`}>
+                    <MessageReactions reactions={reactions} onToggle={onReact} />
+                </div>
+            )}
+            {!user && message.fallback && (
+                <p className="mt-1.5 text-xs text-primary-400">
+                    {fallbackLine(message.fallback)}
+                </p>
+            )}
         </article>
     );
 }

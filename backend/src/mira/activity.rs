@@ -9,7 +9,7 @@ const READ: &str = "mira:activity:read";
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Timeline>(
         "mira_activity_list",
-        "Read work notes and tool receipts in an owned run.",
+        "Read work notes and tool receipts from every run in an owned conversation.",
         READ,
     ),
     Operation::new::<Command>(
@@ -19,17 +19,11 @@ pub(super) const OPS: &[Operation] = &[
     ),
 ];
 #[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Kind {
-    Tools,
-    Notes,
-    Timeline,
-}
-#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Timeline {
-    id: Uuid,
-    kind: Kind,
+    /// The conversation whose runs to read, every agent's included.
+    conversation_id: Uuid,
+    /// The previous page's `nextCursor`, to read the entries before it.
     before: Option<Uuid>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -47,20 +41,14 @@ pub(super) async fn call(
     match op {
         "mira_activity_list" => {
             let q: Timeline = serde_json::from_value(input)?;
-            let kind = match q.kind {
-                Kind::Tools => "tools",
-                Kind::Notes => "notes",
-                Kind::Timeline => "timeline",
-            };
             sqlx::query_scalar::<_, Json<output::Timeline>>(include_str!("activity.sql"))
                 .bind(owner)
-                .bind(q.id)
-                .bind(kind)
+                .bind(q.conversation_id)
                 .bind(q.before)
                 .fetch_optional(pool)
                 .await?
                 .map(|r| json!(r.0))
-                .ok_or_else(|| Error::missing("Run not found."))
+                .ok_or_else(|| Error::missing("Conversation not found."))
         }
         "mira_activity_output" => {
             let q: Command = serde_json::from_value(input)?;

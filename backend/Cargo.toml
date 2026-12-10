@@ -62,6 +62,7 @@ tokio = { workspace = true, features = [
 ] }
 tower-http = { workspace = true, features = ["compression-gzip", "set-header"] }
 tracing.workspace = true
+unicode-properties.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 

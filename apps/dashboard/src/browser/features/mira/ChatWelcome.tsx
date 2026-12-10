@@ -202,7 +202,7 @@ export function ChatWelcome({
                                 onUploading={setUploading}
                                 sending={start.isPending}
                                 onBrowse={() => setSelectingFile(true)}
-                                onSend={() => start.mutate(undefined)}
+                                onSend={() => start.mutateAsync(undefined)}
                                 onSetup={() => setShowSettings(true)}
                                 to={answering?.name ?? MIRA.name}
                                 channel={room?.name}

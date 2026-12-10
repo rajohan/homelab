@@ -34,6 +34,8 @@ struct Command {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Entry {
     id: String,
+    /// The run that recorded the entry, where its command output is read.
+    run_id: Uuid,
     kind: Kind,
     tool: String,
     state: String,

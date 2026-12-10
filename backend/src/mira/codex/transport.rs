@@ -15,6 +15,13 @@ fn broken() -> Error {
     Error::precondition("Mira's private Codex connection did not complete the request.")
 }
 
+/// Whether `error` is the Codex connection failing or refusing a request, rather than
+/// an error of Mira's own.
+pub(super) fn failed(error: &Error) -> bool {
+    let expected = broken();
+    error.0 == expected.0 && error.1 == expected.1
+}
+
 fn authentication_failure(error: &Value) -> bool {
     static EXPIRED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"(?i)refresh_token_(expired|reused|invalidated)|refresh token (?:has expired|has already been used|was already used|has been revoked|was revoked)|authentication required|not (?:logged|signed) in|requires? (?:ChatGPT )?authentication|(?:HTTP|status(?: code)?)[ :]*(?:401|403)\b").unwrap()

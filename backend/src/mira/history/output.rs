@@ -28,6 +28,9 @@ pub(in crate::mira) struct Excerpt {
     pub(in crate::mira) truncated: bool,
     pub(in crate::mira) excerpt: String,
     pub(in crate::mira) attachment_ids: Vec<Uuid>,
+    /// Who reacted to it with which emoji: the operator, Mira or an agent by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reactions: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]

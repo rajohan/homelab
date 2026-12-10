@@ -17,6 +17,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 const CONTINUE: &str = "updates.apt-continue";
+/// Further automatic attempts at one Nextcloud version after its update server stopped
+/// offering it before installation, each at most once per hourly check.
+const OFFER_RETRIES: usize = 24;
 pub(in crate::ops) fn register(entries: &mut Registry) -> Result<(), Error> {
     let Some((refresh, _)) = entries.get("updates.releases") else {
         return Ok(());
@@ -115,7 +118,25 @@ async fn admit(
     if enabled != Some(true) {
         return Ok(Decision::Skip("policy changed"));
     }
-    let (key, previous) = selection::automatic_keys(t, c.item);
+    let (mut key, previous) = selection::automatic_keys(t, c.item);
+    if matches!(&t.driver, Driver::Native { release, .. } if release == "nextcloud") {
+        // Nextcloud's update server can stop offering a version between the inventory
+        // and the installation. The host refuses before changing anything and records
+        // why, and the version gets a further attempt under a key of its own once the
+        // server offers it again; any other outcome is final.
+        let keys = std::iter::once(key.clone())
+            .chain((1..=OFFER_RETRIES).map(|n| format!("{key}:offered-{n}")))
+            .collect::<Vec<_>>();
+        let earlier=sqlx::query_as::<_,(String,bool)>("SELECT idempotency_key,state='failed' AND EXISTS(SELECT FROM operation_audit WHERE target=r.id::text AND action='jobs.progress' AND message=$2) FROM job_runs r WHERE idempotency_key=ANY($1)")
+            .bind(&keys).bind(super::NEXTCLOUD_NOT_OFFERED).fetch_all(&mut **tx).await?;
+        let unused = keys
+            .into_iter()
+            .find(|k| !earlier.iter().any(|(used, _)| used == k));
+        match unused {
+            Some(next) if earlier.iter().all(|(_, waited)| *waited) => key = next,
+            _ => return Ok(Decision::Skip("already attempted")),
+        }
+    }
     // A prior attempt is final unless the earlier planner explicitly refused
     // before dpkg. An ambiguous timeout must never authorize another install.
     let consumed=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs r WHERE idempotency_key=$1 OR

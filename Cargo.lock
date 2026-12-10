@@ -2079,6 +2079,7 @@ dependencies = [
  "tokio",
  "tower-http 0.7.1",
  "tracing",
+ "unicode-properties",
  "url",
  "uuid",
 ]

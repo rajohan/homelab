@@ -1,5 +1,6 @@
 import {
     miraDefaultChatSettings,
+    type MiraReaction,
     type MiraWorkspaceRequest,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
@@ -72,6 +73,8 @@ import { useChannels } from "./useChannels";
 import { useChatChanges } from "./useChatChanges";
 import { useChatDraft } from "./useChatDraft";
 import { useChatModels } from "./useChatModels";
+import { useConversationRead } from "./useConversationRead";
+import { useMessageReactions } from "./useMessageReactions";
 import { MiraVoiceConnection } from "./voiceConnection";
 import { VoiceStatus } from "./VoiceStatus";
 
@@ -80,6 +83,7 @@ function onVisibilityChange(notify: () => void) {
     return () => document.removeEventListener("visibilitychange", notify);
 }
 const pageVisible = () => !document.hidden;
+const NO_REACTIONS: readonly MiraReaction[] = [];
 
 /**
  * Send durable messages, observe streamed text and stop or manage an owned conversation.
@@ -143,6 +147,13 @@ export function ChatPanel({
         },
     });
     const latest = query.data;
+    const read = useConversationRead({
+        id,
+        ready: query.isFetchedAfterMount,
+        readThrough: latest?.conversation.readThrough,
+        messages: latest?.messages,
+    });
+    const reactions = useMessageReactions(id, latest?.reactions ?? NO_REACTIONS);
     const browserQuery = useBrowserAccess(id);
     const openedByMira = latest?.tools?.find(
         (tool) => tool.tool === "mira_browser_open" && tool.state === "succeeded"
@@ -296,6 +307,7 @@ export function ChatPanel({
         );
         clear();
         request.current = null;
+        read.sent();
     });
     const cancel = useOperation((runId: string) =>
         api.mira.runs.cancel.mutate({ id: runId })
@@ -330,7 +342,8 @@ export function ChatPanel({
                   "The browser is unavailable. Check the browser integration and try again."
               )
             : null);
-    const error = send.error ?? cancel.error ?? change.error ?? rename.error;
+    const error =
+        send.error ?? cancel.error ?? change.error ?? rename.error ?? reactions.error;
     if (query.isPending)
         return (
             <Card>
@@ -596,9 +609,12 @@ export function ChatPanel({
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}
                         messages={messages}
+                        reactions={reactions.shown}
+                        onReact={conversation.archivedAt ? undefined : reactions.toggle}
+                        newFrom={read.newFrom}
+                        onEndInView={read.onEndInView}
+                        onReaderScroll={read.onScrolled}
                         focus={focusMessage}
-                        display={display}
-                        currentRunId={run?.id}
                         onReadAloud={
                             conversation.archivedAt
                                 ? undefined
@@ -621,13 +637,11 @@ export function ChatPanel({
                         }}
                         activity={
                             <div className="grid min-w-0 gap-2 empty:hidden">
-                                {run && (
-                                    <LiveChatActivity
-                                        key={run.id}
-                                        run={run}
-                                        display={display}
-                                    />
-                                )}
+                                <LiveChatActivity
+                                    conversationId={id}
+                                    run={run}
+                                    display={display}
+                                />
                                 {display.showFiles && (
                                     <ChatChanges conversationId={id} active={active} />
                                 )}
@@ -677,7 +691,7 @@ export function ChatPanel({
                             onStop={() => {
                                 if (run) cancel.mutate(run.id);
                             }}
-                            onSend={() => send.mutate(undefined)}
+                            onSend={() => send.mutateAsync(undefined)}
                             onBrowse={() => setSelectingFile(true)}
                             suggestion={suggestion}
                         />

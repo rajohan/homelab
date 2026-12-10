@@ -17,6 +17,7 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
 import { AgentTitleField } from "./AgentTitleField";
+import { FallbackModels } from "./FallbackModels";
 import { useChatModels } from "./useChatModels";
 
 /**
@@ -36,6 +37,9 @@ export function AgentForm({
     const [instructions, setInstructions] = useState(agent?.instructions ?? "");
     const [model, setModel] = useState(agent?.model ?? null);
     const [effort, setEffort] = useState(agent?.effort ?? null);
+    const [fallbackModels, setFallbackModels] = useState<string[]>(
+        agent?.fallbackModels ?? []
+    );
     const [changes, setChanges] = useState(agent?.changes ?? false);
     const [code, setCode] = useState(agent?.code ?? false);
     const [title, setTitle] = useState(agent?.title ?? "");
@@ -57,6 +61,7 @@ export function AgentForm({
             instructions,
             model,
             effort,
+            fallbackModels,
             changes,
             code,
             ...(title.trim() && { title: title.trim() }),
@@ -182,6 +187,14 @@ export function AgentForm({
                         </FormField>
                     )}
                 </div>
+                <FallbackModels
+                    owner="agent"
+                    value={fallbackModels}
+                    onChange={setFallbackModels}
+                    models={models}
+                    fresh={fresh}
+                    disabled={save.isPending}
+                />
                 <div className="flex items-start gap-3 text-sm">
                     <Checkbox
                         checked={changes}

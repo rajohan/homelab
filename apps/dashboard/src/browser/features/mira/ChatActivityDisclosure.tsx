@@ -50,8 +50,9 @@ export function ChatActivityDisclosure({
                 <span className="min-w-0 flex-1 truncate text-primary-400 group-open/activity:invisible">
                     {summaryFormat === "path" && <CompactFilePath path={summary} />}
                     {summaryFormat === "code" && <code>{summary}</code>}
+                    {/* Paragraphs and line breaks run on, so the preview stays one line. */}
                     {summaryFormat === "text" && (
-                        <span className="[&_span]:truncate">
+                        <span className="[&_br]:hidden [&_span]:inline">
                             <MarkdownText>{summary}</MarkdownText>
                         </span>
                     )}

@@ -19,6 +19,9 @@ pub(super) struct Summary {
     archived_at: Option<String>,
     created_at: String,
     pub updated_at: String,
+    /// Completed messages from Mira or an agent the operator has not read, counted up to
+    /// 100. The operator's own messages never count.
+    unread: i64,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -27,6 +30,38 @@ pub(super) struct Details {
     #[serde(flatten)]
     row: Summary,
     settings: Settings,
+    /// The newest message the operator has read. Messages after it are unread.
+    read_through: Option<Uuid>,
+}
+
+/// The unread messages in one group of conversations.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct GroupUnread {
+    /// The channel or agent.
+    id: Uuid,
+    unread: i64,
+}
+
+/// The unread messages in the operator's active conversations, each conversation counted
+/// up to 100, in all and by where the sidebar lists them.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Unread {
+    total: i64,
+    /// In Mira's own conversations: in no channel and with no agent.
+    mira: i64,
+    /// In the threads of each channel that has any.
+    channels: Vec<GroupUnread>,
+    /// In the conversations outside channels of each agent that has any.
+    agents: Vec<GroupUnread>,
+}
+
+/// A conversation's unread messages once it is marked.
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Marked {
+    pub unread: i64,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -55,14 +90,6 @@ enum MessageState {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MessageActivity {
-    run_id: Uuid,
-    tools: bool,
-    notes: bool,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Message {
     pub id: Uuid,
     role: Role,
@@ -70,9 +97,6 @@ pub(super) struct Message {
     content: String,
     created_at: String,
     attachment_ids: Vec<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "MessageActivity")]
-    activity: Option<MessageActivity>,
     /// The specialist agent that wrote the reply, when its run was one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,
@@ -84,6 +108,50 @@ pub(super) struct Message {
     /// own chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     suggestion: Option<String>,
+    /// The fallback model that wrote the reply, on its last part, when the model the turn
+    /// chose could not run it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fallback: Option<Fallback>,
+}
+
+/// The model that answered in place of the one a turn chose, and the models that could
+/// not run the turn, in the order they were tried.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Fallback {
+    model: String,
+    /// The name people see.
+    name: String,
+    unavailable: Vec<super::super::runs::Skipped>,
+}
+
+/// One emoji given to a message of the conversation, with everyone who gave it.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Reaction {
+    /// The message, as the transcript lists it.
+    message_id: Uuid,
+    emoji: String,
+    /// Who gave it, in the order they did.
+    reactors: Vec<Reactor>,
+}
+
+/// Who gave a reaction.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Reactor {
+    kind: ReactorKind,
+    /// The agent's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum ReactorKind {
+    Operator,
+    Mira,
+    Agent,
 }
 
 /// Older releases recorded operator instructions in otherwise immutable run history.
@@ -202,6 +270,10 @@ pub(super) struct Transcript {
     pub conversation: Details,
     pub tools: Vec<Receipt>,
     pub messages: Vec<Message>,
+    /// The emoji given to the conversation's messages, not only this page's, so that
+    /// every message shown keeps its reactions current: at most 1000, the latest
+    /// messages' first.
+    pub reactions: Vec<Reaction>,
     pub run: Option<Run>,
     /// How full the model's context was in the latest turn that reported it.
     pub context: Option<Context>,
@@ -246,6 +318,10 @@ pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
         "mira_conversations_read" => serialized_schema::<Transcript>(),
         "mira_conversations_list" => serialized_schema::<Page<Summary, Next>>(),
         "mira_conversations_count" => serialized_schema::<Counted>(),
+        "mira_conversations_unread" => serialized_schema::<Unread>(),
+        "mira_conversations_mark_read" | "mira_conversations_mark_unread" => {
+            serialized_schema::<Marked>()
+        }
         "mira_conversations_file" => serialized_schema::<Moved>(),
         _ => return super::super::history::output_schema(name),
     })

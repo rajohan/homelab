@@ -1,5 +1,9 @@
 import { formatDateTime } from "@homelab/ui";
 
+import {
+    configurationIssues,
+    configurationSummary,
+} from "../configuration/configurationStatus";
 import { restartWorkload } from "../maintenance/restartNavigation";
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -161,6 +165,28 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
             action: "Review restarts",
         });
     }
+    const configuration = configurationSummary(r.hostConfiguration ?? []);
+    const unverified = [
+        configuration.failed.length > 0 &&
+            `Check failed on ${configuration.failed.map((host) => host.label).join(", ")}`,
+        configuration.unchecked.length > 0 &&
+            `Not checked on ${configuration.unchecked.map((host) => host.label).join(", ")}`,
+    ].filter(Boolean);
+    if (configuration.attention.length > 0)
+        problems.push({
+            tone: "warning",
+            title: `${configuration.attention.length} ${configuration.attention.length === 1 ? "host needs" : "hosts need"} configuration attention`,
+            detail: [
+                ...configuration.attention.map(
+                    (host) =>
+                        `${host.label}: ${configurationIssues(host.report).join(", ")}`
+                ),
+                ...unverified,
+            ].join(" · "),
+            to: "/updates",
+            hash: "configuration",
+            action: "Review configuration",
+        });
     if (problems.length > 0)
         return problems.toSorted(
             (a, b) => Number(b.tone === "danger") - Number(a.tone === "danger")
@@ -241,6 +267,19 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 action: "Review restarts",
             },
         ];
+    if (!r.hostConfiguration || unverified.length > 0)
+        return [
+            {
+                tone: "unknown",
+                title: "Configuration status is incomplete",
+                detail: r.hostConfiguration
+                    ? `${unverified.join(" · ")}.`
+                    : "Host configuration reports could not be read.",
+                to: "/updates",
+                hash: "configuration",
+                action: "Review configuration",
+            },
+        ];
     if (!r.queue)
         return [
             {
@@ -255,7 +294,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
         {
             tone: "clear",
             title: "No active problems reported",
-            detail: "No active incidents. Backup, update and worker observations are current.",
+            detail: "No active incidents. Backup, update, restart, configuration and worker observations are current.",
             to: "/infrastructure",
             action: "View infrastructure",
         },

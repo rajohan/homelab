@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { ActionReview } from "./ActionReview";
+import { MIRA } from "./agentAppearance";
 import { ProposalReview } from "./ProposalReview";
 import { QuestionReview } from "./QuestionReview";
 
@@ -84,7 +85,8 @@ export function ProposedChanges({
         current?.kind === "proposal" &&
         current.proposal.tool === "mira_request_user_input";
     let requestTitle = "Approval needed";
-    if (question) requestTitle = "Your input is needed";
+    if (question)
+        requestTitle = `${current.proposal.agent ?? MIRA.name} needs your input`;
     const unavailable =
         current?.kind === "proposal" && current.proposal.decision?.kind === "unavailable";
     if (unavailable) requestTitle = "Request unavailable";
@@ -92,7 +94,7 @@ export function ProposedChanges({
     if (requests.length === 0 && !query.error && !actions.error && !review) return null;
     return (
         <section
-            aria-label="Requests from Mira"
+            aria-label="Pending requests"
             className="flex max-h-[40%] min-h-0 shrink flex-col border-t border-primary-700 bg-primary-900/40"
         >
             {query.error && <ErrorNotice error={query.error} />}

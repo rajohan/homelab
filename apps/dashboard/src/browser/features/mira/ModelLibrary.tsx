@@ -14,21 +14,32 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { FallbackModels } from "./FallbackModels";
 import { useChatModels } from "./useChatModels";
 
 /**
- * Show what each model can do and choose the model used when nothing else names one.
- * @returns The model catalog with its capabilities and the default model control.
+ * Show what each model can do, choose the model used when nothing else names one, and
+ * the models background work falls back to.
+ * @returns The model catalog with its capabilities and the default and fallback controls.
  */
 export function ModelLibrary({ onClose }: { readonly onClose: () => void }) {
     const catalog = useChatModels();
     const models = catalog.data?.models ?? [];
     const fresh = !catalog.isError && !!catalog.data?.fresh;
     const [draft, setDraft] = useState<{ model: string | null; effort: string | null }>();
+    const [fallbackDraft, setFallbackDraft] = useState<string[]>();
     const model = draft ? draft.model : (catalog.data?.chosenModel ?? null);
     const effort = draft ? draft.effort : (catalog.data?.chosenEffort ?? null);
+    const fallbackModels = fallbackDraft ?? catalog.data?.fallbackModels ?? [];
     const selected = models.find((entry) => entry.model === model);
-    const save = useOperation(() => api.mira.defaultModel.mutate({ model, effort }));
+    const save = useOperation(() =>
+        api.mira.defaultModel.mutate({ model, effort, fallbackModels })
+    );
+    // The catalog shows the saved choices from here on.
+    const saved = () => {
+        setDraft(undefined);
+        setFallbackDraft(undefined);
+    };
     const options = [
         { value: "", label: "The provider's default" },
         ...models.map((entry) => ({
@@ -50,7 +61,7 @@ export function ModelLibrary({ onClose }: { readonly onClose: () => void }) {
                 {catalog.error && <ErrorNotice error={catalog.error} />}
                 {!fresh && !catalog.isPending && (
                     <p className="text-sm text-primary-300">
-                        Reconnect Mira to change the default model.
+                        Reconnect Mira to change the default and fallback models.
                     </p>
                 )}
                 <form
@@ -59,7 +70,7 @@ export function ModelLibrary({ onClose }: { readonly onClose: () => void }) {
                         event.preventDefault();
                         void save
                             .mutateAsync(undefined)
-                            .then(() => setDraft(undefined))
+                            .then(saved)
                             .catch(() => {});
                     }}
                 >
@@ -116,14 +127,24 @@ export function ModelLibrary({ onClose }: { readonly onClose: () => void }) {
                             </FormField>
                         )}
                     </div>
+                    <FallbackModels
+                        owner="mira"
+                        value={fallbackModels}
+                        onChange={setFallbackDraft}
+                        models={models}
+                        fresh={fresh}
+                        disabled={save.isPending}
+                    />
                     {save.error && <ErrorNotice error={save.error} />}
                     <ActionGroup>
                         <Button
                             type="submit"
                             icon={Save}
-                            disabled={!fresh || !draft || save.isPending}
+                            disabled={
+                                !fresh || (!draft && !fallbackDraft) || save.isPending
+                            }
                         >
-                            Save default
+                            Save models
                         </Button>
                     </ActionGroup>
                 </form>

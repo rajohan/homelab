@@ -105,6 +105,38 @@ pub(super) fn compare(local: &str, remote: &str) -> &'static str {
         _ => "unknown",
     }
 }
+/// Nextcloud's updater installs only what Nextcloud's update server offers an
+/// installation, and that server rolls a release out gradually. The host asks it the way
+/// an update does and reports the answer as `offered`: a version, `null` for none, or no
+/// field when it could not ask. `item` arrives with the newest published release compared;
+/// only an offered version stays available. A newer published release that the server
+/// does not offer yet moves to `rollout`, and one that could not be confirmed is unknown.
+pub(super) fn rollout(item: &mut Value) {
+    let installed = item["installed"].as_str().unwrap_or("").to_owned();
+    let published = item["available"]
+        .as_str()
+        .filter(|_| item["status"] == "available")
+        .map(str::to_owned);
+    match item.get("offered").cloned() {
+        Some(Value::String(offered)) => {
+            let status = compare(&installed, &offered);
+            item["available"] = offered.into();
+            item["status"] = status.into();
+            item["candidateVerified"] = (status != "unknown").into();
+        }
+        offered => {
+            if let Some(published) = published {
+                item["available"] = Value::Null;
+                item["status"] = "unknown".into();
+                item["candidateVerified"] = false.into();
+                if offered == Some(Value::Null) {
+                    item["rollout"] = published.into();
+                }
+            }
+        }
+    }
+}
+
 pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Error> {
     let url = source(provider).ok_or_else(failed)?;
     let data: Value = upstream(url, 2_000_000).await?;

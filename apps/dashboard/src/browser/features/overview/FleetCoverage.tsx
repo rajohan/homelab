@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 
 import type { OverviewReadings } from "./useOverviewReadings";
 
@@ -9,10 +10,20 @@ const colors = {
     stopped: "bg-amber-300",
 };
 
+// The segment under the pointer rises slightly out of its bar with a thin outline, and the
+// others in the bar fade a little, without moving anything.
+const segment =
+    "relative min-w-0 transition first:rounded-l-xs last:rounded-r-xs group-has-hover/bar:opacity-55 hover:z-10 hover:-my-0.5 hover:rounded-xs hover:opacity-100 hover:ring-1 hover:ring-white/80 motion-reduce:transition-none";
+
 /** Link each part of the monitored estate to its inventory, using one mark per resource for small inventories.
  * @returns Named health counts and accessible links for hosts, applications and probes.
  */
 export function FleetCoverage({ readings: r }: { readonly readings: OverviewReadings }) {
+    // What the pointer rests on is named in its row at once, not only in a delayed tooltip.
+    const [pointed, setPointed] = useState<{
+        readonly hash: string;
+        readonly text: string;
+    }>();
     const groups = [
         { label: "Hosts & guests", hash: "hosts", rows: r.hosts },
         { label: "Applications", hash: "applications", rows: r.apps },
@@ -26,6 +37,7 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                     rows.length > 0
                         ? `${healthy} of ${rows.length} healthy`
                         : "No current reading";
+                const shown = pointed?.hash === hash ? pointed.text : undefined;
                 return (
                     <Link
                         key={hash}
@@ -36,33 +48,59 @@ export function FleetCoverage({ readings: r }: { readonly readings: OverviewRead
                         className="group block min-w-0 rounded-sm py-0.5 focus-visible:outline-2 focus-visible:outline-accent-300"
                     >
                         <span className="mb-1 flex items-center justify-between gap-2 text-xs font-medium text-primary-200 group-hover:text-white">
-                            {label}
-                            <span className="tabular-nums">
-                                {rows.length > 0 ? `${healthy} / ${rows.length}` : "—"}
+                            <span className="shrink-0">{label}</span>
+                            <span
+                                className={`min-w-0 truncate tabular-nums ${shown ? "text-white" : ""}`}
+                            >
+                                {shown ??
+                                    (rows.length > 0
+                                        ? `${healthy} / ${rows.length}`
+                                        : "—")}
                             </span>
                         </span>
                         <span
                             aria-hidden="true"
-                            className="flex h-1.5 w-full gap-px overflow-hidden rounded-xs bg-primary-700/50"
+                            className="group/bar flex h-1.5 w-full gap-px rounded-xs bg-primary-700/50"
+                            onMouseLeave={() => setPointed(undefined)}
                         >
                             {rows.length <= 96
                                 ? rows.map((item) => (
                                       <span
                                           key={item.id}
-                                          className={`min-w-0 flex-1 ${colors[item.state]}`}
+                                          className={`flex-1 ${segment} ${colors[item.state]}`}
                                           title={`${item.name} · ${item.state}`}
+                                          onMouseEnter={() =>
+                                              setPointed({
+                                                  hash,
+                                                  text: `${item.name} · ${item.state}`,
+                                              })
+                                          }
                                       />
                                   ))
                                 : (Object.keys(colors) as (keyof typeof colors)[]).map(
-                                      (state) => (
-                                          <span
-                                              key={state}
-                                              className={colors[state]}
-                                              style={{
-                                                  width: `${(100 * rows.filter((item) => item.state === state).length) / rows.length}%`,
-                                              }}
-                                          />
-                                      )
+                                      (state) => {
+                                          const count = rows.filter(
+                                              (item) => item.state === state
+                                          ).length;
+                                          return (
+                                              count > 0 && (
+                                                  <span
+                                                      key={state}
+                                                      className={`${segment} ${colors[state]}`}
+                                                      title={`${count} ${state}`}
+                                                      onMouseEnter={() =>
+                                                          setPointed({
+                                                              hash,
+                                                              text: `${count} ${state}`,
+                                                          })
+                                                      }
+                                                      style={{
+                                                          width: `${(100 * count) / rows.length}%`,
+                                                      }}
+                                                  />
+                                              )
+                                          );
+                                      }
                                   )}
                         </span>
                     </Link>
