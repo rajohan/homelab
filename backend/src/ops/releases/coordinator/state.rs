@@ -197,6 +197,7 @@ pub(super) fn failure(r: &Value, progress: &Value, recovered: bool) -> String {
     } else {
         "Deployment failed. The previous deployment is verified and queued work can continue."
     };
+    let refused;
     let prefix = match r["code"].as_str() {
         Some("backup_size_limit") => "The database backup exceeded the 8 GiB limit. ",
         Some("backup_space") => {
@@ -205,6 +206,18 @@ pub(super) fn failure(r: &Value, progress: &Value, recovered: bool) -> String {
         Some("command_output_limit") => {
             "A deployment command exceeded its output limit. "
         }
+        // The reason names the setting and what it must be, never its value.
+        Some("auth_configuration") => match r["reason"].as_str() {
+            Some(reason) => {
+                refused = format!(
+                    "Auth would not start with its configuration, so nothing was stopped: {reason}. "
+                );
+                refused.as_str()
+            }
+            None => {
+                "Auth's configuration could not be checked with the release's image, so nothing was stopped. "
+            }
+        },
         _ => "",
     };
     format!("{prefix}{message}")
