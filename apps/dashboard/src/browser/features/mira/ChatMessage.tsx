@@ -2,8 +2,11 @@ import type { MiraMessage } from "@homelab/contracts/mira";
 import { Badge, CopyTextButton, formatDateTime, IconButton, Markdown } from "@homelab/ui";
 import { Bot, Square, Volume2 } from "lucide-react";
 
+import { MIRA } from "./agentAppearance";
+import { AgentPicture } from "./AgentPicture";
 import { MessageAttachments } from "./MessageAttachments";
 import { miraStatusTone } from "./statusTone";
+import { useAgents } from "./useAgents";
 
 /** Present the operator's messages and Mira's replies with their original text and state.
  * @returns A transcript entry with message-specific actions.
@@ -18,9 +21,14 @@ export function ChatMessage({
     readonly reading?: boolean;
 }) {
     const user = message.role === "user";
+    const written = message.agent?.toLowerCase();
+    const agent = useAgents().data?.find(
+        (entry) => !user && entry.name.toLowerCase() === written
+    );
     if (!user && !message.content.trim() && message.attachmentIds.length === 0)
         return null;
-    const writer = user ? message.sender : (message.agent ?? "Mira");
+    const mira = !user && !message.agent;
+    const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const label = user && !writer ? "Your message" : `${writer} message`;
     return (
         <article
@@ -28,9 +36,14 @@ export function ChatMessage({
             className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
             {writer && (
-                <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary-100">
-                    <Bot size={18} className="text-accent-300" aria-hidden="true" />
-                    {writer}
+                <div className="mb-2 flex max-w-full min-w-0 items-center gap-2 text-sm font-semibold text-primary-100">
+                    {agent && <AgentPicture agent={agent} />}
+                    {mira && <AgentPicture agent="mira" />}
+                    {!agent && !mira && (
+                        <Bot size={18} className="text-accent-300" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{writer}</span>
+                    {agent?.title && <Badge className="shrink-0">{agent.title}</Badge>}
                 </div>
             )}
             <div

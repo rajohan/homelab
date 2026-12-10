@@ -15,11 +15,12 @@ import {
     COMMAND_PRIORITY_CRITICAL,
     type RangeSelection,
 } from "lexical";
-import { Bot, CalendarDays, ListTodo, UserRound, UsersRound } from "lucide-react";
+import { CalendarDays, ListTodo, UsersRound } from "lucide-react";
 import { type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { api } from "../../api/client";
+import { AgentPicture } from "./AgentPicture";
 import { type AddressableAgent, ChatAgentsContext } from "./chatAgents";
 import { isReferenceProse } from "./editorReferences";
 import { referenceCardPosition } from "./referenceCardPosition";
@@ -94,11 +95,11 @@ function agentOptions(part: string, agents: readonly AddressableAgent[]): Sugges
             title: "@all · everyone in the conversation",
             icon: <UsersRound aria-hidden size={16} />,
         },
-        { key: "@Mira", title: "@Mira", icon: <Bot aria-hidden size={16} /> },
+        { key: "@Mira", title: "@Mira", icon: <AgentPicture agent="mira" size="xs" /> },
         ...agents.map((agent) => ({
             key: "@" + agent.name,
             title: "@" + agent.name + " · " + agent.role,
-            icon: <UserRound aria-hidden size={16} />,
+            icon: <AgentPicture agent={agent} size="xs" />,
         })),
     ].filter((option) => option.key.slice(1).toLowerCase().startsWith(term));
 }

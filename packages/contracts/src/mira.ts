@@ -24,6 +24,8 @@ export type MiraWorkspaceTab = MiraWorkspaceRequest["tab"];
 export type MiraConversationCursor = NonNullable<
     ToolContracts["mira_conversations_list"]["output"]["nextCursor"]
 >;
+export type MiraConversationSummary =
+    ToolContracts["mira_conversations_list"]["output"]["rows"][number];
 export type MiraRunSummary = ToolContracts["mira_runs_list"]["output"]["rows"][number];
 export type MiraProposal = ToolContracts["mira_proposals_list"]["output"][number];
 export type MiraActionCursor = NonNullable<
@@ -37,8 +39,9 @@ export type MiraTaskBoardCursor = Exclude<
 >;
 export type MiraAgent = ToolContracts["mira_agents_list"]["output"][number];
 export type MiraAgentProfile = ToolContracts["mira_agents_read"]["output"];
+export type MiraAgentColor = NonNullable<MiraAgent["color"]>;
+export type MiraAgentIcon = NonNullable<MiraAgent["icon"]>;
 export type MiraChannel = ToolContracts["mira_channels_list"]["output"][number];
-export type MiraFolder = ToolContracts["mira_folders_list"]["output"][number];
 export type MiraMemory = ToolContracts["mira_memory_list"]["output"]["rows"][number];
 export type MiraAutomation =
     ToolContracts["mira_automations_list"]["output"]["rows"][number];

@@ -60,20 +60,28 @@ export function ChatModelControl({
     ]
         .filter(Boolean)
         .join(" · ");
+    // With too little room for its words the model shows its icon alone, amber when its
+    // settings are unavailable; the label names everything.
     const summary = (
         <>
             <span className="inline-flex max-w-full min-w-0 items-center gap-1 font-semibold text-primary-100">
-                <Cpu size={13} aria-hidden="true" className="shrink-0 text-primary-300" />
-                <span className="truncate">{name}</span>
+                <Cpu
+                    size={13}
+                    aria-hidden="true"
+                    className={`shrink-0 ${unavailable ? "text-amber-300 @min-[36rem]/chat-tools:text-primary-300" : "text-primary-300"}`}
+                />
+                <span className="hidden truncate @min-[36rem]/chat-tools:inline">
+                    {name}
+                </span>
             </span>
             {thinking && (
-                <span className="inline-flex max-w-full min-w-0 items-center gap-1 text-primary-300">
+                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[36rem]/chat-tools:inline-flex">
                     <Brain size={13} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{thinking}</span>
                 </span>
             )}
             {speedLabel && (
-                <span className="inline-flex max-w-full min-w-0 items-center gap-1 text-primary-300">
+                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[36rem]/chat-tools:inline-flex">
                     <Zap size={13} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{speedLabel}</span>
                 </span>
@@ -81,15 +89,15 @@ export function ChatModelControl({
             {unavailable && (
                 <CircleAlert
                     size={13}
-                    aria-label="Model settings unavailable"
-                    className="shrink-0 text-amber-300"
+                    aria-hidden="true"
+                    className="hidden shrink-0 text-amber-300 @min-[36rem]/chat-tools:block"
                 />
             )}
             {!archived && (
                 <ChevronDown
                     size={13}
                     aria-hidden="true"
-                    className="shrink-0 text-primary-400"
+                    className="hidden shrink-0 text-primary-400 @min-[36rem]/chat-tools:block"
                 />
             )}
         </>
@@ -98,7 +106,7 @@ export function ChatModelControl({
         <Popover
             triggerStyle="label"
             layout="feed"
-            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8 @min-[34rem]/chat-header:-translate-x-1.5"
+            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8 @max-[36rem]/chat-tools:min-w-8 @max-[36rem]/chat-tools:justify-center"
             trigger={summary}
             disabled={archived}
             label={archived ? label : `Open model settings. ${label}`}

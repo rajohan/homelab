@@ -11,13 +11,3 @@ export function useChannels() {
         queryFn: ({ signal }) => api.mira.channels.list.query(undefined, { signal }),
     });
 }
-
-/** Share the operator's folders between the sidebar and the chat.
- * @returns The folders by name.
- */
-export function useFolders() {
-    return useQuery({
-        queryKey: ["operations", "mira", "conversations", "folders"],
-        queryFn: ({ signal }) => api.mira.folders.list.query(undefined, { signal }),
-    });
-}

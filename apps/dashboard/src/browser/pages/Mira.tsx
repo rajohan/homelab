@@ -4,7 +4,6 @@ import { History, PanelLeftOpen } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import * as v from "valibot";
 
-import { AgentLibrary } from "../features/mira/AgentLibrary";
 import { ChatConnectionNotice } from "../features/mira/ChatConnectionNotice";
 import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
 import { ChatgptConnection } from "../features/mira/ChatgptConnection";
@@ -33,7 +32,7 @@ export function Mira() {
         }
     }, [rail]);
     const [library, setLibrary] = useState<
-        "files" | "memory" | "agents" | "models" | "connection"
+        "files" | "memory" | "models" | "connection"
     >();
     const auth = useChatgptConnection();
     if (
@@ -96,10 +95,9 @@ export function Mira() {
         <div className="@container/chat-workspace flex min-h-0 flex-1">
             <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
                 {rail && (
-                    <aside className="chat-split:flex hidden w-[clamp(14rem,22%,17rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
+                    <aside className="chat-split:flex hidden w-[clamp(16rem,24%,20rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
                         <ConversationList
                             selected={conversationId}
-                            landing={!conversationId}
                             onCollapse={() => setRail(false)}
                             collapseRef={hideHistory}
                         />
@@ -140,7 +138,6 @@ export function Mira() {
                     <ConversationList
                         selected={conversationId}
                         embedded
-                        landing={!conversationId}
                         onSelect={() => setChoosingConversation(false)}
                     />
                 </Modal>
@@ -153,9 +150,6 @@ export function Mira() {
                 />
             )}
             {library === "files" && <FileLibrary onClose={() => setLibrary(undefined)} />}
-            {library === "agents" && (
-                <AgentLibrary onClose={() => setLibrary(undefined)} />
-            )}
             {library === "models" && (
                 <ModelLibrary onClose={() => setLibrary(undefined)} />
             )}

@@ -20,7 +20,6 @@ import {
     Brain,
     Cpu,
     Files,
-    FolderInput,
     Globe,
     Hash,
     Monitor,
@@ -29,7 +28,6 @@ import {
     RotateCw,
     Settings2,
     Trash2,
-    UsersRound,
 } from "lucide-react";
 import {
     type ReactNode,
@@ -43,6 +41,9 @@ import {
 import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
+import { MIRA } from "./agentAppearance";
+import { AgentFaces } from "./AgentFaces";
+import { AgentPicture } from "./AgentPicture";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatChanges } from "./ChatChanges";
@@ -59,7 +60,6 @@ import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { ComputerAccessPanel } from "./ComputerAccessPanel";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibrary } from "./FileLibrary";
-import { FolderDialog } from "./FolderDialog";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
@@ -102,7 +102,7 @@ export function ChatPanel({
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly onLibrary: (library: "files" | "memory" | "agents" | "models") => void;
+    readonly onLibrary: (library: "files" | "memory" | "models") => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -110,9 +110,7 @@ export function ChatPanel({
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
     const [selectingFile, setSelectingFile] = useState(false);
-    const [dialog, setDialog] = useState<
-        "rename" | "delete" | "settings" | "computer" | "folder"
-    >();
+    const [dialog, setDialog] = useState<"rename" | "delete" | "settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
     const identity = useIdentityClient();
@@ -356,6 +354,17 @@ export function ChatPanel({
     const stored = conversation.settings ?? miraDefaultChatSettings;
     const agent = agents.data?.find((entry) => entry.id === stored.agent);
     const channel = channels.data?.find((entry) => entry.id === conversation.channelId);
+    // Who answers comes first: the agent, a thread's leader, or Mira; then a thread's other
+    // members.
+    const others = (channel?.members ?? []).flatMap((member) =>
+        member === agent?.id
+            ? []
+            : (agents.data?.find((entry) => entry.id === member) ?? [])
+    );
+    const speakers = [
+        agent?.name ?? MIRA.name,
+        ...others.map((entry) => entry.name),
+    ].join(", ");
     // A run takes the agent's model and thinking level when the conversation chose neither.
     // That is shown, never saved: the editors work on what the conversation itself chose.
     const settings =
@@ -414,7 +423,7 @@ export function ChatPanel({
                     details={
                         <>
                             {channel && (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs font-semibold text-primary-100">
+                                <span className="inline-flex max-w-full min-w-0 items-center gap-1 px-1.5 text-xs font-semibold text-primary-100">
                                     <Hash
                                         aria-hidden="true"
                                         size={14}
@@ -424,47 +433,58 @@ export function ChatPanel({
                                     <span className="truncate">{channel.name}</span>
                                 </span>
                             )}
-                            {agent && (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-100">
-                                    <UsersRound
-                                        aria-hidden="true"
-                                        size={14}
-                                        className="shrink-0 text-primary-300"
+                            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-1.5 text-xs font-semibold text-primary-100">
+                                {others.length > 0 ? (
+                                    <AgentFaces
+                                        agents={[agent ?? "mira", ...others]}
+                                        ring="ring-surface-panel"
                                     />
-                                    <span className="sr-only">Agent</span>
-                                    <span className="truncate">{agent.name}</span>
-                                </span>
-                            )}
-                            <ChatModelControl
-                                model={selectedModel}
-                                modelId={modelId}
-                                settings={runSettings}
-                                active={active}
-                                resolved={active && run?.settingsResolved === true}
-                                archived={archived}
-                                fresh={fresh}
-                                loading={catalog.isPending}
-                            >
-                                {({ close }) => (
-                                    <ChatSettings
-                                        modelOnly
-                                        destination={{
-                                            id,
-                                            version: conversation.version,
-                                        }}
-                                        settings={stored}
-                                        models={catalog.data?.models ?? []}
-                                        defaultModel={catalog.data?.defaultModel ?? null}
-                                        fresh={fresh}
-                                        onClose={close}
-                                    />
+                                ) : (
+                                    <AgentPicture agent={agent ?? "mira"} size="xs" />
                                 )}
-                            </ChatModelControl>
-                            <ChatContextMeter context={latest?.context} />
-                            <ProviderQuota
-                                quotas={catalog.data?.quotas ?? []}
-                                fresh={fresh}
-                            />
+                                <span className="sr-only">
+                                    {others.length > 0 ? "Agents" : "Agent"}
+                                </span>
+                                <span title={speakers} className="truncate">
+                                    {speakers}
+                                </span>
+                            </span>
+                            {/* Model, context and quota measure the room left to them, so they
+                                drop their words before the row would wrap. */}
+                            <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
+                                <ChatModelControl
+                                    model={selectedModel}
+                                    modelId={modelId}
+                                    settings={runSettings}
+                                    active={active}
+                                    resolved={active && run?.settingsResolved === true}
+                                    archived={archived}
+                                    fresh={fresh}
+                                    loading={catalog.isPending}
+                                >
+                                    {({ close }) => (
+                                        <ChatSettings
+                                            modelOnly
+                                            destination={{
+                                                id,
+                                                version: conversation.version,
+                                            }}
+                                            settings={stored}
+                                            models={catalog.data?.models ?? []}
+                                            defaultModel={
+                                                catalog.data?.defaultModel ?? null
+                                            }
+                                            fresh={fresh}
+                                            onClose={close}
+                                        />
+                                    )}
+                                </ChatModelControl>
+                                <ChatContextMeter context={latest?.context} />
+                                <ProviderQuota
+                                    quotas={catalog.data?.quotas ?? []}
+                                    fresh={fresh}
+                                />
+                            </div>
                         </>
                     }
                 >
@@ -513,12 +533,6 @@ export function ChatPanel({
                                 onSelect: () => onLibrary("memory"),
                             },
                             {
-                                id: "agents",
-                                label: "Agents",
-                                icon: UsersRound,
-                                onSelect: () => onLibrary("agents"),
-                            },
-                            {
                                 id: "models",
                                 label: "Models",
                                 icon: Cpu,
@@ -529,12 +543,6 @@ export function ChatPanel({
                                 label: "Rename",
                                 icon: Pencil,
                                 onSelect: () => setDialog("rename"),
-                            },
-                            {
-                                id: "folder",
-                                label: "Move to folder",
-                                icon: FolderInput,
-                                onSelect: () => setDialog("folder"),
                             },
                             {
                                 id: "archive",
@@ -573,6 +581,8 @@ export function ChatPanel({
                 <div className="flex min-h-0 flex-1 flex-col overflow-clip">
                     <ChatTranscript
                         key={`transcript:${id}`}
+                        to={agent?.name ?? MIRA.name}
+                        channel={channel?.name}
                         messages={messages}
                         display={display}
                         currentRunId={run?.id}
@@ -632,6 +642,8 @@ export function ChatPanel({
                     </div>
                     {!conversation.archivedAt && (
                         <ChatComposer
+                            to={agent?.name ?? MIRA.name}
+                            channel={channel?.name}
                             voice={voice}
                             transcript={
                                 voiceState.microphone && !voiceState.paused
@@ -722,12 +734,6 @@ export function ChatPanel({
                             }}
                         />
                     </Modal>
-                )}
-                {dialog === "folder" && (
-                    <FolderDialog
-                        conversation={conversation}
-                        onClose={() => setDialog(undefined)}
-                    />
                 )}
                 {dialog === "delete" && (
                     <ConfirmDialog

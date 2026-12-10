@@ -13,8 +13,9 @@ pub(super) struct Summary {
     version: i32,
     /// The channel the conversation is a thread of.
     channel_id: Option<Uuid>,
-    /// The folder the conversation is filed in.
-    folder_id: Option<Uuid>,
+    /// The agent the conversation runs as outside a channel, or the leader its thread
+    /// started with. None for Mira.
+    agent_id: Option<Uuid>,
     archived_at: Option<String>,
     created_at: String,
     pub updated_at: String,
@@ -214,6 +215,23 @@ pub(super) struct Context {
 
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Counted {
+    pub count: i64,
+}
+
+/// Where a conversation is once it has moved.
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Moved {
+    pub version: i32,
+    /// The channel it is a thread of.
+    pub channel_id: Option<Uuid>,
+    /// The agent that answers it. None for Mira.
+    pub agent_id: Option<Uuid>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Shown {
     pub requested: super::Pane,
 }
@@ -223,6 +241,8 @@ pub(in crate::mira) fn output_schema(name: &str) -> Option<Value> {
         "mira_workspace_show" => serialized_schema::<Shown>(),
         "mira_conversations_read" => serialized_schema::<Transcript>(),
         "mira_conversations_list" => serialized_schema::<Page<Summary, Next>>(),
+        "mira_conversations_count" => serialized_schema::<Counted>(),
+        "mira_conversations_file" => serialized_schema::<Moved>(),
         _ => return super::super::history::output_schema(name),
     })
 }

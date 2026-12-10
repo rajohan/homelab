@@ -29,12 +29,16 @@ export function ChatContextMeter({
     return (
         <span
             title={detail}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-300"
+            className="inline-flex items-center gap-1.5 px-1.5 text-xs font-medium text-primary-300"
         >
             <ScrollText aria-hidden="true" size={14} />
             <span className="sr-only">{detail}</span>
             <span aria-hidden="true" className="tabular-nums">
-                {percent === null ? `${used} tokens` : `${percent}% context`}
+                {percent === null ? used : `${percent}%`}
+                {/* With too little room the reading keeps its number alone. */}
+                <span className="hidden @min-[36rem]/chat-tools:inline">
+                    {percent === null ? " tokens" : " context"}
+                </span>
             </span>
         </span>
     );

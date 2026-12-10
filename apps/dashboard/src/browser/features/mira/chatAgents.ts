@@ -2,8 +2,10 @@ import { parseMarkdown } from "@homelab/markdown/syntax";
 import type { Nodes } from "mdast";
 import { createContext } from "react";
 
-/** An agent a chat message can address by name. */
-export interface AddressableAgent {
+import type { PicturedAgent } from "./agentAppearance";
+
+/** An agent a chat message can address by name, with its picture. */
+export interface AddressableAgent extends PicturedAgent {
     readonly name: string;
     readonly role: string;
 }

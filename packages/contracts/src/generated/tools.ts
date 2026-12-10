@@ -119,11 +119,43 @@ export type ArrayOf_Assignment = {
 export type ArrayOf_Agent = {
     changes: boolean;
     code: boolean;
+    /**
+     * The colour of the agent's picture. None is the automatic one.
+     */
+    color:
+        | "indigo"
+        | "sky"
+        | "teal"
+        | "green"
+        | "amber"
+        | "red"
+        | "pink"
+        | "purple"
+        | null;
     effort: string | null;
+    /**
+     * The symbol on the agent's picture. None is the automatic one.
+     */
+    icon:
+        | "bot"
+        | "sparkles"
+        | "hammer"
+        | "search"
+        | "shield-check"
+        | "pen-line"
+        | "flask-conical"
+        | "compass"
+        | "rocket"
+        | "brain"
+        | null;
     id: string;
     model: string | null;
     name: string;
     role: string;
+    /**
+     * A short title shown with the name.
+     */
+    title: string | null;
     updatedAt: string;
     version: number;
 }[];
@@ -482,11 +514,6 @@ export type ArrayOf_Metadata = {
     id: string;
     mediaType: string;
     name: string;
-}[];
-export type ArrayOf_Folder = {
-    id: string;
-    name: string;
-    version: number;
 }[];
 export type ArrayOf_HostSummary = {
     commands: false;
@@ -2181,13 +2208,17 @@ export interface ToolContracts {
         input: Change1;
         output: null;
     };
+    mira_conversations_count: {
+        input: Count;
+        output: Counted;
+    };
     mira_conversations_create: {
         input: Create1;
         output: Record1;
     };
     mira_conversations_file: {
         input: FileInput;
-        output: null;
+        output: Moved;
     };
     mira_conversations_list: {
         input: List1;
@@ -2228,18 +2259,6 @@ export interface ToolContracts {
     mira_files_metadata: {
         input: Metadata;
         output: ArrayOf_Metadata;
-    };
-    mira_folders_delete: {
-        input: Versioned;
-        output: null;
-    };
-    mira_folders_list: {
-        input: Empty;
-        output: ArrayOf_Folder;
-    };
-    mira_folders_save: {
-        input: FolderInput;
-        output: Record1;
     };
     mira_github_create_pr: {
         input: Request2;
@@ -3758,12 +3777,41 @@ export interface Passed {
 export interface Profile {
     changes: boolean;
     code: boolean;
+    /**
+     * The colour of an agent's picture.
+     */
+    color:
+        | "indigo"
+        | "sky"
+        | "teal"
+        | "green"
+        | "amber"
+        | "red"
+        | "pink"
+        | "purple"
+        | null;
     effort: string | null;
+    /**
+     * The symbol on an agent's picture.
+     */
+    icon:
+        | "bot"
+        | "sparkles"
+        | "hammer"
+        | "search"
+        | "shield-check"
+        | "pen-line"
+        | "flask-conical"
+        | "compass"
+        | "rocket"
+        | "brain"
+        | null;
     id: string;
     instructions: string;
     model: string | null;
     name: string;
     role: string;
+    title: string | null;
     version: number;
 }
 export interface AgentProfile {
@@ -3778,9 +3826,32 @@ export interface AgentProfile {
      */
     code?: boolean;
     /**
+     * The colour of the agent's picture. Leave out for the automatic one.
+     */
+    color?:
+        | ("indigo" | "sky" | "teal" | "green" | "amber" | "red" | "pink" | "purple")
+        | null;
+    /**
      * The thinking level for that model.
      */
     effort?: string | null;
+    /**
+     * The symbol on the agent's picture. Leave out for the automatic one.
+     */
+    icon?:
+        | (
+              | "bot"
+              | "sparkles"
+              | "hammer"
+              | "search"
+              | "shield-check"
+              | "pen-line"
+              | "flask-conical"
+              | "compass"
+              | "rocket"
+              | "brain"
+          )
+        | null;
     /**
      * The agent to update. Leave out to create one.
      */
@@ -3801,6 +3872,10 @@ export interface AgentProfile {
      * One line on what the agent is for.
      */
     role: string;
+    /**
+     * A short title shown with the agent's name, such as `Team lead`.
+     */
+    title?: string | null;
     /**
      * The version being replaced. Required with `id`.
      */
@@ -4040,10 +4115,6 @@ export interface Send {
      */
     channelId?: string | null;
     conversationId: string;
-    /**
-     * The folder a new conversation is filed in.
-     */
-    folderId?: string | null;
     initialSettings?: Settings2 | null;
     requestId: string;
     sourceComputer?: string | null;
@@ -4631,16 +4702,43 @@ export interface Change1 {
     id: string;
     version: number;
 }
+export interface Count {
+    archived?: boolean;
+    search?: string;
+}
+export interface Counted {
+    count: number;
+}
 export interface Create1 {
     id?: string | null;
     title: string;
 }
 export interface FileInput {
     /**
-     * The folder. Leave out to take the conversation out of its folder.
+     * The agent that answers the conversation, null for Mira. Leave out for a channel's
+     * leader, or Mira outside a channel.
      */
-    folder?: string | null;
+    agent?: string | null;
+    /**
+     * Make the conversation a thread of this channel. Leave out to take it out of any
+     * channel.
+     */
+    channel?: string | null;
     id: string;
+    version: number;
+}
+/**
+ * Where a conversation is once it has moved.
+ */
+export interface Moved {
+    /**
+     * The agent that answers it. None for Mira.
+     */
+    agentId: string | null;
+    /**
+     * The channel it is a thread of.
+     */
+    channelId: string | null;
     version: number;
 }
 export interface List1 {
@@ -4655,9 +4753,9 @@ export interface List1 {
      */
     channel?: string | null;
     /**
-     * Only the conversations filed in this folder.
+     * Only Mira's own conversations: in no channel and with no agent.
      */
-    folder?: string | null;
+    mira?: boolean;
     search?: string;
 }
 export interface Cursor {
@@ -4670,16 +4768,17 @@ export interface Page7 {
         updatedAt: string;
     } | null;
     rows: {
+        /**
+         * The agent the conversation runs as outside a channel, or the leader its thread
+         * started with. None for Mira.
+         */
+        agentId: string | null;
         archivedAt: string | null;
         /**
          * The channel the conversation is a thread of.
          */
         channelId: string | null;
         createdAt: string;
-        /**
-         * The folder the conversation is filed in.
-         */
-        folderId: string | null;
         id: string;
         title: string;
         updatedAt: string;
@@ -4705,16 +4804,17 @@ export interface Transcript1 {
         window: number | null;
     } | null;
     conversation: {
+        /**
+         * The agent the conversation runs as outside a channel, or the leader its thread
+         * started with. None for Mira.
+         */
+        agentId: string | null;
         archivedAt: string | null;
         /**
          * The channel the conversation is a thread of.
          */
         channelId: string | null;
         createdAt: string;
-        /**
-         * The folder the conversation is filed in.
-         */
-        folderId: string | null;
         id: string;
         settings: {
             /**
@@ -4972,17 +5072,6 @@ export interface Metadata {
      * @maxItems 100
      */
     ids: string[];
-}
-export interface FolderInput {
-    /**
-     * Leave out to create a folder.
-     */
-    id?: string | null;
-    name: string;
-    /**
-     * The version of the folder being renamed.
-     */
-    version?: number | null;
 }
 export interface Request2 {
     body: string;

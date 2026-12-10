@@ -242,16 +242,26 @@ isolated synthetic preview before production deployment.
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
-- Specialist agents are profiles the operator writes under Agents in the conversation
-  menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level. An owner keeps at most 24. Chat settings give a conversation an
-  agent, and its runs then carry the agent's instructions after Mira's own; they
+- Specialist agents are profiles the operator writes from the chat sidebar, with the
+  add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
+  thinking level, a title of at most 40 characters such as Team lead, and a picture.
+  The picture is a coloured tile with a white icon, one of eight colours and ten
+  icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
+  so the agent always looks the same. The picture accompanies the agent's name in the
+  sidebar, on its messages, in chat settings, the channel form, @ suggestions and its
+  conversation's header; the title shows beside the name in the sidebar, in Move to
+  and on its messages. Mira has a picture of her own, which no setting changes. The
+  conversation's header, the composer and an empty conversation name the agent who
+  answers, a thread's leader in a channel, or Mira. A thread's header follows it with
+  the channel's other members, and its composer and an empty thread name the channel.
+  An owner keeps at most 24. Chat settings give a conversation an agent, and its
+  runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
-  that may read runs can list agents by name, role, model and whether delegated work
-  may change things or edit code. Only the operator can
+  that may read runs can list agents by name, title, role, picture, model and whether
+  delegated work may change things or edit code. Only the operator can
   read an agent's instructions back, or create, change or delete one.
 - A message addresses agents with `@Name` anywhere in its text as GitHub-flavoured
   Markdown reads it, so not in inline code, a fenced or indented code block, HTML or a
@@ -273,7 +283,7 @@ isolated synthetic preview before production deployment.
   answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, so one that
   addresses an agent is refused until the reply is finished; a message sent between
   two addressees' turns waits for the next of them. In the chat composer, @ suggests
-  `@all`, `@Mira` and the agents by name and role besides the dates it offers
+  `@all`, `@Mira` and the agents by picture, name and role besides the dates it offers
   everywhere, and the names that address someone are marked while typing, read
   from the Markdown the message sends.
 - Agents and Mira can give each other the turn in that conversation with
@@ -297,14 +307,45 @@ isolated synthetic preview before production deployment.
   belongs to the leader, who answers a message that names no one, and `@all` in it
   stands for the leader, Mira included when she leads, and the channel's members, so
   it fits the eight turns a message can give. A run in a thread is told the
-  channel's name, purpose, members and leader. The chat sidebar lists the channels
-  with their threads, each agent with the conversations it has outside a
-  channel, and the operator's folders, which hold whichever conversations the
-  operator files in them, above all chats, active or archived. Each list loads older
-  conversations as it scrolls to the end and keeps them while it refreshes. Deleting a channel or folder keeps its
-  conversations, no longer in it, and deleting an agent takes it out of every
-  channel. Only the operator can create, change or delete channels and folders or
-  file conversations; clients that may read conversations can list them.
+  channel's name, purpose, members and leader.
+- The chat sidebar has three sections. Channels lists each channel with its threads.
+  Agents lists Mira first, as Team lead with her own picture, with the conversations
+  in no channel and with no agent, a deleted agent's included; then each agent with
+  its conversations outside a channel. Archived, at the bottom and closed until
+  opened, counts and lists the archived conversations. Each conversation is listed in
+  one place: its channel, its agent or Mira. Each section, channel and agent opens and
+  closes, remembered in the browser, and Mira starts open; each row shows a
+  conversation's title and its last activity, the time today and otherwise the day,
+  with the year only when it is another. The rows of each section are indented under
+  its heading. Every list is newest first, loads older conversations as it scrolls to
+  the end and keeps them while it refreshes. A search lists the matching
+  conversations, active and archived. Channels has an add button for a new channel
+  and Agents one for a new agent. Each channel, agent and Mira has an add button that
+  starts a new thread or chat there; it shows while the pointer or focus is on the
+  row, and always on a touch screen. Right-click, the context-menu key or Shift+F10
+  opens the actions of a conversation, an archived conversation, a channel, an agent,
+  Mira, the Channels or Agents section, or the space below the sections, which offers
+  a new chat with Mira, a new channel and a new agent; on a touch screen a menu button
+  beside each row opens them. Mira's menu starts a new chat and nothing else.
+  Dragging a conversation onto a channel, an agent or Mira moves it there, and onto
+  Archived archives it; an archived conversation dragged onto a channel, an agent or
+  Mira is restored there. A mouse drags once it moves, and a finger after a short
+  hold. Move to does the same from the keyboard, with the channels, then Mira and the
+  agents, and Archive and Restore are in each conversation's menu. Moving, archiving
+  and restoring by dragging offer Undo.
+- `mira_conversations_file` moves a conversation. Into a channel, it becomes a thread
+  of it, and the channel's leader answers it, as in a new thread, unless the move
+  names the agent, or null for Mira; Undo names whoever answered it there. Out of a
+  channel, it goes to the agent named, or to Mira when none is; that agent answers
+  next, and the earlier messages keep their writers. A thread that leaves its channel keeps its
+  messages. It returns the conversation's new version, channel and agent. A move that
+  changes who answers, into another channel or to another agent, is refused while a
+  run of the conversation is queued or running. Deleting a channel keeps its threads,
+  no longer in it, and deleting an agent takes it out of every channel; its
+  conversations outside a channel are listed and moved as Mira's. Only the operator
+  can create, change or delete channels or move conversations; clients that may read
+  conversations can list them, a channel's, an agent's or Mira's own, and count them
+  with `mira_conversations_count`.
 - An open chat follows its conversation over a WebSocket at
   `/api/mira/chat/changes`, under the same sign-in and origin checks as the
   dashboard's other browser connections. The server sends only the fact that the
@@ -578,7 +619,11 @@ sharing history also require manual deletion.
 **ChatGPT quota** shows provider-reported remaining percentages,
 reset times when supplied, and observation time. Missing or stale telemetry is shown as
 unavailable and never interpreted as a full allowance. Quotas do not independently
-prove model availability.
+prove model availability. When the chat header leaves the model, context and quota
+too little room for their words, before the row would wrap, the model and the quota
+show their icons alone and the context its number: the model's icon turns amber when
+its settings are unavailable, and the quota's amber when it is unavailable or at 20 %
+or less, red when it is spent.
 
 Generated, imported and browser-downloaded files allow up to 100 attachments per run.
 Files retain their originating reply even as more commentary arrives; files created before

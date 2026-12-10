@@ -226,6 +226,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_chatgpt_login"
             | "mira_chatgpt_cancel"
             | "mira_conversations_list"
+            | "mira_conversations_count"
             | "mira_conversations_read"
             | "mira_conversations_create"
             | "mira_conversations_change"
@@ -234,9 +235,6 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_channels_list"
             | "mira_channels_save"
             | "mira_channels_delete"
-            | "mira_folders_list"
-            | "mira_folders_save"
-            | "mira_folders_delete"
             | "mira_files_list"
             | "mira_files_changes"
             | "mira_files_metadata"
@@ -422,9 +420,7 @@ pub async fn call(
         name if name.starts_with("mira_files_") => {
             files::call(pool, owner, op, input).await
         }
-        name if name.starts_with("mira_channels_")
-            || name.starts_with("mira_folders_") =>
-        {
+        name if name.starts_with("mira_channels_") => {
             channels::call(pool, owner, op, input).await
         }
         name if name.starts_with("mira_conversations_") => {

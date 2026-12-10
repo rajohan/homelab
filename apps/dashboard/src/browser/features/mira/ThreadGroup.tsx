@@ -1,145 +1,142 @@
-import type { MiraConversationCursor } from "@homelab/contracts/mira";
-import {
-    buttonStyles,
-    DropdownMenu,
-    type DropdownMenuAction,
-    InfiniteScrollTrigger,
-    queryRefresh,
-} from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useDroppable } from "@dnd-kit/react";
+import { buttonStyles, DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ChevronRight, type LucideIcon, SquarePen } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, ChevronRight, Plus, SquarePen } from "lucide-react";
+import { type ReactNode, useId } from "react";
 
-import { api } from "../../api/client";
-import { ConversationLink } from "./ConversationLink";
+import type { Destination } from "./conversationMove";
+import { type ConversationFilter, ConversationRows } from "./ConversationRows";
+import { SIDEBAR_ADD } from "./sidebarColumn";
+import { useSidebar, useSidebarFocus } from "./sidebarContext";
+import { useSidebarOpen } from "./sidebarOpen";
+import { useMenuPoint } from "./useMenuPoint";
 
-/** What a group's threads are: a channel's, an agent's outside channels, or a folder's. */
-export type ThreadFilter =
-    | { readonly channel: string }
-    | { readonly agent: string }
-    | { readonly folder: string };
+/** What a group does with a conversation dropped on it: move it to `destination`. */
+export type GroupTarget = { readonly destination: Destination };
 
-/** A channel, agent or folder that opens to show its conversations, loading older ones
- * as the list scrolls to its end. A refresh fetches every loaded page again from the
- * newest, so the threads already shown stay when a new one arrives.
- * @returns A toggle with optional new-thread and action controls, and the threads once open.
+/** How a group starts a conversation: the menu's name for it, the add button's fuller
+ * name, and the new chat's channel or agent. */
+export type GroupStart = {
+    readonly label: string;
+    readonly title: string;
+    readonly search?: { readonly channel: string } | { readonly agent: string };
+};
+
+/** A channel, an agent or Mira, which opens to show its conversations. Its add button
+ * starts a conversation there; it shows while the pointer or focus is on the group, and
+ * always on touch screens. A right-click, the context-menu key or Shift+F10 on it opens
+ * its actions, and it takes conversations dropped on it.
+ * @returns The group's heading and, while it is open, its conversations.
  */
 export function ThreadGroup({
+    id,
     label,
-    icon: Icon,
+    leading,
+    trailing,
     filter,
     start,
-    actions,
-    selected,
-    onSelect,
+    actions = [],
+    initiallyOpen = false,
+    target,
 }: {
+    /** The group's key, such as `agent:<id>`, for its focus and open state. */
+    readonly id: string;
     readonly label: string;
-    readonly icon: LucideIcon;
-    readonly filter: ThreadFilter;
-    /** Where a new thread in this group starts, when the group has its own threads. */
-    readonly start?: { readonly channel: string } | { readonly agent: string };
+    readonly leading: ReactNode;
+    readonly trailing?: ReactNode;
+    readonly filter: ConversationFilter;
+    readonly start: GroupStart;
+    /** What the group's menu offers after starting a conversation. */
     readonly actions?: readonly DropdownMenuAction[];
-    readonly selected?: string | undefined;
-    readonly onSelect?: (() => void) | undefined;
+    readonly initiallyOpen?: boolean;
+    /** What dropping on the group does. */
+    readonly target: GroupTarget;
 }) {
-    const [open, setOpen] = useState(false);
-    const threads = useInfiniteQuery({
-        queryKey: ["operations", "mira", "conversations", "group", filter],
-        initialPageParam: undefined as MiraConversationCursor | undefined,
-        enabled: open,
-        queryFn: ({ pageParam, signal }) =>
-            api.mira.conversations.list.query(
-                {
-                    ...filter,
-                    archived: false,
-                    ...(pageParam ? { before: pageParam } : {}),
-                },
-                { signal }
-            ),
-        getNextPageParam: (page) => page.nextCursor ?? undefined,
-        ...queryRefresh("fast"),
+    const { onSelect } = useSidebar();
+    const focus = useSidebarFocus(`group:${id}`);
+    const menu = useMenuPoint();
+    const [open, setOpen] = useSidebarOpen(id, initiallyOpen);
+    const content = useId();
+    const { ref: dropRef, isDropTarget } = useDroppable({
+        id: `drop:${id}`,
+        accept: ["conversation"],
+        data: target,
     });
-    // A thread can move between pages while they are fetched again one after another.
-    const loaded = threads.data?.pages.flatMap((page) => page.rows) ?? [];
-    const byId = new Map<string, (typeof loaded)[number]>();
-    for (const chat of loaded) if (!byId.has(chat.id)) byId.set(chat.id, chat);
-    const rows = [...byId.values()];
+    const Chevron = open ? ChevronDown : ChevronRight;
+    const startLink = (content: ReactNode, className?: string, label?: string) => (
+        <Link
+            to="/mira"
+            {...(start.search && { search: start.search })}
+            onClick={onSelect}
+            className={className}
+            aria-label={label}
+            title={label}
+        >
+            {content}
+        </Link>
+    );
+    const menuActions: DropdownMenuAction[] = [
+        {
+            id: "new",
+            label: start.label,
+            icon: SquarePen,
+            renderLink: (content) => startLink(content),
+        },
+        ...actions,
+    ];
     return (
         <div>
-            <div className="flex items-center gap-0.5">
+            <div
+                ref={dropRef}
+                data-target={isDropTarget || undefined}
+                className="group/row flex items-center rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
+            >
                 <button
+                    ref={focus}
                     type="button"
                     aria-expanded={open}
+                    aria-controls={content}
+                    aria-keyshortcuts="Shift+F10"
                     onClick={() => setOpen(!open)}
-                    className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-sm text-primary-200 transition-colors hover:bg-primary-800 hover:text-primary-50"
+                    onContextMenu={menu.open}
+                    className="flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-sm text-primary-200 transition-colors select-none hover:bg-primary-800 hover:text-primary-50 pointer-coarse:min-h-11"
                 >
-                    {open ? (
-                        <ChevronDown size={14} aria-hidden="true" className="shrink-0" />
-                    ) : (
-                        <ChevronRight size={14} aria-hidden="true" className="shrink-0" />
-                    )}
-                    <Icon
-                        size={14}
-                        aria-hidden="true"
-                        className="shrink-0 text-primary-400"
-                    />
+                    <Chevron size={14} aria-hidden="true" className="shrink-0" />
+                    {leading}
                     <span className="truncate font-medium">{label}</span>
+                    {trailing}
                 </button>
-                {start && (
-                    <Link
-                        to="/mira"
-                        search={start}
-                        onClick={onSelect}
-                        aria-label={`New thread in ${label}`}
-                        title={`New thread in ${label}`}
-                        className={buttonStyles({ variant: "ghost", size: "sm" })}
-                    >
-                        <SquarePen size={14} aria-hidden="true" />
-                    </Link>
+                {startLink(
+                    <Plus size={16} aria-hidden="true" />,
+                    buttonStyles({
+                        variant: "ghost",
+                        size: "sm",
+                        // The gap sits before the add button: the menu after it is empty on a
+                        // mouse, and a gap before it would move the button off the column.
+                        className: `${SIDEBAR_ADD} ms-0.5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100`,
+                    }),
+                    start.title
                 )}
-                {actions && actions.length > 0 && (
-                    <DropdownMenu label={`Actions for ${label}`} actions={actions} />
+                <DropdownMenu
+                    label={`Actions for ${label}`}
+                    actions={menuActions}
+                    triggerClassName="hidden pointer-coarse:inline-flex"
+                />
+                {menu.point && (
+                    <DropdownMenu
+                        point={menu.point}
+                        label={`Actions for ${label}`}
+                        actions={menuActions}
+                    />
                 )}
             </div>
-            {open && (
-                <div className="mt-0.5 ml-3 space-y-0.5 border-l border-primary-700 pl-1.5">
-                    {threads.isPending && (
-                        <p className="px-2.5 py-1 text-xs text-primary-400">Loading…</p>
-                    )}
-                    {threads.data && rows.length === 0 && (
-                        <p className="px-2.5 py-1 text-xs text-primary-400">
-                            No conversations yet.
-                        </p>
-                    )}
-                    {threads.error && !threads.isFetchNextPageError && (
-                        <p className="px-2.5 py-1 text-xs text-red-300">
-                            The conversations could not be loaded.
-                        </p>
-                    )}
-                    {rows.map((chat) => (
-                        <ConversationLink
-                            key={chat.id}
-                            chat={chat}
-                            selected={selected}
-                            onSelect={onSelect}
-                            compact
-                        />
-                    ))}
-                    {threads.data && (
-                        <InfiniteScrollTrigger
-                            itemCount={rows.length}
-                            hasMore={threads.hasNextPage}
-                            loading={threads.isFetchingNextPage}
-                            refreshing={threads.isRefetching}
-                            error={
-                                threads.isFetchNextPageError ? threads.error : undefined
-                            }
-                            onLoadMore={() => void threads.fetchNextPage()}
-                        />
-                    )}
-                </div>
-            )}
+            <div
+                id={content}
+                hidden={!open}
+                className="mt-0.5 ml-3 space-y-0.5 border-l border-primary-700 pl-1.5"
+            >
+                {open && <ConversationRows filter={filter} place={id} />}
+            </div>
         </div>
     );
 }

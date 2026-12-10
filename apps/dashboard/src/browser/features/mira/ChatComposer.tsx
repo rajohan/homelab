@@ -36,6 +36,8 @@ export function ChatComposer({
     onStop,
     onSend,
     onBrowse,
+    to = "Mira",
+    channel,
 }: {
     readonly voice?: MiraVoiceConnection;
     readonly transcript?: string;
@@ -54,10 +56,17 @@ export function ChatComposer({
     readonly onStop?: () => void;
     readonly onSend: () => void;
     readonly onBrowse: () => void;
+    /** Who answers the message: an agent, or Mira. */
+    readonly to?: string;
+    /** The channel's name in a thread, which the message goes to. */
+    readonly channel?: string | undefined;
 }) {
     const field = useRef<MarkdownFieldHandle>(null);
     const agents = useAgents();
-    const placeholder = active ? "Add guidance while Mira works…" : "Message Mira…";
+    const recipient = channel ? `#${channel}` : to;
+    const placeholder = active
+        ? `Add guidance while ${to} works…`
+        : `Message ${recipient}…`;
     // Cancellation remains part of a terminal run's history, not a composer lock.
     const blocked = active && (stopping || stopPending || !steerable);
     const canSend =
@@ -133,7 +142,7 @@ export function ChatComposer({
                     <ChatAgentsContext value={agents.data ?? NO_AGENTS}>
                         <ChatDraftContext value={text}>
                             <MarkdownField
-                                label="Message Mira"
+                                label={`Message ${recipient}`}
                                 chat
                                 maxLength={32_000}
                                 ref={field}

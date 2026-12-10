@@ -16,6 +16,11 @@ pub(super) const OPS: &[Operation] = &[
         "Search conversations and page through active or archived chats.",
         READ,
     ),
+    Operation::new::<Count>(
+        "mira_conversations_count",
+        "Count the active or archived conversations the list shows for a search.",
+        READ,
+    ),
     Operation::new::<Read>(
         "mira_conversations_read",
         "Read a conversation, its messages and latest run.",
@@ -33,7 +38,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<FileInput>(
         "mira_conversations_file",
-        "File a versioned conversation in one of the operator's folders, or take it out of its folder.",
+        "Move a versioned conversation into a channel as a thread its leader answers, or out of any channel to an agent or Mira. A move that changes who answers is refused while a run of the conversation is queued or running.",
     ),
     Operation::new::<super::lifecycle::Change>(
         "mira_conversations_change",
@@ -106,8 +111,32 @@ struct List {
     channel: Option<Uuid>,
     /// Only the conversations of this agent outside any channel.
     agent: Option<Uuid>,
-    /// Only the conversations filed in this folder.
-    folder: Option<Uuid>,
+    /// Only Mira's own conversations: in no channel and with no agent.
+    #[serde(default)]
+    mira: bool,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Count {
+    #[serde(default)]
+    #[schemars(length(max = 160))]
+    search: String,
+    #[serde(default)]
+    archived: bool,
+}
+
+/// The conversations the list shows: the owner's own, active or archived as `$2` asks,
+/// that match the search `$3` by title or message. Conversations Mira opened for a
+/// delegated assignment, and automation conversations no one wrote in, are left out.
+macro_rules! listed {
+    () => {
+        "c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2
+            AND c.parent_run_id IS NULL
+            AND (NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND NOT r.manual)
+                OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))
+            AND (strpos(lower(c.title),lower($3))>0 OR EXISTS(SELECT 1 FROM mira_messages m
+                WHERE m.conversation_id=c.id AND strpos(lower(m.content),lower($3))>0))"
+    };
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -115,8 +144,120 @@ struct FileInput {
     id: Uuid,
     #[schemars(range(min = 1))]
     version: i32,
-    /// The folder. Leave out to take the conversation out of its folder.
-    folder: Option<Uuid>,
+    /// Make the conversation a thread of this channel. Leave out to take it out of any
+    /// channel.
+    channel: Option<Uuid>,
+    /// The agent that answers the conversation, null for Mira. Leave out for a channel's
+    /// leader, or Mira outside a channel.
+    #[serde(default, deserialize_with = "given")]
+    #[schemars(with = "Option<Uuid>")]
+    agent: Option<Option<Uuid>>,
+}
+
+/// Tell a field given as null from one left out.
+fn given<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(d).map(Some)
+}
+
+/// The agent a conversation runs as, when it still exists: one whose agent was deleted
+/// runs as Mira. `c` is the conversation.
+macro_rules! agent_of {
+    () => {
+        "(SELECT a.id FROM mira_agents a WHERE a.owner=c.owner AND a.id::text=c.settings->>'agent')"
+    };
+}
+
+/// Move a conversation into a channel, or to an agent or Mira out of any channel. A move
+/// that changes who answers it is refused while a run of it is queued or running.
+async fn file(pool: &PgPool, owner: &str, q: FileInput) -> Result<Value, Error> {
+    let mut tx = pool.begin().await?;
+    let leader = match q.channel {
+        Some(channel) => sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT leader FROM mira_channels WHERE owner=$1 AND id=$2",
+        )
+        .bind(owner)
+        .bind(channel)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| Error::missing("Channel not found."))?,
+        None => None,
+    };
+    // A thread belongs to the channel's leader, as a new one does, unless the move names
+    // who answers, as one taken back to where it was does.
+    let agent = match q.agent {
+        None => leader,
+        Some(agent) => {
+            if let Some(agent) = agent
+                && !sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM mira_agents WHERE id=$1 AND owner=$2)",
+                )
+                .bind(agent)
+                .bind(owner)
+                .fetch_one(&mut *tx)
+                .await?
+            {
+                return Err(Error::missing("Agent not found."));
+            }
+            agent
+        }
+    };
+    let (channel, current) = sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(concat!(
+        "SELECT c.channel_id,",
+        agent_of!(),
+        " FROM mira_conversations c
+         WHERE c.id=$1 AND c.owner=$2 AND c.version=$3 AND c.deleted_at IS NULL
+         FOR UPDATE OF c"
+    ))
+    .bind(q.id)
+    .bind(owner)
+    .bind(q.version)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| {
+        Error::conflict(
+            "The record changed or is unavailable. Refresh before continuing.",
+        )
+    })?;
+    // Leaving a channel for its leader keeps who answers; another channel or agent does not.
+    let answers = agent != current || q.channel.is_some_and(|to| channel != Some(to));
+    if answers
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2
+                AND state IN ('queued','running'))",
+        )
+        .bind(owner)
+        .bind(q.id)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        return Err(Error::conflict(
+            "Stop the active run, or let it finish, before moving the conversation to another channel or agent.",
+        ));
+    }
+    // Moving is no activity, so the conversation keeps its place in the list. The row is
+    // locked at the version read above.
+    let version = sqlx::query_scalar::<_, i32>(
+        "UPDATE mira_conversations SET channel_id=$3,
+            settings=CASE WHEN $4::uuid IS NULL THEN settings-'agent'
+                ELSE jsonb_set(settings,'{agent}',to_jsonb($4::uuid::text)) END,
+            version=version+1
+         WHERE id=$1 AND owner=$2 RETURNING version",
+    )
+    .bind(q.id)
+    .bind(owner)
+    .bind(q.channel)
+    .bind(agent)
+    .fetch_one(&mut *tx)
+    .await?;
+    crate::event(&mut tx, owner, "conversation.moved", &q.id.to_string()).await?;
+    tx.commit().await?;
+    Ok(json!(output::Moved {
+        version,
+        channel_id: q.channel,
+        agent_id: agent,
+    }))
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -147,13 +288,17 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
         .execute(&mut *tx)
         .await?;
     let conversation = sqlx::query_scalar::<_, Json<output::Details>>(
-        r#"
-        SELECT to_jsonb(c) FROM (
-            SELECT id,title,version,settings,channel_id AS "channelId",folder_id AS "folderId",
-                archived_at::text AS "archivedAt",
-                created_at::text AS "createdAt",updated_at::text AS "updatedAt"
-            FROM mira_conversations WHERE owner=$1 AND id=$2 AND deleted_at IS NULL
-        ) c"#,
+        concat!(
+            r#"
+        SELECT to_jsonb(s) FROM (
+            SELECT c.id,c.title,c.version,c.settings,c.channel_id AS "channelId",
+                "#,
+            agent_of!(),
+            r#" AS "agentId",c.archived_at::text AS "archivedAt",
+                c.created_at::text AS "createdAt",c.updated_at::text AS "updatedAt"
+            FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL
+        ) s"#
+        ),
     )
     .bind(owner)
     .bind(q.id)
@@ -218,23 +363,20 @@ pub(super) async fn call(
     match op {
         "mira_conversations_list" => {
             let q: List = serde_json::from_value(input)?;
-            let rows=sqlx::query_scalar::<_,Json<output::Summary>>(r#"SELECT to_jsonb(s) FROM (
-                SELECT c.id,c.title,c.version,c.channel_id AS "channelId",c.folder_id AS "folderId",
-                    c.archived_at::text AS "archivedAt",c.created_at::text AS "createdAt",
+            let rows=sqlx::query_scalar::<_,Json<output::Summary>>(concat!(r#"SELECT to_jsonb(s) FROM (
+                SELECT c.id,c.title,c.version,c.channel_id AS "channelId",
+                    "#, agent_of!(), r#" AS "agentId",c.archived_at::text AS "archivedAt",
+                    c.created_at::text AS "createdAt",
                     to_char(c.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt"
-                FROM mira_conversations c WHERE c.owner=$1 AND c.deleted_at IS NULL AND (c.archived_at IS NOT NULL)=$2
-                    AND c.parent_run_id IS NULL
-                    AND (NOT EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND NOT r.manual)
-                        OR EXISTS(SELECT 1 FROM mira_runs r WHERE r.conversation_id=c.id AND r.manual))
-                    AND ($3::uuid IS NULL OR (c.updated_at,c.id)<($4::timestamptz,$3))
-                    AND (strpos(lower(c.title),lower($5))>0 OR EXISTS(SELECT 1 FROM mira_messages m WHERE m.conversation_id=c.id AND strpos(lower(m.content),lower($5))>0))
+                FROM mira_conversations c WHERE "#, listed!(), r#"
+                    AND ($4::uuid IS NULL OR (c.updated_at,c.id)<($5::timestamptz,$4))
                     AND ($6::uuid IS NULL OR c.channel_id=$6)
                     AND ($7::uuid IS NULL OR (c.channel_id IS NULL AND c.settings->>'agent'=$7::text))
-                    AND ($8::uuid IS NULL OR c.folder_id=$8)
-                ORDER BY c.updated_at DESC,c.id DESC LIMIT 30) s"#)
-                .bind(owner).bind(q.archived).bind(q.before.as_ref().map(|c| c.id))
-                .bind(q.before.as_ref().map(|c| c.updated_at)).bind(bounded(&q.search,0,160)?)
-                .bind(q.channel).bind(q.agent).bind(q.folder).fetch_all(pool).await?;
+                    AND (NOT $8 OR (c.channel_id IS NULL AND "#, agent_of!(), r#" IS NULL))
+                ORDER BY c.updated_at DESC,c.id DESC LIMIT 30) s"#))
+                .bind(owner).bind(q.archived).bind(bounded(&q.search,0,160)?)
+                .bind(q.before.as_ref().map(|c| c.id)).bind(q.before.as_ref().map(|c| c.updated_at))
+                .bind(q.channel).bind(q.agent).bind(q.mira).fetch_all(pool).await?;
             let next_cursor =
                 rows.last()
                     .filter(|_| rows.len() == 30)
@@ -246,6 +388,19 @@ pub(super) async fn call(
                 rows: rows.iter().map(|r| &r.0).collect(),
                 next_cursor
             }))
+        }
+        "mira_conversations_count" => {
+            let q: Count = serde_json::from_value(input)?;
+            let count = sqlx::query_scalar::<_, i64>(concat!(
+                "SELECT count(*) FROM mira_conversations c WHERE ",
+                listed!()
+            ))
+            .bind(owner)
+            .bind(q.archived)
+            .bind(bounded(&q.search, 0, 160)?)
+            .fetch_one(pool)
+            .await?;
+            Ok(json!(output::Counted { count }))
         }
         "mira_conversations_read" => {
             read(pool, owner, serde_json::from_value(input)?).await
@@ -267,34 +422,7 @@ pub(super) async fn call(
             Ok(json!({"id":id}))
         }
         "mira_conversations_file" => {
-            let q: FileInput = serde_json::from_value(input)?;
-            let mut tx = pool.begin().await?;
-            if let Some(folder) = q.folder
-                && !sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM mira_folders WHERE id=$1 AND owner=$2)",
-                )
-                .bind(folder)
-                .bind(owner)
-                .fetch_one(&mut *tx)
-                .await?
-            {
-                return Err(Error::missing("Folder not found."));
-            }
-            // Filing is no activity, so the conversation keeps its place in the list.
-            let changed = sqlx::query(
-                "UPDATE mira_conversations SET folder_id=$4,version=version+1
-                 WHERE id=$1 AND owner=$2 AND version=$3 AND deleted_at IS NULL",
-            )
-            .bind(q.id)
-            .bind(owner)
-            .bind(q.version)
-            .bind(q.folder)
-            .execute(&mut *tx)
-            .await?;
-            require_changed(changed.rows_affected())?;
-            crate::event(&mut tx, owner, "conversation.filed", &q.id.to_string()).await?;
-            tx.commit().await?;
-            Ok(Value::Null)
+            file(pool, owner, serde_json::from_value(input)?).await
         }
         "mira_conversations_rename" => {
             let q: Rename = serde_json::from_value(input)?;
