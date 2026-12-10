@@ -17,6 +17,7 @@ use super::{
         progress::Progress,
         scratch, search, skills,
         tools::{self, Invocation},
+        workspace::{self, Worktree},
     },
 };
 use crate::Error;
@@ -441,6 +442,27 @@ impl Runtime {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
+        // A run that may change code works in the Main checkout through Mira's workspace
+        // tools, which Claude Code is offered while the run has one.
+        let workspace = Worktree::for_run(pool, claim, &principal, false).await?;
+        let outcome = workspace::CURRENT
+            .scope(workspace.clone(), self.work(pool, claim, &principal, reply))
+            .await;
+        if let Some(workspace) = workspace
+            && workspace.release().await.is_err()
+        {
+            tracing::warn!("Main did not confirm workspace cleanup for the run");
+        }
+        outcome
+    }
+
+    async fn work(
+        &self,
+        pool: &PgPool,
+        claim: &Claim,
+        principal: &RunPrincipal,
+        reply: &mut Reply,
+    ) -> Result<Outcome, Error> {
         // Another provider's stored thread for this conversation will not hold this turn,
         // and finishing a run marks whatever thread is stored as current. The thread is
         // retired here, so that provider starts a new one from the dashboard's record and
@@ -459,7 +481,7 @@ impl Runtime {
         .bind(&claim.owner)
         .execute(pool)
         .await?;
-        let offered: Vec<_> = tools::offered(claim, &principal)
+        let offered: Vec<_> = tools::offered(claim, principal)
             .cloned()
             .map(fitted)
             .collect();
@@ -476,14 +498,14 @@ impl Runtime {
         // Every run rebuilds the conversation from the dashboard's record, so a long one
         // is compacted here first. A summary that cannot be written costs the run
         // nothing but the older replies, which stay retrievable.
-        input::compact(pool, claim, &principal, async |request: &str| {
+        input::compact(pool, claim, principal, async |request: &str| {
             self.summarize(&claim.model, request).await
         })
         .await?;
         // Claude Code's own skills are off, so Mira gives the model the installed ones.
-        let packages = skills::permitted(pool, &principal).await?;
+        let packages = skills::permitted(pool, principal).await?;
         let mut prepared =
-            input::prepare(pool, &self.home, claim, &principal, true).await?;
+            input::prepare(pool, &self.home, claim, principal, true).await?;
         prepared
             .items
             .extend(skills::mentions(&claim.prompt, &packages).map(Item::Text));
@@ -493,6 +515,9 @@ impl Runtime {
             claim,
             search,
             images,
+            workspace::CURRENT
+                .try_with(Option::is_some)
+                .unwrap_or(false),
             skills::catalog(&packages).as_deref(),
         )?;
         // The session identifier doubles as the turn the run records, which every tool
@@ -600,7 +625,7 @@ impl Runtime {
                 Some(call) = endpoint.call() => {
                     if interactive {
                         let tool = &call.tool;
-                        progress.calling(pool, claim, &turn, &principal, tool).await?;
+                        progress.calling(pool, claim, &turn, principal, tool).await?;
                     }
                     // Claude Code names the model's call, so a call it sends again is
                     // refused instead of run twice.
@@ -609,7 +634,7 @@ impl Runtime {
                         None => format!("mcp:{}", Uuid::now_v7()),
                     };
                     let admitted = ledger.admit(&id);
-                    let (order, principal, turn) = (&order, &principal, &turn);
+                    let (order, principal, turn) = (&order, principal, &turn);
                     calls.push(async move {
                         let result = match admitted {
                             Ok(()) => {
@@ -1100,7 +1125,7 @@ async fn message(items: &[Item], attached: &[Uuid]) -> Result<String, Error> {
 
 /// What this runtime offers beyond the Homelab tools, and what it lacks, in the words the
 /// model is given. It replaces the shared policy's assumption of native tools.
-fn limits(search: bool, images: bool) -> String {
+fn limits(search: bool, images: bool, checkout: bool) -> String {
     let mut text = String::from(
         "In this runtime your only tools are the Homelab tools offered to you",
     );
@@ -1111,7 +1136,10 @@ fn limits(search: bool, images: bool) -> String {
     if images {
         text.push_str("There is no native image generation: for a requested image call mira_images_generate, which attaches the finished image to your reply. ");
     }
-    let mut missing = vec!["Code workspaces"];
+    let mut missing = vec![];
+    if !checkout {
+        missing.push("a code workspace");
+    }
     if !images {
         missing.push("image generation");
     }
@@ -1119,13 +1147,15 @@ fn limits(search: bool, images: bool) -> String {
         missing.push("live web search");
     }
     let named = match missing.split_last() {
-        Some((last, [])) => (*last).to_owned(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
+        Some((last, [])) => Some((*last).to_owned()),
+        Some((last, rest)) => Some(format!("{} and {last}", rest.join(", "))),
+        None => None,
     };
-    text.push_str(&format!(
-        "{named} are unavailable here. Say so when a request needs one of them. "
-    ));
+    if let Some(named) = named {
+        text.push_str(&format!(
+            "Not available in this run: {named}. Say so when a request needs one of them. "
+        ));
+    }
     // Delegated work is a Homelab tool, so it works the same on every provider.
     text.push_str("To hand work to one of the operator's specialist agents or to a helper, use mira_agents_delegate when it is offered, and mira_wait for the answers.");
     text
@@ -1138,6 +1168,7 @@ fn instructions(
     claim: &Claim,
     search: bool,
     images: bool,
+    checkout: bool,
     catalog: Option<&str>,
 ) -> Result<tempfile::NamedTempFile, Error> {
     let mut file = tempfile::Builder::new()
@@ -1148,7 +1179,7 @@ fn instructions(
         file,
         "{}\n{}\n{}",
         POLICY.trim_end(),
-        limits(search, images),
+        limits(search, images, checkout),
         input::task(claim)?
     )
     .and_then(|()| match catalog {

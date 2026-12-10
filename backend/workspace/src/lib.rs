@@ -9,6 +9,7 @@ pub mod engine;
 #[cfg(unix)]
 pub mod retained;
 mod splices;
+pub mod tool;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

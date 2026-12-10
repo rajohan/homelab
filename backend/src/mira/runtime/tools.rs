@@ -108,6 +108,9 @@ fn read_only(operation: &str, input: &Value) -> bool {
                     | "browser_stop"
                     | "mira_code_workspace_open"
                     | "mira_agents_delegate"
+                    | "mira_checkout_exec"
+                    | "mira_checkout_write"
+                    | "mira_checkout_edit"
                     | "mira_agents_pass"
             )
 }
@@ -249,7 +252,7 @@ pub(in crate::mira) async fn call(
         ));
     }
     if operation == "mira_code_workspace_open" {
-        crate::mira::codex::worktree::Worktree::confirm_open(claim.id);
+        crate::mira::runtime::workspace::Worktree::confirm_open(claim.id);
     }
     Ok(vec![Content::Text(text)])
 }

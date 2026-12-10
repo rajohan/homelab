@@ -147,7 +147,10 @@ impl RunPrincipal {
             }
             "mira_controls_list" => self.manual || self.report || self.assessment,
             "mira_code_workspace_open" | "mira_code_workspace_snapshot" => {
-                self.manual && crate::mira::codex::worktree::offered(self.id)
+                self.manual && crate::mira::runtime::workspace::offered(self.id)
+            }
+            op if crate::mira::runtime::workspace::is_tool(op) => {
+                self.manual && crate::mira::runtime::workspace::tools_offered(self.id)
             }
             "mira_moltbook_publish" => {
                 self.manual && super::integrations::moltbook::for_owner(&self.owner)
@@ -424,7 +427,7 @@ fn delegated_change(op: &str) -> bool {
 /// lets edit code. The workspace is the asking run's and stays open only while that run
 /// works, which the workspace grant checks. Tools for working in it belong here.
 fn delegated_code(op: &str) -> bool {
-    matches!(op, "mira_code_workspace_open")
+    op == "mira_code_workspace_open" || crate::mira::runtime::workspace::is_tool(op)
 }
 
 /// Parent authorization is checked separately. Only product reads can cross the delegation boundary.

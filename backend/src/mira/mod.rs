@@ -122,7 +122,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
         .chain(reports::OPS)
         .chain(operations::OPS)
         .chain(files::OPS)
-        .chain(codex::worktree::OPS)
+        .chain(runtime::workspace::OPS)
         .chain(github::OPS)
         .chain(integrations::herenow::OPS)
         .chain(integrations::moltbook::OPS)
@@ -320,7 +320,11 @@ pub async fn call(
     }
     if op == "mira_code_workspace_open" {
         let principal = active_run()?;
-        return codex::worktree::open(&principal, input).await;
+        return runtime::workspace::open(&principal, input).await;
+    }
+    if runtime::workspace::is_tool(op) {
+        let principal = active_run()?;
+        return runtime::workspace::call(&principal, op, input).await;
     }
     if op == "mira_dependency_package" {
         return source::package(input).await;
@@ -448,6 +452,11 @@ pub(crate) fn run_only(operation: &str) -> bool {
     matches!(
         operation,
         "mira_code_workspace_open"
+            | "mira_checkout_exec"
+            | "mira_checkout_read"
+            | "mira_checkout_write"
+            | "mira_checkout_edit"
+            | "mira_checkout_search"
             | "mira_workspace_show"
             | "mira_improvement_status"
             | "mira_improvement_submit"

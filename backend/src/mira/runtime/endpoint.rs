@@ -29,8 +29,9 @@ use std::sync::Arc;
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot};
 
-/// The largest request a provider may send: a tool call with its arguments.
-const REQUEST_BYTES: usize = 1024 * 1024;
+/// The largest request a provider may send: a tool call with its arguments. A checkout
+/// call's arguments become the request the guest takes, which MCP wraps.
+const REQUEST_BYTES: usize = homelab_workspace::tool::REQUEST_BYTES + (64 << 10);
 /// How many calls may wait for the run at once. A provider that sends several at once
 /// has them all taken; the run decides which of them overlap.
 const WAITING: usize = 32;

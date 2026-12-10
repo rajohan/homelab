@@ -1,6 +1,7 @@
 mod archive;
 mod retain;
 mod snapshot;
+mod tool;
 use std::{
     error::Error,
     fs,
@@ -104,6 +105,8 @@ pub(super) fn run() -> Result<()> {
         [op, rev] if op == "bootstrap" => bootstrap(&root, rev),
         [op, commit] if op == "snapshot" => snapshot::print(&root, commit),
         [op] if op == "save" => archive::save(&root),
+        [op] if op == "tool" => tool::run(),
+        [op] if op == "reap" => tool::reap(),
         [op] if op == "restore" => archive::restore(&root),
         [op] if op == "wait" => {
             io::copy(&mut io::stdin().lock().take(1), &mut io::sink())?;

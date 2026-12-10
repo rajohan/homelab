@@ -305,6 +305,11 @@ pub(super) fn schema(name: &str) -> Option<Value> {
         | "mira_social_cancel" => serialized_schema::<()>(),
         "mira_code_workspace_open" => serialized_schema::<Workspace>(),
         "mira_code_workspace_snapshot" => serialized_schema::<Snapshot>(),
+        "mira_checkout_exec" => serialized_schema::<homelab_workspace::tool::Ran>(),
+        "mira_checkout_read" => serialized_schema::<homelab_workspace::tool::Lines>(),
+        "mira_checkout_write" => serialized_schema::<homelab_workspace::tool::Written>(),
+        "mira_checkout_edit" => serialized_schema::<homelab_workspace::tool::Edited>(),
+        "mira_checkout_search" => serialized_schema::<homelab_workspace::tool::Found>(),
         "mira_code_executions" => serialized_schema::<Page<JobSummary>>(),
         "mira_code_result" => serialized_schema::<JobResult>(),
         "mira_proposals_actions" => {

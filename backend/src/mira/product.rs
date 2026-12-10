@@ -68,7 +68,8 @@ async fn write_reviewed(
     let prepared = if let Some(request) = &skill_request {
         Some(request.prepare(pool, run).await?)
     } else if op == "mira_code_workspace_snapshot" {
-        let (body, paths, commit) = codex::worktree::capture(run, &input).await?;
+        let (body, paths, commit) =
+            super::runtime::workspace::capture(run, &input).await?;
         Some((body, json!({"paths":paths,"commit":commit})))
     } else {
         None

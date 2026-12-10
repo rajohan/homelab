@@ -12,7 +12,7 @@ use homelab_workspace::{
     engine::{Duplex, guest::Guest},
     retained::Store,
 };
-use session::Live;
+use session::{Live, Settle};
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::{
@@ -36,12 +36,16 @@ struct Context {
 struct Channel {
     stream: Duplex,
     stop: watch::Receiver<bool>,
+    /// For a tool call, what to check in the guest before the call's slot is free again.
+    settle: Option<Settle>,
     _permit: OwnedSemaphorePermit,
 }
 enum Action {
     Prepare,
     Snapshot(String),
     Exec,
+    /// One Mira workspace tool call.
+    Tool,
     Close,
 }
 enum Reply {
@@ -162,17 +166,24 @@ impl HostState {
                 let operate = async {
                     match action {
                         Action::Snapshot(base) => live.snapshot(&self.ctx, base).await,
-                        Action::Exec => live.connect().await.map(|mut channel| {
-                            if grant.host.is_some() {
-                                channel.stop = access::guest_stop(
-                                    &self.ctx,
-                                    key,
-                                    grant.clone(),
-                                    channel.stop,
-                                );
+                        Action::Exec | Action::Tool => {
+                            if matches!(action, Action::Tool) {
+                                live.tool().await
+                            } else {
+                                live.connect().await
                             }
-                            Reply::Channel(channel)
-                        }),
+                            .map(|mut channel| {
+                                if grant.host.is_some() {
+                                    channel.stop = access::guest_stop(
+                                        &self.ctx,
+                                        key,
+                                        grant.clone(),
+                                        channel.stop,
+                                    );
+                                }
+                                Reply::Channel(channel)
+                            })
+                        }
                         _ => unreachable!(),
                     }
                 };

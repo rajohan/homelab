@@ -320,6 +320,42 @@ impl Guest {
         .await
         .map(|(_, s)| s)
     }
+    /// Start one Mira workspace tool call, which reads its request from the stream and
+    /// writes its result back. The exec's id tells how the call's helper ended.
+    pub async fn tool(&self) -> io::Result<(String, Duplex)> {
+        self.start_exec(&["/opt/homelab/workspace", "tool"], false, true)
+            .await
+    }
+    /// Whether an exec in this guest ended with status 0, waiting up to `seconds` for it.
+    pub async fn succeeded(&self, exec: &str, seconds: u64) -> io::Result<bool> {
+        for _ in 0..seconds * 10 {
+            let status = self.engine.get(&format!("/exec/{exec}/json")).await?;
+            if status["ContainerID"] != self.id {
+                return Err(invalid());
+            }
+            if status["Running"] == false {
+                return Ok(status["ExitCode"] == 0);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        Ok(false)
+    }
+    /// End every process in the guest but the ones that hold it open, so nothing a
+    /// command left behind runs on.
+    pub async fn reap(&self) -> io::Result<()> {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            self.run_guest(
+                &["/opt/homelab/workspace", "reap"],
+                false,
+                None,
+                &mut tokio::io::sink(),
+                0,
+            ),
+        )
+        .await
+        .map_err(|_| invalid())?
+    }
     pub async fn close(self) -> io::Result<()> {
         let (status, row) = self
             .engine

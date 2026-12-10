@@ -2112,6 +2112,26 @@ export interface ToolContracts {
         input: Empty;
         output: Subscription;
     };
+    mira_checkout_edit: {
+        input: Edit;
+        output: Edited;
+    };
+    mira_checkout_exec: {
+        input: Exec;
+        output: Ran;
+    };
+    mira_checkout_read: {
+        input: Read;
+        output: Lines;
+    };
+    mira_checkout_search: {
+        input: Search;
+        output: Found;
+    };
+    mira_checkout_write: {
+        input: Write;
+        output: Written;
+    };
     mira_code_approve: {
         input: Approve;
         output: Code;
@@ -2237,7 +2257,7 @@ export interface ToolContracts {
         output: Page6;
     };
     mira_conversations_read: {
-        input: Read;
+        input: Read1;
         output: Transcript;
     };
     mira_conversations_rename: {
@@ -2317,11 +2337,11 @@ export interface ToolContracts {
         output: ResultData6;
     };
     mira_history_read: {
-        input: Read1;
+        input: Read2;
         output: Detail;
     };
     mira_history_search: {
-        input: Search;
+        input: Search1;
         output: SearchPage;
     };
     mira_homelab_diagnose: {
@@ -2430,7 +2450,7 @@ export interface ToolContracts {
     };
     mira_memory_search: {
         input: Find;
-        output: Found;
+        output: Found1;
     };
     mira_memory_update: {
         input: Update2;
@@ -2529,7 +2549,7 @@ export interface ToolContracts {
         output: Page17;
     };
     mira_runs_read: {
-        input: Read;
+        input: Read1;
         output: Details;
     };
     mira_runtime_default: {
@@ -2541,7 +2561,7 @@ export interface ToolContracts {
         output: Catalog;
     };
     mira_runtime_settings: {
-        input: Edit;
+        input: Edit1;
         output: null;
     };
     mira_runtime_status: {
@@ -2562,7 +2582,7 @@ export interface ToolContracts {
         output: ArrayOf_OperatorSkill | ArrayOf_RunSkill;
     };
     mira_skills_read: {
-        input: Read2;
+        input: Read3;
         output: Document;
     };
     mira_social_approve: {
@@ -4160,6 +4180,184 @@ export interface Subscription {
     } | null;
     online: boolean;
 }
+/**
+ * Replace exact text in a file in the checkout.
+ */
+export interface Edit {
+    /**
+     * The text to put in its place.
+     */
+    newText: string;
+    /**
+     * The exact text to replace, as the file holds it. Without `replaceAll` it must occur
+     * once, so include enough of the surrounding text.
+     */
+    oldText: string;
+    /**
+     * The file, relative to the checkout.
+     */
+    path: string;
+    /**
+     * Replace every occurrence instead of exactly one.
+     */
+    replaceAll?: boolean | null;
+}
+/**
+ * A file edited.
+ */
+export interface Edited {
+    path: string;
+    /**
+     * How many occurrences were replaced.
+     */
+    replacements: number;
+    [k: string]: unknown;
+}
+/**
+ * Run a command in the checkout.
+ */
+export interface Exec {
+    /**
+     * The bash command. It runs offline and without a terminal, and anything it starts
+     * in the background ends with it.
+     */
+    command: string;
+    /**
+     * The directory to run it in, relative to the checkout. The checkout itself when left
+     * out.
+     */
+    cwd?: string | null;
+    /**
+     * Seconds before the command is stopped: 120 when left out, at most 600.
+     */
+    timeoutSeconds?: number | null;
+}
+/**
+ * How a command ended.
+ */
+export interface Ran {
+    /**
+     * The command's exit code, if it exited rather than being stopped.
+     */
+    exitCode: number | null;
+    /**
+     * What the command wrote to its output and errors, together.
+     */
+    output: string;
+    /**
+     * Whether the command was stopped at its time limit.
+     */
+    timedOut: boolean;
+    /**
+     * Whether part of the middle of the output was left out.
+     */
+    truncated: boolean;
+    [k: string]: unknown;
+}
+/**
+ * Read a text file in the checkout, its lines numbered from 1.
+ */
+export interface Read {
+    /**
+     * How many lines to return: at most 2000, which is also the default.
+     */
+    limit?: number | null;
+    /**
+     * The first line to return. 1 when left out.
+     */
+    offset?: number | null;
+    /**
+     * The file, relative to the checkout.
+     */
+    path: string;
+}
+/**
+ * Numbered lines of a file.
+ */
+export interface Lines {
+    /**
+     * The lines, each as its number, a tab and its text.
+     */
+    content: string;
+    /**
+     * The number of the first line returned.
+     */
+    fromLine: number;
+    /**
+     * How many lines were returned.
+     */
+    lines: number;
+    path: string;
+    /**
+     * The returned lines that were cut at their first 2,000 characters, by number. A
+     * command reads them whole.
+     */
+    shortenedLines?: number[];
+    /**
+     * How many lines the file has.
+     */
+    totalLines: number;
+    [k: string]: unknown;
+}
+/**
+ * Search the checkout's files with a regular expression, as ripgrep does: ignored and
+ * hidden files are skipped.
+ */
+export interface Search {
+    /**
+     * Only search files matching this glob, such as `*.rs`.
+     */
+    glob?: string | null;
+    /**
+     * Match letters of either case.
+     */
+    ignoreCase?: boolean | null;
+    /**
+     * The file or directory to search, relative to the checkout. The checkout itself when
+     * left out.
+     */
+    path?: string | null;
+    /**
+     * The regular expression, in ripgrep's syntax.
+     */
+    pattern: string;
+}
+/**
+ * Lines that matched a search.
+ */
+export interface Found {
+    /**
+     * Matching lines as path:line:text, empty when nothing matched.
+     */
+    matches: string;
+    /**
+     * Whether part of the matches was left out.
+     */
+    truncated: boolean;
+    [k: string]: unknown;
+}
+/**
+ * Write a text file in the checkout, creating it and its directories when needed and
+ * replacing what it held.
+ */
+export interface Write {
+    /**
+     * The file's whole new content.
+     */
+    content: string;
+    /**
+     * The file, relative to the checkout.
+     */
+    path: string;
+}
+/**
+ * A file written.
+ */
+export interface Written {
+    bytes: number;
+    path: string;
+    [k: string]: unknown;
+}
 export interface Approve {
     contentHash: string;
     id: string;
@@ -4757,7 +4955,7 @@ export interface Page6 {
         version: number;
     }[];
 }
-export interface Read {
+export interface Read1 {
     before?: string | null;
     id: string;
 }
@@ -5477,7 +5675,7 @@ export interface ResultData6 {
     };
     trust: "untrusted_site_metadata";
 }
-export interface Read1 {
+export interface Read2 {
     messageId: string;
     offset?: number;
 }
@@ -5510,7 +5708,7 @@ export interface Detail {
     state: "streaming" | "completed" | "interrupted" | "failed";
     title: string;
 }
-export interface Search {
+export interface Search1 {
     query: string;
 }
 export interface SearchPage {
@@ -5960,7 +6158,7 @@ export interface Find {
      */
     query: string;
 }
-export interface Found {
+export interface Found1 {
     /**
      * Best match first.
      *
@@ -6586,7 +6784,7 @@ export interface Catalog {
     }[];
     [k: string]: unknown;
 }
-export interface Edit {
+export interface Edit1 {
     id: string;
     settings: Settings3;
     version: number;
@@ -6673,7 +6871,7 @@ export interface Output {
         tag: string;
     }[];
 }
-export interface Read2 {
+export interface Read3 {
     file?: string | null;
     id:
         | "task-tracking"
