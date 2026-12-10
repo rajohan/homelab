@@ -23,7 +23,7 @@ export function MessageReactions({
     const agents = useAgents().data;
     if (reactions.length === 0) return null;
     return (
-        <ul aria-label="Reactions" className="mt-1.5 flex max-w-full flex-wrap gap-1.5">
+        <ul aria-label="Reactions" className="flex max-w-full flex-wrap gap-1.5">
             {reactions.map((reaction) => {
                 const mine = reaction.reactors.some((who) => who.kind === "operator");
                 const others = reaction.reactors.filter((who) => who.kind !== "operator");
