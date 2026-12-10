@@ -10,6 +10,12 @@ Use separate least-privilege runtime configs: `apps_homelab_auth` on Edge and
 `apps_homelab_dashboard` on Main. A single canonical value may be referenced by consumers;
 do not copy the same credential into unrelated configs. Neither scope needs host access.
 
+A missing or invalid setting stops Auth before it serves. Its log line
+`Identity configuration is invalid` gives the setting and what it must be, for example
+`HOMELAB_AUTH_STEP_UP_MAX_AGE_SECONDS must be a whole number between 30 and 3600 seconds`,
+never the value. Administrative commands print the same reason. Other startup failures
+keep their fixed message, because certificate and SQL errors can repeat secret values.
+
 Resend naming: `RESEND_API_KEY` becomes `HOMELAB_AUTH_RESEND_API_KEY`. Inventory live consumers
 before deleting the old name. If an old application remains active, temporarily make its old
 name a Doppler reference to the canonical new name; remove that alias only after updating the
@@ -310,7 +316,8 @@ It never skips enrolled MFA. The same Auth form and lifetimes apply to the websi
 Absolute expiry does not slide. Passive session polling does not count as activity. Bounds are checked
 at startup: idle cannot exceed absolute expiry, remembered limits cannot be shorter than normal ones,
 and step-up is between 30 seconds and one hour, no longer than normal idle. Absolute limits are capped
-at 30 days. Shortening a policy also restricts existing sessions; increasing it does not extend an
+at 30 days. A value outside its bounds stops Auth, and the log names the setting and its allowed
+range. Shortening a policy also restricts existing sessions; increasing it does not extend an
 already stored absolute expiry or cookie. A new login adopts the new full lifetime.
 
 Approved applications are separate from Remember me. Consent persists per account across logouts,

@@ -3,7 +3,7 @@ import { Badge } from "@homelab/ui";
 
 /**
  * Render update availability independently of installation permission or pin policy.
- * @returns Security, held, available, current or unknown status.
+ * @returns Security, held, available, waiting-for-rollout, current or unknown status.
  */
 export function UpdateStatus({
     item,
@@ -28,6 +28,15 @@ export function UpdateStatus({
                 {item.security && manualReview && " · "}
                 {manualReview && "Manual review required"}
                 {!item.security && !manualReview && "Update available"}
+            </Badge>
+        );
+    if (item.rollout)
+        return (
+            <Badge
+                tone="info"
+                title={`${item.name}'s update server does not offer ${item.rollout} to this server yet.`}
+            >
+                {`Waiting for ${item.name}'s rollout`}
             </Badge>
         );
     return (

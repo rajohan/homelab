@@ -598,8 +598,6 @@ export function ChatPanel({
                         messages={messages}
                         reactions={reactions.shown}
                         onReact={conversation.archivedAt ? undefined : reactions.toggle}
-                        display={display}
-                        currentRunId={run?.id}
                         onReadAloud={
                             conversation.archivedAt
                                 ? undefined
@@ -622,13 +620,11 @@ export function ChatPanel({
                         }}
                         activity={
                             <div className="grid min-w-0 gap-2 empty:hidden">
-                                {run && (
-                                    <LiveChatActivity
-                                        key={run.id}
-                                        run={run}
-                                        display={display}
-                                    />
-                                )}
+                                <LiveChatActivity
+                                    conversationId={id}
+                                    run={run}
+                                    display={display}
+                                />
                                 {display.showFiles && (
                                     <ChatChanges conversationId={id} active={active} />
                                 )}
@@ -678,7 +674,7 @@ export function ChatPanel({
                             onStop={() => {
                                 if (run) cancel.mutate(run.id);
                             }}
-                            onSend={() => send.mutate(undefined)}
+                            onSend={() => send.mutateAsync(undefined)}
                             onBrowse={() => setSelectingFile(true)}
                             suggestion={suggestion}
                         />

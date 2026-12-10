@@ -1,18 +1,20 @@
 import type { MenuOption, MenuRenderFn } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { useLayoutEffect, useRef } from "react";
 
-type RenderArgs = Parameters<MenuRenderFn<MenuOption>>;
+type RenderArgs<T extends MenuOption> = Parameters<MenuRenderFn<T>>;
 
 /** Render Lexical's choices in the persistent floating panel while editing keeps focus.
  * @returns The options owned by the editor's active listbox.
  */
-export function ReferenceSuggestionList({
+export function ReferenceSuggestionList<
+    T extends MenuOption & { readonly title: string },
+>({
     anchor,
     options,
     selectedIndex,
     setHighlightedIndex,
     selectOptionAndCleanUp,
-}: RenderArgs[1] & { anchor: RenderArgs[0] }) {
+}: RenderArgs<T>[1] & { anchor: RenderArgs<T>[0] }) {
     const optionIds = options.map((_, index) => `typeahead-item-${index}`).join(" ");
     const list = useRef<HTMLUListElement>(null);
     useLayoutEffect(() => {
@@ -40,6 +42,8 @@ export function ReferenceSuggestionList({
                         role="option"
                         id={`typeahead-item-${index}`}
                         className="item w-full text-left"
+                        // One line each: a long entry is cut short, and shown whole here.
+                        title={option.title}
                         tabIndex={-1}
                         aria-selected={selectedIndex === index}
                         onMouseDown={(event) => event.preventDefault()}
@@ -49,7 +53,7 @@ export function ReferenceSuggestionList({
                         onClick={() => selectOptionAndCleanUp(option)}
                     >
                         {option.icon}
-                        <span>{option.title}</span>
+                        <span className="min-w-0 truncate">{option.title}</span>
                     </button>
                 </li>
             ))}

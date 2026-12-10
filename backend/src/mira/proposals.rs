@@ -258,7 +258,7 @@ pub(super) async fn decide(
                 let message = format!(
                     "I approved the saved host inspection {request_id}. Continue using mira_homelab_resume with that request ID."
                 );
-                steering::send_response(&mut tx, owner, chat, request_id, message)
+                steering::send_response(&mut tx, owner, chat, request_id, message, None)
                     .await?;
                 let mut reviewed = payload;
                 if let Some(r) = registered {

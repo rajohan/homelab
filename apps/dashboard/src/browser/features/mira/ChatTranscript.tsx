@@ -9,9 +9,7 @@ import { startOfTomorrow } from "date-fns";
 import { ArrowDown } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { ChatDisplaySettings } from "./chatDisplay";
 import { ChatMessage } from "./ChatMessage";
-import { LiveChatActivity } from "./LiveChatActivity";
 
 const NO_REACTIONS: readonly MiraReaction[] = [];
 
@@ -25,8 +23,6 @@ export function ChatTranscript({
     onReact,
     continuation,
     activity,
-    display,
-    currentRunId,
     onReadAloud,
     readingId,
     to = "Mira",
@@ -38,9 +34,8 @@ export function ChatTranscript({
     readonly to?: string;
     /** The channel's name in a thread, whose agents all take part. */
     readonly channel?: string | undefined;
+    /** The conversation's one Activity and Files and changes, below every message. */
     readonly activity?: ReactNode;
-    readonly currentRunId?: string | undefined;
-    readonly display?: ChatDisplaySettings;
     readonly messages: MiraMessage[];
     /** The reactions of each message, by its id. */
     readonly reactions: ReadonlyMap<string, readonly MiraReaction[]>;
@@ -62,13 +57,6 @@ export function ChatTranscript({
         );
         return () => clearTimeout(timer);
     }, [today]);
-    const showActivity = (activityRef: MiraMessage["activity"]) =>
-        Boolean(
-            display?.showActivity &&
-            activityRef &&
-            activityRef.runId !== currentRunId &&
-            (activityRef.notes || activityRef.tools)
-        );
     const anchor = useRef<{
         element: HTMLElement;
         top: number;
@@ -157,8 +145,7 @@ export function ChatTranscript({
                             (message) =>
                                 message.role === "user" ||
                                 message.content.trim() ||
-                                message.attachmentIds.length > 0 ||
-                                showActivity(message.activity)
+                                message.attachmentIds.length > 0
                         )
                         .map((message) => (
                             <div key={message.id} data-message-id={message.id}>
@@ -172,16 +159,6 @@ export function ChatTranscript({
                                     reading={readingId === message.id}
                                     today={today}
                                 />
-                                {display &&
-                                    message.activity &&
-                                    showActivity(message.activity) && (
-                                        <div className="mt-2">
-                                            <LiveChatActivity
-                                                historicalRunId={message.activity.runId}
-                                                display={display}
-                                            />
-                                        </div>
-                                    )}
                             </div>
                         ))}
                     {activity}

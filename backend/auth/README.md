@@ -14,6 +14,8 @@ Initialize an empty identity database with `homelab-db identity init`. For a res
 
 The `native-auth` image contains both commands. Its default entry point starts Auth. Run the schema command separately with `--entrypoint homelab-db` and the scoped `DATABASE_URL`.
 
+`check-config` reads and validates the configuration from the environment without serving or connecting to the database. It prints `Configuration is valid.` and exits 0, or prints `Invalid configuration:` with the setting and what it must be, never its value, and exits 1. A release runs it with its Auth image before it stops anything.
+
 `create-user`, `recover-user [--reset-mfa]` and `rotate-data-key --check|--service-stopped` accept private JSON on standard input. Stop every identity writer before applying a key rotation, retain the new key privately and configure it before starting Auth again. `generate-keys` writes private key material to standard output.
 
 USB YubiKey sign-in passed in the Windows 11 companion. Physical iPhone NFC, production reverse-proxy routes and external mail delivery still need deployment qualification. The Rust WebAuthn library supports the tested ES256 keys. An enrolled ML-DSA key may require registering a supported credential while another sign-in method remains available.

@@ -33,6 +33,9 @@ WITH RECURSIVE chain AS (
         p.created_at, rtrim(substring(m.content FROM p.offset+1 FOR coalesce(p.end_offset,length(m.content))-p.offset),E' \t\n\r') AS body,
         m.content AS source_body,
         CASE WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
+             -- A question an answer quotes names the agent that asked it.
+             WHEN m.role='user' THEN (SELECT a.name FROM mira_agents a
+                   WHERE a.owner=c.owner AND a.id::text=part.value->>'agent')
              ELSE (SELECT a.name FROM mira_runs w JOIN mira_agents a ON a.owner=w.owner AND a.id::text=w.settings->>'agent'
                    WHERE w.assistant_message_id=m.id AND w.owner=c.owner) END AS author,
         coalesce((SELECT jsonb_agg(a.value ORDER BY a.ordinality) FROM jsonb_array_elements_text(m.attachment_ids) WITH ORDINALITY a

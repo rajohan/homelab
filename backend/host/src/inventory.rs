@@ -236,17 +236,26 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
         if name.is_empty() || name.encode_utf16().count() > 200 {
             return Err("Invalid native application name".into());
         }
-        let version = native_version(e).await.unwrap_or_else(|_| {
-            complete = false;
-            "Not reported".into()
-        });
-        rows.push(unknown(
+        let version = native_version(e).await;
+        let mut row = unknown(
             format!("application:{id}"),
             name,
             "application",
-            version,
+            version.as_deref().unwrap_or("Not reported").into(),
             &e.provider,
-        ));
+        );
+        complete &= version.is_ok();
+        // Nextcloud installs only what its update server offers this installation, and
+        // that server rolls a release out gradually. Without an answer the field is left
+        // out, and the worker does not count a published release as available.
+        if e.provider == "nextcloud"
+            && let Ok(installed) = &version
+            && let Ok(offered) =
+                crate::native::nextcloud_offer(Path::new(&e.path), installed).await
+        {
+            row["offered"] = json!(offered);
+        }
+        rows.push(row);
     }
     Ok((rows, complete))
 }

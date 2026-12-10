@@ -59,7 +59,7 @@ macro_rules! regex {
 }
 pub(super) use regex;
 const ORDER: &[&str] = &["name", "kind", "installed", "available", "status"];
-pub(in crate::ops) use homelab_versions::APT_REVIEW;
+pub(in crate::ops) use homelab_versions::{APT_REVIEW, NEXTCLOUD_NOT_OFFERED};
 pub(in crate::ops) const REVIEW: &str = "Manual approval required. The automatic installation was cancelled before making changes.";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
