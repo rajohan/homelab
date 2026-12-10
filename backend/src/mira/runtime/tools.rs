@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use std::collections::HashSet;
 use uuid::Uuid;
 
-/// The most tool calls one run may make, its subagents' included.
+/// The most tool calls one run may make.
 const CALLS: usize = 16_384;
 
 /// One piece of a tool result, in no provider's wire format.
@@ -107,6 +107,7 @@ fn read_only(operation: &str, input: &Value) -> bool {
                 "browser_request"
                     | "browser_stop"
                     | "mira_code_workspace_open"
+                    | "mira_agents_delegate"
                     | "mira_agents_pass"
             )
 }
@@ -129,8 +130,6 @@ pub(in crate::mira) struct Invocation<'a> {
     pub id: &'a str,
     pub tool: &'a str,
     pub arguments: &'a Value,
-    /// The subagent thread that made the call, when it was not the run itself.
-    pub child: Option<Uuid>,
 }
 
 /// Run one tool call for a claimed run: check the run may use the tool, record a receipt,
@@ -147,7 +146,6 @@ pub(in crate::mira) async fn call(
         id: call,
         tool,
         arguments: input,
-        child,
     } = invocation;
     let operation = crate::mcp::operation(tool)
         .filter(|op| principal.allows(op))
@@ -155,11 +153,6 @@ pub(in crate::mira) async fn call(
     if !claim.images && crate::companion::model::handles(operation) {
         return Err(Error::forbidden(
             "The selected model cannot observe a computer screen.",
-        ));
-    }
-    if child.is_some() && !crate::mira::authority::delegated_read(operation) {
-        return Err(Error::forbidden(
-            "This tool cannot be delegated to a subagent.",
         ));
     }
     if !input.is_object() {
@@ -172,8 +165,8 @@ pub(in crate::mira) async fn call(
     let dashboard_write =
         crate::ops::grant(operation).is_some() && !crate::ops::read_only(operation);
     let read_only = read_only(operation, input);
-    let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only,agent_thread_id) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8,$9 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 AND ($9::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=mira_runs.id AND a.thread_id=$9 AND a.state='running')) ON CONFLICT(run_id,call_id) DO NOTHING")
-      .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).bind(child).execute(pool).await?;
+    let saved=sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,input_hash,state,read_only) SELECT $1,id,$4,$5,encode(sha256(convert_to($6,'UTF8')),'hex'),'running',$8 FROM mira_runs WHERE id=$2 AND lease_token=$3 AND state='running' AND NOT cancel_requested AND lease_expires_at>clock_timestamp() AND provider_turn=$7 ON CONFLICT(run_id,call_id) DO NOTHING")
+      .bind(rid).bind(claim.id).bind(claim.token).bind(call).bind(tool).bind(serde_json::to_string(input)?).bind(turn).bind(read_only).execute(pool).await?;
     if saved.rows_affected() != 1 {
         return Err(Error::conflict(
             "This receipt is already recorded or the run is no longer active.",
@@ -270,8 +263,6 @@ pub(in crate::mira) struct Native<'a> {
     pub state: &'a str,
     /// What the run's activity shows of it.
     pub record: Value,
-    /// The subagent thread that made the call, when it was not the run itself.
-    pub child: Option<Uuid>,
 }
 
 /// Save a call the provider ran itself among the run's receipts, once. Only an operator's
@@ -282,15 +273,14 @@ pub(in crate::mira) async fn receipt(
     turn: &str,
     call: Native<'_>,
 ) -> Result<(), Error> {
-    sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at,agent_thread_id)
-        SELECT $1,r.id,'provider:'||$2,$8,$8='web_search',$2,$9,$3,clock_timestamp(),$10
+    sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at)
+        SELECT $1,r.id,'provider:'||$2,$8,$8='web_search',$2,$9,$3,clock_timestamp()
         FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
         WHERE r.id=$4 AND r.owner=$5 AND r.manual AND r.automation_id IS NULL AND r.state='running'
             AND NOT r.cancel_requested AND r.provider_turn=$6 AND r.lease_token=$7 AND r.lease_expires_at>clock_timestamp()
-            AND ($10::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=r.id AND a.thread_id=$10))
             AND c.deleted_at IS NULL AND c.archived_at IS NULL FOR SHARE OF c,r
         ON CONFLICT(run_id,call_id) DO NOTHING")
         .bind(Uuid::now_v7()).bind(call.hash).bind(call.record).bind(claim.id).bind(&claim.owner).bind(turn)
-        .bind(claim.token).bind(call.tool).bind(call.state).bind(call.child).execute(pool).await?;
+        .bind(claim.token).bind(call.tool).bind(call.state).execute(pool).await?;
     Ok(())
 }

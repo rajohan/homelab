@@ -148,8 +148,8 @@ pub(super) async fn enqueue_for(
     let mut settings = settings;
     let mut others = Vec::new();
     if assignment {
-        // An agent's assignment is one turn. Its run is only claimed while the run that
-        // delegated it is running, so a later message here could never be answered.
+        // An assignment is one turn, and its answer goes to the conversation that gave it,
+        // so a later message here would never be answered.
         let taken = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM mira_runs WHERE owner=$1 AND conversation_id=$2)",
         )

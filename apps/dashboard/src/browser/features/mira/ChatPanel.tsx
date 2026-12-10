@@ -44,6 +44,7 @@ import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AgentFaces } from "./AgentFaces";
 import { AgentPicture } from "./AgentPicture";
+import { AssignmentPanel } from "./AssignmentPanel";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatChanges } from "./ChatChanges";
@@ -65,7 +66,6 @@ import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
-import { SubagentPanel } from "./SubagentPanel";
 import { useAgents } from "./useAgents";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
@@ -503,10 +503,10 @@ export function ChatPanel({
                                 onSelect: () => selectTab("browser"),
                             },
                             {
-                                id: "subagents",
-                                label: "Subagents",
+                                id: "assignments",
+                                label: "Assignments",
                                 icon: Network,
-                                onSelect: () => selectTab("subagents"),
+                                onSelect: () => selectTab("assignments"),
                             },
                             {
                                 id: "settings",
@@ -771,12 +771,7 @@ export function ChatPanel({
                         {selectedTab === "browser" ? (
                             browserPane
                         ) : (
-                            <SubagentPanel
-                                conversationId={id}
-                                runId={run?.id}
-                                active={active}
-                                display={display}
-                            />
+                            <AssignmentPanel conversationId={id} active={active} />
                         )}
                     </ChatWorkspacePanel>
                 </>

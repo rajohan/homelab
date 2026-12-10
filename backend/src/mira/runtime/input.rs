@@ -521,15 +521,15 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             "You can read but not change the operator's records."
         };
         let code = if allowed(|agent| agent.code) {
-            " To change code, call mira_code_workspace_open: it gives you the checkout Mira already works in, and fails when Mira has not opened one. Leave your edits there and describe them; Mira captures and publishes them."
+            " To change code, call mira_code_workspace_open: it gives you the checkout the run that asked works in, and fails when that run has not opened one or has finished. Leave your edits there and describe them; that run captures and publishes them."
         } else {
             ""
         };
         let may = format!(
-            "{records}{code} Anything else that changes, publishes or sends something is Mira's to do: say in your answer what is needed."
+            "{records}{code} Anything else that changes, publishes or sends something is for the run that asked: say in your answer what is needed."
         );
         format!(
-            "{work}\nThis request is an assignment Mira delegated from another conversation, which you cannot see. {may} You cannot ask the operator. Your final answer goes back to Mira, so make it complete and self-contained, and say what you could not establish and what you changed."
+            "{work}\nThis request is an assignment delegated to you from another conversation, which you cannot see. {may} You cannot ask the operator. You can give parts of it to an agent or a helper with mira_agents_delegate; wait for them with mira_wait before you answer, because they stop when your turn ends. Your final answer goes back to the run that asked, so make it complete and self-contained, and say what you could not establish and what you changed."
         )
     } else {
         work

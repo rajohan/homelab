@@ -14,7 +14,7 @@ PC access still requires operator selection and local consent. Browser navigatio
 
 Cancellation, stale leases, task stop, archive/deletion or revocation prevent later dispatch. A completed manual run may leave an already accepted action in its durable queue. Automatic runs retain their existing explicit policies and cannot inherit manual Chat authority. Questions and real action decisions use the existing cards above the composer; silence is never an answer.
 
-In an interactive dashboard chat Mira can delegate investigation, review and implementation. For parallel implementation she gives each child thread exact file paths in the current Git development worktree on `main`. Each edit checks the original file hash and the assigned checkout revision. Children work directly in that checkout and return their changed paths. The parent inspects the combined diff, runs checks and handles any authorized publication. Assignments end with the run. Scheduled reports retain their read access.
+In an interactive dashboard chat Mira can delegate investigation, review and implementation to the operator's specialist agents, or to helpers that only read, with `mira_agents_delegate`. An agent the operator lets edit code works in the checkout Mira has open, while she works. She inspects the combined diff, runs checks and handles any authorized publication. Assignments stop when the operator stops the run that gave them. Scheduled reports retain their read access.
 
 ## Delivery
 

@@ -8,7 +8,6 @@ use crate::{
 };
 use serde_json::Value;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 fn status(item: &Value) -> Option<&'static str> {
     match item["status"].as_str()? {
@@ -97,24 +96,11 @@ fn completed(item: &Value) -> Option<(&'static str, &'static str, Value)> {
     }
 }
 
-pub(super) fn identity(
-    turn: &str,
-    id: &str,
-    child: Option<(Uuid, &str)>,
-) -> Result<String, Error> {
-    if let Some((child, child_turn)) = child {
-        crate::mira::turns::fingerprint(&[turn, &child.to_string(), child_turn, id])
-    } else {
-        crate::mira::turns::fingerprint(&[turn, id])
-    }
-}
-
 pub(super) async fn save(
     pool: &PgPool,
     claim: &Claim,
     turn: &str,
     item: &Value,
-    child: Option<(Uuid, &str)>,
 ) -> Result<bool, Error> {
     let Some(id) = item["id"]
         .as_str()
@@ -122,16 +108,10 @@ pub(super) async fn save(
     else {
         return Ok(false);
     };
-    let Some((tool, state, mut record)) = completed(item) else {
+    let Some((tool, state, record)) = completed(item) else {
         return Ok(false);
     };
-    let hash = identity(turn, id, child)?;
-    if child.is_some() {
-        record["target"] = Value::String(format!(
-            "{} · subagent",
-            record["target"].as_str().unwrap_or("Codex")
-        ));
-    }
+    let hash = crate::mira::turns::fingerprint(&[turn, id])?;
     tools::receipt(
         pool,
         claim,
@@ -141,7 +121,6 @@ pub(super) async fn save(
             tool,
             state,
             record,
-            child: child.map(|(id, _)| id),
         },
     )
     .await?;

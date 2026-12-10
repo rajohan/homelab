@@ -22,8 +22,8 @@ pub(crate) struct RunPrincipal {
     history: bool,
     memory: bool,
     memory_upkeep: bool,
-    /// The run works on an assignment another run delegated. It may read, and change
-    /// only what `working` and `coding` allow.
+    /// The run works on an assignment another run delegated. It may read, give and wait
+    /// for assignments of its own, and change only what `working` and `coding` allow.
     delegated: bool,
     /// The delegated run's agent is one the operator lets change things.
     working: bool,
@@ -65,7 +65,8 @@ impl RunPrincipal {
         if self.delegated
             && !delegated_read(operation)
             && !(self.working && delegated_change(operation))
-            && !(self.coding && operation == "mira_code_workspace_open")
+            && !(self.coding && delegated_code(operation))
+            && !matches!(operation, "mira_agents_delegate" | "mira_wait")
         {
             return false;
         }
@@ -162,7 +163,7 @@ impl RunPrincipal {
             }
             "mira_attachment_read" => self.contextual,
             "mira_request_user_input" | "mira_dependency_package" => self.manual,
-            "mira_agents_delegate" => self.manual,
+            "mira_agents_delegate" | "mira_wait" => self.manual,
             "mira_agents_pass" => self.passes,
             "mira_images_generate" => self.manual && super::codex::images::available(),
             "browser_request" | "browser_stop" => self.browser,
@@ -268,7 +269,9 @@ impl RunPrincipal {
                     AND wake.mira_reminder_run_id=r.id AND wake.mira_reminder_until>clock_timestamp()))
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
-            AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested))
+            AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+                AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))))
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
@@ -359,6 +362,13 @@ fn delegated_change(op: &str) -> bool {
             | "calendar.update"
             | "mira_reports_create"
     )
+}
+
+/// What a delegated run may use in the code workspace when its agent is one the operator
+/// lets edit code. The workspace is the asking run's and stays open only while that run
+/// works, which the workspace grant checks. Tools for working in it belong here.
+fn delegated_code(op: &str) -> bool {
+    matches!(op, "mira_code_workspace_open")
 }
 
 /// Parent authorization is checked separately. Only product reads can cross the delegation boundary.

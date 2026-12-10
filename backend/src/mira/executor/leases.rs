@@ -132,10 +132,10 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
     Ok(())
 }
 
-/// A delegated assignment is claimed only in the `delegated` lane, which admits eight of
-/// them beside the other lanes. The run that asked holds its own slot while it waits, so an
-/// assignment that needed a slot in the same lanes could never start once those were full
-/// of runs waiting this way.
+/// A delegated assignment is claimed only in the lane of its depth: `delegated` admits
+/// eight, `delegated:2` and `delegated:3` four each, beside the other lanes. A run that
+/// waits for its assignments holds its own slot meanwhile, so an assignment that needed a
+/// slot in the same lane could never start once the lane was full of runs waiting this way.
 ///
 /// Select only the modality that this dispatcher can execute. Freeze settings and fence writes
 /// inside the same transaction. In particular, a disabled automation does not acquire a lease.
@@ -164,11 +164,13 @@ pub(super) async fn claim(
       AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
       AND (SELECT count(*) FROM mira_runs WHERE state='running' AND lane=$2)<CASE WHEN $2='delegated' THEN 8 ELSE 4 END
-      AND ($2='delegated')=(c.parent_run_id IS NOT NULL)
-      AND ($2 IN ('general','delegated') OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
+      AND CASE c.depth WHEN 0 THEN $2 IN ('foreground','general') WHEN 1 THEN $2='delegated' ELSE $2='delegated:'||c.depth END
+      AND ($2<>'foreground' OR (r.manual AND NOT r.task_resumed)) AND ($2<>'general' OR NOT r.manual OR r.task_resumed OR (SELECT count(*) FROM mira_runs WHERE state='running' AND manual AND NOT task_resumed AND lane='general')<2)
       AND NOT EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')
-      AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested))
+      AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+        WHERE p.id=c.parent_run_id AND p.owner=r.owner AND NOT p.cancel_requested AND pc.deleted_at IS NULL AND pc.archived_at IS NULL
+        AND (p.state='running' OR (pc.depth=0 AND p.state IN ('completed','failed','needs_attention')))))
       AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v JOIN jsonb_array_elements(s.providers) p ON p->>'provider'=v->>'provider' AND p->>'state'='connected' WHERE v->>'model'=COALESCE(r.settings->>'model',s.model))
       AND ((r.manual AND NOT r.task_resumed) OR ((a.id IS NULL OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='automation:'||a.id::text AND x.enabled))
       AND NOT EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='autonomy' AND NOT x.enabled)))

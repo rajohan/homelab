@@ -181,7 +181,7 @@ async fn enqueue(
     } else {
         "mira_computer_input"
     };
-    let receipt=sqlx::query("SELECT id FROM mira_tool_receipts WHERE id=$1 AND run_id=$2 AND state='running' AND tool=$3 AND agent_thread_id IS NULL FOR SHARE")
+    let receipt=sqlx::query("SELECT id FROM mira_tool_receipts WHERE id=$1 AND run_id=$2 AND state='running' AND tool=$3 FOR SHARE")
         .bind(rid).bind(who.id()).bind(tool).fetch_optional(&mut *tx).await?;
     if receipt.is_none() {
         return Err(inactive());

@@ -590,7 +590,6 @@ impl Runtime {
                                     tool: "web_search",
                                     state,
                                     record,
-                                    child: None,
                                 };
                                 tools::receipt(pool, claim, &turn, call).await?;
                             }
@@ -618,7 +617,6 @@ impl Runtime {
                                     id: &id,
                                     tool: &call.tool,
                                     arguments: &call.arguments,
-                                    child: None,
                                 };
                                 let work = tools::call(pool, claim, principal, turn, invocation);
                                 order.run(&call.tool, work).await
@@ -1120,14 +1118,16 @@ fn limits(search: bool, images: bool) -> String {
     if !search {
         missing.push("live web search");
     }
-    missing.push("Codex subagents");
-    let last = missing.pop().unwrap_or_default();
+    let named = match missing.split_last() {
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    };
     text.push_str(&format!(
-        "{} and {last} are unavailable here. Say so when a request needs one of them. ",
-        missing.join(", ")
+        "{named} are unavailable here. Say so when a request needs one of them. "
     ));
-    // The operator's specialist agents are Homelab tools, so they work on every provider.
-    text.push_str("The operator's specialist agents are not subagents: when mira_agents_delegate is offered, hand work to one with it as usual.");
+    // Delegated work is a Homelab tool, so it works the same on every provider.
+    text.push_str("To hand work to one of the operator's specialist agents or to a helper, use mira_agents_delegate when it is offered, and mira_wait for the answers.");
     text
 }
 

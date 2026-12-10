@@ -9,7 +9,7 @@ const WRITE: &str = "mira:conversations:write";
 pub(super) const OPS: &[Operation] = &[
     Operation::operator::<ShowPane>(
         "mira_workspace_show",
-        "Show Browser or Subagents beside this chat when the operator asks to see it or needs to interact. Open the requested browser first if needed. Leave the pane alone during background work. Showing a pane does not start the browser or grant control.",
+        "Show Browser or Assignments, the work this conversation delegated, beside this chat when the operator asks to see it or needs to interact. Open the requested browser first if needed. Leave the pane alone during background work. Showing a pane does not start the browser or grant control.",
     ),
     Operation::new::<List>(
         "mira_conversations_list",
@@ -50,7 +50,7 @@ pub(super) const OPS: &[Operation] = &[
 #[serde(rename_all = "lowercase")]
 enum Pane {
     Browser,
-    Subagents,
+    Assignments,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -67,7 +67,7 @@ pub(super) async fn show(
     let q: ShowPane = serde_json::from_value(input)?;
     let tab = match q.tab {
         Pane::Browser => "browser",
-        Pane::Subagents => "subagents",
+        Pane::Assignments => "assignments",
     };
     let shown = sqlx::query("WITH access AS (
         SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2 AND state IN ('pending','active')
@@ -75,7 +75,7 @@ pub(super) async fn show(
     ) UPDATE mira_runs SET workspace_request=jsonb_strip_nulls(jsonb_build_object('id',$4::uuid,'tab',$5::text,
         'accessId',CASE WHEN $5='browser' THEN (SELECT id FROM access) END))
       WHERE id=$3 AND owner=$1 AND conversation_id=$2 AND manual AND automation_id IS NULL
-        AND ($5='subagents' OR EXISTS(SELECT FROM access))")
+        AND ($5='assignments' OR EXISTS(SELECT FROM access))")
         .bind(run.owner()).bind(run.chat()).bind(run.id()).bind(receipt).bind(tab).execute(&mut **tx).await?;
     if shown.rows_affected() != 1 {
         return Err(Error::conflict(

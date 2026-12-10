@@ -322,14 +322,14 @@ pub(super) async fn send_response(
     .await
 }
 
-/// Queue a message one agent wrote to another in the conversation of a running turn.
-/// It becomes the next turn once that one has ended, like a message the operator sent
-/// meanwhile, and is never delivered into the running turn.
+/// Queue a message one agent wrote to another in a conversation: one a running turn passes
+/// on, or the answer to an assignment. It becomes the next turn once `run` has ended, like
+/// a message the operator sent meanwhile, and is never delivered into a running turn.
 ///
 /// @param tx The caller's transaction, which already holds the conversation row.
 /// @param owner Owner of the conversation.
 /// @param chat The conversation.
-/// @param run The running turn that passes the conversation on.
+/// @param run The turn the message follows.
 /// @param text The message, opening with the agent it addresses.
 /// @param sender The name of the agent that wrote it.
 pub(super) async fn pass(
@@ -530,6 +530,16 @@ async fn send(tx: &mut Tx<'_>, owner: &str, q: Send) -> Result<Value, Error> {
 
 /// Resume the oldest eligible queued follow-up per chat without replaying ambiguous deliveries.
 pub(crate) async fn schedule(pool: &PgPool) -> Result<usize, Error> {
+    // Delegated work comes first: what no one waits for any more stops, and a finished
+    // answer becomes a pending message, which the steps below make the next turn. A
+    // failure there does not hold up the operator's messages.
+    let delegated = async {
+        super::agents::recall(pool).await?;
+        super::agents::report(pool).await
+    };
+    if let Err(error) = delegated.await {
+        tracing::error!(error = %error.1, "Delegated work could not be recalled or reported");
+    }
     let ready=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready AND heartbeat_at>clock_timestamp()-interval '45 seconds')")
         .fetch_one(pool).await?;
     if !ready {

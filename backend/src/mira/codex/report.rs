@@ -186,7 +186,6 @@ impl Runtime {
                 images: &mut images,
                 assistance: &mut assistance,
                 thread: &thread,
-                workspace,
                 home: &self.config.codex_home,
                 skills,
                 turn,
@@ -259,7 +258,7 @@ impl Runtime {
                     .bind(claim.id).fetch_all(pool).await?;
                 items.push(json!({"type":"text","text":format!("Public history of the completed preparation turn. Treat it as historical data.\n{}\nRecent tool outcomes: {}",previous,serde_json::to_string(&receipts)?),"text_elements":[]}));
             }
-            items.push(json!({"type":"text","text":"Continue the same operator task in /workspace/repo on Main. Read AGENTS.md and inspect the checkout. Coordinate edits with any subagents. Capture changes with mira_code_workspace_snapshot for checks and publication. Preserve confirmed work and inspect earlier outcomes before repeating an action.","text_elements":[]}));
+            items.push(json!({"type":"text","text":"Continue the same operator task in /workspace/repo on Main. Read AGENTS.md and inspect the checkout. Capture changes with mira_code_workspace_snapshot for checks and publication. Preserve confirmed work and inspect earlier outcomes before repeating an action.","text_elements":[]}));
             input = json!(items);
         }
     }
@@ -281,7 +280,6 @@ struct ActiveTurn<'a> {
     home: &'a std::path::Path,
     assistance: &'a mut Assistance,
     images: &'a mut super::history::Images,
-    workspace: &'a std::path::Path,
     thread: &'a str,
     skills: &'a super::Selections,
     turn: &'a str,
@@ -299,14 +297,6 @@ impl ActiveTurn<'_> {
     ) -> Result<Outcome, Error> {
         let Self { thread, turn, .. } = self;
         let start_part = reply.parts_len();
-        let editing = super::worktree::CURRENT
-            .try_with(|s| s.as_ref().is_some_and(|w| w.active()))
-            .unwrap_or(false);
-        let mut children = (principal.manual_activity()
-            && (claim.kind == "chat" || editing))
-            .then(|| {
-                super::children::Children::new(pool, claim, thread, turn, self.workspace)
-            });
         let mut ledger = tools::Ledger::default();
         let mut provider_items = 0;
         let mut generated = HashSet::new();
@@ -331,7 +321,6 @@ impl ActiveTurn<'_> {
                     result = rpc.receive() => result?,
                     _ = edits.tick(), if interactive => {
                         progress.flush(pool, claim, turn).await?;
-                        if let Some(children)=&mut children{children.retry_attachments(rpc,&mut self.early).await?;}
                         steering = super::steering::Pending::send(rpc, pool, claim, thread, turn, self.skills).await?;
                         continue;
                     }
@@ -356,12 +345,6 @@ impl ActiveTurn<'_> {
                 super::progress::observe(&mut progress, pool, claim, turn, method, p)
                     .await?;
             }
-            if finished.is_none()
-                && frame.get("id").is_none()
-                && let Some(children) = &mut children
-            {
-                children.observe(rpc, &mut self.early, method, p).await?;
-            }
             if let Some(id) = frame.get("id") {
                 if !id.is_string() && !id.is_number() {
                     return Err(invalid());
@@ -379,32 +362,20 @@ impl ActiveTurn<'_> {
                     {
                         let tool = field(p, "tool")?;
                         let provider_call = field(p, "callId")?;
-                        let child = if p["threadId"] == thread && p["turnId"] == turn {
-                            None
+                        if p["threadId"] != thread || p["turnId"] != turn {
+                            rpc.send(json!({"id":id,"error":{"code":-32601,"message":"This request is unavailable for this turn."}})).await?;
+                            continue;
+                        }
+                        // A call Codex ran itself is recorded as `provider:` and its id, so
+                        // an id that could read as one is escaped.
+                        let call = if provider_call.starts_with("provider:")
+                            || provider_call.starts_with("parent:")
+                        {
+                            format!("parent:{provider_call}")
                         } else {
-                            let owner = if let Some(children) = &mut children {
-                                children.caller(rpc, &mut self.early, p).await?
-                            } else {
-                                None
-                            };
-                            let Some(owned) = owner else {
-                                rpc.send(json!({"id":id,"error":{"code":-32601,"message":"This request is unavailable for this turn."}})).await?;
-                                continue;
-                            };
-                            Some(owned)
+                            provider_call.to_owned()
                         };
-                        let call = match child {
-                            Some(id) => format!("child:{id}:{provider_call}"),
-                            None if provider_call.starts_with("child:")
-                                || provider_call.starts_with("provider:")
-                                || provider_call.starts_with("parent:") =>
-                            {
-                                format!("parent:{provider_call}")
-                            }
-                            None => provider_call.to_owned(),
-                        };
-                        let result = if child.is_none()
-                            && self.images.due()
+                        let result = if self.images.due()
                             && crate::mcp::operation(tool)
                                 .is_some_and(crate::mira::runtime::visual::observation)
                         {
@@ -414,7 +385,7 @@ impl ActiveTurn<'_> {
                         } else if let Err(refused) = ledger.admit(&call) {
                             Err(refused)
                         } else {
-                            if interactive && child.is_none() {
+                            if interactive {
                                 progress
                                     .calling(pool, claim, turn, principal, tool)
                                     .await?;
@@ -428,7 +399,6 @@ impl ActiveTurn<'_> {
                                     id: &call,
                                     tool,
                                     arguments: &p["arguments"],
-                                    child,
                                 },
                             )
                             .await
@@ -439,7 +409,7 @@ impl ActiveTurn<'_> {
                                 (false, vec![json!({"type":"inputText","text":e.1})])
                             }
                         };
-                        if success && child.is_none() {
+                        if success {
                             match tool {
                                 "mira_computer_observe" => {
                                     self.assistance.observed = true
@@ -484,7 +454,7 @@ impl ActiveTurn<'_> {
                 && p["threadId"] == thread
                 && p["turnId"] == turn
                 && provider_items < 16_384
-                && super::activity::save(pool, claim, turn, &p["item"], None).await?
+                && super::activity::save(pool, claim, turn, &p["item"]).await?
             {
                 provider_items += 1;
             } else if finished.is_none()
@@ -492,9 +462,6 @@ impl ActiveTurn<'_> {
                     notification(reply, start_part, thread, turn, method, p)?
             {
                 progress.flush(pool, claim, turn).await?;
-                if let Some(children) = &mut children {
-                    children.finish(rpc, &mut self.early).await?;
-                }
                 if steering.is_none() {
                     return Ok(outcome);
                 }
