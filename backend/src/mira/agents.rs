@@ -10,9 +10,10 @@ pub(super) const OPS: &[Operation] = &[
         "List the specialist agents the operator has set up, by name and role.",
         "mira:runs:read",
     ),
-    Operation::operator::<Record>(
+    Operation::new::<Record>(
         "mira_agents_read",
         "Read a specialist agent with its instructions.",
+        "mira:runs:read",
     ),
     Operation::operator::<AgentProfile>(
         "mira_agents_save",
@@ -22,9 +23,10 @@ pub(super) const OPS: &[Operation] = &[
         "mira_agents_delete",
         "Delete a particular version of a specialist agent.",
     ),
-    Operation::operator::<Record>(
+    Operation::new::<Record>(
         "mira_agents_assignments",
         "List the assignments the runs of one conversation delegated to agents, with their answers.",
+        "mira:conversations:read",
     ),
     Operation::operator::<Delegate>(
         "mira_agents_delegate",

@@ -7,6 +7,7 @@ use sqlx::PgConnection;
 use sqlx::types::Json;
 
 const READ: &str = "mira:conversations:read";
+const WRITE: &str = "mira:conversations:write";
 /// The most agents one channel holds. With the thread's own responder, Mira or an
 /// agent no longer in the channel, `@all` still fits the eight turns one message has.
 const MEMBERS: usize = 7;
@@ -18,26 +19,30 @@ pub(super) const OPS: &[Operation] = &[
         "List the operator's channels: named groups of specialist agents with a leader, whose conversations are the channel's threads.",
         READ,
     ),
-    Operation::operator::<ChannelInput>(
+    Operation::new::<ChannelInput>(
         "mira_channels_save",
         "Create a channel, or update one at a known version.",
+        WRITE,
     ),
-    Operation::operator::<Versioned>(
+    Operation::new::<Versioned>(
         "mira_channels_delete",
         "Delete a channel at a known version. Its threads remain as ordinary conversations.",
+        WRITE,
     ),
     Operation::new::<Empty>(
         "mira_folders_list",
         "List the folders the operator files conversations in.",
         READ,
     ),
-    Operation::operator::<FolderInput>(
+    Operation::new::<FolderInput>(
         "mira_folders_save",
         "Create a folder, or rename one at a known version.",
+        WRITE,
     ),
-    Operation::operator::<Versioned>(
+    Operation::new::<Versioned>(
         "mira_folders_delete",
         "Delete a folder at a known version. Its conversations remain, outside any folder.",
+        WRITE,
     ),
 ];
 

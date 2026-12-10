@@ -42,7 +42,7 @@
     "mira:runs:read": {
         "group": "Mira",
         "label": "Read runs",
-        "description": "Read your Mira runs and their outcomes."
+        "description": "Read your Mira runs and their outcomes, your specialist agents with their instructions, and the models Mira can use."
     },
     "mira:activity:read": {
         "group": "Mira",
@@ -52,12 +52,12 @@
     "mira:conversations:read": {
         "group": "Mira",
         "label": "Read conversations",
-        "description": "Read your conversations and messages."
+        "description": "Read your conversations and messages, your channels and folders, and the assignments delegated to agents in a conversation."
     },
     "mira:conversations:write": {
         "group": "Mira",
         "label": "Edit conversations",
-        "description": "Manage your conversations and messages."
+        "description": "Manage your conversations and messages, your channels and folders, and which folder each conversation is in."
     },
     "mira:memory:read": {
         "group": "Mira",
