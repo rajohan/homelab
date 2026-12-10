@@ -18,6 +18,7 @@ import { Shell } from "./layout/Shell";
 import { Alerts } from "./pages/Alerts";
 import { Backups } from "./pages/Backups";
 import { Calendar } from "./pages/Calendar";
+import { Files } from "./pages/Files";
 import { Identity } from "./pages/Identity";
 import { Infrastructure } from "./pages/Infrastructure";
 import { Jobs } from "./pages/Jobs";
@@ -88,6 +89,11 @@ export function createDashboardRouter(history?: RouterHistory) {
                 validateSearch: (raw) => v.parse(taskLocation, raw),
                 component: Tasks,
             }),
+            createRoute({
+                getParentRoute: () => root,
+                path: "/files",
+                component: Files,
+            }),
             reports.addChildren([
                 createRoute({
                     getParentRoute: () => reports,
@@ -103,8 +109,11 @@ export function createDashboardRouter(history?: RouterHistory) {
             createRoute({
                 getParentRoute: () => root,
                 path: "/mira/$conversationId",
-                validateSearch: (raw): { settings?: boolean } =>
-                    raw.settings === true ? { settings: true } : {},
+                // A link can open the chat's settings or reveal one of its messages.
+                validateSearch: (raw): { settings?: boolean; message?: string } => ({
+                    ...(raw.settings === true ? { settings: true } : {}),
+                    ...(typeof raw.message === "string" ? { message: raw.message } : {}),
+                }),
                 component: Mira,
             }),
             createRoute({

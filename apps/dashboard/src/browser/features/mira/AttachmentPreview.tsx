@@ -5,26 +5,42 @@ import {
     ActionGroup,
     buttonStyles,
     ErrorNotice,
+    IconButton,
     LoadingState,
     Modal,
     TextFilePreview,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { type ReactNode, useEffect, useEffectEvent } from "react";
 
 import { attachmentUrl } from "./attachmentUrl";
 import { ChatDiffPreview } from "./ChatDiffPreview";
 
 /**
  * Preview passive images or bounded extracted document text in the shared scrollable modal.
+ * With navigation it becomes a large viewer that steps through a list of files with its
+ * buttons and the left and right arrow keys.
  * @returns A safe preview and a direct authenticated download of the original file.
  */
 export function AttachmentPreview({
     file,
     onClose,
+    navigation,
+    actions,
 }: {
     readonly file: Pick<MiraAttachment, "id" | "name" | "mediaType" | "bytes">;
     readonly onClose: () => void;
+    /** The file's place in a list, and the steps to its neighbours when there are any. */
+    readonly navigation?:
+        | {
+              readonly position: string;
+              readonly onPrevious?: (() => void) | undefined;
+              readonly onNext?: (() => void) | undefined;
+          }
+        | undefined;
+    /** Further actions beside Download, such as showing the file in its chat. */
+    readonly actions?: ReactNode;
 }) {
     const image = describeFile(file).kind === "image";
     const text = useQuery({
@@ -42,14 +58,66 @@ export function AttachmentPreview({
             return preview;
         },
     });
+    const step = useEffectEvent((event: KeyboardEvent) => {
+        const target = event.target;
+        if (
+            event.defaultPrevented ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            (target instanceof HTMLElement &&
+                (target.isContentEditable ||
+                    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)))
+        )
+            return;
+        let move: (() => void) | undefined;
+        if (event.key === "ArrowLeft") move = navigation?.onPrevious;
+        else if (event.key === "ArrowRight") move = navigation?.onNext;
+        if (!move) return;
+        event.preventDefault();
+        move();
+    });
+    const stepping = Boolean(navigation);
+    useEffect(() => {
+        if (!stepping) return;
+        const listener = (event: KeyboardEvent) => step(event);
+        document.addEventListener("keydown", listener);
+        return () => document.removeEventListener("keydown", listener);
+    }, [stepping]);
     return (
-        <Modal title={file.name} onClose={onClose} size="detail">
+        <Modal
+            title={file.name}
+            onClose={onClose}
+            size={navigation ? "screen" : "detail"}
+            navigation={
+                navigation && (
+                    <div className="flex items-center justify-between gap-1 sm:justify-start">
+                        <IconButton
+                            icon={ChevronLeft}
+                            label="Previous file"
+                            disabled={!navigation.onPrevious}
+                            onClick={navigation.onPrevious}
+                        />
+                        <span className="min-w-16 text-center text-sm text-primary-400 tabular-nums">
+                            {navigation.position}
+                        </span>
+                        <IconButton
+                            icon={ChevronRight}
+                            label="Next file"
+                            disabled={!navigation.onNext}
+                            onClick={navigation.onNext}
+                        />
+                    </div>
+                )
+            }
+        >
             <div className="space-y-4">
                 {image && (
                     <img
                         src={attachmentUrl(file.id, "inline")}
                         alt={file.name}
-                        className="mx-auto max-h-[60dvh] max-w-full rounded-lg object-contain"
+                        className={`mx-auto max-w-full rounded-lg object-contain ${navigation ? "max-h-[70dvh]" : "max-h-[60dvh]"}`}
                     />
                 )}
                 {!image && text.isPending && <LoadingState label="Reading document…" />}
@@ -81,6 +149,7 @@ export function AttachmentPreview({
                         <Download size={16} aria-hidden="true" />
                         Download
                     </a>
+                    {actions}
                 </ActionGroup>
             </div>
         </Modal>

@@ -618,8 +618,8 @@ Saved memories and conversation history remain in the owner-scoped database with
 
 Run details retain each tool outcome. Mira receives the previous interrupted run's recorded actions when work continues in the chat. She checks current task, job or destination state before deciding what remains. New actions use their usual permissions.
 
-Conversation history, conversation lists, reports, automations, task columns/progress
-and the file and memory libraries load additional
+Conversation history, conversation lists, reports, automations, task columns/progress,
+the file library and memory load additional
 pages automatically when their scroll boundary becomes visible. Failed page requests
 retain the loaded content and offer retry. Chat prepends history without moving the
 reader, keeps live replies below it, and catches up missed live pages after reconnecting.
@@ -652,7 +652,8 @@ finishes. Code checks return `changes.txt` with the normalized Git patch or a no
 that no patch was supplied. Large text diffs use Git's binary patch format when needed
 to keep a complete, applicable change within the attachment limit. Pending jobs, reviews and publications keep their inputs
 available. Files sent in either direction as chat attachments stay in **Files** until the
-operator deletes them, even after the chat is deleted. Existing files with uncertain
+operator deletes them, even after the chat is deleted; the library then lists them as
+**Unused**. Existing files with uncertain
 sharing history also require manual deletion.
 
 The chat header's **quota** belongs to the provider of the chosen model, ChatGPT's or
@@ -676,3 +677,33 @@ limits are unchanged.
 Automation presets and new automation forms default to 15 minutes. The editor allows up
 to 60 minutes. The migration raises existing shorter automation budgets to 15 minutes,
 without changing schedules, pause controls, previous outcomes or follow-up decisions.
+
+## File library
+
+**Files** in the navigation lists every file uploaded to Mira or made by her agents. The
+composer's attachment dialog opens the same library to choose files for a message. The
+rail searches file names and selects a source: **All files**, **Recent** (the last seven
+days), **Uploads**, **Mira**, each specialist agent that made files, **Automations**,
+**Tasks** and **Unused**. Tabs narrow the source to images, documents, code,
+spreadsheets, audio and video, or other files. Every source and tab shows its count; the
+type counts follow the chosen source and the search. Narrow windows replace the rail
+with a source menu.
+
+The grid shows images as thumbnails and other files as a coloured type badge. The
+masonry layout keeps each picture's proportions, and the list adds type, size and date.
+A file's menu opens or downloads it, shows it in its chat at the message that carries it,
+attaches it in the composer's dialog, or deletes it after confirmation. The viewer steps
+through the listed files with its arrows or the left and right arrow keys. **Select**
+chooses several files to download, delete or attach together; a message still carries at
+most eight. Thumbnails load the original image when it scrolls into view: the server does
+not make smaller copies.
+
+A file's source is derived when the library is read; nothing new is stored. The earliest
+message of a live conversation that carries the file decides. The operator's message
+makes it an upload, and an assistant reply makes it the work of that reply's run: its
+agent, or Mira, and its automation or task. A code-job result or run file that no message
+carries belongs to the job's or run's work. Files in no live conversation, including
+those of deleted chats, are **Unused**. Automations and Tasks overlap the agents' files.
+Images and PDFs are grouped by their verified type; the extension sorts the rest into
+documents, code, spreadsheets and audio and video. `mira_files_list` gives MCP clients
+the same filters, pages and counts as the dashboard, and never returns storage paths.

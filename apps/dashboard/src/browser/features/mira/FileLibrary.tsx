@@ -1,139 +1,360 @@
-import { httpOperations } from "@homelab/contracts/generated/http";
-import type { MiraAttachment } from "@homelab/contracts/mira";
+import type { MiraFileCategory, MiraLibraryFile } from "@homelab/contracts/mira";
 import {
-    BreakableName,
-    Card,
+    Button,
+    buttonStyles,
+    ChoiceBar,
     ConfirmDialog,
-    DropdownMenu,
-    fileTypeIcon,
-    formatDateTime,
+    EmptyState,
+    ErrorNotice,
     InfiniteScrollTrigger,
     LoadingState,
-    Modal,
-    SectionHeader,
 } from "@homelab/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { Eye, Paperclip, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { FolderOpen, ListChecks, MessageSquare, Paperclip } from "lucide-react";
+import { type RefObject, useDeferredValue, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AttachmentPreview } from "./AttachmentPreview";
-import { attachmentUrl } from "./attachmentUrl";
+import { FileLibraryCard } from "./FileLibraryCard";
+import { FileLibraryMenu } from "./FileLibraryMenu";
+import { FileLibraryRail } from "./FileLibraryRail";
+import { FileLibraryRow } from "./FileLibraryRow";
+import { FileLibrarySelection } from "./FileLibrarySelection";
+import { type FileLibraryView, FileLibraryViewSwitch } from "./FileLibraryViewSwitch";
+import {
+    deleteLibraryFile,
+    downloadFiles,
+    fileCategories,
+    type FileScope,
+    scopeCount,
+    scopeFilter,
+    scopeTitle,
+} from "./libraryFile";
+import { useAgents } from "./useAgents";
+
+const viewKey = "homelab.files.view";
+function readView(): FileLibraryView {
+    try {
+        const saved = localStorage.getItem(viewKey);
+        return saved === "masonry" || saved === "list" ? saved : "grid";
+    } catch {
+        return "grid";
+    }
+}
 
 /**
- * Manage uploaded files, including unused uploads, without exposing storage paths.
- * @returns A paginated library with preview, optional attachment selection and deletion.
+ * Browse every stored file by source and type, without exposing storage paths: preview,
+ * download, find a file's message, and delete one or many. In the composer's picker it
+ * also attaches the chosen files to the message being written.
+ * @returns The library with its source rail, type tabs, layouts and file viewer.
  */
 export function FileLibrary({
-    onClose,
-    onSelect,
+    scrollRef,
+    picker,
+    onNavigate,
 }: {
-    readonly onClose: () => void;
-    readonly onSelect?: (file: MiraAttachment) => void;
+    /** The scrolling element that holds the library, when it is not the page. */
+    readonly scrollRef?: RefObject<HTMLElement | null>;
+    /** Attach files to a message draft, which can carry `room` more. */
+    readonly picker?:
+        | {
+              readonly room: number;
+              readonly onAttach: (files: readonly MiraLibraryFile[]) => void;
+          }
+        | undefined;
+    /** Called when the library leaves for a file's chat. */
+    readonly onNavigate?: (() => void) | undefined;
 }) {
-    const [preview, setPreview] = useState<MiraAttachment>();
-    const [deleting, setDeleting] = useState<MiraAttachment>();
+    const [scope, setScope] = useState<FileScope>("all");
+    const [category, setCategory] = useState<MiraFileCategory | "all">("all");
+    const [search, setSearch] = useState("");
+    const [view, setView] = useState(readView);
+    // The composer's picker starts selecting: a click there chooses a file to attach.
+    const [selecting, setSelecting] = useState(Boolean(picker));
+    const [selected, setSelected] = useState<readonly MiraLibraryFile[]>([]);
+    const [opened, setOpened] = useState<string>();
+    const [deleting, setDeleting] = useState<readonly MiraLibraryFile[]>();
+    const filter = {
+        search: useDeferredValue(search).trim(),
+        ...scopeFilter(scope),
+        ...(category === "all" ? {} : { category }),
+    };
     const query = useInfiniteQuery({
-        queryKey: ["operations", "mira", "files"],
+        queryKey: ["operations", "mira", "files", filter],
         initialPageParam: undefined as string | undefined,
-        queryFn: ({ pageParam }) =>
-            api.mira.files.list.query(pageParam ? { before: pageParam } : {}),
+        queryFn: ({ pageParam, signal }) =>
+            api.mira.files.list.query(
+                { ...filter, ...(pageParam ? { before: pageParam } : {}) },
+                { signal }
+            ),
         getNextPageParam: (page) => page.nextCursor ?? undefined,
+        placeholderData: keepPreviousData,
     });
-    const remove = useOperation(async (file: MiraAttachment, signal) => {
-        const response = await fetch(attachmentUrl(file.id, "delete"), {
-            method: httpOperations.attachmentDelete.method,
-            signal,
-        });
-        if (!response.ok)
-            throw new Error("The file could not be removed. Refresh and try again.");
-    });
-    if (preview)
-        return <AttachmentPreview file={preview} onClose={() => setPreview(undefined)} />;
-    if (deleting)
-        return (
-            <ConfirmDialog
-                title="Delete file"
-                description="Remove the stored file. Messages that referenced it will show that it is unavailable. Content already shared in a conversation remains in that conversation until it is deleted."
-                confirmLabel="Delete file"
-                onClose={() => setDeleting(undefined)}
-                onConfirm={async () => {
-                    await remove.mutateAsync(deleting);
-                    setDeleting(undefined);
-                }}
-            />
+    const remove = useOperation(
+        async (files: readonly MiraLibraryFile[], signal: AbortSignal) => {
+            for (const file of files) await deleteLibraryFile(file.id, signal);
+        }
+    );
+    const agents = useAgents().data;
+    const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
+    const counts = query.data?.pages[0]?.counts ?? undefined;
+    const total = counts?.types[category] ?? rows.length;
+    const index = rows.findIndex((file) => file.id === opened);
+    const current = rows[index];
+    function changeView(next: FileLibraryView) {
+        setView(next);
+        try {
+            localStorage.setItem(viewKey, next);
+        } catch {
+            /* The layout still changes when browser storage is unavailable. */
+        }
+    }
+    function changeScope(next: FileScope) {
+        setScope(next);
+        setOpened(undefined);
+    }
+    function toggle(file: MiraLibraryFile) {
+        setSelected((files) =>
+            files.some((entry) => entry.id === file.id)
+                ? files.filter((entry) => entry.id !== file.id)
+                : [...files, file]
         );
+    }
+    function stopSelecting() {
+        setSelecting(false);
+        setSelected([]);
+    }
+    async function openNext() {
+        const next = rows[index + 1];
+        if (next) {
+            setOpened(next.id);
+            return;
+        }
+        const loaded = await query.fetchNextPage();
+        const following = loaded.data?.pages.flatMap((page) => page.rows)[index + 1];
+        if (following) setOpened(following.id);
+    }
+    const hasNext = index !== -1 && (index < rows.length - 1 || query.hasNextPage);
+    // A message carries at most 8 files; a full draft offers no single-file Attach.
+    const attach = picker && picker.room > 0 ? picker.onAttach : undefined;
+    const menu = (file: MiraLibraryFile) => (
+        <FileLibraryMenu
+            file={file}
+            onOpen={() => setOpened(file.id)}
+            onAttach={attach ? () => attach([file]) : undefined}
+            onDelete={() => setDeleting([file])}
+            onNavigate={onNavigate}
+        />
+    );
+    const activate = (file: MiraLibraryFile) =>
+        selecting ? toggle(file) : setOpened(file.id);
+    const searching = filter.search.length > 0;
+    let emptyDescription = "Files you upload or that agents make appear here.";
+    if (searching) emptyDescription = "No file name contains that text.";
+    else if (scope !== "all" || category !== "all")
+        emptyDescription = "Nothing here yet. Try another source or type.";
     return (
-        <Modal title="Files" onClose={onClose} size="wide">
-            <div className="space-y-4">
-                {query.isPending && <LoadingState label="Loading files…" />}
-                {query.data?.pages
-                    .flatMap((page) => page.rows)
-                    .map((file) => (
-                        <Card key={file.id} className="space-y-3">
-                            <SectionHeader
-                                title={
-                                    <button
-                                        type="button"
-                                        className="block max-w-full cursor-pointer text-left wrap-anywhere whitespace-normal hover:underline focus-visible:outline-2 focus-visible:outline-accent-400"
-                                        onClick={() => setPreview(file)}
-                                    >
-                                        <BreakableName>{file.name}</BreakableName>
-                                    </button>
-                                }
-                                icon={fileTypeIcon(file)}
-                                description={`${(file.bytes / 1024).toFixed(1)} KiB · Added ${formatDateTime(file.createdAt)}`}
-                                compactActions
-                                actions={
-                                    <DropdownMenu
-                                        label={`Actions for ${file.name}`}
-                                        actions={[
-                                            {
-                                                id: "preview",
-                                                label: "Preview",
-                                                icon: Eye,
-                                                onSelect: () => setPreview(file),
-                                            },
-                                            ...(onSelect
-                                                ? [
-                                                      {
-                                                          id: "attach",
-                                                          label: "Attach",
-                                                          icon: Paperclip,
-                                                          onSelect: () => onSelect(file),
-                                                      },
-                                                  ]
-                                                : []),
-                                            {
-                                                id: "delete",
-                                                label: "Delete",
-                                                icon: Trash2,
-                                                danger: true,
-                                                onSelect: () => setDeleting(file),
-                                            },
-                                        ]}
-                                    />
-                                }
-                            />
-                        </Card>
-                    ))}
-                {query.data?.pages[0]?.rows.length === 0 && (
-                    <p className="text-sm text-primary-400">No uploaded files.</p>
-                )}
-                <InfiniteScrollTrigger
-                    itemCount={query.data?.pages.length ?? 0}
-                    hasMore={query.hasNextPage}
-                    loading={query.isFetchingNextPage}
-                    refreshing={query.isRefetching}
-                    error={query.isError ? query.error : undefined}
-                    onLoadMore={() =>
-                        void (query.isRefetchError
-                            ? query.refetch()
-                            : query.fetchNextPage())
+        <div className="@container/library">
+            <div className="grid gap-4 @4xl/library:grid-cols-[15rem_minmax(0,1fr)] @4xl/library:gap-6">
+                <FileLibraryRail
+                    scope={scope}
+                    onScope={changeScope}
+                    search={search}
+                    onSearch={setSearch}
+                    counts={counts}
+                    className={`@4xl/library:sticky @4xl/library:self-start ${scrollRef ? "@4xl/library:top-0" : "@4xl/library:top-20"}`}
+                />
+                <div className="min-w-0 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h2 className="min-w-0 truncate text-xl font-semibold tracking-tight text-primary-50">
+                            {scopeTitle(scope, counts, agents)}
+                            {counts && (
+                                <span className="ml-2 text-base font-normal text-primary-400 tabular-nums">
+                                    {scopeCount(scope, counts)}
+                                </span>
+                            )}
+                        </h2>
+                        <div className="flex items-center gap-2">
+                            <FileLibraryViewSwitch value={view} onChange={changeView} />
+                            {!selecting && (
+                                <Button
+                                    icon={ListChecks}
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setSelecting(true)}
+                                >
+                                    Select
+                                </Button>
+                            )}
+                        </div>
+                    </div>
+                    <div className="-mx-1 overflow-x-auto px-1">
+                        <ChoiceBar
+                            label="File type"
+                            value={category}
+                            onChange={(next) => {
+                                setCategory(next);
+                                setOpened(undefined);
+                            }}
+                            options={fileCategories.map((entry) => ({
+                                value: entry.value,
+                                label: entry.label,
+                                ...(counts ? { count: counts.types[entry.value] } : {}),
+                            }))}
+                        />
+                    </div>
+                    {selecting && (
+                        <FileLibrarySelection
+                            count={selected.length}
+                            room={picker?.room}
+                            onAttach={
+                                picker ? () => picker.onAttach(selected) : undefined
+                            }
+                            onDownload={() => downloadFiles(selected)}
+                            onDelete={() => setDeleting(selected)}
+                            onCancel={stopSelecting}
+                        />
+                    )}
+                    {query.isPending && <LoadingState label="Loading files…" />}
+                    {query.isError && !query.data && <ErrorNotice error={query.error} />}
+                    {query.data && rows.length === 0 && (
+                        <EmptyState
+                            icon={FolderOpen}
+                            title={searching ? "No matching files" : "No files"}
+                            description={emptyDescription}
+                        />
+                    )}
+                    {rows.length > 0 && view === "list" && (
+                        <ul
+                            aria-label="Files"
+                            aria-busy={query.isPlaceholderData || undefined}
+                            className="divide-y divide-primary-700 overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                        >
+                            {rows.map((file) => (
+                                <FileLibraryRow
+                                    key={file.id}
+                                    file={file}
+                                    selecting={selecting}
+                                    selected={selected.some(
+                                        (entry) => entry.id === file.id
+                                    )}
+                                    onActivate={() => activate(file)}
+                                    menu={menu(file)}
+                                />
+                            ))}
+                        </ul>
+                    )}
+                    {rows.length > 0 && view !== "list" && (
+                        <ul
+                            aria-label="Files"
+                            aria-busy={query.isPlaceholderData || undefined}
+                            className={
+                                view === "masonry"
+                                    ? "columns-[11rem] gap-3"
+                                    : "grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3"
+                            }
+                        >
+                            {rows.map((file) => (
+                                <FileLibraryCard
+                                    key={file.id}
+                                    file={file}
+                                    masonry={view === "masonry"}
+                                    selecting={selecting}
+                                    selected={selected.some(
+                                        (entry) => entry.id === file.id
+                                    )}
+                                    onActivate={() => activate(file)}
+                                    menu={menu(file)}
+                                />
+                            ))}
+                        </ul>
+                    )}
+                    <InfiniteScrollTrigger
+                        {...(scrollRef ? { rootRef: scrollRef } : {})}
+                        itemCount={rows.length}
+                        hasMore={query.hasNextPage}
+                        loading={query.isFetchingNextPage}
+                        refreshing={query.isRefetching}
+                        error={query.isError && query.data ? query.error : undefined}
+                        onLoadMore={() =>
+                            void (query.isRefetchError
+                                ? query.refetch()
+                                : query.fetchNextPage())
+                        }
+                    />
+                </div>
+            </div>
+            {current && !deleting && (
+                <AttachmentPreview
+                    file={current}
+                    onClose={() => setOpened(undefined)}
+                    navigation={{
+                        position: `${index + 1} of ${Math.max(total, rows.length)}`,
+                        onPrevious:
+                            index > 0 ? () => setOpened(rows[index - 1]?.id) : undefined,
+                        onNext: hasNext ? () => void openNext() : undefined,
+                    }}
+                    actions={
+                        <>
+                            {current.conversation && (
+                                <Link
+                                    to="/mira/$conversationId"
+                                    params={{ conversationId: current.conversation.id }}
+                                    search={
+                                        current.conversation.messageId
+                                            ? { message: current.conversation.messageId }
+                                            : {}
+                                    }
+                                    onClick={onNavigate}
+                                    className={buttonStyles({
+                                        variant: "secondary",
+                                        fullWidth: true,
+                                    })}
+                                >
+                                    <MessageSquare size={16} aria-hidden="true" />
+                                    Show in chat
+                                </Link>
+                            )}
+                            {attach && (
+                                <Button
+                                    icon={Paperclip}
+                                    fullWidth
+                                    onClick={() => attach([current])}
+                                >
+                                    Attach
+                                </Button>
+                            )}
+                        </>
                     }
                 />
-            </div>
-        </Modal>
+            )}
+            {deleting && (
+                <ConfirmDialog
+                    title={
+                        deleting.length === 1
+                            ? "Delete file"
+                            : `Delete ${deleting.length} files`
+                    }
+                    description={
+                        deleting.length === 1
+                            ? "Remove the stored file. Messages that referenced it will show that it is unavailable. Content already shared in a conversation remains in that conversation until it is deleted."
+                            : "Remove these stored files. Messages that referenced them will show that they are unavailable. Content already shared in a conversation remains in that conversation until it is deleted."
+                    }
+                    confirmLabel={deleting.length === 1 ? "Delete file" : "Delete files"}
+                    onClose={() => setDeleting(undefined)}
+                    onConfirm={async () => {
+                        await remove.mutateAsync(deleting);
+                        setSelected((files) =>
+                            files.filter(
+                                (file) => !deleting.some((entry) => entry.id === file.id)
+                            )
+                        );
+                        setDeleting(undefined);
+                    }}
+                />
+            )}
+        </div>
     );
 }

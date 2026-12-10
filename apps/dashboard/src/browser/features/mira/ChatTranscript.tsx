@@ -6,7 +6,7 @@ import {
     useOverlayScrollbars,
 } from "@homelab/ui";
 import { ArrowDown } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { ChatMessage } from "./ChatMessage";
@@ -26,6 +26,7 @@ export function ChatTranscript({
     readingId,
     to = "Mira",
     channel,
+    focus,
 }: {
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly readingId?: string | null;
@@ -38,6 +39,8 @@ export function ChatTranscript({
     readonly display?: ChatDisplaySettings;
     readonly messages: MiraMessage[];
     readonly continuation: InfiniteScrollContinuation;
+    /** A message to scroll to and mark, loading at most 20 older pages to find it. */
+    readonly focus?: string | undefined;
 }) {
     const viewport = useRef<HTMLDivElement>(null);
     useOverlayScrollbars(viewport);
@@ -87,6 +90,32 @@ export function ChatTranscript({
         }
         if (!continuation.loading) anchor.current = null;
     }, [messages, activity, continuation.loading]);
+    const sought = useRef<{ id: string; pages: number; found: boolean }>(null);
+    const loadEarlier = useEffectEvent(() => continuation.onLoadMore());
+    useLayoutEffect(() => {
+        if (!focus) return;
+        if (sought.current?.id !== focus)
+            sought.current = { id: focus, pages: 0, found: false };
+        const search = sought.current;
+        if (search.found) return;
+        const element = content.current?.querySelector<HTMLElement>(
+            `[data-message-id="${CSS.escape(focus)}"]`
+        );
+        if (element) {
+            search.found = true;
+            following.current = false;
+            element.dataset.focused = "true";
+            element.scrollIntoView({ block: "center" });
+        } else if (
+            continuation.hasMore &&
+            !continuation.loading &&
+            !continuation.error &&
+            search.pages < 20
+        ) {
+            search.pages += 1;
+            loadEarlier();
+        }
+    }, [focus, messages, continuation.hasMore, continuation.loading, continuation.error]);
     useLayoutEffect(() => {
         const node = viewport.current;
         const body = content.current;
@@ -143,7 +172,11 @@ export function ChatTranscript({
                                 showActivity(message.activity)
                         )
                         .map((message) => (
-                            <div key={message.id} data-message-id={message.id}>
+                            <div
+                                key={message.id}
+                                data-message-id={message.id}
+                                className="rounded-xl data-focused:outline-2 data-focused:outline-offset-8 data-focused:outline-accent-400/50"
+                            >
                                 <ChatMessage
                                     message={message}
                                     onReadAloud={onReadAloud}

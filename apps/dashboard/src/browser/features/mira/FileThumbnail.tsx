@@ -1,0 +1,44 @@
+import type { MiraLibraryFile } from "@homelab/contracts/mira";
+import { useState } from "react";
+
+import { attachmentUrl } from "./attachmentUrl";
+import { FileTypeBadge } from "./FileTypeBadge";
+
+/**
+ * Show an image file as a lazily loaded picture and any other file as its type badge.
+ * @returns A decorative preview: the file's name is given in text beside it.
+ */
+export function FileThumbnail({
+    file,
+    frame,
+}: {
+    readonly file: Pick<MiraLibraryFile, "id" | "name" | "mediaType" | "category">;
+    /** A fixed 4:3 tile, the picture's own proportions, or a small square. */
+    readonly frame: "tile" | "natural" | "icon";
+}) {
+    const [failed, setFailed] = useState(false);
+    const picture = file.category === "image" && !failed;
+    let box = "aspect-4/3 w-full";
+    if (frame === "icon") box = "size-10 rounded-md";
+    else if (frame === "natural" && picture) box = "w-full";
+    return (
+        <span
+            className={`grid shrink-0 place-items-center overflow-hidden bg-primary-950/60 ${box}`}
+        >
+            {picture ? (
+                <img
+                    src={attachmentUrl(file.id, "inline")}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => setFailed(true)}
+                    className={
+                        frame === "natural" ? "h-auto w-full" : "size-full object-cover"
+                    }
+                />
+            ) : (
+                <FileTypeBadge file={file} size={frame === "icon" ? "sm" : "md"} />
+            )}
+        </span>
+    );
+}

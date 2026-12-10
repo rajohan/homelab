@@ -63,6 +63,7 @@ export function Shell() {
         "/tasks": "Tasks",
         "/calendar": "Calendar",
         "/reports": "Reports",
+        "/files": "Files",
         "/mira-automations": "Automations",
         "/settings": "Settings",
         "/infrastructure": "Infrastructure",

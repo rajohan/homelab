@@ -22,6 +22,7 @@ export function NavigationLink({
         | "/tasks"
         | "/calendar"
         | "/reports"
+        | "/files"
         | "/mira-automations"
         | "/applications"
         | "/alerts"

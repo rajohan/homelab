@@ -5,6 +5,7 @@ import {
     BellRing,
     CalendarDays,
     Clock,
+    Files,
     FileText,
     LayoutDashboard,
     ListChecks,
@@ -27,6 +28,7 @@ const navigationGroups = [
         ["/tasks", "Tasks", ListTodo],
         ["/calendar", "Calendar", CalendarDays],
         ["/reports", "Reports", FileText],
+        ["/files", "Files", Files],
         ["/mira-automations", "Automations", Clock],
     ],
     [
