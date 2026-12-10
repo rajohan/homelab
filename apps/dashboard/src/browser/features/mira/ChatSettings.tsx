@@ -78,8 +78,11 @@ export function ChatSettings({
             )) &&
         (!draft.serviceTier ||
             selected.serviceTiers.some((entry) => entry.id === draft.serviceTier));
+    // The context limit needs no catalog, so it can change while Mira is offline.
+    const limitChanged = draft.contextLimit !== original.settings.contextLimit;
     const canSave =
-        (!options.modelOnly || modelChanged) && (!modelChanged || (fresh && supported));
+        (!options.modelOnly || modelChanged || limitChanged) &&
+        (!modelChanged || (fresh && supported));
     const save = useOperation((target: { id: string; version: number }, signal) =>
         api.mira.conversations.settings.mutate({ ...target, settings: draft }, { signal })
     );

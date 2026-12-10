@@ -303,6 +303,7 @@ impl Runtime {
                 instructions: instructions.path(),
                 allowed: &allowed,
                 search,
+                compact_at: input::context_limit(pool, claim).await?,
             },
         );
         let mut child = command
@@ -393,6 +394,9 @@ struct Turn<'a> {
     instructions: &'a Path,
     allowed: &'a str,
     search: bool,
+    /// The context, in tokens, at which Claude Code compacts the conversation instead of
+    /// at its own threshold.
+    compact_at: Option<u64>,
 }
 
 /// The permission rules that let the process call the run's tools without asking.
@@ -505,6 +509,7 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
         instructions,
         allowed,
         search,
+        compact_at,
     } = *turn;
     let servers = json!({"mcpServers":{SERVER:{
         "type":"http","url":endpoint.url,
@@ -530,6 +535,14 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
     }
     if let Some(effort) = effort.filter(|level| EFFORTS.iter().any(|(e, _)| e == level)) {
         command.args(["--effort", effort]);
+    }
+    // Claude Code compacts once the context nears this window, which it takes from
+    // 100,000 tokens up.
+    if let Some(tokens) = compact_at {
+        command.env(
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+            tokens.max(100_000).to_string(),
+        );
     }
 }
 

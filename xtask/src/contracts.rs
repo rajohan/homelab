@@ -144,6 +144,10 @@ fn generate_tools(dir: &Path) -> Result {
                 Some(("historyRanges", "/properties/range/enum"))
             }
             "mira_voice_preview" => Some(("miraVoiceNames", "/$defs/Voice/enum")),
+            "mira_runtime_settings" => Some((
+                "miraContextLimits",
+                "/$defs/Settings/properties/contextLimit/anyOf/0/enum",
+            )),
             _ => None,
         };
         if let Some((export, path)) = constant {

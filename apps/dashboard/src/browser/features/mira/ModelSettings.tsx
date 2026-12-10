@@ -1,8 +1,13 @@
-import type { MiraChatSettings, MiraModel } from "@homelab/contracts/mira";
+import {
+    type MiraChatSettings,
+    miraContextLimits,
+    type MiraModel,
+} from "@homelab/contracts/mira";
 import { FormField, Select } from "@homelab/ui";
 
 /**
- * Share current ChatGPT model and capability choices between Chat and Automations.
+ * Share current ChatGPT model, capability and context limit choices between Chat and
+ * Automations.
  * @returns Controlled fields backed by the native Codex model catalog.
  */
 export function ModelSettings({
@@ -158,6 +163,30 @@ export function ModelSettings({
                         </FormField>
                     )}
             </div>
+            <FormField
+                label="Compact context"
+                description="The conversation is summarised once it fills this share of the model's context window, or by default at the model's own point. Lower uses fewer tokens per message but keeps less of the conversation word for word."
+            >
+                <Select
+                    label="Share of the context window filled before compaction"
+                    value={draft.contextLimit ? String(draft.contextLimit) : ""}
+                    disabled={disabled}
+                    options={[
+                        { value: "", label: "Model default" },
+                        ...miraContextLimits.map((limit) => ({
+                            value: String(limit),
+                            label: `At ${limit}%`,
+                        })),
+                    ]}
+                    onChange={(value) => {
+                        const { contextLimit: _, ...rest } = draft;
+                        const limit = miraContextLimits.find(
+                            (entry) => String(entry) === value
+                        );
+                        setDraft(limit ? { ...rest, contextLimit: limit } : rest);
+                    }}
+                />
+            </FormField>
         </>
     );
 }

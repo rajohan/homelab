@@ -99,10 +99,12 @@ impl Runtime {
             &instructions,
             skills,
             tools,
+            crate::mira::runtime::input::context_limit(pool, claim).await?,
         )?;
         let resumed = session.resume(rpc, &spec).await?;
         // A thread that starts from the dashboard's record gets the same compaction as
-        // any other provider's. Afterwards Codex compacts the thread itself.
+        // any other provider's. Afterwards Codex compacts the thread itself, at the
+        // conversation's context limit when it chose one.
         if resumed.is_none() {
             crate::mira::runtime::input::compact(
                 pool,

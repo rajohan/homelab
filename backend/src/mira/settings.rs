@@ -70,6 +70,30 @@ pub(super) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "agent_schema")]
     agent: Option<Uuid>,
+    /// The share of the model's context window, in percent, at which the conversation is
+    /// compacted. Leave out for the default: each provider compacts at its own threshold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "context_limit_schema")]
+    context_limit: Option<u8>,
+}
+/// The context limits a conversation can choose, in percent of the model's context window.
+/// Without one, each provider compacts at its own threshold.
+const CONTEXT_LIMITS: [u8; 4] = [25, 40, 60, 80];
+fn context_limit_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    if generator.contract().is_serialize() {
+        schemars::json_schema!({"type":"integer","enum":CONTEXT_LIMITS})
+    } else {
+        schemars::json_schema!({"anyOf":[{"type":"integer","enum":CONTEXT_LIMITS},{"type":"null"}]})
+    }
+}
+/// The context limit a run's settings chose, in percent, or `None` for the default.
+///
+/// @param settings The run's settings.
+pub(super) fn context_limit(settings: &Value) -> Option<u8> {
+    settings["contextLimit"]
+        .as_u64()
+        .and_then(|limit| u8::try_from(limit).ok())
+        .filter(|limit| CONTEXT_LIMITS.contains(limit))
 }
 fn agent_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     if generator.contract().is_serialize() {
@@ -95,6 +119,14 @@ impl Settings {
             if !identifier(key) {
                 return Err(Error::bad("Invalid model, effort or service tier."));
             }
+        }
+        if self
+            .context_limit
+            .is_some_and(|limit| !CONTEXT_LIMITS.contains(&limit))
+        {
+            return Err(Error::bad(
+                "Choose a context limit of 25, 40, 60 or 80 percent.",
+            ));
         }
         Ok(json!(self))
     }
