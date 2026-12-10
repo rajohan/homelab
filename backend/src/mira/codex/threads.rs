@@ -167,6 +167,8 @@ pub(super) struct Spec<'a> {
 }
 
 impl<'a> Spec<'a> {
+    /// What the run's thread is started or resumed with. `compact_at` is the context, in
+    /// tokens, at which Codex compacts the thread instead of at its own threshold.
     pub(super) fn new(
         runtime: &'a Runtime,
         claim: &Claim,
@@ -174,13 +176,14 @@ impl<'a> Spec<'a> {
         task: &str,
         skills: &Selections,
         tools: Vec<Value>,
+        compact_at: Option<u64>,
     ) -> Result<Self, Error> {
         let workspace = &runtime.config.workspace;
         // An agent working on a delegated assignment only reads; it starts no agents of
         // its own and makes no images.
         let children =
             principal.manual_activity() && claim.kind == "chat" && !claim.delegated;
-        let params = json!({
+        let mut params = json!({
             "model":claim.model, "cwd":workspace, "sandbox":"read-only", "approvalPolicy":"untrusted",
             "developerInstructions":format!("{}\n{}", POLICY.trim_end(),task),
             "config":{"web_search":if principal.web_search() {"live"} else {"disabled"},
@@ -204,6 +207,11 @@ impl<'a> Spec<'a> {
             crate::mira::skills::catalog_hash()?,
             &runtime.manifest.version,
         ))?;
+        // Set after the fingerprint: a stored thread stays valid when the limit changes,
+        // and is resumed with the new one.
+        if let Some(tokens) = compact_at {
+            params["config"]["model_auto_compact_token_limit"] = json!(tokens);
+        }
         Ok(Self {
             workspace,
             params,

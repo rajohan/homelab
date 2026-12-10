@@ -5,6 +5,7 @@ import {
     type ToolContracts,
 } from "./generated/tools";
 
+export { miraContextLimits } from "./generated/tools";
 export const miraTaskStates = taskFields.status.enum;
 export const taskReferenceBatchSize = taskReferenceFields.numbers.maxItems;
 export const miraProgressMaxLength = taskProgressFields.text.maxLength;

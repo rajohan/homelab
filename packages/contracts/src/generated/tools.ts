@@ -3840,6 +3840,11 @@ export interface Settings {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * The share of the model's context window, in percent, at which the conversation is
+     * compacted. Leave out for the default: each provider compacts at its own threshold.
+     */
+    contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -3888,6 +3893,11 @@ export interface Page3 {
              * The specialist agent this conversation runs as. Leave out for Mira herself.
              */
             agent?: string;
+            /**
+             * The share of the model's context window, in percent, at which the conversation is
+             * compacted. Leave out for the default: each provider compacts at its own threshold.
+             */
+            contextLimit?: 25 | 40 | 60 | 80;
             effort: string | null;
             model: string | null;
             serviceTier: string | null;
@@ -3950,6 +3960,11 @@ export interface Settings1 {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * The share of the model's context window, in percent, at which the conversation is
+     * compacted. Leave out for the default: each provider compacts at its own threshold.
+     */
+    contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -4028,6 +4043,11 @@ export interface Settings2 {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * The share of the model's context window, in percent, at which the conversation is
+     * compacted. Leave out for the default: each provider compacts at its own threshold.
+     */
+    contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -4663,6 +4683,11 @@ export interface Transcript1 {
              * The specialist agent this conversation runs as. Leave out for Mira herself.
              */
             agent?: string;
+            /**
+             * The share of the model's context window, in percent, at which the conversation is
+             * compacted. Leave out for the default: each provider compacts at its own threshold.
+             */
+            contextLimit?: 25 | 40 | 60 | 80;
             effort: string | null;
             model: string | null;
             serviceTier: string | null;
@@ -6452,6 +6477,11 @@ export interface Settings3 {
      * The specialist agent this conversation runs as. Leave out for Mira herself.
      */
     agent?: string | null;
+    /**
+     * The share of the model's context window, in percent, at which the conversation is
+     * compacted. Leave out for the default: each provider compacts at its own threshold.
+     */
+    contextLimit?: (25 | 40 | 60 | 80) | null;
     effort: string | null;
     model: string | null;
     serviceTier: string | null;
@@ -8606,6 +8636,8 @@ export const jobSortColumns = [
     "time",
     "actor",
 ] as const;
+
+export const miraContextLimits = [25, 40, 60, 80] as const;
 
 export const miraVoiceNames = [
     "marin",

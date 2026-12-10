@@ -16,6 +16,11 @@ pub(in crate::mira) struct Claim {
     pub images: bool,
     pub model: String,
     pub settings: Value,
+    /// The share of the model's context window, in percent, the conversation may fill
+    /// before it is compacted, when its settings chose one. Without one, a rebuilt thread
+    /// restores a fifth of the window and the provider compacts its own thread at its own
+    /// threshold.
+    pub context_limit: Option<u8>,
     /// The specialist agent the conversation runs as, when it has one.
     pub persona: Option<crate::mira::agents::Persona>,
     /// Another run delegated this one's request and waits for its answer.
@@ -319,6 +324,7 @@ pub(super) async fn claim(
         prompt: r.get("content"),
         files,
         images: r.get("images"),
+        context_limit: crate::mira::settings::context_limit(&settings),
         settings,
         persona,
         delegated: r.get("delegated"),

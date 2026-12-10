@@ -166,11 +166,19 @@ isolated synthetic preview before production deployment.
   runtime reports them for each turn. Nothing is shown before a turn has reported it.
   A thread built from the dashboard's record, which is every Claude run and a Codex
   thread that has to start over, restores the replies since the conversation's stored
-  summary, with message IDs and dates. The restore budget follows the model: a fifth
-  of the context window the owner's latest run on that model reported, counted as four
-  characters a token, and no less than 48,000 characters, which also applies while the
-  window is unknown. It restores at most one reply per 1,200 characters of budget, and
-  never fewer than 200. When the replies since the summary exceed the budget, the run
+  summary, with message IDs and dates. **Compact context** in Chat settings or the
+  automation chooses when a conversation is compacted: at 25, 40, 60 or 80 percent of
+  the context window the owner's latest run on that model reported, and never under
+  64,000 tokens, or by default at the provider's own threshold: Codex near the full
+  window, Claude Code at its automatic window, near 400,000 tokens on a model with a
+  1M-token window. Claude Code gets the chosen point as `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
+  no lower than the 100,000 tokens it accepts. A lower share sends
+  fewer tokens with each message. A queued turn keeps the choice it was queued with, and
+  an agent's turn uses its conversation's. The restore budget is a quarter of the chosen
+  share, or a fifth of the window by default, counted as four characters a token, and
+  no less than 48,000 characters, which also applies while the window is unknown. It
+  restores at most one reply per 1,200 characters of budget, and never fewer than 200.
+  When the replies since the summary exceed the budget, the run
   first compacts: the model that carries the run writes a new summary of the earlier
   summary and all but the most recent half of the budget, in a request of its own
   without tools, and the summary and the last reply it covers are stored on the
@@ -178,8 +186,11 @@ isolated synthetic preview before production deployment.
   bytes, and a run writes up to eight summaries until what is left fits. Later runs restore the summary and what followed it. If the summary
   cannot be written the run continues with the recent replies, the request the
   conversation began with and up to 20 outcomes of actions earlier runs took. A Codex
-  thread that is resumed compacts itself as before. Deleting a conversation removes
-  its summary.
+  thread that is resumed compacts itself: once its whole context reaches the chosen
+  share of the window, passed as `model_auto_compact_token_limit` when the thread is
+  started or resumed, or at Codex's own threshold when the conversation chose none or
+  the window is unknown. Changing the choice keeps the thread. Deleting a conversation
+  removes its summary.
   Older text stays in the database and
   can be retrieved on demand; it is not all sent on every turn. Failed/interrupted
   messages retain their state and are not proof that an action succeeded. Provider-private
