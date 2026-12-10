@@ -4,13 +4,18 @@
 //! conversation from the dashboard's own record, so no provider session is kept. The
 //! process gets no built-in tools. Its only tools are the run's own, served by a private
 //! MCP endpoint, and each call goes through the same receipts as any other provider's.
+//! The process reads its input as a stream that stays open while the run works, so an
+//! operator update reaches the turn under way.
 use super::{
     authority::RunPrincipal,
     executor::leases::{Claim, Outcome},
     runtime::{
-        self, Inspection, Reply,
+        self, Account, Inspection, Reply,
         endpoint::Endpoint,
+        guidance::{self, Guidance},
         input::{self, Item},
+        progress::Progress,
+        search,
         tools::{self, Invocation},
     },
 };
@@ -18,6 +23,7 @@ use crate::Error;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{
+    collections::HashSet,
     io::Write,
     path::{Path, PathBuf},
     process::Stdio,
@@ -25,9 +31,17 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::Command,
+    process::{ChildStdin, ChildStdout, Command},
+    time::Instant,
 };
 use uuid::Uuid;
+
+/// The operator's Claude subscription. The deployment holds its sign-in.
+pub(super) static ACCOUNT: Account = Account {
+    id: "claude",
+    name: "Claude",
+    sign_in: false,
+};
 
 /// The name the run's tools are served under. Claude Code prefixes tool names with it.
 const SERVER: &str = "homelab";
@@ -36,6 +50,8 @@ const MODELS: &str =
     "claude-fable-5-2,claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5";
 /// The longest line the process may write: one complete message.
 const LINE: usize = 16 * 1024 * 1024;
+/// How Claude Code starts every user message it writes, its own input repeated included.
+const USER: &[u8] = br#"{"type":"user","#;
 const POLICY: &str = include_str!("codex/AGENTS.md");
 /// Claude Code's own search tool. The search runs at Anthropic, so it reaches nothing on
 /// the network this process is on. WebFetch is left off because it fetches from here.
@@ -48,6 +64,8 @@ const EFFORTS: [(&str, &str); 3] = [
 ];
 /// Bytes of one attached image the process is given.
 const IMAGE: u64 = 5_000_000;
+/// The most searches of one run that are kept among its receipts.
+const SEARCHES: usize = 16_384;
 
 fn unavailable() -> Error {
     Error::precondition("The Claude runtime is unavailable.")
@@ -196,14 +214,14 @@ impl Runtime {
         match self.signed_in().await {
             Ok(true) => match self.catalog() {
                 Ok(models) => {
-                    let mut status = Inspection::new("connected");
+                    let mut status = Inspection::new(&ACCOUNT, "connected");
                     status.models = models;
                     status
                 }
-                Err(_) => Inspection::new("error"),
+                Err(_) => Inspection::new(&ACCOUNT, "error"),
             },
-            Ok(false) => Inspection::new("disconnected"),
-            Err(_) => Inspection::new("error"),
+            Ok(false) => Inspection::new(&ACCOUNT, "disconnected"),
+            Err(_) => Inspection::new(&ACCOUNT, "error"),
         }
     }
 
@@ -311,31 +329,39 @@ impl Runtime {
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|_| unavailable())?;
+        // The input stays open, so the process waits for more after each turn instead of
+        // exiting. It is stopped once the run has its outcome.
         let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
-        stdin
-            .write_all(prompt.as_bytes())
-            .await
-            .map_err(|_| unavailable())?;
-        stdin.shutdown().await.map_err(|_| unavailable())?;
-        drop(stdin);
-        let mut lines =
-            BufReader::new(child.stdout.take().ok_or_else(unavailable)?).lines();
+        write(&mut stdin, &prompt).await?;
+        let mut output = Output {
+            reader: BufReader::new(child.stdout.take().ok_or_else(unavailable)?),
+            line: Vec::new(),
+            skipping: false,
+        };
         let mut flush = tokio::time::interval(Duration::from_millis(400));
         flush.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut edits = tokio::time::interval(Duration::from_secs(2));
+        edits.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Only an operator's chat and task runs show their work and take updates.
+        let interactive = matches!(claim.kind.as_str(), "chat" | "task");
+        let mut progress = Progress::default();
+        let mut steering: Option<Steer> = None;
         let mut stream = Stream::default();
         let outcome = loop {
+            let overdue = steering.as_ref().and_then(|steer| steer.deadline);
             tokio::select! {
-                line = lines.next_line() => {
-                    let Some(line) = line.map_err(|_| unexpected())? else {
+                line = output.next() => {
+                    let Some(line) = line? else {
                         // The process ended without reporting how the turn went.
                         break Outcome::Unknown;
                     };
-                    if line.len() > LINE {
-                        return Err(unexpected());
-                    }
-                    let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                    let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                         continue;
                     };
+                    let taken = steering.take_if(|steer| took(&message, &steer.id));
+                    if let Some(steer) = taken {
+                        steer.guidance.accept(pool, claim, &turn).await?;
+                    }
                     match stream.observe(&message, reply)? {
                         Seen::Usage(tokens) => {
                             runtime::usage(pool, claim, tokens, None, None).await?
@@ -346,12 +372,43 @@ impl Runtime {
                                 runtime::usage(pool, claim, tokens, Some(window), None)
                                     .await?
                             }
-                            break outcome;
+                            let Some(steer) = &mut steering else {
+                                break outcome;
+                            };
+                            // An update the turn did not take starts the next turn, which
+                            // carries the run to its outcome instead.
+                            steer.deadline = Some(Instant::now() + guidance::LIMIT);
+                            progress.stage("working", None);
                         }
-                        Seen::Nothing => {}
+                        Seen::Stage(phase, tool) if interactive => {
+                            progress.stage(phase, tool)
+                        }
+                        Seen::Thought(section, text) if interactive => {
+                            let section = format!("{turn}:{section}");
+                            progress.think(pool, claim, &turn, section, text).await?
+                        }
+                        Seen::Searched { id, result, failed } if interactive => {
+                            if let Some(record) = search::record(&searched(result)) {
+                                let hash = crate::mira::turns::fingerprint(&[&turn, id])?;
+                                let state = if failed { "failed" } else { "succeeded" };
+                                let call = tools::Native {
+                                    hash: &hash,
+                                    tool: "web_search",
+                                    state,
+                                    record,
+                                    child: None,
+                                };
+                                tools::receipt(pool, claim, &turn, call).await?;
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 Some(call) = endpoint.call() => {
+                    if interactive {
+                        let tool = &call.tool;
+                        progress.calling(pool, claim, &turn, &principal, tool).await?;
+                    }
                     let id = format!("mcp:{}", Uuid::now_v7());
                     let result = tools::call(
                         pool,
@@ -369,20 +426,167 @@ impl Runtime {
                     call.answer(result);
                 }
                 _ = flush.tick() => {
+                    if interactive {
+                        progress.flush(pool, claim, &turn).await?;
+                    }
                     if reply.dirty {
                         let (text, parts) = reply.snapshot();
                         claim.checkpoint(pool, &text, &parts).await?;
                         reply.dirty = false;
                     }
                 }
+                _ = edits.tick(), if interactive && steering.is_none() => {
+                    if let Some(guidance) = Guidance::next(pool, claim, &turn).await? {
+                        let id = Uuid::new_v4().to_string();
+                        write(&mut stdin, &steer(&id, &guidance.text)?).await?;
+                        steering = Some(Steer { id, guidance, deadline: None });
+                    }
+                }
+                _ = tokio::time::sleep_until(overdue.unwrap_or_else(Instant::now)),
+                    if overdue.is_some() =>
+                {
+                    return Err(Error::conflict(
+                        "Claude Code did not take the operator update.",
+                    ));
+                }
             }
         };
+        if interactive {
+            progress.flush(pool, claim, &turn).await?;
+        }
+        drop(stdin);
         let _ = child.kill().await;
         Ok(match outcome {
             Outcome::Completed if !reply.verified_from(0) => Outcome::Unknown,
             outcome => outcome,
         })
     }
+}
+
+impl runtime::Runtime for Runtime {
+    fn configured_model(&self) -> Option<&str> {
+        None
+    }
+    async fn inspect(&self, publish: &impl Fn(Inspection)) {
+        publish(Self::inspect(self).await);
+    }
+    fn account(&self, _: &str) -> &'static Account {
+        &ACCOUNT
+    }
+    /// The deployment holds the sign-in, so there is none to advance here.
+    async fn login_next(&self, _: &PgPool, _: Uuid) -> Result<bool, Error> {
+        Ok(false)
+    }
+    async fn report(
+        &self,
+        pool: &PgPool,
+        claim: &Claim,
+        reply: &mut Reply,
+    ) -> Result<Outcome, Error> {
+        Self::report(self, pool, claim, reply).await
+    }
+    /// No provider state outlives the run that made it.
+    async fn cleanup(&self, _: &PgPool) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// An operator update written to the process, until Claude Code takes it.
+struct Steer {
+    /// The identifier the update was sent with.
+    id: String,
+    guidance: Guidance,
+    /// When the update must have been taken, once the turn it was sent into has ended.
+    deadline: Option<Instant>,
+}
+
+/// What the process writes, one message to a line.
+struct Output {
+    reader: BufReader<ChildStdout>,
+    /// The current line, as far as it has been read.
+    line: Vec<u8>,
+    /// Whether the rest of the current line is passed over.
+    skipping: bool,
+}
+
+impl Output {
+    /// The next line, or `None` once the process has closed its output. A run waiting
+    /// on other things as well may stop waiting for it at any point without losing a
+    /// line.
+    ///
+    /// `--replay-user-messages` repeats every message the run writes, the first one with
+    /// its attached images included, so a user message longer than `LINE` is passed over
+    /// without being kept whole. The ones the run waits for, its updates, are short. Any
+    /// other line that long fails the run.
+    async fn next(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        loop {
+            let read = self.reader.fill_buf().await.map_err(|_| unexpected())?;
+            if read.is_empty() {
+                let last = std::mem::take(&mut self.line);
+                return Ok((!last.is_empty()).then_some(last));
+            }
+            let end = read.iter().position(|&byte| byte == b'\n');
+            if !self.skipping {
+                self.line
+                    .extend_from_slice(&read[..end.unwrap_or(read.len())]);
+                if self.line.len() > LINE {
+                    if !self.line.starts_with(USER) {
+                        return Err(unexpected());
+                    }
+                    self.line = Vec::new();
+                    self.skipping = true;
+                }
+            }
+            let used = end.map_or(read.len(), |end| end + 1);
+            self.reader.consume(used);
+            if end.is_some() && !std::mem::take(&mut self.skipping) {
+                return Ok(Some(std::mem::take(&mut self.line)));
+            }
+        }
+    }
+}
+
+/// Claude Code's search result in the shape `search::record` reads, each group's
+/// `content` as its entries.
+fn searched(result: &Value) -> Value {
+    let groups: Vec<Value> = result["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|group| match group.get("content") {
+            Some(content) => json!({"entries": content}),
+            None => group.clone(),
+        })
+        .collect();
+    json!({"query": result["query"], "results": groups})
+}
+
+/// One message to the process, whole.
+async fn write(stdin: &mut ChildStdin, line: &str) -> Result<(), Error> {
+    tokio::time::timeout(guidance::LIMIT, stdin.write_all(line.as_bytes()))
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())
+}
+
+/// An operator update as a user message with its own identifier. Claude Code takes it
+/// into the turn between model requests, or starts the next turn with it.
+fn steer(id: &str, text: &str) -> Result<String, Error> {
+    let mut line = serde_json::to_string(&json!({
+        "type":"user","message":{"role":"user","content":[{"type":"text","text":text}]},
+        "parent_tool_use_id":null,"uuid":id,
+    }))?;
+    line.push(char::from(10));
+    Ok(line)
+}
+
+/// Whether Claude Code took the user message `id`: it repeats a message it takes, and a
+/// turn names the messages it has taken.
+fn took(message: &Value, id: &str) -> bool {
+    (message["type"] == "user" && message["uuid"] == id)
+        || message["user_message_uuids"]
+            .as_array()
+            .is_some_and(|taken| taken.iter().any(|known| known == id))
 }
 
 /// What one turn starts the process with.
@@ -498,9 +702,11 @@ fn allowed(tools: &[rmcp::model::Tool], search: bool) -> String {
         .join(",")
 }
 
-/// One non-interactive turn: no built-in tools but web search where the run may use it,
-/// no stored session, only the run's own MCP endpoint, and a replaced system prompt. The endpoint's token travels in the
-/// environment and is expanded by the process, so it never appears in its arguments.
+/// One non-interactive session: no built-in tools but web search where the run may use
+/// it, no stored session, only the run's own MCP endpoint, and a replaced system prompt.
+/// Input is read as a stream, each user message it takes is repeated, and thinking comes
+/// as summaries. The endpoint's token travels in the environment and is expanded by the
+/// process, so it never appears in its arguments.
 fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
     let Turn {
         id,
@@ -519,7 +725,10 @@ fn arguments(command: &mut Command, endpoint: &Endpoint, turn: &Turn<'_>) {
         .env("HOMELAB_RUN_TOKEN", &endpoint.token)
         .args(["-p", "--output-format", "stream-json", "--verbose"])
         .args(["--input-format", "stream-json"])
+        .arg("--replay-user-messages")
         .arg("--include-partial-messages")
+        // A session without a terminal leaves thinking out unless it asks for it.
+        .args(["--thinking-display", "summarized"])
         .arg("--no-session-persistence")
         .arg("--disable-slash-commands")
         .arg("--strict-mcp-config")
@@ -629,12 +838,14 @@ fn limits(search: bool, images: bool) -> String {
     if !search {
         missing.push("live web search");
     }
-    missing.push("subagents");
+    missing.push("Codex subagents");
     let last = missing.pop().unwrap_or_default();
     text.push_str(&format!(
-        "{} and {last} are unavailable here. Say so when a request needs one of them.",
+        "{} and {last} are unavailable here. Say so when a request needs one of them. ",
         missing.join(", ")
     ));
+    // The operator's specialist agents are Homelab tools, so they work on every provider.
+    text.push_str("The operator's specialist agents are not subagents: when mira_agents_delegate is offered, hand work to one with it as usual.");
     text
 }
 
@@ -661,16 +872,27 @@ fn instructions(
     Ok(file)
 }
 
-enum Seen {
+enum Seen<'a> {
     Nothing,
     /// Tokens the conversation held in the model request that just finished.
     Usage(i64),
     /// How the turn went, and the model's context window when the process reports it.
     Ended(Outcome, Option<i64>),
+    /// What the run is doing now, as `progress` names it.
+    Stage(&'static str, Option<&'static str>),
+    /// More of a thinking summary, and the block within the turn it belongs to.
+    Thought(String, &'a str),
+    /// A web search the process ran finished, with Claude Code's account of it.
+    Searched {
+        id: &'a str,
+        result: &'a Value,
+        failed: bool,
+    },
 }
 
 /// The message being streamed. Claude Code relays the Messages API stream events of each
-/// model request, then a `result` when the turn is over.
+/// model request, the results of its own tools, its compaction of the conversation, and a
+/// `result` when a turn is over.
 #[derive(Default)]
 struct Stream {
     id: Option<String>,
@@ -679,9 +901,17 @@ struct Stream {
     input: i64,
     /// Tokens held in the latest finished model request.
     context: Option<i64>,
+    /// The web searches the process started and has not answered yet.
+    searches: HashSet<String>,
+    /// How many web searches the run has made.
+    searched: usize,
 }
 impl Stream {
-    fn observe(&mut self, message: &Value, reply: &mut Reply) -> Result<Seen, Error> {
+    fn observe<'a>(
+        &mut self,
+        message: &'a Value,
+        reply: &mut Reply,
+    ) -> Result<Seen<'a>, Error> {
         let count = |value: &Value| value.as_i64().filter(|tokens| *tokens >= 0);
         match message["type"].as_str() {
             Some("result") => {
@@ -699,6 +929,41 @@ impl Stream {
                     },
                     window,
                 ));
+            }
+            // Claude Code compacts a long conversation within the turn by itself.
+            Some("system") => {
+                return Ok(match message["subtype"].as_str() {
+                    Some("status") if message["status"] == "compacting" => {
+                        Seen::Stage("compacting", None)
+                    }
+                    Some("compact_boundary") => Seen::Stage("working", None),
+                    _ => Seen::Nothing,
+                });
+            }
+            // The result of one of the process's own tools. A repeated user message is not.
+            Some("user")
+                if message["parent_tool_use_id"].is_null()
+                    && message["isReplay"] != true =>
+            {
+                let answered = message["message"]["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|block| block["type"] == "tool_result")
+                    .find_map(|block| {
+                        let id = block["tool_use_id"].as_str()?;
+                        self.searches
+                            .remove(id)
+                            .then_some((id, block["is_error"] == true))
+                    });
+                return Ok(match answered {
+                    Some((id, failed)) => Seen::Searched {
+                        id,
+                        result: &message["tool_use_result"],
+                        failed,
+                    },
+                    None => Seen::Nothing,
+                });
             }
             // A subagent's stream carries the tool call that started it.
             Some("stream_event") if message["parent_tool_use_id"].is_null() => {}
@@ -722,15 +987,46 @@ impl Stream {
                 .sum();
             }
             Some("content_block_start") => {
-                match event["content_block"]["type"].as_str() {
-                    Some("tool_use") => self.calls_tool = true,
-                    Some("text") if !self.text.is_empty() => self.push("\n\n", reply)?,
+                let block = &event["content_block"];
+                match block["type"].as_str() {
+                    Some("thinking" | "redacted_thinking") => {
+                        return Ok(Seen::Stage("thinking", None));
+                    }
+                    Some("tool_use") => {
+                        self.calls_tool = true;
+                        if block["name"] == SEARCH
+                            && self.searched < SEARCHES
+                            && let Some(id) = block["id"].as_str()
+                        {
+                            self.searched += 1;
+                            self.searches.insert(id.to_owned());
+                            return Ok(Seen::Stage("tool", Some("web_search")));
+                        }
+                    }
+                    Some("text") => {
+                        if !self.text.is_empty() {
+                            self.push("\n\n", reply)?;
+                        }
+                        return Ok(Seen::Stage("replying", None));
+                    }
                     _ => {}
                 }
             }
             Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
                 let text = event["delta"]["text"].as_str().ok_or_else(unexpected)?;
                 self.push(text, reply)?;
+            }
+            Some("content_block_delta") if event["delta"]["type"] == "thinking_delta" => {
+                let (Some(id), Some(index), Some(text)) = (
+                    self.id.as_deref(),
+                    event["index"].as_u64(),
+                    event["delta"]["thinking"]
+                        .as_str()
+                        .filter(|text| !text.is_empty()),
+                ) else {
+                    return Ok(Seen::Nothing);
+                };
+                return Ok(Seen::Thought(format!("{id}:{index}"), text));
             }
             Some("message_delta") => {
                 if event["delta"]["stop_reason"] == "tool_use" {

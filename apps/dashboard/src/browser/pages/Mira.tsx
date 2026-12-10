@@ -39,7 +39,7 @@ export function Mira() {
     if (
         library === "connection" &&
         auth.data?.online &&
-        auth.data.state === "connected" &&
+        auth.data.account.state === "connected" &&
         !auth.active
     ) {
         setLibrary(undefined);

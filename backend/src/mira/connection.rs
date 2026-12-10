@@ -29,15 +29,87 @@ struct Login {
     expires_at: String,
 }
 
+/// One provider account's connection, in the shape every provider reports.
 #[derive(serde::Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Subscription<'a> {
+pub(super) struct Connection {
+    /// The name the account's models and quotas carry, such as `chatgpt`.
+    provider: String,
+    /// The name people see.
+    name: String,
     #[schemars(extend("enum" = ["connected","disconnected","expired","error"]))]
-    state: &'a str,
-    checked_at: Option<&'a str>,
+    state: &'static str,
+    /// When the executor last checked the account. Missing while the check is not recent.
+    checked_at: Option<String>,
+    /// Whether an operator signs the account in here. The deployment holds the sign-in of
+    /// an account that is not.
+    sign_in: bool,
+    /// What the state means for the work waiting for the account.
+    message: String,
+}
+impl Connection {
+    /// An account the executor has not reported, which reads as not checked.
+    fn unchecked(account: &super::runtime::Account) -> Self {
+        Self {
+            provider: account.id.to_owned(),
+            name: account.name.to_owned(),
+            state: "error",
+            checked_at: None,
+            sign_in: account.sign_in,
+            message: message(account.name, account.sign_in, "error"),
+        }
+    }
+}
+
+/// The accounts the executor last reported, from the runtime status's `providers`. An
+/// account reads as `error` unless the executor is `fresh` and checked it recently.
+pub(super) fn connections(stored: &Value, fresh: bool) -> Vec<Connection> {
+    stored
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(16)
+        .filter_map(|entry| {
+            let provider = entry["provider"]
+                .as_str()
+                .filter(|id| !id.is_empty() && id.len() <= 64)?;
+            let name = entry["name"]
+                .as_str()
+                .filter(|name| !name.is_empty() && name.len() <= 64)?;
+            let sign_in = entry["signIn"].as_bool()?;
+            let state = match entry["state"].as_str() {
+                Some("connected") => "connected",
+                Some("disconnected") => "disconnected",
+                Some("expired") => "expired",
+                _ => "error",
+            };
+            let checked = entry["checkedAt"]
+                .as_str()
+                .filter(|at| {
+                    DateTime::parse_from_rfc3339(at)
+                        .is_ok_and(|at| (Utc::now() - at.to_utc()).num_seconds() < 90)
+                })
+                .filter(|_| fresh);
+            let state = if checked.is_some() { state } else { "error" };
+            Some(Connection {
+                provider: provider.to_owned(),
+                name: name.to_owned(),
+                state,
+                checked_at: checked.map(str::to_owned),
+                sign_in,
+                message: message(name, sign_in, state),
+            })
+        })
+        .collect()
+}
+
+/// The ChatGPT account and the operator's own sign-in to it.
+#[derive(serde::Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Subscription {
+    account: Connection,
     online: bool,
     can_manage: bool,
-    message: &'static str,
     login: Option<Login>,
 }
 
@@ -62,18 +134,26 @@ pub(super) const OPS: &[Operation] = &[
     ),
 ];
 
-pub(super) fn message(state: &str) -> &'static str {
-    match state {
-        "connected" => "ChatGPT connected. Sign-in verified.",
-        "disconnected" => {
-            "ChatGPT is not signed in. Sign in to continue waiting messages automatically."
-        }
-        "expired" => {
-            "ChatGPT sign-in has expired. Sign in again to continue waiting messages automatically."
-        }
-        _ => {
-            "ChatGPT availability could not be checked. Retrying automatically; waiting messages are saved."
-        }
+/// What an account's state means for the work waiting for it, in the same words for
+/// every provider. Each message starts with the account's `name`.
+pub(super) fn message(name: &str, sign_in: bool, state: &str) -> String {
+    match (state, sign_in) {
+        ("connected", _) => format!("{name} connected. Sign-in verified."),
+        ("disconnected", true) => format!(
+            "{name} is not signed in. Sign in to continue waiting messages automatically."
+        ),
+        ("disconnected", false) => format!(
+            "{name} is not signed in. Renew its sign-in in the deployment to continue waiting messages automatically."
+        ),
+        ("expired", true) => format!(
+            "{name} sign-in has expired. Sign in again to continue waiting messages automatically."
+        ),
+        ("expired", false) => format!(
+            "{name} sign-in has expired. Renew it in the deployment to continue waiting messages automatically."
+        ),
+        _ => format!(
+            "{name} availability could not be checked. Retrying automatically; waiting messages are saved."
+        ),
     }
 }
 pub(super) async fn call(
@@ -85,30 +165,22 @@ pub(super) async fn call(
     match op {
         "mira_chatgpt_status" => {
             let _: Empty = serde_json::from_value(input)?;
-            let runtime=sqlx::query("SELECT chatgpt,heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
+            let runtime=sqlx::query("SELECT providers,heartbeat_at>now()-interval '45 seconds' AS fresh FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
             let fresh = runtime.as_ref().is_some_and(|r| r.get::<bool, _>("fresh"));
-            let observed = runtime
-                .and_then(|r| r.get::<Option<Value>, _>("chatgpt"))
-                .unwrap_or(Value::Null);
-            let state = observed["state"].as_str().unwrap_or("error");
-            let checked = observed["checkedAt"]
-                .as_str()
-                .and_then(|s| DateTime::parse_from_rfc3339(s).ok());
-            let usable = fresh
-                && matches!(state, "connected" | "disconnected" | "expired" | "error")
-                && checked
-                    .is_some_and(|at| (Utc::now() - at.to_utc()).num_seconds() < 90);
+            let stored = runtime.map_or(Value::Null, |r| r.get::<Value, _>("providers"));
+            let chatgpt = &super::codex::ACCOUNT;
+            let account = connections(&stored, fresh)
+                .into_iter()
+                .find(|c| c.provider == chatgpt.id)
+                .unwrap_or_else(|| Connection::unchecked(chatgpt));
             let can_manage = !crate::is_external()
                 && crate::has_grant("worker:control")
                 && crate::has_grant("jobs:run");
             let login:Option<sqlx::types::Json<Login>>=sqlx::query_scalar("SELECT jsonb_build_object('requestId',request_id,'owner',owner,'state',state,'verificationUrl',CASE WHEN state='waiting' AND expires_at>now() AND $2 THEN verification_url END,'userCode',CASE WHEN state='waiting' AND expires_at>now() AND $2 THEN user_code END,'message',message,'expiresAt',expires_at::text) FROM mira_chatgpt_login WHERE id=1 AND owner=$1").bind(owner).bind(fresh && can_manage).fetch_optional(pool).await?;
-            let state = if usable { state } else { "error" };
             Ok(json!(Subscription {
-                state,
-                checked_at: observed["checkedAt"].as_str().filter(|_| usable),
+                account,
                 online: fresh,
                 can_manage,
-                message: message(state),
                 login: login.map(|row| row.0)
             }))
         }

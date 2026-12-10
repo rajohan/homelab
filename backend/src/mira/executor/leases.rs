@@ -139,6 +139,8 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
 ///
 /// Select only the modality that this dispatcher can execute. Freeze settings and fence writes
 /// inside the same transaction. In particular, a disabled automation does not acquire a lease.
+/// A run starts only while the account that runs its model is connected; a model an
+/// account kept from its last check waits with it.
 pub(super) async fn claim(
     pool: &PgPool,
     worker: Uuid,
@@ -167,7 +169,7 @@ pub(super) async fn claim(
       AND NOT EXISTS(SELECT 1 FROM release_deployments WHERE finished_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM operation_snapshots WHERE key='maintenance.proxmox.active')
       AND (c.parent_run_id IS NULL OR EXISTS(SELECT 1 FROM mira_runs p WHERE p.id=c.parent_run_id AND p.owner=r.owner AND p.state='running' AND NOT p.cancel_requested))
-      AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v WHERE v->>'model'=COALESCE(r.settings->>'model',s.model))
+      AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) v JOIN jsonb_array_elements(s.providers) p ON p->>'provider'=v->>'provider' AND p->>'state'='connected' WHERE v->>'model'=COALESCE(r.settings->>'model',s.model))
       AND ((r.manual AND NOT r.task_resumed) OR ((a.id IS NULL OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='automation:'||a.id::text AND x.enabled))
       AND NOT EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='autonomy' AND NOT x.enabled)))
       AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches x WHERE x.owner=r.owner AND x.key='integration:agentmail' AND x.enabled))

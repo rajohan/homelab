@@ -1,12 +1,10 @@
 import { ActivityPanel, Badge, Button, Popover } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
-import { Bot, ChevronDown, KeyRound, LogIn, Radio, Sparkles } from "lucide-react";
+import { Bot, ChevronDown, KeyRound, LogIn, Radio } from "lucide-react";
 
-import { api } from "../../api/client";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
-import { useChatModels } from "./useChatModels";
+import { useProviderConnections } from "./useProviderConnections";
 
-/** Show Mira availability and the shared account in the chat header.
+/** Show Mira availability and every provider account in the chat header.
  * @returns An anchored connection panel with the available sign-in action.
  */
 export function ChatConnectionsMenu({
@@ -16,28 +14,18 @@ export function ChatConnectionsMenu({
     readonly auth: ChatgptConnectionState;
     readonly onSignIn: () => void;
 }) {
-    const status = useQuery({
-        queryKey: ["operations", "mira", "status"],
-        queryFn: ({ signal }) => api.mira.status.query(undefined, { signal }),
-        refetchInterval: 15_000,
-    });
-    const runtime = status.isError ? undefined : status.data;
-    // Claude has no sign-in here: it is ready when the deployment offers its models.
-    const catalog = useChatModels();
-    const claude = catalog.data?.models.some((entry) => entry.provider === "claude");
+    const { status, runtime, connections } = useProviderConnections(auth);
     let runtimeLabel = status.isError ? "Unavailable" : "Checking";
     if (runtime) {
         runtimeLabel = runtime.online ? "Waiting" : "Offline";
         if (runtime.ready) runtimeLabel = "Ready";
     }
+    // An account's own row already says what its state means for waiting work.
     const runtimeMessage =
-        runtime?.message && runtime.message !== auth.data?.message
+        runtime?.message &&
+        !connections.some(({ account }) => account.message === runtime.message)
             ? runtime.message
             : null;
-    let providerTone: "positive" | "warning" | "neutral" = auth.showNotice
-        ? "warning"
-        : "neutral";
-    if (auth.data?.state === "connected") providerTone = "positive";
     return (
         <Popover
             label={`Connection status: ${runtimeLabel}`}
@@ -80,43 +68,29 @@ export function ChatConnectionsMenu({
                                 </dd>
                             )}
                         </div>
-                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3">
-                            <dt className="flex items-center gap-2 text-sm font-medium">
-                                <KeyRound
-                                    size={17}
-                                    aria-hidden="true"
-                                    className="text-primary-300"
-                                />{" "}
-                                ChatGPT
-                            </dt>
-                            <dd>
-                                <Badge tone={auth.active ? "info" : providerTone}>
-                                    {auth.label}
-                                </Badge>
-                            </dd>
-                            {auth.showNotice && (
-                                <dd className="col-span-2 mt-2 text-sm text-primary-300">
-                                    {auth.description}
-                                </dd>
-                            )}
-                        </div>
-                        {catalog.data && (
-                            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3">
+                        {connections.map(({ account, view }) => (
+                            <div
+                                key={account.provider}
+                                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-3"
+                            >
                                 <dt className="flex items-center gap-2 text-sm font-medium">
-                                    <Sparkles
+                                    <KeyRound
                                         size={17}
                                         aria-hidden="true"
                                         className="text-primary-300"
                                     />{" "}
-                                    Claude
+                                    {account.name}
                                 </dt>
                                 <dd>
-                                    <Badge tone={claude ? "positive" : "neutral"}>
-                                        {claude ? "Ready" : "Not set up"}
-                                    </Badge>
+                                    <Badge tone={view.tone}>{view.label}</Badge>
                                 </dd>
+                                {view.attention && (
+                                    <dd className="col-span-2 mt-2 text-sm text-primary-300">
+                                        {view.description}
+                                    </dd>
+                                )}
                             </div>
-                        )}
+                        ))}
                     </dl>
                     {auth.canOpen && (
                         <Button

@@ -238,10 +238,13 @@ struct Quota {
 #[serde(deny_unknown_fields)]
 pub(super) struct RuntimeStatus {
     online: bool,
+    /// Whether any provider account can take work.
     ready: bool,
     model: Option<String>,
     version: Option<String>,
     message: Option<String>,
+    /// Every provider account the executor runs on, each with its own connection.
+    providers: Vec<super::connection::Connection>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -355,18 +358,22 @@ pub(super) async fn call(
         }
         "mira_runtime_status" => {
             let _: Empty = serde_json::from_value(input)?;
-            let row=sqlx::query_as::<_,(bool,Option<String>,String,Option<String>,bool)>("SELECT ready,model,version,message,heartbeat_at>now()-interval '30 seconds' FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
-            if let Some((ready, model, version, message, true)) = row {
+            let row=sqlx::query_as::<_,(bool,Option<String>,String,Option<String>,bool,Value)>("SELECT ready,model,version,message,heartbeat_at>now()-interval '30 seconds',providers FROM mira_runtime_status WHERE id=1").fetch_optional(pool).await?;
+            if let Some((ready, model, version, message, true, providers)) = row {
                 return Ok(json!(RuntimeStatus {
                     online: true,
                     ready,
                     model,
                     version: Some(version),
-                    message
+                    message,
+                    providers: super::connection::connections(&providers, true),
                 }));
             }
+            let providers = row
+                .as_ref()
+                .map_or_else(Vec::new, |r| super::connection::connections(&r.5, false));
             Ok(
-                json!(RuntimeStatus { online:false, ready:false, model:row.as_ref().and_then(|r|r.1.clone()), version:row.map(|r|r.2), message:Some("Mira is not connected. Messages remain queued until the executor is ready.".into()) }),
+                json!(RuntimeStatus { online:false, ready:false, model:row.as_ref().and_then(|r|r.1.clone()), version:row.map(|r|r.2), message:Some("Mira is not connected. Messages remain queued until the executor is ready.".into()), providers }),
             )
         }
         "mira_runtime_settings" => {

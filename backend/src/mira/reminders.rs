@@ -48,7 +48,7 @@ pub(crate) async fn wake(pool: &PgPool) -> Result<usize, Error> {
     .execute(&mut *tx)
     .await?;
     let ready=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_runtime_status WHERE id=1 AND ready
-        AND heartbeat_at>clock_timestamp()-interval '45 seconds' AND EXISTS(SELECT 1 FROM jsonb_array_elements(models) m WHERE m->>'model'=model))")
+        AND heartbeat_at>clock_timestamp()-interval '45 seconds' AND EXISTS(SELECT 1 FROM jsonb_array_elements(models) m JOIN jsonb_array_elements(providers) p ON p->>'provider'=m->>'provider' AND p->>'state'='connected' WHERE m->>'model'=model))")
         .fetch_one(&mut *tx).await?;
     if !ready {
         tx.commit().await?;

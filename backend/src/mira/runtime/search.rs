@@ -1,3 +1,4 @@
+//! A web search a provider ran itself, as the run's activity shows it.
 use crate::mira::activity::record;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -17,7 +18,10 @@ fn public_url(value: &Value) -> Option<String> {
     Some(url.to_string())
 }
 
-pub(super) fn search_record(item: &Value) -> Option<Value> {
+/// The activity record of one search: `query`, an optional Codex `action`, and `results`
+/// as groups of `entries` or `results` with a `title` and a `url`. Results without a
+/// public link are counted, not shown.
+pub(in crate::mira) fn record(item: &Value) -> Option<Value> {
     let action = &item["action"];
     let fallback = item["query"].as_str()?;
     let queries = action["queries"]

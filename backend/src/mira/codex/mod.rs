@@ -39,9 +39,9 @@ mod steering;
 mod threads;
 pub(in crate::mira) use config::read_regular;
 mod subscription;
+pub(in crate::mira) use subscription::ACCOUNT;
 mod summary;
 mod transport;
-mod web_search;
 pub(in crate::mira) mod worktree;
 use crate::Error;
 use crate::mira::runtime::{Inspection, Reply};
@@ -251,8 +251,11 @@ impl crate::mira::runtime::Runtime for Runtime {
     fn configured_model(&self) -> Option<&str> {
         Self::configured_model(self)
     }
-    async fn inspect(&self) -> Inspection {
-        Self::inspect(self).await
+    async fn inspect(&self, publish: &impl Fn(Inspection)) {
+        publish(Self::inspect(self).await);
+    }
+    fn account(&self, _: &str) -> &'static crate::mira::runtime::Account {
+        &ACCOUNT
     }
     async fn login_next(
         &self,

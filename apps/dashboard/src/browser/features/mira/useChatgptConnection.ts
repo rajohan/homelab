@@ -2,9 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { describeConnection } from "./providerConnection";
 
 /** Observe the shared ChatGPT sign-in and expose explicit actions for the current operator.
- * @returns The current provider state, owned verification code and sign-in controls.
+ * @returns The account's connection as every provider shows it, with the sign-in under
+ * way, the owned verification code and the sign-in controls.
  */
 export function useChatgptConnection() {
     const client = useQueryClient();
@@ -15,8 +17,8 @@ export function useChatgptConnection() {
             const next = await api.mira.chatgpt.status.query(undefined, { signal });
             const previous = client.getQueryData<typeof next>(key);
             if (
-                next.state === "connected" &&
-                (previous?.state !== "connected" ||
+                next.account.state === "connected" &&
+                (previous?.account.state !== "connected" ||
                     previous.login?.requestId !== next.login?.requestId)
             ) {
                 void client.invalidateQueries({
@@ -44,27 +46,14 @@ export function useChatgptConnection() {
         data?.online === true;
     const expiredCode = pending && Date.parse(login.expiresAt) <= status.dataUpdatedAt;
     const active = pending && !expiredCode;
-    const needsSignIn = data?.state === "expired" || data?.state === "disconnected";
-    let label = "Checking";
-    let description = "Checking the ChatGPT connection…";
-    if (status.isError || data?.state === "error" || data?.online === false) {
-        label = "Unavailable";
-        description =
-            data?.online === false
-                ? "Mira is offline. Sign-in will be available when it reconnects."
-                : "ChatGPT status could not be verified. Retrying automatically.";
-    } else if (data) {
-        if (data.state === "connected") {
-            label = "Connected";
-            description = "The shared ChatGPT sign-in is verified.";
-        } else {
-            label = data.state === "expired" ? "Sign-in expired" : "Signed out";
-            description = "Sign in to resume messages waiting for ChatGPT.";
-        }
-    }
+    const state = data?.account.state;
+    const needsSignIn = state === "expired" || state === "disconnected";
+    const view = describeConnection(data?.account, data?.online, status.isError);
+    let { label, description, tone } = view;
     if (active) {
         label = "Signing in";
         description = "Waiting for sign-in to finish.";
+        tone = "info";
     } else if (expiredCode) {
         label = "Code expired";
         description = "Request a new code to continue.";
@@ -74,8 +63,8 @@ export function useChatgptConnection() {
     const canStart = !!(needsSignIn && data?.online && data.canManage && !pending);
     const canOpen = canStart || active;
     if (needsSignIn && data?.online && !data.canManage && !active)
-        description = "An operator with worker-control permission can reconnect ChatGPT.";
-    const startLabel = data?.state === "expired" ? "Sign in again" : "Sign in";
+        description = `An operator with worker-control permission can reconnect ${data.account.name}.`;
+    const startLabel = state === "expired" ? "Sign in again" : "Sign in";
     const action = active ? "Continue sign-in" : startLabel;
     return {
         data,
@@ -86,10 +75,11 @@ export function useChatgptConnection() {
         needsSignIn,
         label,
         description,
+        tone,
+        attention: active || view.attention,
         action,
         start,
         cancel,
-        showNotice: active || needsSignIn || label === "Unavailable",
     };
 }
 

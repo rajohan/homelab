@@ -8,7 +8,7 @@ use super::{
     codex::Runtime as Codex,
     connection,
     integration_records::mail::{outbox, poll, provider::Provider},
-    runtime::{Inspection, Runtime},
+    runtime::{Account, Inspection, Runtime},
     skills,
 };
 use crate::Error;
@@ -91,7 +91,7 @@ async fn heartbeat(
     pool: &PgPool,
     worker: Uuid,
     runtime: &impl Runtime,
-    observed: &Inspection,
+    observed: &[Inspection],
     integrations: &Integrations,
 ) -> Result<bool, Error> {
     let mut tx = pool.begin().await?;
@@ -100,33 +100,52 @@ async fn heartbeat(
     )
     .fetch_optional(&mut *tx)
     .await?;
-    let (models, quotas) = if observed.state == "error" {
+    let stored = |column: &str| -> Vec<Value> {
         current
             .as_ref()
-            .map(|r| (r.get::<Value, _>("models"), r.get::<Value, _>("quotas")))
-            .unwrap_or((json!([]), json!([])))
-    } else {
-        (json!(observed.models), json!(observed.quotas))
+            .and_then(|r| r.get::<Value, _>(column).as_array().cloned())
+            .unwrap_or_default()
     };
-    let available = models.as_array().map(Vec::as_slice).unwrap_or_default();
+    let (stored_models, stored_quotas) = (stored("models"), stored("quotas"));
+    let mut models = vec![];
+    let mut quotas = vec![];
+    for inspection in observed {
+        // An account that could not be checked keeps what it offered at its last check.
+        if inspection.state == "error" {
+            let own = |entry: &&Value| entry["provider"] == inspection.account.id;
+            models.extend(stored_models.iter().filter(own).cloned());
+            quotas.extend(stored_quotas.iter().filter(own).cloned());
+        } else {
+            models.extend(inspection.models.iter().cloned());
+            quotas.extend(inspection.quotas.iter().cloned());
+        }
+    }
+    let available = models.as_slice();
     let previous = current
         .as_ref()
         .and_then(|r| r.get::<Option<String>, _>("model"));
     let chosen = current
         .as_ref()
         .and_then(|r| r.get::<Option<String>, _>("chosen_model"));
+    // An account's state, which reads as `error` until it has been checked.
+    let state = |account: &Account| {
+        observed
+            .iter()
+            .find(|i| i.account.id == account.id)
+            .map_or("error", |i| i.state)
+    };
+    let offered = |m: &&str| available.iter().any(|v| v["model"] == *m);
     let model = runtime
         .configured_model()
+        // The operator's choice, while the account still offers it.
+        .or_else(|| chosen.as_deref().filter(offered))
         .or_else(|| {
-            // The operator's choice, while the account still offers it.
-            chosen
-                .as_deref()
-                .filter(|m| available.iter().any(|v| v["model"] == *m))
-        })
-        .or_else(|| {
+            // A default whose account is not connected stays the default, so work using it
+            // waits for that account instead of moving to another provider. Only a model
+            // its connected account no longer offers is replaced.
             previous
                 .as_deref()
-                .filter(|m| available.iter().any(|v| v["model"] == *m))
+                .filter(|m| offered(m) || state(runtime.account(m)) != "connected")
         })
         .or_else(|| {
             available
@@ -139,24 +158,51 @@ async fn heartbeat(
     let drain = sqlx::query_scalar::<_, Uuid>(DRAIN)
         .fetch_optional(&mut *tx)
         .await?;
+    // What work waits for while the account that runs it is not connected.
+    let waiting = |account: &Account| {
+        let state = state(account);
+        (state != "connected")
+            .then(|| connection::message(account.name, account.sign_in, state))
+    };
     let default_ready = model.is_some_and(|m| available.iter().any(|v| v["model"] == m));
-    let ready = drain.is_none() && observed.state == "connected" && !available.is_empty();
+    let ready = drain.is_none()
+        && observed.iter().any(|i| i.state == "connected")
+        && !available.is_empty();
     let notice = if drain.is_some() {
-        Some("Mira is waiting for the Homelab deployment. Queued work is preserved.")
-    } else if observed.state != "connected" {
-        Some(connection::message(observed.state))
+        Some(
+            "Mira is waiting for the Homelab deployment. Queued work is preserved."
+                .to_owned(),
+        )
+    } else if let Some(waiting) = model
+        .map(|m| runtime.account(m))
+        // Without a default model, an account that is not connected says what is missing.
+        .or_else(|| {
+            observed
+                .iter()
+                .find(|i| i.state != "connected")
+                .map(|i| i.account)
+        })
+        .and_then(waiting)
+    {
+        Some(waiting)
     } else if !default_ready {
         Some(
-            "The default model is unavailable. Work using it is waiting; choose an available model in Chat or Automation settings.",
+            "The default model is unavailable. Work using it is waiting; choose an available model in Chat or Automation settings.".to_owned(),
         )
     } else {
         None
     };
-    let provider = json!({"state":observed.state,"checkedAt":observed.at.to_rfc3339_opts(SecondsFormat::Millis,true)});
+    let accounts: Vec<Value> = observed
+        .iter()
+        .map(|i| {
+            json!({"provider":i.account.id,"name":i.account.name,"signIn":i.account.sign_in,
+                "state":i.state,"checkedAt":i.at.to_rfc3339_opts(SecondsFormat::Millis,true)})
+        })
+        .collect();
     // A separate check below records a drained window only after owned work has actually stopped.
-    sqlx::query("INSERT INTO mira_runtime_status(id,worker_id,version,model,ready,message,heartbeat_at,models,skill_catalog_hash,skill_catalog_worker_id,quotas,chatgpt,integrations) VALUES(1,$1,$2,$3,$4,$5,now(),$6,$7,$1,$8,$9,$10)
-      ON CONFLICT(id) DO UPDATE SET worker_id=EXCLUDED.worker_id,version=EXCLUDED.version,model=EXCLUDED.model,ready=EXCLUDED.ready,message=EXCLUDED.message,heartbeat_at=now(),models=EXCLUDED.models,integrations=EXCLUDED.integrations,skill_catalog_hash=EXCLUDED.skill_catalog_hash,skill_catalog_worker_id=EXCLUDED.worker_id,quotas=EXCLUDED.quotas,chatgpt=EXCLUDED.chatgpt,deployment_drained_for=NULL")
-        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(models).bind(skills::catalog_hash()?).bind(quotas).bind(provider).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.moltbook.into_iter().flat_map(super::integrations::moltbook::Provider::heartbeat)).chain(integrations.herenow.map(super::integrations::herenow::Provider::heartbeat)).chain(super::operations::registered_inventory()).collect::<Vec<_>>())).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO mira_runtime_status(id,worker_id,version,model,ready,message,heartbeat_at,models,skill_catalog_hash,skill_catalog_worker_id,quotas,providers,integrations) VALUES(1,$1,$2,$3,$4,$5,now(),$6,$7,$1,$8,$9,$10)
+      ON CONFLICT(id) DO UPDATE SET worker_id=EXCLUDED.worker_id,version=EXCLUDED.version,model=EXCLUDED.model,ready=EXCLUDED.ready,message=EXCLUDED.message,heartbeat_at=now(),models=EXCLUDED.models,integrations=EXCLUDED.integrations,skill_catalog_hash=EXCLUDED.skill_catalog_hash,skill_catalog_worker_id=EXCLUDED.worker_id,quotas=EXCLUDED.quotas,providers=EXCLUDED.providers,deployment_drained_for=NULL")
+        .bind(worker).bind(env!("CARGO_PKG_VERSION")).bind(model).bind(ready).bind(notice).bind(json!(models)).bind(skills::catalog_hash()?).bind(json!(quotas)).bind(json!(accounts)).bind(json!(integrations.mail.iter().map(Provider::heartbeat).chain(integrations.github.map(super::github::Provider::heartbeat)).chain(integrations.moltbook.into_iter().flat_map(super::integrations::moltbook::Provider::heartbeat)).chain(integrations.herenow.map(super::integrations::herenow::Provider::heartbeat)).chain(super::operations::registered_inventory()).collect::<Vec<_>>())).execute(&mut *tx).await?;
     let drained = if let Some(drain) = drain
         && let Ok(_drained) = integrations.active.try_write()
     {
@@ -165,9 +211,26 @@ async fn heartbeat(
     } else {
         false
     };
-    let waiting =
-        (observed.state != "connected").then(|| connection::message(observed.state));
-    sqlx::query("UPDATE mira_runs SET message=$1 WHERE state='queued' AND NOT cancel_requested AND message IS DISTINCT FROM $1 AND (message IS NULL OR message LIKE 'ChatGPT %')").bind(waiting).execute(&mut *tx).await?;
+    // Each queued run says which account it waits for. Only those words are replaced, so
+    // any other message a queued run carries stays.
+    let queued: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT COALESCE(settings->>'model',$1) FROM mira_runs
+         WHERE state='queued' AND NOT cancel_requested AND COALESCE(settings->>'model',$1) IS NOT NULL",
+    )
+    .bind(model)
+    .fetch_all(&mut *tx)
+    .await?;
+    let messages: serde_json::Map<String, Value> = queued
+        .into_iter()
+        .filter_map(|m| waiting(runtime.account(&m)).map(|text| (m, Value::String(text))))
+        .collect();
+    let names: Vec<String> = observed
+        .iter()
+        .map(|i| format!("{} %", i.account.name))
+        .collect();
+    sqlx::query("UPDATE mira_runs SET message=$1::jsonb->>COALESCE(settings->>'model',$2) WHERE state='queued' AND NOT cancel_requested
+        AND message IS DISTINCT FROM $1::jsonb->>COALESCE(settings->>'model',$2) AND (message IS NULL OR message LIKE ANY($3))")
+        .bind(Value::Object(messages)).bind(model).bind(&names).execute(&mut *tx).await?;
     tx.commit().await?;
     // The host verifies the new service while deployment still holds the work queue.
     // Only acknowledge health after the executor has persisted its own drain receipt.
@@ -189,8 +252,8 @@ pub(crate) async fn run(pool: &PgPool, path: &Path, once: bool) -> Result<(), Er
     serve(pool, &providers, once).await
 }
 
-/// Every configured provider behind one runtime. Codex holds the sign-in the dashboard
-/// shows and decides readiness; Claude adds its models when its subscription is accepted.
+/// Every configured provider behind one runtime. Each account is inspected and ready on
+/// its own; a run goes to the provider whose account runs its model.
 struct Providers {
     codex: Codex,
     claude: Option<super::claude::Runtime>,
@@ -199,17 +262,25 @@ impl Runtime for Providers {
     fn configured_model(&self) -> Option<&str> {
         self.codex.configured_model()
     }
-    async fn inspect(&self) -> Inspection {
-        let mut observed = Runtime::inspect(&self.codex).await;
-        if let Some(claude) = &self.claude
-            && observed.state == "connected"
-        {
-            observed.models.extend(claude.inspect().await.models);
+    async fn inspect(&self, publish: &impl Fn(Inspection)) {
+        tokio::join!(Runtime::inspect(&self.codex, publish), async {
+            if let Some(claude) = &self.claude {
+                Runtime::inspect(claude, publish).await;
+            }
+        });
+    }
+    fn account(&self, model: &str) -> &'static Account {
+        match &self.claude {
+            Some(claude) if claude.runs(model) => claude.account(model),
+            _ => self.codex.account(model),
         }
-        observed
     }
     async fn login_next(&self, pool: &PgPool, worker: Uuid) -> Result<bool, Error> {
-        Runtime::login_next(&self.codex, pool, worker).await
+        let codex = Runtime::login_next(&self.codex, pool, worker).await?;
+        Ok(match &self.claude {
+            Some(claude) => Runtime::login_next(claude, pool, worker).await? || codex,
+            None => codex,
+        })
     }
     async fn report(
         &self,
@@ -219,13 +290,17 @@ impl Runtime for Providers {
     ) -> Result<leases::Outcome, Error> {
         match &self.claude {
             Some(claude) if claude.runs(&claim.model) => {
-                claude.report(pool, claim, reply).await
+                Runtime::report(claude, pool, claim, reply).await
             }
             _ => Runtime::report(&self.codex, pool, claim, reply).await,
         }
     }
     async fn cleanup(&self, pool: &PgPool) -> Result<(), Error> {
-        self.codex.cleanup(pool).await
+        Runtime::cleanup(&self.codex, pool).await?;
+        match &self.claude {
+            Some(claude) => Runtime::cleanup(claude, pool).await,
+            None => Ok(()),
+        }
     }
 }
 
@@ -250,18 +325,34 @@ async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), 
     }
     let worker = Uuid::now_v7();
     expire_logins(pool, worker).await?;
-    let first = Arc::new(runtime.inspect().await);
+    let (inspect_tx, inspect_rx) = watch::channel(Arc::new(Vec::<Inspection>::new()));
+    // Each account's latest inspection takes the place of its previous one. Accounts stay
+    // in a fixed order however their checks finish.
+    let publish = |found: Inspection| {
+        inspect_tx.send_modify(|observed| {
+            let observed = Arc::make_mut(observed);
+            match observed
+                .iter_mut()
+                .find(|i| i.account.id == found.account.id)
+            {
+                Some(previous) => *previous = found,
+                None => {
+                    let at =
+                        observed.partition_point(|i| i.account.id < found.account.id);
+                    observed.insert(at, found);
+                }
+            }
+        })
+    };
+    // The first heartbeat waits for every account, so none reads as unchecked.
+    runtime.inspect(&publish).await;
+    let first = inspect_rx.borrow().clone();
     let ready = heartbeat(pool, worker, runtime, &first, &integrations).await?;
     if once {
         if runtime.login_next(pool, worker).await? {
-            heartbeat(
-                pool,
-                worker,
-                runtime,
-                &runtime.inspect().await,
-                &integrations,
-            )
-            .await?;
+            runtime.inspect(&publish).await;
+            let observed = inspect_rx.borrow().clone();
+            heartbeat(pool, worker, runtime, &observed, &integrations).await?;
         }
         integrations.cycle(pool).await?;
         runner::run(pool, runtime, worker, true).await?;
@@ -272,12 +363,11 @@ async fn serve(pool: &PgPool, runtime: &impl Runtime, once: bool) -> Result<(), 
     }
     let listener = health::bind("HOMELAB_MIRA_HEALTH_PORT", 3440).await?;
     let (health_tx, health_rx) = watch::channel(ready.then(std::time::Instant::now));
-    let (inspect_tx, inspect_rx) = watch::channel(first);
     let wake = tokio::sync::Notify::new();
     let inspections = async {
         loop {
             tokio::select! {_=tokio::time::sleep(Duration::from_secs(30))=>{},_=wake.notified()=>{}}
-            inspect_tx.send_replace(Arc::new(runtime.inspect().await));
+            runtime.inspect(&publish).await;
         }
     };
     let persistence = async {
