@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.14.0](https://github.com/rajohan/homelab/compare/v1.13.0...v1.14.0) (2026-12-10)
+
+
+### Features
+
+* **automation:** let machine accounts read agents and delegated assignments ([#522](https://github.com/rajohan/homelab/issues/522)) ([f39984c](https://github.com/rajohan/homelab/commit/f39984cd57b87a77c687cf72bad13aa593620b04))
+* **mira:** choose when a conversation's context is compacted ([#525](https://github.com/rajohan/homelab/issues/525)) ([3ffa2c6](https://github.com/rajohan/homelab/commit/3ffa2c618ea5dedf8e562bc25c059d16d7572cad))
+* **mira:** continue runs past their screenshot budget on any provider ([#537](https://github.com/rajohan/homelab/issues/537)) ([1a71a19](https://github.com/rajohan/homelab/commit/1a71a196d0feb86315b8571630be17fda71bef3c))
+* **mira:** delegate work that runs on its own, for every provider ([#533](https://github.com/rajohan/homelab/issues/533)) ([ecb92af](https://github.com/rajohan/homelab/commit/ecb92afea9d590b939eb7078349166ad9207b8cc))
+* **mira:** give installed skills to every provider ([#532](https://github.com/rajohan/homelab/issues/532)) ([8bce5f5](https://github.com/rajohan/homelab/commit/8bce5f5375b7202d2b6a5cdbe1d651e82793d8df))
+* **mira:** organise chats by channel and agent, with Mira as team lead ([#529](https://github.com/rajohan/homelab/issues/529)) ([148df43](https://github.com/rajohan/homelab/commit/148df4308aa4d58d84a7a10b7db127203f2fb83d))
+* **mira:** run Claude like Codex, with live activity, steering and its own readiness ([#527](https://github.com/rajohan/homelab/issues/527)) ([99b8639](https://github.com/rajohan/homelab/commit/99b8639e7ee7bcb9b3d474770b7632d5922e69ec))
+* **mira:** show Claude's allowance in the same quota as ChatGPT's ([#531](https://github.com/rajohan/homelab/issues/531)) ([31fd099](https://github.com/rajohan/homelab/commit/31fd099c5f4963fdb7058e9370996c5adb6ca3a0))
+* **mira:** suggest the operator's next message after a reply ([#534](https://github.com/rajohan/homelab/issues/534)) ([de77955](https://github.com/rajohan/homelab/commit/de7795525f1e6aa49a3789ab821014b542777925))
+* **mira:** take Claude's models from Claude Code and share call handling ([#530](https://github.com/rajohan/homelab/issues/530)) ([2a9ffaa](https://github.com/rajohan/homelab/commit/2a9ffaaf069c686b5b05900740d8170b8de245f4))
+* **mira:** work in the Main checkout through Mira's tools on any provider ([#535](https://github.com/rajohan/homelab/issues/535)) ([174beda](https://github.com/rajohan/homelab/commit/174bedadf8cbe52cfbbe6b9a059913f87a33d80f))
+
+
+### Bug Fixes
+
+* **maintenance:** restart only what a release changed, and PgBouncer through Proxmox ([#524](https://github.com/rajohan/homelab/issues/524)) ([2489819](https://github.com/rajohan/homelab/commit/248981920cb0c057c4e983e80fc9bc4e013e57d8))
+* **mira:** let the history budget follow each model's context window ([#523](https://github.com/rajohan/homelab/issues/523)) ([2c7d272](https://github.com/rajohan/homelab/commit/2c7d272a9d8bda095fc5263d92793312a1395ef5))
+
+
+### Performance Improvements
+
+* **backend:** send the dashboard only the structured MCP tool result ([#519](https://github.com/rajohan/homelab/issues/519)) ([cc29e04](https://github.com/rajohan/homelab/commit/cc29e042531992d015cc3c12d5a38fe487f4da46))
+* **jobs:** keep job counts by state and read recent activity by index ([#520](https://github.com/rajohan/homelab/issues/520)) ([ef0e626](https://github.com/rajohan/homelab/commit/ef0e626caab1874dee9b253915853e339e387991))
+
+
+### Dependencies
+
+* **deps:** bump Bun Canary for lint ([#521](https://github.com/rajohan/homelab/issues/521)) ([55de154](https://github.com/rajohan/homelab/commit/55de154b4eb1fdf91f2cb7e71c628d8be7539946))
+
 ## [1.13.0](https://github.com/rajohan/homelab/compare/v1.12.1...v1.13.0) (2026-12-10)
 
 
