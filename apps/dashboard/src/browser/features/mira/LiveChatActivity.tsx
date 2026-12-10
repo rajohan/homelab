@@ -6,18 +6,21 @@ import { api } from "../../api/client";
 import { ChatActivity } from "./ChatActivity";
 import type { ChatDisplaySettings } from "./chatDisplay";
 
-/** The newest activity, and whether a run was working when it was read. */
+/** The newest activity, the conversation's latest run when it was read, and whether that
+ * run was working. */
 type Latest = Awaited<ReturnType<typeof api.mira.activity.query>> & {
+    readonly run: string | undefined;
     readonly active: boolean;
 };
 
 function useActivity(
     conversationId: string,
-    active: boolean,
+    run: MiraRun | null | undefined,
     enabled: boolean,
     open: boolean
 ) {
     const client = useQueryClient();
+    const active = run?.state === "queued" || run?.state === "running";
     // One cache for the whole conversation, so runs starting and ending keep what is shown.
     const queryKey = ["operations", "mira", "activity", conversationId];
     const latest = useQuery({
@@ -26,7 +29,7 @@ function useActivity(
         queryFn: async ({ signal }): Promise<Latest> => {
             const previous = client.getQueryData<Latest>(queryKey);
             const current = await api.mira.activity.query({ conversationId }, { signal });
-            if (!previous?.rows.length) return { ...current, active };
+            if (!previous?.rows.length) return { ...current, run: run?.id, active };
             const known = new Set(previous.rows.map((row) => row.id));
             const pages = [current];
             let page = current;
@@ -39,6 +42,7 @@ function useActivity(
             }
             return {
                 ...current,
+                run: run?.id,
                 active,
                 nextCursor: previous.nextCursor,
                 rows: [
@@ -50,9 +54,14 @@ function useActivity(
                 ],
             };
         },
-        // Poll while a run works, then read once more for what it recorded after the last read.
+        // Poll while a run works, then read once more for what it recorded after the last
+        // read. A run can also start and end between two reads: one that ended since the
+        // last successful read also reads once more.
         refetchInterval: (query) => {
-            if (active || query.state.data?.active) return 1000;
+            const data = query.state.data;
+            if (active || data?.active) return 1000;
+            if (run && data && data.run !== run.id && query.state.status === "success")
+                return 1000;
             return open ? 10_000 : false;
         },
     });
@@ -109,8 +118,7 @@ export function LiveChatActivity({
     readonly display: ChatDisplaySettings;
 }) {
     const [open, setOpen] = useState(false);
-    const active = run?.state === "queued" || run?.state === "running";
-    const activity = useActivity(conversationId, active, display.showActivity, open);
+    const activity = useActivity(conversationId, run, display.showActivity, open);
     return (
         <ChatActivity
             run={run ?? undefined}
