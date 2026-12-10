@@ -4,6 +4,7 @@ import { Bot, Square, Volume2 } from "lucide-react";
 
 import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
+import { fallbackLine } from "./fallbackText";
 import { MessageAttachments } from "./MessageAttachments";
 import { miraStatusTone } from "./statusTone";
 import { useAgents } from "./useAgents";
@@ -69,6 +70,9 @@ export function ChatMessage({
                     <Badge tone={miraStatusTone(message.state)}>
                         {message.state.replaceAll("_", " ")}
                     </Badge>
+                )}
+                {!user && message.fallback && (
+                    <span>{fallbackLine(message.fallback)}</span>
                 )}
                 {!user && message.content && message.state === "completed" && (
                     <>

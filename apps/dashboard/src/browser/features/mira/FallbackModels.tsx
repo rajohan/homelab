@@ -4,12 +4,29 @@ import { Fieldset, FormField, Select } from "@homelab/ui";
 const slots = ["First fallback", "Second fallback", "Third fallback"] as const;
 
 const when =
-    "Tried in order, each once, when the model cannot run the work: its account is disconnected, signed out or out of allowance, the model is no longer offered, or the provider fails before the work starts. Work that ran and failed does not move to another model.";
+    "Tried in order, each once, when the model cannot run the work: its account is disconnected, signed out or out of allowance, the model is no longer offered, or the provider fails before the work starts. Work that has replied, used a tool or taken your guidance does not move to another model.";
+
+/** What an empty list uses, by whose list it is. */
+const inherited = {
+    work: {
+        description: "Leave empty to use the agent's fallback models, or else Mira's.",
+        option: "Agent's or Mira's list",
+    },
+    agent: {
+        description: "Leave empty to use Mira's fallback models.",
+        option: "Mira's list",
+    },
+    mira: {
+        description:
+            "Used by conversations, automations, tasks, reminders, agents and delegated work that have no fallback models of their own.",
+        option: "None",
+    },
+} as const;
 
 /**
- * Choose up to three models that background work tries in order when its own model
- * cannot run it. The same picker serves Mira's settings and each automation, task and
- * agent; outside Mira's settings an empty list uses the list chosen there.
+ * Choose up to three models that work tries in order when its own model cannot run it.
+ * The same picker serves Mira's settings and each conversation, automation, task and
+ * agent; an empty list uses the agent's list, else the one in Mira's settings.
  * @returns One model picker per chosen fallback model and one more, up to three.
  */
 export function FallbackModels({
@@ -18,36 +35,36 @@ export function FallbackModels({
     models,
     fresh,
     disabled = false,
-    global = false,
+    owner = "work",
 }: {
     readonly value: readonly string[];
     readonly onChange: (models: string[]) => void;
     readonly models: readonly MiraModel[];
     readonly fresh: boolean;
     readonly disabled?: boolean;
-    /** Whether this is the list in Mira's settings, which the others fall back to. */
-    readonly global?: boolean;
+    /**
+     * Whose list this is: Mira's settings, which the others end with, an agent's, which
+     * uses Mira's when empty, or a conversation's, automation's or task's.
+     */
+    readonly owner?: keyof typeof inherited;
 }) {
     const shown = slots.slice(0, Math.min(value.length + 1, slots.length));
     return (
         <Fieldset
             legend="Fallback models"
-            description={
-                global
-                    ? `${when} Used by automations, tasks, reminders, agents and delegated work that have no fallback models of their own. Your own chat messages do not fall back.`
-                    : `${when} Leave empty to use the fallback models in Mira's Models settings.`
-            }
+            description={`${when} ${inherited[owner].description}`}
         >
             <div className="grid gap-4 sm:grid-cols-3">
                 {shown.map((slot, index) => {
                     const current = value[index] ?? "";
-                    const options = [
+                    const options: {
+                        value: string;
+                        label: string;
+                        disabled?: boolean;
+                    }[] = [
                         {
                             value: "",
-                            label:
-                                index === 0 && !global
-                                    ? "Mira's fallback models"
-                                    : "None",
+                            label: index === 0 ? inherited[owner].option : "None",
                         },
                         ...models.map((entry) => ({
                             value: entry.model,

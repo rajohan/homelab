@@ -14,17 +14,9 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { History, Play, Wrench } from "lucide-react";
 
 import { api } from "../../api/client";
+import { unavailableReasons } from "./fallbackText";
 import { miraStatusTone } from "./statusTone";
 import { useChatModels } from "./useChatModels";
-
-/** Why a model could not run a run's work, as its details say it. */
-const unavailableReasons = {
-    disconnected: "account not connected",
-    signedOut: "signed out",
-    limited: "allowance spent or rate-limited",
-    notOffered: "model not offered",
-    failed: "provider failed to start",
-} as const;
 
 /**
  * Inspect durable tool outcomes for the selected run, including old uncertain effects.

@@ -188,6 +188,7 @@ export function AgentForm({
                     )}
                 </div>
                 <FallbackModels
+                    owner="agent"
                     value={fallbackModels}
                     onChange={setFallbackModels}
                     models={models}

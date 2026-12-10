@@ -162,8 +162,8 @@ pub(super) struct Edit {
     #[schemars(with = "bool")]
     pub auto_start: Option<bool>,
     /// The models the task's turns try in order when their model cannot run them, at most
-    /// three. Empty uses the fallback models in Mira's settings. Leave out to keep the
-    /// current list. Only the operator changes it, from the dashboard.
+    /// three. Empty uses the conversation's list, else the agent's, else Mira's. Leave out
+    /// to keep the current list. Only the operator changes it, from the dashboard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Fallbacks")]
     pub fallback_models: Option<Fallbacks>,
@@ -211,7 +211,7 @@ pub(super) struct Task {
     labels: Vec<Label>,
     auto_start: bool,
     /// The models the task's turns try in order when their model cannot run them. Empty
-    /// uses the fallback models in Mira's settings.
+    /// uses the conversation's list, else the agent's, else Mira's.
     fallback_models: Fallbacks,
     due_at: Option<Timestamp>,
     completion_criteria: String,

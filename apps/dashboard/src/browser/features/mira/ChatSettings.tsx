@@ -17,6 +17,7 @@ import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import type { ChatDisplaySettings } from "./chatDisplay";
+import { FallbackModels } from "./FallbackModels";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
 import { useAgents } from "./useAgents";
@@ -103,9 +104,14 @@ export function ChatSettings({
             selected.serviceTiers.some((entry) => entry.id === draft.serviceTier));
     // The context limit needs no catalog, so it can change while Mira is offline.
     const limitChanged = draft.contextLimit !== original.settings.contextLimit;
+    const fallbackModels = draft.fallbackModels ?? [];
+    const fallbacksChanged =
+        JSON.stringify(fallbackModels) !==
+        JSON.stringify(original.settings.fallbackModels ?? []);
     const canSave =
-        (!options.modelOnly || modelChanged || limitChanged) &&
-        (!modelChanged || (fresh && supported));
+        (!options.modelOnly || modelChanged || limitChanged || fallbacksChanged) &&
+        (!modelChanged || (fresh && supported)) &&
+        (!fallbacksChanged || fresh);
     const save = useOperation((target: { id: string; version: number }, signal) =>
         api.mira.conversations.settings.mutate({ ...target, settings: draft }, { signal })
     );
@@ -141,12 +147,22 @@ export function ChatSettings({
                 fresh={fresh}
                 disabled={save.isPending}
             />
+            <FallbackModels
+                value={fallbackModels}
+                onChange={(next) => {
+                    const { fallbackModels: _, ...rest } = draft;
+                    setDraft(next.length > 0 ? { ...rest, fallbackModels: next } : rest);
+                }}
+                models={models}
+                fresh={fresh}
+                disabled={save.isPending}
+            />
             {!options.modelOnly && (
                 <>
                     {agentOptions.length > 1 && (
                         <FormField
                             label="Agent"
-                            description="Who answers in this conversation. An agent's model applies when no model is chosen above."
+                            description="Who answers in this conversation. An agent's model applies when no model is chosen above, and its fallback models when none are."
                         >
                             <Select
                                 label="Conversation agent"

@@ -15,11 +15,11 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Edit>(
         "mira_runtime_settings",
-        "Save chat preferences and permission to use memory and history.",
+        "Save chat preferences, fallback models and permission to use memory and history.",
     ),
     Operation::operator::<Preferred>(
         "mira_runtime_default",
-        "Choose the model and thinking level for work that names neither, or clear the choice, and the models background work falls back to.",
+        "Choose the model and thinking level for work that names neither, or clear the choice, and the models work falls back to.",
     ),
 ];
 #[derive(Deserialize, JsonSchema)]
@@ -33,9 +33,9 @@ struct Preferred {
     #[serde(deserialize_with = "required_option")]
     #[schemars(schema_with = "Option::<String>::json_schema")]
     effort: Option<String>,
-    /// The models background work tries in order when its own model cannot run it:
-    /// automations, task turns, reminders and delegated assignments that have no list of
-    /// their own. Leave out to keep the current list.
+    /// The models work tries in order when its own model cannot run it: conversations,
+    /// automations, task turns, reminders and delegated assignments whose own list and
+    /// agent's list are empty. Leave out to keep the current list.
     #[serde(default)]
     #[schemars(with = "Fallbacks")]
     fallback_models: Option<Fallbacks>,
@@ -44,8 +44,8 @@ struct Preferred {
 /// The most fallback models one list holds.
 const FALLBACKS: usize = 3;
 
-/// Models background work tries in order, each at most once, when its own model cannot run
-/// it. An empty list on an automation, task or agent uses the list in Mira's settings.
+/// Models work tries in order, each at most once, when its own model cannot run it. An
+/// empty list on a conversation, automation, task or agent uses the next list that applies.
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub(crate) struct Fallbacks(#[schemars(length(max = FALLBACKS))] Vec<String>);
@@ -138,6 +138,11 @@ pub(super) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "context_limit_schema")]
     context_limit: Option<u8>,
+    /// The models the conversation's turns try in order when their model cannot run them,
+    /// at most three. Leave out or empty to use the agent's list, else the one in Mira's
+    /// settings. An automation chooses its own beside its settings, not here.
+    #[serde(default, skip_serializing_if = "Fallbacks::is_empty")]
+    fallback_models: Fallbacks,
 }
 /// The context limits a conversation can choose, in percent of the model's context window.
 /// Without one, each provider compacts at its own threshold.
@@ -174,6 +179,10 @@ fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sch
 }
 
 impl Settings {
+    /// The conversation's own fallback models.
+    pub(super) fn fallbacks(&self) -> &Fallbacks {
+        &self.fallback_models
+    }
     pub(super) fn value(&self) -> Result<Value, Error> {
         for key in [&self.model, &self.effort, &self.service_tier]
             .into_iter()
@@ -467,6 +476,12 @@ pub(super) async fn call(
             {
                 value = validate(&mut tx, &q.settings, true).await?;
             }
+            let saved: Fallbacks =
+                serde_json::from_value(old["fallbackModels"].clone()).unwrap_or_default();
+            q.settings
+                .fallback_models
+                .validate(&mut tx, Some(&saved))
+                .await?;
             sqlx::query("UPDATE mira_conversations SET settings=$3,version=version+1,updated_at=now() WHERE owner=$1 AND id=$2")
                 .bind(owner).bind(q.id).bind(value).execute(&mut *tx).await?;
             crate::event(

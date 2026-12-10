@@ -145,10 +145,10 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
 /// Select only the modality that this dispatcher can execute. Freeze settings and fence writes
 /// inside the same transaction. In particular, a disabled automation does not acquire a lease.
 /// A run starts only while the account that runs its model is connected; a model an
-/// account kept from its last check waits with it. Background work whose model cannot
-/// run starts on the first of its fallback models that can: the automation's or the
-/// task's own, else those of the agent it runs as, else those chosen in Mira's settings.
-/// An operator's own chat turn has none.
+/// account kept from its last check waits with it. Work whose model cannot run starts on
+/// the first of its fallback models that can: the automation's or the task's own, else
+/// the conversation's, else those of the agent it runs as, else those chosen in Mira's
+/// settings.
 pub(super) async fn claim(
     pool: &PgPool,
     worker: Uuid,
@@ -169,8 +169,8 @@ pub(super) async fn claim(
       JOIN mira_runtime_status s ON s.id=1 AND s.worker_id=$1 AND s.ready AND s.heartbeat_at>now()-interval '30 seconds'
       LEFT JOIN mira_tasks t ON t.id=r.task_id AND t.owner=r.owner
       LEFT JOIN mira_agents g ON g.owner=r.owner AND g.id::text=r.settings->>'agent'
-      CROSS JOIN LATERAL (SELECT CASE WHEN a.id IS NULL AND e.id IS NULL AND r.task_id IS NULL AND c.parent_run_id IS NULL THEN '[]'::jsonb
-        ELSE COALESCE(NULLIF(a.fallback_models,'[]'),NULLIF(t.fallback_models,'[]'),NULLIF(g.fallback_models,'[]'),s.fallback_models) END AS fallbacks) f
+      CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(a.fallback_models,'[]'),NULLIF(t.fallback_models,'[]'),
+        NULLIF(c.settings->'fallbackModels','[]'),NULLIF(g.fallback_models,'[]'),s.fallback_models) AS fallbacks) f
       WHERE r.state='queued' AND NOT r.cancel_requested
       AND ((a.id IS NOT NULL AND (r.task_id IS NULL OR (NOT r.manual AND a.schedule->>'event' IN ('task_changed','task_due'))))
         OR (r.automation_id IS NULL AND ((e.id IS NOT NULL AND NOT r.manual AND r.task_id IS NULL) OR (r.manual AND e.id IS NULL))))
@@ -464,8 +464,12 @@ impl Claim {
         let Some((cancelled, effective)) = owned else {
             return Ok(());
         };
-        // A run that completed on a fallback model says so.
-        let ran = effective.as_ref().and_then(fallback::ran);
+        // Background work that completed on a fallback model says so. A chat reply says so
+        // beside its text instead.
+        let ran = effective
+            .as_ref()
+            .filter(|_| self.kind != "chat")
+            .and_then(fallback::ran);
         let uncertain = settle_receipts(&mut tx, self.id).await?;
         let (state, message) = if uncertain {
             (

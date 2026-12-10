@@ -1,8 +1,8 @@
-//! Background work moves to another model when its own cannot run it: when the account
-//! that runs the model is not connected, signed out or out of allowance, when the provider
-//! no longer offers the model, or when the provider fails before the turn does any work.
-//! Each model is tried at most once per run, in the order the operator chose. Work that
-//! ran and failed stays failed.
+//! Work moves to another model when its own cannot run it: when the account that runs the
+//! model is not connected, signed out or out of allowance, when the provider no longer
+//! offers the model, or when the provider fails before the turn does any work. Each model
+//! is tried at most once per run, in the order the operator chose. Work that ran and
+//! failed stays failed.
 
 use super::leases::Claim;
 use crate::{Error, mira::runtime::Unavailable};
@@ -224,8 +224,9 @@ impl Fallback {
 }
 
 /// Move a run whose model could not run it, before it did any work, to the next of its
-/// fallback models that can. The run's lease and its tool receipts are checked first:
-/// a run that was stopped, lost its lease or has already acted keeps its outcome.
+/// fallback models that can. The run's lease, tool receipts and guidance are checked
+/// first: a run that was stopped, lost its lease, has already acted or took guidance the
+/// operator sent into the turn keeps its outcome.
 ///
 /// @param pool Database the run lives in.
 /// @param claim The run as it is being carried out, which is moved to the next model.
@@ -241,6 +242,8 @@ pub(super) async fn next(
     let mut tx = pool.begin().await?;
     let fresh = sqlx::query_scalar::<_, bool>(
         "SELECT NOT EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id)
+             AND NOT EXISTS(SELECT 1 FROM mira_chat_inputs i
+                 WHERE i.run_id=r.id AND i.state IN ('sending','delivered'))
          FROM mira_runs r WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running'
              AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp()
          FOR UPDATE",

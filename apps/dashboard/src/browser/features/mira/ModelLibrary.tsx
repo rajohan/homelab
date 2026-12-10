@@ -128,7 +128,7 @@ export function ModelLibrary({ onClose }: { readonly onClose: () => void }) {
                         )}
                     </div>
                     <FallbackModels
-                        global
+                        owner="mira"
                         value={fallbackModels}
                         onChange={setFallbackDraft}
                         models={models}

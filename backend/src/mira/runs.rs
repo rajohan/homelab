@@ -88,7 +88,7 @@ struct RunDetails {
 /// A model that could not run the work, and why.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
-struct Skipped {
+pub(in crate::mira) struct Skipped {
     model: String,
     /// The name people see.
     name: String,

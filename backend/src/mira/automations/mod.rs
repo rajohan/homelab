@@ -54,8 +54,8 @@ struct Definition {
     schedule: schedule::MiraSchedule,
     settings: Option<settings::Settings>,
     /// The models the automation tries in order when its model cannot run it, at most
-    /// three. Empty uses the fallback models in Mira's settings. Leave out to keep the
-    /// current list.
+    /// three. Empty uses the agent's list, else the one in Mira's settings. Leave out to
+    /// keep the current list.
     #[serde(default)]
     #[schemars(with = "Fallbacks")]
     fallback_models: Option<Fallbacks>,
@@ -75,7 +75,7 @@ pub(super) struct Automation {
     schedule: schedule::MiraSchedule,
     settings: settings::Settings,
     /// The models the automation tries in order when its model cannot run it. Empty uses
-    /// the fallback models in Mira's settings.
+    /// the agent's list, else the one in Mira's settings.
     fallback_models: Fallbacks,
     budget_seconds: i32,
     next_run_at: Option<String>,
@@ -179,6 +179,12 @@ async fn save(
         return Err(Error::bad("Choose a future time for this automation."));
     }
     let settings = if let Some(s) = &d.settings {
+        // The automation keeps its fallback models beside its settings.
+        if !s.fallbacks().is_empty() {
+            return Err(Error::bad(
+                "Choose an automation's fallback models in fallbackModels.",
+            ));
+        }
         Some(settings::validate(&mut tx, s, false).await?)
     } else {
         None

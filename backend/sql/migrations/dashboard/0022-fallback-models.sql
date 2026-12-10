@@ -1,6 +1,7 @@
--- The models background work tries in order when its own model cannot run it: chosen
--- for all such work in Mira's settings, and for one automation, task or agent. An empty
--- list on an automation, task or agent uses the list from Mira's settings.
+-- The models work tries in order when its own model cannot run it: chosen for all work
+-- in Mira's settings, and for one automation, task or agent. A conversation keeps its own
+-- list in its settings as fallbackModels. An empty list uses the next one that applies,
+-- ending with the list from Mira's settings.
 SET LOCAL lock_timeout = '15s';
 
 ALTER TABLE mira_runtime_status
