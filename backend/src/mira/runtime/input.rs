@@ -521,7 +521,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             "You can read but not change the operator's records."
         };
         let code = if allowed(|agent| agent.code) {
-            " To change code, call mira_code_workspace_open: it gives you the checkout the run that asked works in, and fails when that run has not opened one or has finished. Leave your edits there and describe them; that run captures and publishes them."
+            " To change code, call mira_code_workspace_open: it gives you the checkout of the operator's run this work came from, and fails when that run has not opened one, or when it or a run that passed the work on has finished. Leave your edits there and describe them; that run captures and publishes them."
         } else {
             ""
         };

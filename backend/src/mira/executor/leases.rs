@@ -293,7 +293,9 @@ pub(super) async fn claim(
     if let Some(effort) = &inherited {
         settings["effort"] = json!(effort);
     }
-    let persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
+    let mut persona = crate::mira::agents::persona(&mut tx, &owner, &settings).await?;
+    crate::mira::agents::ceiling(&mut tx, &owner, r.get("conversation_id"), &mut persona)
+        .await?;
     let channel =
         crate::mira::channels::brief(&mut tx, &owner, r.get("conversation_id")).await?;
     let effective = json!({"model":model,"effort":settings["effort"],"serviceTier":settings["serviceTier"]});

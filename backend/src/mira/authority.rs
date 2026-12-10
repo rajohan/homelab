@@ -25,9 +25,11 @@ pub(crate) struct RunPrincipal {
     /// The run works on an assignment another run delegated. It may read, give and wait
     /// for assignments of its own, and change only what `working` and `coding` allow.
     delegated: bool,
-    /// The delegated run's agent is one the operator lets change things.
+    /// The delegated run's agent, and every agent whose assignment led to it, is one the
+    /// operator lets change things.
     working: bool,
-    /// The delegated run's agent is one the operator lets edit in the code workspace.
+    /// The delegated run's agent, and every agent whose assignment led to it, is one the
+    /// operator lets edit in the code workspace.
     coding: bool,
     /// The run answers the operator, not a task the scheduler started or resumed. Only
     /// such a turn passes the conversation on, since the next turn runs as the
@@ -249,18 +251,31 @@ impl RunPrincipal {
         lease: Uuid,
         inspect_dashboard: bool,
     ) -> Result<Self, Error> {
-        let row=sqlx::query("SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
+        // The conversations the run's work comes from: its own, and each that delegated to
+        // the one before, up to the operator's. A delegated run recalls and changes no more
+        // than every conversation above it allows.
+        let row=sqlx::query("WITH RECURSIVE chain AS (
+                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
+                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
+                UNION ALL
+                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+                JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
+                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE chain.level<3)
+            SELECT r.owner,r.conversation_id,r.manual,r.task_id,r.automation_id,r.automation_kind,
             EXISTS(SELECT 1 FROM mira_automations a WHERE a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL
                 AND a.kind='memory' AND r.automation_kind=a.kind AND r.task_id IS NULL AND a.settings->>'useMemory' IS DISTINCT FROM 'false') AS memory_upkeep,
             EXISTS(SELECT 1 FROM mira_calendar_events e WHERE e.mira_reminder_run_id=r.id AND e.owner=r.owner) AS reminder,
             EXISTS(SELECT 1 FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id AND e.owner=r.owner WHERE d.run_id=r.id AND d.automation_id=r.automation_id AND e.task_id=r.task_id AND e.kind IN ('task_changed','task_due')) AS assessment,
-            (r.settings->>'useMemory' IS DISTINCT FROM 'false' AND c.settings->>'useMemory' IS DISTINCT FROM 'false'
-                AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useMemory'='false')) AS memory,
-            (r.settings->>'useHistory' IS DISTINCT FROM 'false' AND c.settings->>'useHistory' IS DISTINCT FROM 'false'
-                AND NOT EXISTS(SELECT 1 FROM mira_runs p JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner WHERE p.id=c.parent_run_id AND p.owner=r.owner AND pc.settings->>'useHistory'='false')) AS history,
+            (r.settings->>'useMemory' IS DISTINCT FROM 'false'
+                AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.settings->>'useMemory'='false')) AS memory,
+            (r.settings->>'useHistory' IS DISTINCT FROM 'false'
+                AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.settings->>'useHistory'='false')) AS history,
             c.parent_run_id IS NOT NULL AS delegated,
-            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_change) AS working,
-            EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=r.owner AND g.id::text=c.settings->>'agent' AND g.may_edit_code) AS coding,
+            (c.parent_run_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner AND g.id::text=chain.settings->>'agent' AND g.may_change))) AS working,
+            (c.parent_run_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner AND g.id::text=chain.settings->>'agent' AND g.may_edit_code))) AS coding,
             (r.task_resumed OR r.task_auto_started) AS scheduled
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL

@@ -54,11 +54,21 @@ pub(super) async fn change(
         return Err(Error::conflict(&message));
     }
     if matches!(q.action, Action::Delete) {
-        // The conversations Mira opened for agents from this one go with it.
+        // The conversations Mira opened for agents from this one go with it, and those
+        // their work opened in turn, deepest first.
         let delegated = sqlx::query_scalar::<_, Uuid>(
-            "SELECT c.id FROM mira_conversations c JOIN mira_runs r ON r.id=c.parent_run_id
-             WHERE c.owner=$1 AND r.owner=$1 AND r.conversation_id=$2 AND c.deleted_at IS NULL
-             FOR UPDATE OF c",
+            "WITH RECURSIVE tree AS (
+                SELECT c.id,1 AS level FROM mira_conversations c
+                JOIN mira_runs r ON r.id=c.parent_run_id AND r.owner=c.owner
+                WHERE c.owner=$1 AND r.conversation_id=$2
+                UNION ALL
+                SELECT c.id,tree.level+1 FROM tree
+                JOIN mira_runs r ON r.conversation_id=tree.id AND r.owner=$1
+                JOIN mira_conversations c ON c.parent_run_id=r.id AND c.owner=$1
+                WHERE tree.level<3)
+             SELECT c.id FROM mira_conversations c JOIN tree ON tree.id=c.id
+             WHERE c.owner=$1 AND c.deleted_at IS NULL
+             ORDER BY tree.level DESC,c.id FOR UPDATE OF c",
         )
         .bind(owner)
         .bind(q.id)

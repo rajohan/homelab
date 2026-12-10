@@ -282,6 +282,9 @@ const ASSIGNMENTS: i64 = 8;
 const DEPTH: i16 = 3;
 /// Characters of an answer returned to the conversation that asked.
 const ANSWER: usize = 32_000;
+/// Bytes of answers one wait returns, within what a tool result may hold. Answers that do
+/// not fit wait for the next.
+const REPORTS: usize = 160_000;
 /// The longest one wait lasts, below the time a provider gives a tool call.
 const WAIT: u64 = 600;
 /// Who works on an assignment given to no agent.
@@ -380,12 +383,14 @@ struct Done {
 }
 
 /// Takes up to `limit` assignments given in `chat` that have finished and were not
-/// reported yet, and marks them reported.
+/// reported yet, as many as fit in `budget` bytes of their reports and at least one, and
+/// marks them reported. The rest stay for the next collection.
 async fn collect(
     db: &mut PgConnection,
     owner: &str,
     chat: Uuid,
     limit: i64,
+    budget: usize,
 ) -> Result<Vec<Done>, Error> {
     type Row = (
         Uuid,
@@ -400,22 +405,19 @@ async fn collect(
     );
     let rows = sqlx::query_as::<_, Row>(
         "WITH done AS (
-            SELECT c.id FROM mira_conversations c
+            SELECT c.id,c.parent_run_id,c.settings FROM mira_conversations c
             JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
             WHERE c.owner=$1 AND p.conversation_id=$2 AND c.reported_at IS NULL
                 AND c.deleted_at IS NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_runs x WHERE x.conversation_id=c.id
                     AND x.owner=c.owner AND x.state IN ('queued','running'))
-            ORDER BY c.id LIMIT $3 FOR UPDATE OF c SKIP LOCKED),
-         taken AS (
-            UPDATE mira_conversations c SET reported_at=clock_timestamp() FROM done
-            WHERE c.id=done.id RETURNING c.id,c.parent_run_id,c.settings)
+            ORDER BY c.id LIMIT $3 FOR UPDATE OF c SKIP LOCKED)
          SELECT t.id,coalesce(a.name,CASE WHEN t.settings->>'agent' IS NULL THEN 'Helper' ELSE 'Agent' END),
              t.parent_run_id,
              coalesce((SELECT g.name FROM mira_agents g WHERE g.owner=p.owner
                  AND g.id::text=p.settings->>'agent'),'Mira'),
              r.state,r.message,m.content,m.parts,left(u.content,120)
-         FROM taken t
+         FROM done t
          JOIN mira_runs p ON p.id=t.parent_run_id
          JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=t.id AND r.owner=$1
              ORDER BY r.id DESC LIMIT 1) r ON true
@@ -427,31 +429,46 @@ async fn collect(
     .bind(owner)
     .bind(chat)
     .bind(limit)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(id, agent, asker, addressee, state, message, content, parts, excerpt)| {
-                let completed = state == "completed";
-                let full = answer(&content, &parts);
-                let reply: String = full.chars().take(ANSWER).collect();
-                Done {
-                    report: Report {
-                        agent,
-                        conversation_id: id,
-                        truncated: completed && reply.len() < full.len(),
-                        reply: if completed { reply } else { String::new() },
-                        state,
-                        message,
-                    },
-                    asker,
-                    addressee,
-                    excerpt: excerpt.split_whitespace().collect::<Vec<_>>().join(" "),
-                }
+    let mut taken = Vec::new();
+    let mut size = 0;
+    for (id, agent, asker, addressee, state, message, content, parts, excerpt) in rows {
+        let completed = state == "completed";
+        let full = answer(&content, &parts);
+        let reply: String = full.chars().take(ANSWER).collect();
+        let done = Done {
+            report: Report {
+                agent,
+                conversation_id: id,
+                truncated: completed && reply.len() < full.len(),
+                reply: if completed { reply } else { String::new() },
+                state,
+                message,
             },
-        )
-        .collect())
+            asker,
+            addressee,
+            excerpt: excerpt.split_whitespace().collect::<Vec<_>>().join(" "),
+        };
+        size += serde_json::to_string(&done.report)?.len();
+        if !taken.is_empty() && size > budget {
+            break;
+        }
+        taken.push(done);
+    }
+    let ids: Vec<Uuid> = taken
+        .iter()
+        .map(|done| done.report.conversation_id)
+        .collect();
+    sqlx::query(
+        "UPDATE mira_conversations SET reported_at=clock_timestamp()
+         WHERE owner=$1 AND id=ANY($2)",
+    )
+    .bind(owner)
+    .bind(&ids)
+    .execute(&mut *db)
+    .await?;
+    Ok(taken)
 }
 
 /// The assignments given in `chat` that are still being worked on.
@@ -544,12 +561,25 @@ pub(super) async fn delegate(
         ));
     }
     // The assignment's conversation recalls no more than the run that asked: what that run
-    // was queued with and what its conversation allows now, whichever is narrower.
-    let (queued, current, depth) = sqlx::query_as::<_, (Value, Value, i16)>(
-        "SELECT r.settings,c.settings,c.depth FROM mira_runs r
-         JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-         WHERE r.owner=$1 AND r.id=$2",
-    )
+    // was queued with and what every conversation from the operator's down to its own
+    // allows now, whichever is narrower.
+    let (queued, depth, memory_off, history_off) =
+        sqlx::query_as::<_, (Value, i16, bool, bool)>(
+            "WITH RECURSIVE chain AS (
+                SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
+                JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+                WHERE r.owner=$1 AND r.id=$2
+                UNION ALL
+                SELECT pc.id,pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+                JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
+                JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+                WHERE chain.level<3)
+             SELECT r.settings,c.depth,
+                 EXISTS(SELECT 1 FROM chain WHERE settings->>'useMemory'='false'),
+                 EXISTS(SELECT 1 FROM chain WHERE settings->>'useHistory'='false')
+             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+             WHERE r.owner=$1 AND r.id=$2",
+        )
     .bind(owner)
     .bind(who.id())
     .fetch_one(&mut *tx)
@@ -573,8 +603,8 @@ pub(super) async fn delegate(
         settings["model"] = queued["model"].clone();
         settings["effort"] = queued["effort"].clone();
     }
-    for key in ["useMemory", "useHistory"] {
-        if queued[key] == false || current[key] == false {
+    for (key, off) in [("useMemory", memory_off), ("useHistory", history_off)] {
+        if queued[key] == false || off {
             settings[key] = json!(false);
         }
     }
@@ -651,15 +681,17 @@ pub(super) async fn wait(
     let owner = who.owner();
     loop {
         let mut tx = pool.begin().await?;
-        let finished: Vec<Report> = collect(&mut tx, owner, who.chat(), ASSIGNMENTS)
-            .await?
-            .into_iter()
-            .map(|done| done.report)
-            .collect();
+        let finished: Vec<Report> =
+            collect(&mut tx, owner, who.chat(), ASSIGNMENTS, REPORTS)
+                .await?
+                .into_iter()
+                .map(|done| done.report)
+                .collect();
         let working = working(&mut tx, owner, who.chat()).await?;
+        // Whatever became of the message since, delivered to this run as an update or not.
         let wrote = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM mira_chat_inputs WHERE owner=$1 AND conversation_id=$2
-                 AND state='pending' AND NOT handoff AND id>$3)",
+                 AND NOT handoff AND id>$3)",
         )
         .bind(owner)
         .bind(who.chat())
@@ -735,7 +767,7 @@ pub(super) async fn report(pool: &PgPool) -> Result<(), Error> {
             tx.commit().await?;
             continue;
         }
-        let Some(done) = collect(&mut tx, &owner, chat, 1).await?.pop() else {
+        let Some(done) = collect(&mut tx, &owner, chat, 1, REPORTS).await?.pop() else {
             tx.commit().await?;
             continue;
         };
@@ -1216,6 +1248,48 @@ pub(in crate::mira) async fn persona(
     }))
 }
 
+/// Narrows the agent of a delegated conversation to what every agent whose assignment led
+/// to it may do. Work a helper or a read-only agent passed on changes nothing, and work
+/// that passed through an agent that may not edit code edits none, whoever does it.
+///
+/// @param db Database to read the delegation from.
+/// @param owner Owner of the conversation.
+/// @param conversation The conversation the run works in.
+/// @param persona The conversation's agent, narrowed in place.
+pub(in crate::mira) async fn ceiling(
+    db: &mut PgConnection,
+    owner: &str,
+    conversation: Uuid,
+    persona: &mut Option<Persona>,
+) -> Result<(), Error> {
+    let Some(agent) = persona else {
+        return Ok(());
+    };
+    let (changes, code) = sqlx::query_as::<_, (bool, bool)>(
+        "WITH RECURSIVE chain AS (
+            SELECT c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_conversations c
+            WHERE c.id=$2 AND c.owner=$1
+            UNION ALL
+            SELECT pc.owner,pc.parent_run_id,pc.settings,chain.level+1 FROM chain
+            JOIN mira_runs p ON p.id=chain.parent_run_id AND p.owner=chain.owner
+            JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
+            WHERE chain.level<3)
+         SELECT NOT EXISTS(SELECT 1 FROM chain WHERE level>0 AND parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner
+                    AND g.id::text=chain.settings->>'agent' AND g.may_change)),
+             NOT EXISTS(SELECT 1 FROM chain WHERE level>0 AND parent_run_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=chain.owner
+                    AND g.id::text=chain.settings->>'agent' AND g.may_edit_code))",
+    )
+    .bind(owner)
+    .bind(conversation)
+    .fetch_one(db)
+    .await?;
+    agent.changes &= changes;
+    agent.code &= code;
+    Ok(())
+}
+
 /// Gives a new run its agent's model and thinking level when the conversation chose
 /// neither. A conversation that chose either keeps its own pair.
 ///
@@ -1276,16 +1350,26 @@ pub(super) async fn call(
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
                 r#"
                 WITH RECURSIVE tree AS (
-                    SELECT c.id,p.conversation_id AS asked_in,c.depth,c.settings,c.created_at
+                    SELECT c.id,p.conversation_id AS asked_in,c.depth,c.settings,c.created_at,
+                        c.id AS root
                     FROM mira_conversations c
                     JOIN mira_runs p ON p.id=c.parent_run_id AND p.owner=c.owner
                     WHERE c.owner=$1 AND p.conversation_id=$2 AND c.deleted_at IS NULL
                     UNION ALL
-                    SELECT c.id,t.id,c.depth,c.settings,c.created_at
+                    SELECT c.id,t.id,c.depth,c.settings,c.created_at,t.root
                     FROM tree t
                     JOIN mira_runs p ON p.conversation_id=t.id AND p.owner=$1
                     JOIN mira_conversations c ON c.parent_run_id=p.id AND c.owner=$1
                         AND c.deleted_at IS NULL
+                ),
+                -- The newest assignments the conversation gave, each with all the work it
+                -- gave in turn, up to about 100 in all.
+                kept AS (
+                    SELECT root FROM (
+                        SELECT root,count(*) AS n,
+                            sum(count(*)) OVER (ORDER BY root DESC) AS upto
+                        FROM tree GROUP BY root
+                    ) sizes WHERE upto-n<100
                 )
                 SELECT to_jsonb(s) FROM (
                     SELECT t.id AS "conversationId",t.asked_in AS "askedIn",t.depth,
@@ -1297,13 +1381,14 @@ pub(super) async fn call(
                         m.content AS reply,m.parts,r.message,
                         t.created_at::text AS "createdAt",r.finished_at::text AS "finishedAt"
                     FROM tree t
+                    JOIN kept ON kept.root=t.root
                     JOIN LATERAL (SELECT * FROM mira_runs r WHERE r.conversation_id=t.id
                         AND r.owner=$1 ORDER BY r.id DESC LIMIT 1) r ON true
                     JOIN mira_messages u ON u.id=r.user_message_id
                     JOIN mira_messages m ON m.id=r.assistant_message_id
                     LEFT JOIN mira_agents a ON a.owner=$1
                         AND a.id::text=t.settings->>'agent'
-                    ORDER BY t.id DESC LIMIT 100
+                    ORDER BY t.id DESC
                 ) s"#,
             )
             .bind(owner)
