@@ -7,7 +7,6 @@ import type {
 } from "@homelab/contracts/mira";
 import {
     Badge,
-    buttonStyles,
     ConfirmDialog,
     DropdownMenu,
     IconButton,
@@ -17,7 +16,14 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Hash, PanelLeftClose, Pencil, SquarePen, Trash2 } from "lucide-react";
+import {
+    Hash,
+    PanelLeftClose,
+    Pencil,
+    SquarePen,
+    Trash2,
+    UserRoundPlus,
+} from "lucide-react";
 import { type Ref, useEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -69,10 +75,11 @@ function failure(error: unknown) {
 
 /**
  * Browse conversations by channel and by agent, with Mira first among the agents for her
- * own conversations, and the archive below. Right-click menus, the context-menu key and
- * Shift+F10 act on conversations and groups; dragging a conversation onto a channel, an
- * agent or Mira moves it there. A search lists the matching active and archived
- * conversations.
+ * own conversations, and the archive below. Each channel, agent and Mira starts a
+ * conversation from its add button. Right-click menus, the context-menu key and
+ * Shift+F10 act on sections, groups and conversations; dragging a conversation onto a
+ * channel, an agent or Mira moves it there. A search lists the matching active and
+ * archived conversations.
  * @returns The same history list for the desktop rail and mobile history dialog.
  */
 export function ConversationList({
@@ -81,12 +88,10 @@ export function ConversationList({
     onCollapse,
     collapseRef,
     embedded = false,
-    landing = false,
 }: {
     readonly onCollapse?: () => void;
     readonly collapseRef?: Ref<HTMLButtonElement>;
     readonly embedded?: boolean;
-    readonly landing?: boolean;
     readonly onSelect?: () => void;
     readonly selected?: string | undefined;
 }) {
@@ -95,7 +100,7 @@ export function ConversationList({
     const searching = search.trim() !== "";
     const [channel, setChannel] = useState<MiraChannel | "new">();
     const [removingChannel, setRemovingChannel] = useState<MiraChannel>();
-    const [editingAgent, setEditingAgent] = useState<MiraAgent>();
+    const [editingAgent, setEditingAgent] = useState<MiraAgent | "new">();
     const [removingAgent, setRemovingAgent] = useState<MiraAgent>();
     const [removingChat, setRemovingChat] = useState<{
         chat: MiraConversationSummary;
@@ -263,35 +268,23 @@ export function ConversationList({
             <div
                 className={`relative flex min-h-0 w-full flex-col gap-3 ${embedded ? "max-h-[65dvh]" : "bg-surface-heading p-3"}`}
             >
-                <div className="flex min-h-10 items-center justify-between gap-1 pl-2">
-                    {!embedded && (
+                {/* The dialog that embeds the list has its own title. */}
+                {!embedded && (
+                    <div className="flex min-h-10 items-center justify-between gap-1 pl-2">
                         <h2 className="mr-auto text-sm font-semibold text-primary-100">
                             Chat history
                         </h2>
-                    )}
-                    {onCollapse && (
-                        <IconButton
-                            icon={PanelLeftClose}
-                            className="ml-auto"
-                            ref={collapseRef}
-                            label="Hide chat history"
-                            aria-expanded
-                            onClick={onCollapse}
-                        />
-                    )}
-                </div>
-                {!landing && (
-                    <Link
-                        to="/mira"
-                        onClick={onSelect}
-                        className={buttonStyles({
-                            variant: "secondary",
-                            fullWidth: true,
-                        })}
-                    >
-                        <SquarePen size={16} aria-hidden="true" />
-                        New chat
-                    </Link>
+                        {onCollapse && (
+                            <IconButton
+                                icon={PanelLeftClose}
+                                className="ml-auto"
+                                ref={collapseRef}
+                                label="Hide chat history"
+                                aria-expanded
+                                onClick={onCollapse}
+                            />
+                        )}
+                    </div>
                 )}
                 <SearchInput
                     label="Search conversations"
@@ -350,8 +343,10 @@ export function ConversationList({
                                 <SidebarSection
                                     id="channels"
                                     title="Channels"
-                                    addLabel="New channel"
-                                    onAdd={() => setChannel("new")}
+                                    add={{
+                                        label: "New channel",
+                                        onSelect: () => setChannel("new"),
+                                    }}
                                 >
                                     {channels.data?.length === 0 && (
                                         <p className="px-2.5 pb-1 text-xs text-primary-400">
@@ -382,21 +377,12 @@ export function ConversationList({
                                                     channel: entry.id,
                                                 },
                                             }}
+                                            start={{
+                                                label: "New thread",
+                                                title: `New thread in #${entry.name}`,
+                                                search: { channel: entry.id },
+                                            }}
                                             actions={[
-                                                {
-                                                    id: "new",
-                                                    label: "New thread",
-                                                    icon: SquarePen,
-                                                    renderLink: (content) => (
-                                                        <Link
-                                                            to="/mira"
-                                                            search={{ channel: entry.id }}
-                                                            onClick={onSelect}
-                                                        >
-                                                            {content}
-                                                        </Link>
-                                                    ),
-                                                },
                                                 {
                                                     id: "edit",
                                                     label: "Edit channel",
@@ -415,7 +401,14 @@ export function ConversationList({
                                         />
                                     ))}
                                 </SidebarSection>
-                                <SidebarSection id="agents" title="Agents">
+                                <SidebarSection
+                                    id="agents"
+                                    title="Agents"
+                                    add={{
+                                        label: "New agent",
+                                        onSelect: () => setEditingAgent("new"),
+                                    }}
+                                >
                                     <ThreadGroup
                                         id="mira"
                                         label={MIRA.name}
@@ -430,18 +423,10 @@ export function ConversationList({
                                             destination: { to: "agent", agent: null },
                                         }}
                                         initiallyOpen
-                                        actions={[
-                                            {
-                                                id: "new",
-                                                label: "New chat",
-                                                icon: SquarePen,
-                                                renderLink: (content) => (
-                                                    <Link to="/mira" onClick={onSelect}>
-                                                        {content}
-                                                    </Link>
-                                                ),
-                                            },
-                                        ]}
+                                        start={{
+                                            label: "New chat",
+                                            title: `New chat with ${MIRA.name}`,
+                                        }}
                                     />
                                     {agents.data?.map((agent) => (
                                         <ThreadGroup
@@ -463,23 +448,12 @@ export function ConversationList({
                                                     agent: agent.id,
                                                 },
                                             }}
+                                            start={{
+                                                label: "New chat",
+                                                title: `New chat with ${agent.name}`,
+                                                search: { agent: agent.id },
+                                            }}
                                             actions={[
-                                                {
-                                                    id: "new",
-                                                    label: "New conversation",
-                                                    icon: SquarePen,
-                                                    renderLink: (content) => (
-                                                        <Link
-                                                            to="/mira"
-                                                            search={{
-                                                                agent: agent.id,
-                                                            }}
-                                                            onClick={onSelect}
-                                                        >
-                                                            {content}
-                                                        </Link>
-                                                    ),
-                                                },
                                                 {
                                                     id: "edit",
                                                     label: "Edit agent",
@@ -557,6 +531,12 @@ export function ConversationList({
                             icon: Hash,
                             onSelect: () => setChannel("new"),
                         },
+                        {
+                            id: "agent",
+                            label: "New agent",
+                            icon: UserRoundPlus,
+                            onSelect: () => setEditingAgent("new"),
+                        },
                     ]}
                 />
             )}
@@ -588,7 +568,7 @@ export function ConversationList({
             )}
             {editingAgent && (
                 <AgentEditor
-                    agent={editingAgent}
+                    agent={editingAgent === "new" ? undefined : editingAgent}
                     onClose={() => setEditingAgent(undefined)}
                 />
             )}

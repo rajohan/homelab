@@ -28,7 +28,6 @@ import {
     RotateCw,
     Settings2,
     Trash2,
-    UsersRound,
 } from "lucide-react";
 import {
     type ReactNode,
@@ -42,6 +41,7 @@ import {
 import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
+import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
@@ -101,7 +101,7 @@ export function ChatPanel({
     readonly renderHistoryControl: (browserOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly onLibrary: (library: "files" | "memory" | "agents" | "models") => void;
+    readonly onLibrary: (library: "files" | "memory" | "models") => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -506,12 +506,6 @@ export function ChatPanel({
                                 onSelect: () => onLibrary("memory"),
                             },
                             {
-                                id: "agents",
-                                label: "Agents",
-                                icon: UsersRound,
-                                onSelect: () => onLibrary("agents"),
-                            },
-                            {
                                 id: "models",
                                 label: "Models",
                                 icon: Cpu,
@@ -560,6 +554,7 @@ export function ChatPanel({
                 <div className="flex min-h-0 flex-1 flex-col overflow-clip">
                     <ChatTranscript
                         key={`transcript:${id}`}
+                        to={agent?.name ?? MIRA.name}
                         messages={messages}
                         display={display}
                         currentRunId={run?.id}
@@ -619,6 +614,7 @@ export function ChatPanel({
                     </div>
                     {!conversation.archivedAt && (
                         <ChatComposer
+                            to={agent?.name ?? MIRA.name}
                             voice={voice}
                             transcript={
                                 voiceState.microphone && !voiceState.paused

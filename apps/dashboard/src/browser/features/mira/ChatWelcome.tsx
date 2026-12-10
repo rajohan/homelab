@@ -2,11 +2,12 @@ import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contrac
 import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, Brain, Cpu, Files, Globe, Hash, Network, UsersRound } from "lucide-react";
+import { Bot, Brain, Cpu, Files, Globe, Hash, Network } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { MIRA } from "./agentAppearance";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatPaneDivider } from "./ChatPaneDivider";
@@ -39,7 +40,7 @@ export function ChatWelcome({
     readonly renderHistoryControl: (paneOpen: boolean) => ReactNode;
     readonly connectionControl: ReactNode;
     readonly connectionNotice: ReactNode;
-    readonly setLibrary: (value: "files" | "memory" | "agents" | "models") => void;
+    readonly setLibrary: (value: "files" | "memory" | "models") => void;
     readonly onBrowser: (value: { chat: string; grant: string }) => void;
 }) {
     const client = useQueryClient();
@@ -77,7 +78,10 @@ export function ChatWelcome({
     const trigger = useRef<HTMLButtonElement>(null);
     const [showSettings, setShowSettings] = useState(false);
     const room = useChannels().data?.find((entry) => entry.id === channel);
-    const person = useAgents().data?.find((entry) => entry.id === agent);
+    const agents = useAgents().data;
+    const person = agents?.find((entry) => entry.id === agent);
+    // A thread's leader answers it; otherwise the agent, or Mira.
+    const answering = room ? agents?.find((entry) => entry.id === room.leader) : person;
     let title = "New chat";
     let heading = "How can Mira help?";
     if (room) {
@@ -152,12 +156,6 @@ export function ChatWelcome({
                                 onSelect: () => setLibrary("memory"),
                             },
                             {
-                                id: "agents",
-                                label: "Agents",
-                                icon: UsersRound,
-                                onSelect: () => setLibrary("agents"),
-                            },
-                            {
                                 id: "models",
                                 label: "Models",
                                 icon: Cpu,
@@ -204,6 +202,7 @@ export function ChatWelcome({
                                 onBrowse={() => setSelectingFile(true)}
                                 onSend={() => start.mutate(undefined)}
                                 onSetup={() => setShowSettings(true)}
+                                to={answering?.name ?? MIRA.name}
                             />
                             {selectingFile && (
                                 <FileLibrary

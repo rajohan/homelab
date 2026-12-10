@@ -1,20 +1,30 @@
 import { useDroppable } from "@dnd-kit/react";
-import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { buttonStyles, DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
+import { Link } from "@tanstack/react-router";
+import { ChevronDown, ChevronRight, Plus, SquarePen } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import type { Destination } from "./conversationMove";
 import { type ConversationFilter, ConversationRows } from "./ConversationRows";
-import { useSidebarFocus } from "./sidebarContext";
+import { useSidebar, useSidebarFocus } from "./sidebarContext";
 import { useSidebarOpen } from "./sidebarOpen";
 import { useMenuPoint } from "./useMenuPoint";
 
 /** What a group does with a conversation dropped on it: move it to `destination`. */
 export type GroupTarget = { readonly destination: Destination };
 
-/** A channel, an agent or Mira, which opens to show its conversations. A right-click, the
- * context-menu key or Shift+F10 on it opens its actions, and it takes conversations
- * dropped on it.
+/** How a group starts a conversation: the menu's name for it, the add button's fuller
+ * name, and the new chat's channel or agent. */
+export type GroupStart = {
+    readonly label: string;
+    readonly title: string;
+    readonly search?: { readonly channel: string } | { readonly agent: string };
+};
+
+/** A channel, an agent or Mira, which opens to show its conversations. Its add button
+ * starts a conversation there; it shows while the pointer or focus is on the group, and
+ * always on touch screens. A right-click, the context-menu key or Shift+F10 on it opens
+ * its actions, and it takes conversations dropped on it.
  * @returns The group's heading and, while it is open, its conversations.
  */
 export function ThreadGroup({
@@ -23,7 +33,8 @@ export function ThreadGroup({
     leading,
     trailing,
     filter,
-    actions,
+    start,
+    actions = [],
     initiallyOpen = false,
     target,
 }: {
@@ -33,11 +44,14 @@ export function ThreadGroup({
     readonly leading: ReactNode;
     readonly trailing?: ReactNode;
     readonly filter: ConversationFilter;
-    readonly actions: readonly DropdownMenuAction[];
+    readonly start: GroupStart;
+    /** What the group's menu offers after starting a conversation. */
+    readonly actions?: readonly DropdownMenuAction[];
     readonly initiallyOpen?: boolean;
     /** What dropping on the group does. */
     readonly target: GroupTarget;
 }) {
+    const { onSelect } = useSidebar();
     const focus = useSidebarFocus(`group:${id}`);
     const menu = useMenuPoint();
     const [open, setOpen] = useSidebarOpen(id, initiallyOpen);
@@ -48,12 +62,33 @@ export function ThreadGroup({
         data: target,
     });
     const Chevron = open ? ChevronDown : ChevronRight;
+    const startLink = (content: ReactNode, className?: string, label?: string) => (
+        <Link
+            to="/mira"
+            {...(start.search && { search: start.search })}
+            onClick={onSelect}
+            className={className}
+            aria-label={label}
+            title={label}
+        >
+            {content}
+        </Link>
+    );
+    const menuActions: DropdownMenuAction[] = [
+        {
+            id: "new",
+            label: start.label,
+            icon: SquarePen,
+            renderLink: (content) => startLink(content),
+        },
+        ...actions,
+    ];
     return (
         <div>
             <div
                 ref={dropRef}
                 data-target={isDropTarget || undefined}
-                className="flex items-center gap-0.5 rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
+                className="group/row flex items-center gap-0.5 rounded-lg data-target:bg-accent-400/15 data-target:ring-1 data-target:ring-accent-400"
             >
                 <button
                     ref={focus}
@@ -70,16 +105,26 @@ export function ThreadGroup({
                     <span className="truncate font-medium">{label}</span>
                     {trailing}
                 </button>
+                {startLink(
+                    <Plus size={16} aria-hidden="true" />,
+                    buttonStyles({
+                        variant: "ghost",
+                        size: "sm",
+                        className:
+                            "size-8 min-h-8 shrink-0 p-0 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 sm:min-h-8 pointer-coarse:size-11 pointer-coarse:opacity-100",
+                    }),
+                    start.title
+                )}
                 <DropdownMenu
                     label={`Actions for ${label}`}
-                    actions={actions}
+                    actions={menuActions}
                     triggerClassName="hidden pointer-coarse:inline-flex"
                 />
                 {menu.point && (
                     <DropdownMenu
                         point={menu.point}
                         label={`Actions for ${label}`}
-                        actions={actions}
+                        actions={menuActions}
                     />
                 )}
             </div>

@@ -229,16 +229,17 @@ isolated synthetic preview before production deployment.
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
-- Specialist agents are profiles the operator writes under Agents in the conversation
-  menu: a one-word name, a one-line role, instructions and optionally a model with a
+- Specialist agents are profiles the operator writes from the chat sidebar, with the
+  add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
   thinking level, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of eight colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
-  sidebar, on its messages, in the Agents library, in chat settings, the channel form,
-  @ suggestions and its conversation's header; the title shows beside the name in the
-  sidebar, in Move to, on its messages and in the Agents library. Mira has a picture
-  of her own, which no setting changes. An owner keeps at most 24. Chat settings give a conversation an
+  sidebar, on its messages, in chat settings, the channel form, @ suggestions and its
+  conversation's header; the title shows beside the name in the sidebar, in Move to
+  and on its messages. Mira has a picture of her own, which no setting changes. The
+  composer and an empty conversation name the agent who answers, a thread's leader
+  in a channel, or Mira. An owner keeps at most 24. Chat settings give a conversation an
   agent, and its runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither.
@@ -300,13 +301,17 @@ isolated synthetic preview before production deployment.
   one place: its channel, its agent or Mira. Each section, channel and agent opens and
   closes, remembered in the browser, and Mira starts open; each row shows a
   conversation's title and its last activity, the time today and otherwise the day,
-  with the year only when it is another. Every list is newest first, loads older
-  conversations as it scrolls to the end and keeps them while it refreshes. A search
-  lists the matching conversations, active and archived. Right-click, the
-  context-menu key or Shift+F10 opens the actions of a conversation, an archived
-  conversation, a channel, an agent, Mira or the list itself; on a touch screen a
-  menu button beside each row opens them. Mira's menu starts a new chat and nothing
-  else. Dragging a conversation onto a channel, an agent or Mira moves it there; a
+  with the year only when it is another. The rows of each section are indented under
+  its heading. Every list is newest first, loads older conversations as it scrolls to
+  the end and keeps them while it refreshes. A search lists the matching
+  conversations, active and archived. Channels has an add button for a new channel
+  and Agents one for a new agent. Each channel, agent and Mira has an add button that
+  starts a new thread or chat there; it shows while the pointer or focus is on the
+  row, and always on a touch screen. Right-click, the context-menu key or Shift+F10
+  opens the actions of a conversation, an archived conversation, a channel, an agent,
+  Mira, the Channels or Agents section, or the space below the sections, which offers
+  a new chat with Mira, a new channel and a new agent; on a touch screen a menu button
+  beside each row opens them. Mira's menu starts a new chat and nothing else. Dragging a conversation onto a channel, an agent or Mira moves it there; a
   mouse drags once it moves, and a finger after a short hold. Move to does the same
   from the keyboard, with the channels, then Mira and the agents. Moving and
   archiving offer Undo.
