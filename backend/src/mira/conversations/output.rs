@@ -80,6 +80,10 @@ pub(super) struct Message {
     /// messages have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sender: Option<String>,
+    /// What the operator might send next, on the last part of a completed reply to their
+    /// own chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suggestion: Option<String>,
 }
 
 /// Older releases recorded operator instructions in otherwise immutable run history.

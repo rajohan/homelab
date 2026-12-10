@@ -4829,6 +4829,11 @@ export interface Transcript {
          */
         sender?: string | null;
         state: "queued" | "streaming" | "completed" | "interrupted" | "failed";
+        /**
+         * What the operator might send next, on the last part of a completed reply to their
+         * own chat.
+         */
+        suggestion?: string | null;
     }[];
     nextCursor: string | null;
     run: {
