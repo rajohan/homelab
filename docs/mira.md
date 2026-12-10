@@ -327,7 +327,8 @@ isolated synthetic preview before production deployment.
   never their own. Without a message named, the reaction goes to the message the turn
   answers; `mira_conversation_history` gives the others. A chat run is told it may
   react instead of replying when an emoji says all it would, and to leave out reactions
-  that add nothing; a turn that reacted completes without a reply. Only a turn in the
+  that add nothing; a turn that reacted completes without a reply, as Codex and
+  Claude report it, while one that neither replied nor reacted fails as empty. Only a turn in the
   operator's own conversation reacts: Mira's or an agent's, also one a pass or an
   assignment's answer started, since a reaction is shown like its reply. Automations,
   reminders, task turns and delegated assignments do not, as no one reads along there.
