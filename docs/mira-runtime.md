@@ -106,7 +106,7 @@ if the provider rejects authorization.
 
 An operator with Run jobs and Worker control permission can select **Sign in again**.
 The existing native device-code flow supplies an OpenAI link and one-time code directly
-in Chat. Only the initiating operator sees that code. Complete the login on OpenAI's
+in the chat's attention slot on the composer. Only the initiating operator sees that code. Complete the login on OpenAI's
 page; the dashboard confirms verified success and refreshes the model catalog.
 The code is cleared after completion, cancellation, expiry or executor restart.
 Provider credentials stay in the existing private Codex home.
@@ -206,7 +206,7 @@ no directory.
 
 Claude is ready on its own: its models are offered, and its runs start, while
 `claude auth status` accepts the token, whether or not ChatGPT is signed in. The
-Connections menu and the chat's connection notice show it like ChatGPT, without a
+Connections menu and the chat's attention slot show it like ChatGPT, without a
 sign-in action. Image generation still goes through Codex and fails while ChatGPT is
 signed out.
 

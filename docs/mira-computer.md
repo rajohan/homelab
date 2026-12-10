@@ -364,7 +364,7 @@ See [Explicit desktop sharing](#explicit-desktop-sharing) for the available mode
 
 The model can use `mira_computer_wait` to read its own run's readiness or wait at most 60 seconds while the operator decides. Without a requested permission it only reads. With a requested permission it may send one invitation to the paired PC, which must approve locally. Automations cannot use it. Cancellation ends the wait without recording an uncertain input action. All observation/input commands still enforce the independent server and local authority checks.
 
-The status strip and dialog offer Stop access without requiring another verification. Failed or old status reads show unavailable status while retaining an existing stop action. Device selections pin the displayed version, and switching runs clears the selection. Dialogs use the shared bounded, scrollable modal; narrow layouts stack full-width actions.
+The chat's attention slot and the dialog offer Stop access without requiring another verification. Failed or old status reads show unavailable status while retaining an existing stop action. Device selections pin the displayed version, and switching runs clears the selection. Dialogs use the shared bounded, scrollable modal; narrow layouts stack full-width actions.
 
 The development applications do not connect to an operator PC automatically. Computer access still requires pairing and local consent.
 

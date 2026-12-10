@@ -4,22 +4,24 @@ import { Bot, ChevronDown, KeyRound, LogIn, Radio } from "lucide-react";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
 import { useProviderConnections } from "./useProviderConnections";
 
-/** Show Mira availability and every provider account in the chat header.
+/** Show Mira availability and every provider account in the chat header. Its dot takes
+ * the worst state: red while Mira is offline or unknown, amber while an account needs the
+ * operator or Mira is not ready, green otherwise.
+ * @param auth - The operator's ChatGPT sign-in, which signs in from the chat's attention
+ * slot.
  * @returns An anchored connection panel with the available sign-in action.
  */
-export function ChatConnectionsMenu({
-    auth,
-    onSignIn,
-}: {
-    readonly auth: ChatgptConnectionState;
-    readonly onSignIn: () => void;
-}) {
+export function ChatConnectionsMenu({ auth }: { readonly auth: ChatgptConnectionState }) {
     const { status, runtime, connections } = useProviderConnections(auth);
     let runtimeLabel = status.isError ? "Unavailable" : "Checking";
     if (runtime) {
         runtimeLabel = runtime.online ? "Waiting" : "Offline";
         if (runtime.ready) runtimeLabel = "Ready";
     }
+    let dot = "bg-amber-400";
+    if (status.isError || runtime?.online === false) dot = "bg-red-400";
+    else if (runtime?.ready && !connections.some(({ view }) => view.attention))
+        dot = "bg-emerald-400";
     // An account's own row already says what its state means for waiting work.
     const runtimeMessage =
         runtime?.message &&
@@ -36,7 +38,7 @@ export function ChatConnectionsMenu({
                 <>
                     <span
                         aria-hidden="true"
-                        className={`size-2 shrink-0 rounded-full ${runtime?.ready ? "bg-emerald-400" : "bg-amber-400"}`}
+                        className={`size-2 shrink-0 rounded-full ${dot}`}
                     />
                     <span className="hidden @min-[28rem]/chat-header:inline">
                         {runtimeLabel}
@@ -92,13 +94,15 @@ export function ChatConnectionsMenu({
                             </div>
                         ))}
                     </dl>
-                    {auth.canOpen && (
+                    {auth.canStart && (
                         <Button
                             icon={LogIn}
                             fullWidth
+                            busy={auth.start.isPending}
+                            busyLabel="Requesting a code…"
                             onClick={() => {
                                 close();
-                                onSignIn();
+                                auth.signIn();
                             }}
                         >
                             {auth.action}

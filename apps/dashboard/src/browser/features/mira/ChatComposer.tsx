@@ -1,7 +1,7 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import { Button, IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
 import { SlidersHorizontal, Square } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
 import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
@@ -39,6 +39,7 @@ export function ChatComposer({
     to = "Mira",
     channel,
     suggestion,
+    attention,
 }: {
     readonly voice?: MiraVoiceConnection;
     readonly transcript?: string;
@@ -63,6 +64,8 @@ export function ChatComposer({
     readonly channel?: string | undefined;
     /** What the latest reply suggests sending next, and that reply's id. */
     readonly suggestion?: { readonly id: string; readonly text: string } | undefined;
+    /** What needs the operator, docked on the composer's top edge. */
+    readonly attention?: ReactNode;
 }) {
     const field = useRef<MarkdownFieldHandle>(null);
     // Writing in the box sets a reply's suggestion aside for good.
@@ -85,94 +88,100 @@ export function ChatComposer({
         !uploading &&
         !sending;
     return (
-        <form
+        <div
             data-editor-frame
             className={
                 onSetup
                     ? "w-full"
                     : "chat-column max-h-[min(100%,max(50%,13rem))] shrink-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:28rem)]:py-1"
             }
-            onSubmit={(event) => {
-                event.preventDefault();
-                if (canSend) onSend();
-            }}
         >
-            <ComposerSurface>
-                {transcript && (
-                    <p
-                        className="px-2 text-sm wrap-anywhere text-primary-200"
-                        aria-label="Voice transcript"
-                        aria-live="polite"
-                    >
-                        {transcript}
-                    </p>
-                )}
-                <AttachmentPicker
-                    compact
-                    value={attachments}
-                    onChange={onAttachments}
-                    onBusyChange={onUploading}
-                    onBrowse={onBrowse}
-                    disabled={sending || blocked}
-                    controls={
-                        <>
-                            <ChatEmojiPicker
-                                onInsert={(text) => field.current?.insertText(text)}
-                                disabled={sending}
-                            />
-                            {voice && <MiraVoice voice={voice} />}
-                            {onSetup && (
-                                <IconButton
-                                    icon={SlidersHorizontal}
-                                    label="Chat settings"
-                                    disabled={sending || uploading}
-                                    onClick={onSetup}
-                                />
-                            )}
-                        </>
-                    }
-                    actions={
-                        <>
-                            {active && (
-                                <Button
-                                    variant="secondary"
-                                    busy={stopPending}
-                                    disabled={stopping}
-                                    onClick={onStop}
-                                >
-                                    <Square size={16} aria-hidden="true" />
-                                    {stopping ? "Stopping" : "Stop"}
-                                </Button>
-                            )}
-                            <SendMessageButton busy={sending} disabled={!canSend} />
-                        </>
-                    }
+            {/* The slot sits outside the form, so its answers and dialogs never send the
+                message. */}
+            <ComposerSurface attention={attention}>
+                <form
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        if (canSend) onSend();
+                    }}
                 >
-                    <ChatAgentsContext value={agents.data ?? NO_AGENTS}>
-                        <ChatDraftContext value={text}>
-                            <MarkdownField
-                                label={`Message ${recipient}`}
-                                chat
-                                maxLength={32_000}
-                                ref={field}
-                                value={text}
-                                onChange={(value) => {
-                                    if (value && suggestion) setDeclined(suggestion.id);
-                                    onText(value);
-                                }}
-                                suggestion={offered}
-                                canSubmitOnEnter={canSend}
-                                disabled={sending}
-                                placeholder={
-                                    blocked
-                                        ? "Draft a message for when this run finishes…"
-                                        : placeholder
-                                }
-                            />
-                        </ChatDraftContext>
-                    </ChatAgentsContext>
-                </AttachmentPicker>
+                    {transcript && (
+                        <p
+                            className="px-2 text-sm wrap-anywhere text-primary-200"
+                            aria-label="Voice transcript"
+                            aria-live="polite"
+                        >
+                            {transcript}
+                        </p>
+                    )}
+                    <AttachmentPicker
+                        compact
+                        value={attachments}
+                        onChange={onAttachments}
+                        onBusyChange={onUploading}
+                        onBrowse={onBrowse}
+                        disabled={sending || blocked}
+                        controls={
+                            <>
+                                <ChatEmojiPicker
+                                    onInsert={(text) => field.current?.insertText(text)}
+                                    disabled={sending}
+                                />
+                                {voice && <MiraVoice voice={voice} />}
+                                {onSetup && (
+                                    <IconButton
+                                        icon={SlidersHorizontal}
+                                        label="Chat settings"
+                                        disabled={sending || uploading}
+                                        onClick={onSetup}
+                                    />
+                                )}
+                            </>
+                        }
+                        actions={
+                            <>
+                                {active && (
+                                    <Button
+                                        variant="secondary"
+                                        busy={stopPending}
+                                        disabled={stopping}
+                                        onClick={onStop}
+                                    >
+                                        <Square size={16} aria-hidden="true" />
+                                        {stopping ? "Stopping" : "Stop"}
+                                    </Button>
+                                )}
+                                <SendMessageButton busy={sending} disabled={!canSend} />
+                            </>
+                        }
+                    >
+                        <ChatAgentsContext value={agents.data ?? NO_AGENTS}>
+                            <ChatDraftContext value={text}>
+                                <MarkdownField
+                                    label={`Message ${recipient}`}
+                                    chat
+                                    maxLength={32_000}
+                                    ref={field}
+                                    value={text}
+                                    onChange={(value) => {
+                                        if (value && suggestion)
+                                            setDeclined(suggestion.id);
+                                        onText(value);
+                                    }}
+                                    suggestion={offered}
+                                    canSubmitOnEnter={canSend}
+                                    disabled={sending}
+                                    placeholder={
+                                        blocked
+                                            ? "Draft a message for when this run finishes…"
+                                            : placeholder
+                                    }
+                                />
+                            </ChatDraftContext>
+                        </ChatAgentsContext>
+                    </AttachmentPicker>
+                </form>
             </ComposerSurface>
-        </form>
+        </div>
     );
 }

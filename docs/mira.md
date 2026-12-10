@@ -306,6 +306,20 @@ isolated synthetic preview before production deployment.
   not complete and archived conversations have none. A suggestion that is malformed or
   longer than 500 characters is dropped, and one whose closing tag is missing is left
   out of the answer as well.
+- What needs the operator shares one attention slot, docked on the composer's top
+  edge: Mira offline, a provider account to sign in again, a message or action that
+  failed, a computer Mira waits for or holds, questions and approvals. The most
+  urgent shows first, in that order; the pictures beside its title switch to the others
+  and say how many wait. A question is answered in the slot, and a half-written answer
+  survives a look at another item; an approval or action request opens its review
+  dialog. ChatGPT signs in right in the slot: **Sign in** brings it forward with the
+  one-time code, Copy and the OpenAI page, and on a narrow screen only that box is
+  centred. The slot folds to one line that keeps its main action. An archived
+  conversation shows the slot without the composer. Every button in it has an icon,
+  and it shows no keyboard hints. The header keeps the Connections menu, whose dot takes
+  the worst state: red while Mira is offline, amber while an account needs the operator.
+  A browser verification stays a dialog: closing it declines the action, and the
+  desktop's verification window shares it.
 - Agents and Mira can give each other the turn in that conversation with
   `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
