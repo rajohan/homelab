@@ -15,10 +15,13 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
+import { AgentTitleField } from "./AgentTitleField";
 import { useChatModels } from "./useChatModels";
 
 /**
- * The fields of a specialist agent: what it is for, how it works and the model it runs on.
+ * The fields of a specialist agent: its title and picture, what it is for, how it works
+ * and the model it runs on.
  * @returns A version-checked form using shared form controls.
  */
 export function AgentForm({
@@ -35,6 +38,11 @@ export function AgentForm({
     const [effort, setEffort] = useState(agent?.effort ?? null);
     const [changes, setChanges] = useState(agent?.changes ?? false);
     const [code, setCode] = useState(agent?.code ?? false);
+    const [title, setTitle] = useState(agent?.title ?? "");
+    const [picture, setPicture] = useState<PictureChoice>({
+        color: agent?.color ?? null,
+        icon: agent?.icon ?? null,
+    });
     const catalog = useChatModels();
     const models = catalog.data?.models ?? [];
     const fresh = !catalog.isError && !!catalog.data?.fresh;
@@ -51,6 +59,9 @@ export function AgentForm({
             effort,
             changes,
             code,
+            ...(title.trim() && { title: title.trim() }),
+            ...(picture.color && { color: picture.color }),
+            ...(picture.icon && { icon: picture.icon }),
         })
     );
     const modelOptions = [
@@ -86,6 +97,17 @@ export function AgentForm({
                         maxLength={32}
                     />
                 </FormField>
+                <AgentTitleField
+                    value={title}
+                    disabled={save.isPending}
+                    onChange={setTitle}
+                />
+                <AgentPictureField
+                    agent={agent?.id}
+                    value={picture}
+                    disabled={save.isPending}
+                    onChange={setPicture}
+                />
                 <FormField label="Role" description="One line on what the agent is for.">
                     <Input
                         value={role}

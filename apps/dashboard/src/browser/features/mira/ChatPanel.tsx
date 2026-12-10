@@ -20,7 +20,6 @@ import {
     Brain,
     Cpu,
     Files,
-    FolderInput,
     Globe,
     Hash,
     Monitor,
@@ -43,6 +42,7 @@ import {
 import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
+import { AgentPicture } from "./AgentPicture";
 import { BrowserVerificationDialog } from "./BrowserVerificationDialog";
 import { BrowserWorkspace } from "./BrowserWorkspace";
 import { ChatChanges } from "./ChatChanges";
@@ -59,7 +59,6 @@ import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { ComputerAccessPanel } from "./ComputerAccessPanel";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibrary } from "./FileLibrary";
-import { FolderDialog } from "./FolderDialog";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { ProposedChanges } from "./ProposedChanges";
 import { ProviderQuota } from "./ProviderQuota";
@@ -110,9 +109,7 @@ export function ChatPanel({
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
     const [selectingFile, setSelectingFile] = useState(false);
-    const [dialog, setDialog] = useState<
-        "rename" | "delete" | "settings" | "computer" | "folder"
-    >();
+    const [dialog, setDialog] = useState<"rename" | "delete" | "settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
     const identity = useIdentityClient();
@@ -426,11 +423,7 @@ export function ChatPanel({
                             )}
                             {agent && (
                                 <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-100">
-                                    <UsersRound
-                                        aria-hidden="true"
-                                        size={14}
-                                        className="shrink-0 text-primary-300"
-                                    />
+                                    <AgentPicture agent={agent} size="xs" />
                                     <span className="sr-only">Agent</span>
                                     <span className="truncate">{agent.name}</span>
                                 </span>
@@ -529,12 +522,6 @@ export function ChatPanel({
                                 label: "Rename",
                                 icon: Pencil,
                                 onSelect: () => setDialog("rename"),
-                            },
-                            {
-                                id: "folder",
-                                label: "Move to folder",
-                                icon: FolderInput,
-                                onSelect: () => setDialog("folder"),
                             },
                             {
                                 id: "archive",
@@ -722,12 +709,6 @@ export function ChatPanel({
                             }}
                         />
                     </Modal>
-                )}
-                {dialog === "folder" && (
-                    <FolderDialog
-                        conversation={conversation}
-                        onClose={() => setDialog(undefined)}
-                    />
                 )}
                 {dialog === "delete" && (
                     <ConfirmDialog

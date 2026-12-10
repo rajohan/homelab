@@ -10,10 +10,12 @@ import {
     Switch,
 } from "@homelab/ui";
 import { Ban, Cpu, Save } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { MIRA } from "./agentAppearance";
+import { AgentPicture } from "./AgentPicture";
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
@@ -54,11 +56,32 @@ export function ChatSettings({
     const [original] = useState({ settings, destination });
     const [draft, setDraft] = useState(settings);
     const agents = useAgents();
-    const agentOptions = [
-        { value: "", label: "Mira" },
+    const agentOptions: { value: string; label: ReactNode }[] = [
+        {
+            value: "",
+            label: (
+                <>
+                    <AgentPicture
+                        agent="mira"
+                        size="xs"
+                        className="mr-1.5 align-middle"
+                    />
+                    {MIRA.name}
+                </>
+            ),
+        },
         ...(agents.data ?? []).map((agent) => ({
             value: agent.id,
-            label: `${agent.name} · ${agent.role}`,
+            label: (
+                <>
+                    <AgentPicture
+                        agent={agent}
+                        size="xs"
+                        className="mr-1.5 align-middle"
+                    />
+                    {agent.name} · {agent.role}
+                </>
+            ),
         })),
     ];
     if (draft.agent && agents.data && !agents.data.some((a) => a.id === draft.agent))

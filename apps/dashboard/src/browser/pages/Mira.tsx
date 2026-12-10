@@ -96,7 +96,7 @@ export function Mira() {
         <div className="@container/chat-workspace flex min-h-0 flex-1">
             <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
                 {rail && (
-                    <aside className="chat-split:flex hidden w-[clamp(14rem,22%,17rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
+                    <aside className="chat-split:flex hidden w-[clamp(16rem,24%,20rem)] shrink-0 border-r border-primary-700 group-has-[[data-chat-side-pane]]/workspace:hidden">
                         <ConversationList
                             selected={conversationId}
                             landing={!conversationId}

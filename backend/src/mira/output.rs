@@ -79,7 +79,6 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_agents_delegate" => serialized_schema::<agents::Delegated>(),
         "mira_agents_pass" => serialized_schema::<agents::Passed>(),
         "mira_channels_list" => serialized_schema::<Vec<channels::Channel>>(),
-        "mira_folders_list" => serialized_schema::<Vec<channels::Folder>>(),
         "mira_images_generate" => serialized_schema::<codex::images::Made>(),
         "mira_memory_list" => serialized_schema::<Page<memory::Memory>>(),
         "mira_memory_search" => serialized_schema::<memory::Found>(),
@@ -87,7 +86,6 @@ pub(crate) fn schema(name: &str) -> Option<Value> {
         "mira_reports_read" => serialized_schema::<reports::Detail>(),
         "mira_agents_save"
         | "mira_channels_save"
-        | "mira_folders_save"
         | "mira_memory_create"
         | "mira_memory_update"
         | "mira_memory_restore"

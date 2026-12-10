@@ -1,5 +1,6 @@
 import type { MiraAgent } from "@homelab/contracts/mira";
 import {
+    Badge,
     Button,
     Card,
     ConfirmDialog,
@@ -15,6 +16,7 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentEditor } from "./AgentEditor";
+import { AgentPicture } from "./AgentPicture";
 import { useAgents } from "./useAgents";
 import { useChatModels } from "./useChatModels";
 
@@ -56,8 +58,13 @@ export function AgentLibrary({ onClose }: { readonly onClose: () => void }) {
                     return (
                         <Card key={agent.id} className="space-y-2">
                             <SectionHeader
-                                title={agent.name}
-                                icon={UsersRound}
+                                title={
+                                    <span className="flex items-center gap-2.5">
+                                        <AgentPicture agent={agent} size="md" />
+                                        {agent.name}
+                                    </span>
+                                }
+                                badge={agent.title && <Badge>{agent.title}</Badge>}
                                 compactActions
                                 actions={
                                     <DropdownMenu

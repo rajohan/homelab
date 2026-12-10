@@ -1,0 +1,204 @@
+import { useDraggable } from "@dnd-kit/react";
+import type { MiraConversationSummary } from "@homelab/contracts/mira";
+import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
+import { Link } from "@tanstack/react-router";
+import {
+    Archive,
+    ArchiveRestore,
+    ArrowRightLeft,
+    Hash,
+    type LucideIcon,
+    MessageSquare,
+    Pencil,
+    Trash2,
+    UserRound,
+} from "lucide-react";
+import { useRef, useState } from "react";
+
+import { MIRA } from "./agentAppearance";
+import { type Destination, isAt, placement } from "./conversationMove";
+import { conversationTime } from "./conversationTime";
+import { InlineName } from "./InlineName";
+import { useSidebar, useSidebarFocus } from "./sidebarContext";
+import { useMenuPoint } from "./useMenuPoint";
+
+/**
+ * One conversation in the sidebar: its title and when it was last active. A right-click,
+ * the context-menu key or Shift+F10 opens its actions, and dragging it onto a channel,
+ * an agent or Mira moves it there.
+ * @returns A link that opens the conversation, or a field while it is renamed in place.
+ */
+export function ConversationRow({
+    chat,
+    place,
+}: {
+    readonly chat: MiraConversationSummary;
+    /** Where the row is listed, such as `agent:<id>`, so each listing is told apart. */
+    readonly place: string;
+}) {
+    const sidebar = useSidebar();
+    const key = `chat:${place}:${chat.id}`;
+    const link = useRef<HTMLAnchorElement>(null);
+    const focus = useSidebarFocus(key);
+    const ref = (element: HTMLAnchorElement | null) => {
+        link.current = element;
+        focus(element);
+    };
+    const menu = useMenuPoint();
+    const [moving, setMoving] = useState(false);
+    const archived = chat.archivedAt !== null;
+    const { isDragSource } = useDraggable({
+        id: key,
+        type: "conversation",
+        data: { chat },
+        element: link,
+        disabled: archived || sidebar.renaming === key,
+    });
+    if (sidebar.renaming === key)
+        return (
+            <InlineName
+                label="Conversation name"
+                initial={chat.title}
+                maxLength={160}
+                onDone={(name, keyboard) => {
+                    sidebar.setRenaming(undefined);
+                    if (keyboard) sidebar.setFocusKey(key);
+                    if (name) void sidebar.rename(chat, name);
+                }}
+            />
+        );
+    const current = sidebar.selected === chat.id;
+    const open: DropdownMenuAction = {
+        id: "open",
+        label: "Open",
+        icon: MessageSquare,
+        renderLink: (content) => (
+            <Link
+                to="/mira/$conversationId"
+                params={{ conversationId: chat.id }}
+                onClick={sidebar.onSelect}
+            >
+                {content}
+            </Link>
+        ),
+    };
+    const remove: DropdownMenuAction = {
+        id: "delete",
+        label: "Delete conversation",
+        icon: Trash2,
+        danger: true,
+        onSelect: () => sidebar.remove(chat, place),
+    };
+    const actions: DropdownMenuAction[] = archived
+        ? [
+              open,
+              {
+                  id: "restore",
+                  label: "Restore",
+                  icon: ArchiveRestore,
+                  onSelect: () => sidebar.restore(chat),
+              },
+              remove,
+          ]
+        : [
+              open,
+              {
+                  id: "rename",
+                  label: "Rename",
+                  icon: Pencil,
+                  onSelect: () => sidebar.setRenaming(key),
+              },
+              {
+                  id: "move",
+                  label: "Move to…",
+                  icon: ArrowRightLeft,
+                  onSelect: () => {
+                      setMoving(true);
+                      menu.reopen(link.current);
+                  },
+              },
+              {
+                  id: "archive",
+                  label: "Archive",
+                  icon: Archive,
+                  onSelect: () => sidebar.archive(chat, place),
+              },
+              remove,
+          ];
+    const at = placement(chat);
+    const to = (
+        id: string,
+        section: string,
+        label: string,
+        icon: LucideIcon,
+        destination: Destination
+    ): DropdownMenuAction => ({
+        id,
+        section,
+        label,
+        icon,
+        disabled: isAt(at, destination),
+        onSelect: () => sidebar.move(chat, destination),
+    });
+    const destinations: DropdownMenuAction[] = [
+        ...sidebar.channels.map((entry) =>
+            to(`channel:${entry.id}`, "Channels", `#${entry.name}`, Hash, {
+                to: "channel",
+                channel: entry.id,
+            })
+        ),
+        to("mira", "Agents", `${MIRA.name} (${MIRA.title})`, MIRA.icon, {
+            to: "agent",
+            agent: null,
+        }),
+        ...sidebar.agents.map((entry) =>
+            to(
+                `agent:${entry.id}`,
+                "Agents",
+                entry.title ? `${entry.name} (${entry.title})` : entry.name,
+                UserRound,
+                { to: "agent", agent: entry.id }
+            )
+        ),
+    ];
+    return (
+        <div className="flex items-center">
+            <Link
+                ref={ref}
+                title={chat.title}
+                to="/mira/$conversationId"
+                params={{ conversationId: chat.id }}
+                onClick={sidebar.onSelect}
+                draggable={false}
+                aria-current={current ? "page" : undefined}
+                aria-keyshortcuts="Shift+F10"
+                onContextMenu={(event) => {
+                    setMoving(false);
+                    menu.open(event);
+                }}
+                data-dragging={isDragSource || undefined}
+                className={`flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition-colors select-none data-dragging:opacity-40 pointer-coarse:min-h-11 ${current ? "bg-primary-700 text-primary-50" : "text-primary-300 hover:bg-primary-800 hover:text-primary-50"}`}
+            >
+                <span className="min-w-0 flex-1 truncate font-medium">{chat.title}</span>
+                <time
+                    dateTime={chat.updatedAt}
+                    className="shrink-0 text-xs text-primary-400 tabular-nums"
+                >
+                    {conversationTime(chat.updatedAt, sidebar.now)}
+                </time>
+            </Link>
+            <DropdownMenu
+                label={`Actions for ${chat.title}`}
+                actions={actions}
+                triggerClassName="hidden pointer-coarse:inline-flex"
+            />
+            {menu.point && (
+                <DropdownMenu
+                    point={menu.point}
+                    label={moving ? `Move ${chat.title} to` : `Actions for ${chat.title}`}
+                    actions={moving ? destinations : actions}
+                />
+            )}
+        </div>
+    );
+}

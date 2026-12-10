@@ -1,6 +1,5 @@
-//! Channels and folders: how the operator groups conversations. A channel is a named
-//! group of specialist agents with a leader, and its conversations are its threads. A
-//! folder holds whichever conversations the operator files in it.
+//! Channels: named groups of specialist agents with a leader, whose conversations are
+//! the channel's threads.
 use super::*;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -10,7 +9,7 @@ const READ: &str = "mira:conversations:read";
 /// The most agents one channel holds. With the thread's own responder, Mira or an
 /// agent no longer in the channel, `@all` still fits the eight turns one message has.
 const MEMBERS: usize = 7;
-/// The most channels, and the most folders, one operator keeps.
+/// The most channels one operator keeps.
 const LIMIT: i64 = 64;
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
@@ -25,19 +24,6 @@ pub(super) const OPS: &[Operation] = &[
     Operation::operator::<Versioned>(
         "mira_channels_delete",
         "Delete a channel at a known version. Its threads remain as ordinary conversations.",
-    ),
-    Operation::new::<Empty>(
-        "mira_folders_list",
-        "List the folders the operator files conversations in.",
-        READ,
-    ),
-    Operation::operator::<FolderInput>(
-        "mira_folders_save",
-        "Create a folder, or rename one at a known version.",
-    ),
-    Operation::operator::<Versioned>(
-        "mira_folders_delete",
-        "Delete a folder at a known version. Its conversations remain, outside any folder.",
     ),
 ];
 
@@ -67,18 +53,6 @@ struct ChannelInput {
     leader: Option<Uuid>,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct FolderInput {
-    /// Leave out to create a folder.
-    id: Option<Uuid>,
-    /// The version of the folder being renamed.
-    #[schemars(range(min = 1))]
-    version: Option<i32>,
-    #[schemars(length(min = 1, max = 60))]
-    name: String,
-}
-
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Channel {
@@ -88,14 +62,6 @@ pub(super) struct Channel {
     /// The member who answers a message that names no one. None is Mira.
     leader: Option<Uuid>,
     members: Vec<Uuid>,
-    version: i32,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Folder {
-    id: Uuid,
-    name: String,
     version: i32,
 }
 
@@ -301,93 +267,24 @@ async fn save_channel(
     Ok(json!(Record { id }))
 }
 
-async fn save_folder(pool: &PgPool, owner: &str, q: FolderInput) -> Result<Value, Error> {
-    let name = bounded(&q.name, 1, 60)?;
+/// Delete a channel. Its threads stay, no longer in it.
+async fn delete(pool: &PgPool, owner: &str, q: Versioned) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('mira:folders:' || $1,0))",
-    )
-    .bind(owner)
-    .execute(&mut *tx)
-    .await?;
-    let taken = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM mira_folders WHERE owner=$1
-             AND lower(name)=lower($2) AND id IS DISTINCT FROM $3)",
-    )
-    .bind(owner)
-    .bind(name)
-    .bind(q.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if taken {
-        return Err(Error::conflict("Another folder already has this name."));
-    }
-    let (id, event) = if let Some(id) = q.id {
-        let version = q
-            .version
-            .ok_or_else(|| Error::bad("Give the version of the folder being renamed."))?;
-        let changed = sqlx::query(
-            "UPDATE mira_folders SET name=$4,version=version+1,updated_at=now()
-             WHERE id=$1 AND owner=$2 AND version=$3",
-        )
-        .bind(id)
-        .bind(owner)
-        .bind(version)
-        .bind(name)
-        .execute(&mut *tx)
-        .await?;
-        require_changed(changed.rows_affected())?;
-        (id, "conversation.folder_renamed")
-    } else {
-        let count = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM mira_folders WHERE owner=$1",
-        )
-        .bind(owner)
-        .fetch_one(&mut *tx)
-        .await?;
-        if count >= LIMIT {
-            return Err(Error::conflict("Delete a folder before adding another."));
-        }
-        let id = Uuid::now_v7();
-        sqlx::query("INSERT INTO mira_folders(id,owner,name) VALUES($1,$2,$3)")
-            .bind(id)
+    let changed =
+        sqlx::query("DELETE FROM mira_channels WHERE id=$1 AND owner=$2 AND version=$3")
+            .bind(q.id)
             .bind(owner)
-            .bind(name)
+            .bind(q.version)
             .execute(&mut *tx)
             .await?;
-        (id, "conversation.folder_created")
-    };
-    crate::event(&mut tx, owner, event, &id.to_string()).await?;
-    tx.commit().await?;
-    Ok(json!(Record { id }))
-}
-
-/// Delete a channel or folder. Its conversations stay, no longer in it.
-async fn delete(
-    pool: &PgPool,
-    owner: &str,
-    table: &str,
-    q: Versioned,
-) -> Result<Value, Error> {
-    let (sql, event) = match table {
-        "channel" => (
-            "DELETE FROM mira_channels WHERE id=$1 AND owner=$2 AND version=$3",
-            "conversation.channel_deleted",
-        ),
-        _ => (
-            "DELETE FROM mira_folders WHERE id=$1 AND owner=$2 AND version=$3",
-            "conversation.folder_deleted",
-        ),
-    };
-    let mut tx = pool.begin().await?;
-    let changed = sqlx::query(sql)
-        .bind(q.id)
-        .bind(owner)
-        .bind(q.version)
-        .execute(&mut *tx)
-        .await?;
     require_changed(changed.rows_affected())?;
-    crate::event(&mut tx, owner, event, &q.id.to_string()).await?;
+    crate::event(
+        &mut tx,
+        owner,
+        "conversation.channel_deleted",
+        &q.id.to_string(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Value::Null)
 }
@@ -415,30 +312,12 @@ pub(super) async fn call(
             .await?;
             Ok(json!(rows.into_iter().map(|row| row.0).collect::<Vec<_>>()))
         }
-        "mira_folders_list" => {
-            let _: Empty = serde_json::from_value(input)?;
-            let rows = sqlx::query_scalar::<_, Json<Folder>>(
-                "SELECT to_jsonb(s) FROM (
-                    SELECT id,name,version FROM mira_folders WHERE owner=$1 ORDER BY lower(name)
-                ) s",
-            )
-            .bind(owner)
-            .fetch_all(pool)
-            .await?;
-            Ok(json!(rows.into_iter().map(|row| row.0).collect::<Vec<_>>()))
-        }
         "mira_channels_save" => {
             save_channel(pool, owner, serde_json::from_value(input)?).await
         }
-        "mira_folders_save" => {
-            save_folder(pool, owner, serde_json::from_value(input)?).await
-        }
         "mira_channels_delete" => {
-            delete(pool, owner, "channel", serde_json::from_value(input)?).await
+            delete(pool, owner, serde_json::from_value(input)?).await
         }
-        "mira_folders_delete" => {
-            delete(pool, owner, "folder", serde_json::from_value(input)?).await
-        }
-        _ => Err(Error::missing("Unknown channel or folder operation.")),
+        _ => Err(Error::missing("Unknown channel operation.")),
     }
 }

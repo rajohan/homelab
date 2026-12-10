@@ -7,7 +7,7 @@ const LIMIT: i64 = 24;
 pub(super) const OPS: &[Operation] = &[
     Operation::new::<Empty>(
         "mira_agents_list",
-        "List the specialist agents the operator has set up, by name and role.",
+        "List the specialist agents the operator has set up, by name, title and role.",
         "mira:runs:read",
     ),
     Operation::operator::<Record>(
@@ -462,6 +462,61 @@ struct AgentProfile {
     /// Mira has open. Leave out to keep it out of the workspace.
     #[serde(default)]
     code: bool,
+    /// A short title shown with the agent's name, such as `Team lead`.
+    #[schemars(length(min = 1, max = 40))]
+    title: Option<String>,
+    /// The colour of the agent's picture. Leave out for the automatic one.
+    color: Option<Color>,
+    /// The symbol on the agent's picture. Leave out for the automatic one.
+    icon: Option<Icon>,
+}
+
+/// The colour of an agent's picture.
+#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Color {
+    Indigo,
+    Sky,
+    Teal,
+    Green,
+    Amber,
+    Red,
+    Pink,
+    Purple,
+}
+
+/// The symbol on an agent's picture.
+#[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Icon {
+    Bot,
+    Sparkles,
+    Hammer,
+    Search,
+    ShieldCheck,
+    PenLine,
+    FlaskConical,
+    Compass,
+    Rocket,
+    Brain,
+}
+
+/// The stored name of a picture's colour or icon.
+fn stored<T: serde::Serialize>(choice: Option<T>) -> Option<String> {
+    choice
+        .and_then(|choice| serde_json::to_value(choice).ok())
+        .and_then(|value| value.as_str().map(str::to_owned))
+}
+
+/// An agent's title: none when blank, otherwise one line of at most 40 characters.
+fn title(value: Option<&str>) -> Result<Option<&str>, Error> {
+    match value.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(value) if value.chars().any(char::is_control) => {
+            Err(Error::bad("An agent's title is one line."))
+        }
+        Some(value) => bounded(value, 1, 40).map(Some),
+    }
 }
 
 #[derive(Deserialize, serde::Serialize, JsonSchema)]
@@ -469,7 +524,13 @@ struct AgentProfile {
 pub(super) struct Agent {
     id: Uuid,
     name: String,
+    /// A short title shown with the name.
+    title: Option<String>,
     role: String,
+    /// The colour of the agent's picture. None is the automatic one.
+    color: Option<Color>,
+    /// The symbol on the agent's picture. None is the automatic one.
+    icon: Option<Icon>,
     changes: bool,
     code: bool,
     model: Option<String>,
@@ -485,7 +546,10 @@ pub(super) struct Agent {
 pub(super) struct Profile {
     id: Uuid,
     name: String,
+    title: Option<String>,
     role: String,
+    color: Option<Color>,
+    icon: Option<Icon>,
     instructions: String,
     model: Option<String>,
     effort: Option<String>,
@@ -837,8 +901,8 @@ pub(super) async fn call(
             let rows = sqlx::query_scalar::<_, sqlx::types::Json<Agent>>(
                 r#"
                 SELECT to_jsonb(a) FROM (
-                    SELECT id,name,role,may_change AS changes,may_edit_code AS code,model,effort,version,
-                        updated_at::text AS "updatedAt"
+                    SELECT id,name,title,role,color,icon,may_change AS changes,
+                        may_edit_code AS code,model,effort,version,updated_at::text AS "updatedAt"
                     FROM mira_agents WHERE owner=$1 ORDER BY lower(name)
                 ) a"#,
             )
@@ -891,7 +955,7 @@ pub(super) async fn call(
             let q: Record = serde_json::from_value(input)?;
             let row = sqlx::query_scalar::<_, sqlx::types::Json<Profile>>(
                 "SELECT to_jsonb(a) FROM (
-                    SELECT id,name,role,instructions,model,effort,
+                    SELECT id,name,title,role,color,icon,instructions,model,effort,
                         may_change AS changes,may_edit_code AS code,version
                     FROM mira_agents WHERE owner=$1 AND id=$2
                 ) a",
@@ -908,6 +972,8 @@ pub(super) async fn call(
             let name = handle(&q.name)?;
             let role = bounded(&q.role, 1, 200)?;
             let instructions = bounded(&q.instructions, 1, 8000)?;
+            let title = title(q.title.as_deref())?;
+            let (color, icon) = (stored(q.color), stored(q.icon));
             if q.effort.is_some() && q.model.is_none() {
                 return Err(Error::bad("Choose a model with the thinking level."));
             }
@@ -953,7 +1019,8 @@ pub(super) async fn call(
                 })?;
                 let changed = sqlx::query(
                     "UPDATE mira_agents SET name=$4,role=$5,instructions=$6,model=$7,effort=$8,
-                         may_change=$9,may_edit_code=$10,version=version+1,updated_at=now()
+                         may_change=$9,may_edit_code=$10,title=$11,color=$12,icon=$13,
+                         version=version+1,updated_at=now()
                      WHERE id=$1 AND owner=$2 AND version=$3",
                 )
                 .bind(id)
@@ -966,6 +1033,9 @@ pub(super) async fn call(
                 .bind(&q.effort)
                 .bind(q.changes)
                 .bind(q.code)
+                .bind(title)
+                .bind(&color)
+                .bind(&icon)
                 .execute(&mut *tx)
                 .await?;
                 require_changed(changed.rows_affected())?;
@@ -984,8 +1054,9 @@ pub(super) async fn call(
                 }
                 let id = Uuid::now_v7();
                 sqlx::query(
-                    "INSERT INTO mira_agents(id,owner,name,role,instructions,model,effort,may_change,may_edit_code)
-                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+                    "INSERT INTO mira_agents(id,owner,name,role,instructions,model,effort,may_change,
+                         may_edit_code,title,color,icon)
+                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
                 )
                 .bind(id)
                 .bind(owner)
@@ -996,6 +1067,9 @@ pub(super) async fn call(
                 .bind(&q.effort)
                 .bind(q.changes)
                 .bind(q.code)
+                .bind(title)
+                .bind(&color)
+                .bind(&icon)
                 .execute(&mut *tx)
                 .await?;
                 (id, "agent.created")

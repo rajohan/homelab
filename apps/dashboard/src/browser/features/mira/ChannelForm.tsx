@@ -15,6 +15,8 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { MIRA } from "./agentAppearance";
+import { AgentPicture } from "./AgentPicture";
 import { useAgents } from "./useAgents";
 
 /** One fewer than a message can address, so `@all` reaches every member and the leader. */
@@ -118,6 +120,7 @@ export function ChannelForm({
                                         )
                                     }
                                 />
+                                <AgentPicture agent={agent} />
                                 <span className="min-w-0">
                                     <span className="font-medium text-primary-100">
                                         {agent.name}
@@ -140,10 +143,34 @@ export function ChannelForm({
                         value={lead}
                         disabled={save.isPending}
                         options={[
-                            { value: "", label: "Mira" },
+                            {
+                                value: "",
+                                label: (
+                                    <>
+                                        <AgentPicture
+                                            agent="mira"
+                                            size="xs"
+                                            className="mr-1.5 align-middle"
+                                        />
+                                        {MIRA.name}
+                                    </>
+                                ),
+                            },
                             ...available
                                 .filter((agent) => members.includes(agent.id))
-                                .map((agent) => ({ value: agent.id, label: agent.name })),
+                                .map((agent) => ({
+                                    value: agent.id,
+                                    label: (
+                                        <>
+                                            <AgentPicture
+                                                agent={agent}
+                                                size="xs"
+                                                className="mr-1.5 align-middle"
+                                            />
+                                            {agent.name}
+                                        </>
+                                    ),
+                                })),
                         ]}
                         onChange={setLeader}
                     />

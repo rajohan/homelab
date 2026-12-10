@@ -37,8 +37,6 @@ pub(super) fn schema(op: &str) -> Option<Value> {
         "mira_agents_delete"
         | "mira_automations_delete"
         | "mira_channels_delete"
-        | "mira_folders_delete"
-        | "mira_conversations_file"
         | "mira_chatgpt_cancel"
         | "mira_code_cancel"
         | "mira_code_inspect"
