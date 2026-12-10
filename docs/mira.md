@@ -333,15 +333,18 @@ isolated synthetic preview before production deployment.
   reminders, task turns and delegated assignments do not, as no one reads along there.
 - The operator reacts to any message of a live conversation, their own included, with
   the "Add reaction" button on the line under the message, beside its reactions and its
-  copy and read-aloud actions, with the message's time at the end of that line. The
-  button always shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and More, the composer's emoji picker;
-  Escape closes it and gives focus back to the button. Under the message each emoji is a
-  small chip with the pictures of the agents who gave it and how many reacted. Its
-  tooltip and what a screen reader reads name them, the operator as "You", such as "You,
-  Ada and Mira reacted with 👍". A chip of the operator's own is highlighted and pressed,
-  and clicking a chip gives or takes back the operator's reaction with its emoji. The
-  change shows at once and is undone, with the error, when the server refuses it.
-  Archived conversations show their reactions without these controls.
+  copy and read-aloud actions, with the message's time at the end of that line: the time
+  of day, after the day and month when the message is not from today, and the year when
+  it is not from this year, with the full date and time in its tooltip. On a narrow
+  screen the actions and the time move under the reactions together. The button always
+  shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and More, the composer's emoji picker; Escape closes it
+  and gives focus back to the button. Under the message each emoji is a small chip with
+  the pictures of the agents who gave it and how many reacted. Its tooltip and what a
+  screen reader reads name them, the operator as "You", such as "You, Ada and Mira
+  reacted with 👍". A chip of the operator's own is highlighted and pressed, and clicking
+  a chip gives or takes back the operator's reaction with its emoji. The change shows at
+  once and is undone, with the error, when the server refuses it. Archived conversations
+  show their reactions without these controls.
 - A reaction is one emoji of at most 16 code points: a flag Unicode recommends, a
   keycap, or emoji joined into one that starts with one standing on its own. A skin
   tone, hair, a lone regional letter or a joiner is none by itself, and an emoji shown

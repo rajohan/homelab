@@ -5,8 +5,9 @@ import {
     InfiniteScrollTrigger,
     useOverlayScrollbars,
 } from "@homelab/ui";
+import { startOfTomorrow } from "date-fns";
 import { ArrowDown } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ChatDisplaySettings } from "./chatDisplay";
 import { ChatMessage } from "./ChatMessage";
@@ -52,6 +53,15 @@ export function ChatTranscript({
     const content = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [showJump, setShowJump] = useState(false);
+    // The day the messages' times are read against, which moves on at midnight.
+    const [today, setToday] = useState(() => new Date());
+    useEffect(() => {
+        const timer = setTimeout(
+            () => setToday(new Date()),
+            startOfTomorrow().getTime() - Date.now()
+        );
+        return () => clearTimeout(timer);
+    }, [today]);
     const showActivity = (activityRef: MiraMessage["activity"]) =>
         Boolean(
             display?.showActivity &&
@@ -160,6 +170,7 @@ export function ChatTranscript({
                                     }
                                     onReadAloud={onReadAloud}
                                     reading={readingId === message.id}
+                                    today={today}
                                 />
                                 {display &&
                                     message.activity &&

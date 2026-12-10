@@ -6,6 +6,7 @@ import { MIRA } from "./agentAppearance";
 import { AgentPicture } from "./AgentPicture";
 import { MessageAttachments } from "./MessageAttachments";
 import { MessageReactions } from "./MessageReactions";
+import { messageTime } from "./messageTime";
 import { ReactionPicker } from "./ReactionPicker";
 import { miraStatusTone } from "./statusTone";
 import { useAgents } from "./useAgents";
@@ -19,6 +20,7 @@ export function ChatMessage({
     onReact,
     onReadAloud,
     reading = false,
+    today,
 }: {
     readonly message: MiraMessage;
     /** The emoji the message was given. */
@@ -27,6 +29,8 @@ export function ChatMessage({
     readonly onReact?: ((emoji: string) => void) | undefined;
     readonly onReadAloud?: ((message: MiraMessage) => void) | undefined;
     readonly reading?: boolean;
+    /** The present, which decides whether the message's time shows its day. */
+    readonly today: Date;
 }) {
     const user = message.role === "user";
     const written = message.agent?.toLowerCase();
@@ -39,7 +43,8 @@ export function ChatMessage({
     const writer = user ? message.sender : (message.agent ?? MIRA.name);
     const label = user && !writer ? "Your message" : `${writer} message`;
     // The line under the message holds its reactions, its actions and its time, so every
-    // message, the operator's own included, ends in one line.
+    // message, the operator's own included, ends in one line. On a narrow screen the
+    // actions and the time move under the reactions together, the time still at the end.
     return (
         <article
             aria-label={label}
@@ -72,50 +77,52 @@ export function ChatMessage({
                 className={`mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 text-xs text-primary-400 ${user ? "justify-end" : "w-full"}`}
             >
                 <MessageReactions reactions={reactions} onToggle={onReact} />
-                {!user && message.content && message.state === "completed" && (
-                    <>
-                        <CopyTextButton
-                            iconOnly
-                            text={message.content}
-                            label="Copy reply"
-                        />
-                        {onReadAloud && (
-                            <IconButton
-                                icon={reading ? Square : Volume2}
-                                label={
-                                    reading ? "Stop reading this message" : "Read aloud"
-                                }
-                                onClick={() => onReadAloud(message)}
+                <div className={`flex items-center gap-1.5 ${user ? "" : "grow"}`}>
+                    {!user && message.content && message.state === "completed" && (
+                        <>
+                            <CopyTextButton
+                                iconOnly
+                                text={message.content}
+                                label="Copy reply"
                             />
-                        )}
-                    </>
-                )}
-                {onReact && (
-                    <ReactionPicker
-                        given={reactions.flatMap((reaction) =>
-                            reaction.reactors.some((who) => who.kind === "operator")
-                                ? [reaction.emoji]
-                                : []
-                        )}
-                        onReact={onReact}
-                        anchor={user ? "bottom end" : "bottom start"}
-                    />
-                )}
-                <span
-                    className={`flex shrink-0 items-center gap-1.5 ${user ? "" : "ml-auto"}`}
-                >
-                    {["failed", "interrupted"].includes(message.state) && (
-                        <Badge tone={miraStatusTone(message.state)}>
-                            {message.state.replaceAll("_", " ")}
-                        </Badge>
+                            {onReadAloud && (
+                                <IconButton
+                                    icon={reading ? Square : Volume2}
+                                    label={
+                                        reading
+                                            ? "Stop reading this message"
+                                            : "Read aloud"
+                                    }
+                                    onClick={() => onReadAloud(message)}
+                                />
+                            )}
+                        </>
                     )}
-                    <time
-                        dateTime={message.createdAt}
-                        title={formatDateTime(message.createdAt)}
-                    >
-                        {formatDateTime(message.createdAt)}
-                    </time>
-                </span>
+                    {onReact && (
+                        <ReactionPicker
+                            given={reactions.flatMap((reaction) =>
+                                reaction.reactors.some((who) => who.kind === "operator")
+                                    ? [reaction.emoji]
+                                    : []
+                            )}
+                            onReact={onReact}
+                            anchor={user ? "bottom end" : "bottom start"}
+                        />
+                    )}
+                    <span className="ml-auto flex shrink-0 items-center gap-1.5">
+                        {["failed", "interrupted"].includes(message.state) && (
+                            <Badge tone={miraStatusTone(message.state)}>
+                                {message.state.replaceAll("_", " ")}
+                            </Badge>
+                        )}
+                        <time
+                            dateTime={message.createdAt}
+                            title={formatDateTime(message.createdAt)}
+                        >
+                            {messageTime(message.createdAt, today)}
+                        </time>
+                    </span>
+                </div>
             </div>
         </article>
     );
