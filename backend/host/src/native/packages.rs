@@ -125,7 +125,6 @@ pub(super) async fn nextcloud(
     let _lock = lock(dir)?;
     let user = text(r, "user")?;
     let php = text(r, "php")?;
-    let version_file = dir.join("version.php");
     let updater = dir.join("updater/updater.phar");
     let updater = canonical(updater.to_str().ok_or("invalid_native_directory")?)?
         .to_str()
@@ -191,6 +190,61 @@ pub(super) async fn nextcloud(
     {
         return Err("nextcloud_requires_recovery".into());
     }
+    let (installed, offered) = offer(dir, php, fetch).await?;
+    if installed != old || stable(new)?[0] > stable(old)?[0].saturating_add(1) {
+        return Err("nextcloud_version_changed".into());
+    }
+    // Nothing has changed yet. A version the server does not offer this installation may
+    // still be on its way to it.
+    let release = offered
+        .filter(|r| r.version == new)
+        .ok_or("invalid_nextcloud_upgrade")?;
+    if status().await? != old {
+        return Err("native_version_changed".into());
+    }
+    invoke(
+        &runner,
+        &[
+            updater,
+            "--no-interaction",
+            "--no-backup",
+            &format!("--url={}", release.archive),
+            &format!("--signature={}", release.signature),
+        ],
+        1200,
+    )
+    .await?;
+    if status().await? != new {
+        return Err("native_activation_failed".into());
+    }
+    Ok(Active::Probe)
+}
+
+/// A release that Nextcloud's update server offers one installation.
+pub(super) struct Release {
+    /// The release as `x.y.z`.
+    pub version: String,
+    /// Its official archive, which the server lists for it.
+    pub archive: String,
+    /// The archive's signature, which the updater verifies.
+    pub signature: String,
+}
+
+/// Asks Nextcloud's update server which release it offers the installation in `dir`, the
+/// way Nextcloud itself asks: with the installed version and build from `version.php` and
+/// the version of `php`. Nextcloud rolls a release out gradually, so the server can offer
+/// a published release to some servers and not yet to others. An update installs only
+/// what this answer offers, and the software inventory reports the same answer.
+///
+/// Returns the installed version as `x.y.z` and the offered release, `None` when the
+/// server offers nothing. An offer without an updater release, the official archive or a
+/// well-formed signature is refused as `invalid_nextcloud_feed`.
+pub(super) async fn offer(
+    dir: &Path,
+    php: &str,
+    fetch: &Fetch<'_>,
+) -> Result<(String, Option<Release>)> {
+    let version_file = dir.join("version.php");
     let file = small(
         canonical(version_file.to_str().ok_or("invalid_native_directory")?)?,
         1 << 20,
@@ -218,22 +272,25 @@ pub(super) async fn nextcloud(
         15,
     )
     .await?;
-    if prefix[..3].join(".") != old
-        || stable(new)?[0] > stable(old)?[0].saturating_add(1)
-        || !Regex::new(r"\A[0-9]+x[0-9]+x[0-9]+\z")?.is_match(&php_version)
-    {
+    if !Regex::new(r"\A[0-9]+x[0-9]+x[0-9]+\z")?.is_match(&php_version) {
         return Err("nextcloud_version_changed".into());
     }
+    let installed = prefix[..3].join(".");
     let mut url = url::Url::parse("https://updates.nextcloud.com/updater_server/")?;
     url.query_pairs_mut().append_pair(
         "version",
         &format!("{}xxxstablexx{build}x{php_version}", prefix.join("x")),
     );
-    let body = String::from_utf8(fetch.bytes(url.as_str(), 1 << 20).await?)?;
+    let body = String::from_utf8(fetch.bytes(url.as_str(), 1 << 20).await?)
+        .map_err(|_| "invalid_nextcloud_feed")?;
     if body.contains("<!") {
         return Err("invalid_nextcloud_feed".into());
     }
-    let xml = roxmltree::Document::parse(&body)?;
+    // The server answers an installation it offers nothing with an empty body.
+    if body.trim().is_empty() {
+        return Ok((installed, None));
+    }
+    let xml = roxmltree::Document::parse(&body).map_err(|_| "invalid_nextcloud_feed")?;
     let root = xml.root_element();
     let field = |name| {
         root.children()
@@ -241,13 +298,21 @@ pub(super) async fn nextcloud(
             .and_then(|n| n.text())
             .unwrap_or("")
     };
+    if field("version").is_empty() {
+        return Ok((installed, None));
+    }
+    let version = field("version")
+        .split('.')
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(".");
     let archive =
-        format!("https://download.nextcloud.com/server/releases/nextcloud-{new}.zip");
+        format!("https://download.nextcloud.com/server/releases/nextcloud-{version}.zip");
     let zip = root
         .children()
         .find(|n| n.has_tag_name("downloads"))
         .and_then(|n| n.children().find(|c| c.has_tag_name("zip")));
-    let offered = field("url") == archive
+    let listed = field("url") == archive
         || zip.is_some_and(|z| {
             z.text() == Some(&archive) || z.children().any(|n| n.text() == Some(&archive))
         });
@@ -255,33 +320,19 @@ pub(super) async fn nextcloud(
         .chars()
         .filter(|c| !c.is_ascii_whitespace())
         .collect();
-    if field("version")
-        .split('.')
-        .take(3)
-        .collect::<Vec<_>>()
-        .join(".")
-        != new
+    if stable(&version).is_err()
         || field("autoupdater") != "1"
-        || !offered
+        || !listed
         || !Regex::new(r"\A[A-Za-z0-9+/]{100,2000}={0,2}\z")?.is_match(&signature)
-        || status().await? != old
     {
-        return Err("invalid_nextcloud_upgrade".into());
+        return Err("invalid_nextcloud_feed".into());
     }
-    invoke(
-        &runner,
-        &[
-            updater,
-            "--no-interaction",
-            "--no-backup",
-            &format!("--url={archive}"),
-            &format!("--signature={signature}"),
-        ],
-        1200,
-    )
-    .await?;
-    if status().await? != new {
-        return Err("native_activation_failed".into());
-    }
-    Ok(Active::Probe)
+    Ok((
+        installed,
+        Some(Release {
+            version,
+            archive,
+            signature,
+        }),
+    ))
 }
