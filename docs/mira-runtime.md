@@ -251,12 +251,13 @@ Claude's allowance comes from the `rate_limit_event` messages Claude Code stream
 runs; nothing is read from its credentials or asked of the API outside a run. Claude
 Code reads the account's windows from every response and reports them when they
 change, so each run reports them with its first response. An event's `unifiedWindows`
-give each window Claude Code knows, the session (5 hours) and the week among them, with
-its share used and reset, whatever its status. The event also names the window that
-limits the account at the time: the session, the week, a model's own week, or extra
-usage. That window carries a share used only once a warning threshold is passed, and a
-refused request leaves none; it is applied last, so a refusal shows at once. A share
-used becomes the share left. A window keeps its last reading, marked with when it was reported,
+give the session (5 hours), the week and, for accounts that have one, Fable's own week,
+each with its share used and reset, whatever its status. These three are the windows
+the quota shows. The event also names the window that limits the account at the time;
+it carries a share used only once a warning threshold is passed, and a refused request
+leaves none. When it is one of the three it is applied last, so a refusal shows at
+once; other limits Claude Code names, such as a model's own week or extra usage, are
+left out. A share used becomes the share left. A window keeps its last reading, marked with when it was reported,
 until the window resets, or for a week when it names no reset, across checks and
 restarts. Windows Claude Code has not reported are unknown, never full. Running a conversation on Claude retires its stored Codex thread, so
 a later Codex turn starts a new thread from the dashboard's record and the old one is

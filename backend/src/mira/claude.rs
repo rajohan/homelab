@@ -82,16 +82,15 @@ const EFFORTS: [(&str, &str); 5] = [
     ),
     ("max", "As much thinking as the model allows."),
 ];
-/// The allowance windows Claude Code reports, by the limit it names and the label the
-/// quota shows. A label ends in the window's length in hours, as Codex's do, so the
-/// session and weekly windows read side by side.
-const WINDOWS: [(&str, &str); 6] = [
+/// The allowance windows the quota shows, by the name Claude Code gives each and the
+/// label shown: the session, the week, and Fable's own week, which Claude Code reports
+/// only for accounts that have one. Claude Code may also name other limits, such as a
+/// model's own week or extra usage; the quota leaves those out. A label ends in the
+/// window's length in hours, as Codex's do, so the windows read side by side.
+const WINDOWS: [(&str, &str); 3] = [
     ("five_hour", "Claude · 5h"),
     ("seven_day", "Claude · 168h"),
-    ("seven_day_opus", "Opus · 168h"),
-    ("seven_day_sonnet", "Sonnet · 168h"),
     ("seven_day_overage_included", "Fable · 168h"),
-    ("overage", "Extra usage"),
 ];
 /// The levels every model is offered while Claude Code has not listed its own.
 const FALLBACK_EFFORTS: [&str; 3] = ["low", "medium", "high"];
@@ -194,11 +193,12 @@ impl Runtime {
     /// Keep the allowance windows a `rate_limit_event` reports, each in place of its
     /// earlier report. Claude Code reads the windows from each response and reports them
     /// when they change, so every run reports them with its first response. Its
-    /// `unifiedWindows` give each window it knows, such as the session and the week,
-    /// whatever their status. The window it names as limiting the account carries a share
-    /// used only once a warning threshold is passed, so without one it says nothing unless
-    /// the limit was reached; it is read last, so a refusal shows at once. A share used is
-    /// a fraction, and a reset is in Unix seconds or an RFC 3339 time.
+    /// `unifiedWindows` give the windows of `WINDOWS` it knows, whatever their status. The
+    /// window it names as limiting the account carries a share used only once a warning
+    /// threshold is passed, so without one it says nothing unless the limit was reached;
+    /// it is read last, so a refusal shows at once, and is left out when it is not one of
+    /// `WINDOWS`. A share used is a fraction, and a reset is in Unix seconds or an RFC 3339
+    /// time.
     fn limited(&self, info: &Value) {
         let unified = WINDOWS.iter().enumerate().filter_map(|(index, (kind, _))| {
             Some((index, info["unifiedWindows"].get(*kind)?))
