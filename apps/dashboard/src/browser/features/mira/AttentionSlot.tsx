@@ -123,13 +123,15 @@ export function AttentionSlot({ items }: { readonly items: readonly AttentionIte
                     </div>
                 </header>
                 {/* Every item's body stays mounted, so a half-written answer survives a
-                        look at another item. */}
+                        look at another item. It shows whole, with no scroll of its own:
+                        the composer around it scrolls only when the slot outgrows the
+                        chat. */}
                 {queue.map((entry) =>
                     entry.body ? (
                         <div
                             key={entry.id}
                             hidden={entry.id !== item.id}
-                            className="max-h-[min(42dvh,20rem)] space-y-2.5 overflow-y-auto overscroll-contain px-3 pt-1 pb-2.5"
+                            className="space-y-2.5 px-3 pt-1 pb-2.5"
                         >
                             {entry.body}
                         </div>
