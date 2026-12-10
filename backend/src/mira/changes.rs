@@ -48,13 +48,16 @@ const CONVERSATIONS: usize = 16;
 const FOLLOWERS: usize = 32;
 
 /// What marks the conversation's visible state: its version, the latest messages with
-/// a digest of their text and parts, and the latest runs. The second column says whether a run
-/// is queued or running. No row means the operator has no such conversation.
+/// a digest of their text and parts, its reactions by number and latest, and the latest
+/// runs. The second column says whether a run is queued or running. No row means the
+/// operator has no such conversation.
 const MARK: &str = "SELECT md5(concat_ws('|',c.version::text,c.updated_at::text,
         (SELECT string_agg(concat_ws(':',m.id::text,m.state,md5(m.content),
                 md5(m.parts::text)),',')
             FROM (SELECT id,state,content,parts FROM mira_messages
                 WHERE conversation_id=c.id ORDER BY id DESC LIMIT 4) m),
+        (SELECT concat_ws(':',count(*)::text,max(created_at)::text)
+            FROM mira_message_reactions WHERE conversation_id=c.id),
         (SELECT string_agg(concat_ws(':',r.id::text,r.state,r.message,
                 r.cancel_requested::text),',')
             FROM (SELECT id,state,message,cancel_requested FROM mira_runs

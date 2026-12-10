@@ -19,6 +19,7 @@ export const miraChat = {
         read: query("mira_conversations_read"),
         rename: mutation("mira_conversations_rename"),
         file: mutation("mira_conversations_file"),
+        react: mutation("mira_conversations_react"),
         change: mutation("mira_conversations_change"),
         send: mutation("mira_chat_send"),
     },

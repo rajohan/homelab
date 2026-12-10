@@ -314,6 +314,20 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
             .await?;
     messages.reverse();
     let next_cursor = (messages.len() == 50).then(|| messages[0].id);
+    // Each emoji a message was given once, in the order it was first given, with who gave
+    // it in turn.
+    let reactions = sqlx::query_scalar::<_, Json<output::Reaction>>(
+        "SELECT jsonb_build_object('messageId',g.reply_id,'emoji',g.emoji,'reactors',g.reactors)
+         FROM (SELECT x.reply_id,x.emoji,min(x.created_at) AS first,
+                 jsonb_agg(jsonb_strip_nulls(jsonb_build_object('kind',x.reactor,'name',a.name))
+                     ORDER BY x.created_at,x.id) AS reactors
+             FROM mira_message_reactions x LEFT JOIN mira_agents a ON a.id=x.agent_id
+             WHERE x.conversation_id=$1 GROUP BY x.reply_id,x.emoji) g
+         ORDER BY g.reply_id DESC,g.first,g.emoji LIMIT 1000",
+    )
+    .bind(q.id)
+    .fetch_all(&mut *tx)
+    .await?;
     let run=sqlx::query_scalar::<_,Json<output::Run>>(r#"
         SELECT to_jsonb(r) FROM (
             SELECT id,manual,workspace_request AS "workspaceRequest", coalesce(effective_settings->>'model',settings->>'model') AS model,
@@ -348,6 +362,7 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
         conversation: conversation.0,
         tools: tools.into_iter().map(|r| r.0).collect(),
         messages: messages.into_iter().map(|r| r.0).collect(),
+        reactions: reactions.into_iter().map(|r| r.0).collect(),
         run: run.map(|r| r.0),
         context: context.map(|r| r.0),
         next_cursor

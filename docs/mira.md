@@ -327,6 +327,49 @@ isolated synthetic preview before production deployment.
   chat run. Nor is it a new request to retry a restart the operator rejected, and
   waiting for its turn does not hold back task changes from the running turn. The
   history a run restores names the agent that wrote each entry.
+- Mira and the agents react to messages with emoji, as in a chat app, with
+  `mira_message_react`: to the operator's messages and to the other agents' replies,
+  never their own. Without a message named, the reaction goes to the message the turn
+  answers, and to the operator's first answer in one that answers questions;
+  `mira_conversation_history` gives the others. A chat run is told it may
+  react instead of replying when an emoji says all it would, and to leave out reactions
+  that add nothing; a turn that reacted completes without a reply, as Codex and
+  Claude report it, while one that neither replied nor reacted fails as empty. Only a turn in the
+  operator's own conversation reacts: Mira's or an agent's, also one a pass or an
+  assignment's answer started, since a reaction is shown like its reply. Automations,
+  reminders, task turns and delegated assignments do not, as no one reads along there.
+- The operator reacts to any message of a live conversation, their own included, with
+  the "Add reaction" button. Every message is a bubble: the operator's own in the card
+  colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
+  names the writer, with their picture and their title (Mira's is Team lead) in the
+  picture's colour, and the message's time: the time of day, after the day and month
+  when the message is not from today, and the year when it is not from this year, with
+  the full date and time in its tooltip. The button and a reply's copy and read-aloud
+  actions sit at the end of that line as small icons that change colour on hover, with a
+  44 px touch target around each. The button always shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and
+  More, the composer's emoji picker; Escape closes it and gives focus back to the
+  button. Under the bubble each emoji is a small chip with the pictures of the agents
+  who gave it and how many reacted. Its tooltip and what a screen reader reads name
+  them, the operator as "You", such as "You, Ada and Mira reacted with 👍". A chip of the
+  operator's own is highlighted and pressed, and clicking a chip gives or takes back the
+  operator's reaction with its emoji. The change shows at once and is undone, with the
+  error, when the server refuses it. Archived conversations show their reactions without
+  these controls.
+- A reaction is one emoji of at most 16 code points: a flag Unicode recommends, a
+  keycap, or emoji joined into one that starts with one standing on its own. A skin
+  tone, hair, a lone regional letter or a joiner is none by itself, and an emoji shown
+  as text by default is kept in its emoji form. The operator, Mira and each agent give
+  a message each emoji once and at most three; giving one again changes nothing, and
+  removing takes it back. A reaction never starts a turn. An open chat shows reactions
+  as they are given, also on older messages: the transcript carries the reactions of
+  the whole conversation, up to 1000 emoji on its latest messages. Agents see who
+  reacted with what: restored history and `mira_conversation_history` give each
+  reacted message one short line. A provider thread that already holds the
+  conversation is told the reactions given since the turn before, and one that restores
+  history the reactions to the message the turn answers, which an agent that answered
+  it first may have given instead of a reply; neither repeats the turn's own.
+  Deleting a conversation removes its reactions, and deleting an agent removes the
+  agent's.
 - Questions a turn asks with `mira_request_user_input` wait above the composer under
   the name of the agent that asked, or Mira, and their answers go back to it. The
   answer opens with that name, and its questions are shown under the agent's name and

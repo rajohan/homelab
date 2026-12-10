@@ -35,6 +35,7 @@ pub(crate) mod output;
 pub(crate) mod product;
 mod proposals;
 mod questions;
+mod reactions;
 pub(crate) use questions::proposal_questions_transport;
 pub(crate) mod reminders;
 mod reports;
@@ -118,6 +119,7 @@ fn operations() -> impl Iterator<Item = &'static Operation> {
     memory::OPS
         .iter()
         .chain(agents::OPS)
+        .chain(reactions::OPS)
         .chain(codex::images::OPS)
         .chain(reports::OPS)
         .chain(operations::OPS)
@@ -230,6 +232,7 @@ pub(crate) fn requires_fresh(op: &str, input: &Value) -> bool {
             | "mira_conversations_change"
             | "mira_conversations_rename"
             | "mira_conversations_file"
+            | "mira_conversations_react"
             | "mira_channels_list"
             | "mira_channels_save"
             | "mira_channels_delete"
@@ -314,6 +317,9 @@ pub async fn call(
     }
     if op == "mira_agents_pass" {
         return agents::pass(pool, &active_run()?, input).await;
+    }
+    if op == reactions::TOOL {
+        return reactions::react(pool, &active_run()?, input).await;
     }
     if op == codex::images::TOOL {
         return codex::images::generate(pool, &active_run()?, input).await;
@@ -428,6 +434,7 @@ pub async fn call(
         name if name.starts_with("mira_channels_") => {
             channels::call(pool, owner, op, input).await
         }
+        reactions::OPERATOR => reactions::mark(pool, owner, input).await,
         name if name.starts_with("mira_conversations_") => {
             conversations::call(pool, owner, op, input).await
         }
@@ -472,6 +479,7 @@ pub(crate) fn run_only(operation: &str) -> bool {
             | "mira_agents_delegate"
             | "mira_wait"
             | "mira_agents_pass"
+            | "mira_message_react"
             | "mira_images_generate"
     )
 }

@@ -451,12 +451,23 @@ impl Claim {
                 && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM mira_tool_receipts f WHERE f.run_id=$1 AND f.state='failed' AND NOT f.read_only
                     AND NOT EXISTS(SELECT 1 FROM mira_tool_receipts s WHERE s.run_id=f.run_id AND s.tool=f.tool AND s.input_hash=f.input_hash AND s.state='succeeded' AND s.created_at>f.created_at))")
                     .bind(self.id).fetch_one(&mut *tx).await?;
+            // A reaction can say all a turn in the operator's conversation has to say, so a
+            // turn that reacted completes without a reply.
+            let answered = !published.trim().is_empty()
+                || sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM mira_tool_receipts WHERE run_id=$1
+                         AND tool=$2 AND state='succeeded')",
+                )
+                .bind(self.id)
+                .bind(crate::mira::reactions::TOOL)
+                .fetch_one(&mut *tx)
+                .await?;
             match outcome {
                 Outcome::Completed if unreported => (
                     "failed",
                     Some("An action failed and Mira reported nothing."),
                 ),
-                Outcome::Completed if !published.trim().is_empty() => ("completed", None),
+                Outcome::Completed if answered => ("completed", None),
                 Outcome::Completed => {
                     ("failed", Some("Mira returned an empty response."))
                 }

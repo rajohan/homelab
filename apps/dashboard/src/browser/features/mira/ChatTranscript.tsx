@@ -1,14 +1,17 @@
-import type { MiraMessage } from "@homelab/contracts/mira";
+import type { MiraMessage, MiraReaction } from "@homelab/contracts/mira";
 import {
     Button,
     type InfiniteScrollContinuation,
     InfiniteScrollTrigger,
     useOverlayScrollbars,
 } from "@homelab/ui";
+import { startOfTomorrow } from "date-fns";
 import { ArrowDown } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ChatMessage } from "./ChatMessage";
+
+const NO_REACTIONS: readonly MiraReaction[] = [];
 
 /**
  * Keep the transcript inside the workspace and follow new replies without moving a reader in history.
@@ -16,6 +19,8 @@ import { ChatMessage } from "./ChatMessage";
  */
 export function ChatTranscript({
     messages,
+    reactions,
+    onReact,
     continuation,
     activity,
     onReadAloud,
@@ -32,6 +37,10 @@ export function ChatTranscript({
     /** The conversation's one Activity and Files and changes, below every message. */
     readonly activity?: ReactNode;
     readonly messages: MiraMessage[];
+    /** The reactions of each message, by its id. */
+    readonly reactions: ReadonlyMap<string, readonly MiraReaction[]>;
+    /** Give the operator's reaction to a message, or take it back. */
+    readonly onReact?: ((messageId: string, emoji: string) => void) | undefined;
     readonly continuation: InfiniteScrollContinuation;
 }) {
     const viewport = useRef<HTMLDivElement>(null);
@@ -39,6 +48,15 @@ export function ChatTranscript({
     const content = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [showJump, setShowJump] = useState(false);
+    // The day the messages' times are read against, which moves on at midnight.
+    const [today, setToday] = useState(() => new Date());
+    useEffect(() => {
+        const timer = setTimeout(
+            () => setToday(new Date()),
+            startOfTomorrow().getTime() - Date.now()
+        );
+        return () => clearTimeout(timer);
+    }, [today]);
     const anchor = useRef<{
         element: HTMLElement;
         top: number;
@@ -133,8 +151,13 @@ export function ChatTranscript({
                             <div key={message.id} data-message-id={message.id}>
                                 <ChatMessage
                                     message={message}
+                                    reactions={reactions.get(message.id) ?? NO_REACTIONS}
+                                    onReact={
+                                        onReact && ((emoji) => onReact(message.id, emoji))
+                                    }
                                     onReadAloud={onReadAloud}
                                     reading={readingId === message.id}
+                                    today={today}
                                 />
                             </div>
                         ))}

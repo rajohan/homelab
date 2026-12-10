@@ -407,7 +407,45 @@ pub(in crate::mira) async fn prepare(
         }
     }
     if !restored.is_empty() {
-        items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. An entry's author names the agent that wrote it; without one, a user message is the operator's and an assistant message is Mira's. {}\n{}",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
+        items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. An entry's author names the agent that wrote it; without one, a user message is the operator's and an assistant message is Mira's. An entry's reactions say who reacted to it with which emoji, the operator included. {}\n{}",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
+    }
+    if p.allows("mira_conversation_history") {
+        // A provider thread that already holds the conversation has not seen the reactions
+        // given since the turn before this one. Restored history leaves out the message
+        // this turn answers, whose reactions can be all another agent answering it said.
+        // Neither repeats those of whoever runs this turn.
+        let reacted = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT left(string_agg(format('%s from %s to %s, which starts %s',x.emoji,
+                     CASE x.reactor WHEN 'operator' THEN 'the operator' WHEN 'mira' THEN 'Mira' ELSE a.name END,
+                     x.reply_id,to_jsonb(left(substring(m.content FROM p.offset+1),60))),
+                 '; ' ORDER BY x.created_at,x.id),1200)
+             FROM mira_message_reactions x
+             JOIN mira_message_replies p ON p.id=x.reply_id AND p.message_id=x.message_id
+             JOIN mira_messages m ON m.id=x.message_id
+             LEFT JOIN mira_agents a ON a.id=x.agent_id
+             JOIN mira_runs me ON me.id=$2 AND me.owner=$3
+             WHERE x.conversation_id=$1
+                 AND CASE WHEN $4 THEN x.message_id=me.user_message_id
+                     ELSE x.created_at>(SELECT max(o.created_at) FROM mira_runs o
+                         WHERE o.owner=$3 AND o.conversation_id=$1 AND o.id<$2) END
+                 AND NOT (x.reactor='mira' AND me.settings->>'agent' IS NULL)
+                 AND NOT (x.reactor='agent' AND x.agent_id::text IS NOT DISTINCT FROM me.settings->>'agent')",
+        )
+        .bind(claim.chat)
+        .bind(claim.id)
+        .bind(&claim.owner)
+        .bind(restore)
+        .fetch_one(pool)
+        .await?;
+        if let Some(reacted) = reacted {
+            items.push(text(if restore {
+                format!("Reactions to the message this turn answers: {reacted}.")
+            } else {
+                format!(
+                    "Reactions given in this conversation since the turn before this one: {reacted}."
+                )
+            }));
+        }
     }
     let mut followups = None;
     if p.manual_activity() || p.allows("mira_conversation_history") {
@@ -543,7 +581,7 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             .map(|brief| format!("\n{brief}"))
             .unwrap_or_default();
         format!(
-            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the conversation's own agent, or Mira. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on.{channel}\n{}",
+            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the conversation's own agent, or Mira. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on. You can react to the operator's or another agent's message with one emoji with mira_message_react, as in a chat app; the operator reacts too, and a reaction never asks for a reply. When an emoji says all you would, such as an acknowledgement or agreement with an answer already given, react and end your turn without a reply. Otherwise reply, and leave out reactions that add nothing.{channel}\n{}",
             super::reply::request()
         )
     } else {
