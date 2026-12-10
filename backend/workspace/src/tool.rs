@@ -11,22 +11,23 @@ pub const EXEC_SECONDS_MAX: u64 = 600;
 pub const SEARCH_SECONDS: u64 = 60;
 /// Seconds the controller waits for one call: the longest command and the guest's start.
 pub const CALL_SECONDS: u64 = EXEC_SECONDS_MAX + 60;
-/// Bytes kept from the start of a command's output.
+/// Bytes kept from the start of a command's output, as JSON escapes it.
 pub const OUTPUT_HEAD: usize = 16 << 10;
-/// Bytes kept from the end of a command's output.
+/// Bytes kept from the end of a command's output, as JSON escapes it.
 pub const OUTPUT_TAIL: usize = 48 << 10;
 /// Lines one read returns at most.
 pub const READ_LINES: usize = 2000;
 /// Characters kept of each line read.
 pub const LINE_CHARS: usize = 2000;
-/// Bytes of numbered text one read returns at most, within a tool result's size.
+/// Bytes of numbered text one read returns at most, as JSON escapes it, within a tool
+/// result's size.
 pub const READ_BYTES: usize = 100_000;
 /// Bytes of the largest file a call reads or edits.
 pub const FILE_BYTES: usize = 4 << 20;
 /// Bytes one call carries at most, as the JSON it is sent in. A file written whole, or an
 /// edit's text, must fit in it with its escapes, so a larger file is written in parts.
 pub const REQUEST_BYTES: usize = 1 << 20;
-/// Bytes of the largest result the guest returns.
+/// Bytes of the largest result the guest returns, with the newline that ends it.
 pub const REPLY_BYTES: usize = 256 << 10;
 
 /// Run a command in the checkout.

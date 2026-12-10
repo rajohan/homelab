@@ -4,8 +4,8 @@
 use super::{ROOT, Result};
 use homelab_workspace::tool::{
     EXEC_SECONDS, EXEC_SECONDS_MAX, Edit, Edited, Exec, FILE_BYTES, Found, LINE_CHARS,
-    Lines, OUTPUT_HEAD, OUTPUT_TAIL, READ_BYTES, READ_LINES, REQUEST_BYTES, Ran,
-    Read as ReadFile, Request, SEARCH_SECONDS, Search, Write as WriteFile, Written,
+    Lines, OUTPUT_HEAD, OUTPUT_TAIL, READ_BYTES, READ_LINES, REPLY_BYTES, REQUEST_BYTES,
+    Ran, Read as ReadFile, Request, SEARCH_SECONDS, Search, Write as WriteFile, Written,
 };
 use serde_json::{Value, json};
 use std::{
@@ -50,9 +50,16 @@ pub(super) fn run() -> Result<()> {
         }
         Err(_) => json!({"error":"The workspace tool call is invalid."}),
     };
-    let mut out = io::stdout().lock();
-    serde_json::to_writer(&mut out, &reply)?;
-    out.write_all(b"\n")?;
+    let mut reply = serde_json::to_vec(&reply)?;
+    // The host takes no larger result. Output and reads are kept well within it, so only
+    // what a call repeats, such as a very long path, can reach it.
+    if reply.len() >= REPLY_BYTES {
+        reply = serde_json::to_vec(
+            &json!({"error":"The result is larger than one call may return."}),
+        )?;
+    }
+    reply.push(b'\n');
+    io::stdout().lock().write_all(&reply)?;
     Ok(())
 }
 
@@ -144,13 +151,86 @@ impl Output {
         self.tail.drain(..over);
         self.dropped += over;
     }
-    fn text(mut self) -> (String, bool) {
-        let mut text = String::from_utf8_lossy(&self.head).into_owned();
-        if self.dropped > 0 {
-            text.push_str(&format!("\n[… {} bytes left out …]\n", self.dropped));
+    /// The output as text. Its start and its end are kept within their bytes as JSON
+    /// escapes them, so control characters cannot make the result larger than the guest
+    /// may return.
+    fn text(self) -> (String, bool) {
+        let gap = self.dropped > 0;
+        let mut bytes = self.head;
+        let tail = Vec::from(self.tail);
+        // Without a gap the two are one stream, and a character may span them.
+        let (start, end) = if gap {
+            (units(&bytes), units(&tail))
+        } else {
+            bytes.extend(tail);
+            (units(&bytes), Vec::new())
+        };
+        let mut size = 0;
+        let kept = start
+            .iter()
+            .take_while(|unit| {
+                size += unit.size;
+                size <= OUTPUT_HEAD
+            })
+            .count();
+        let (start, rest) = start.split_at(kept);
+        let end = if gap { &end[..] } else { rest };
+        let mut size = 0;
+        let kept = end
+            .iter()
+            .rev()
+            .take_while(|unit| {
+                size += unit.size;
+                size <= OUTPUT_TAIL
+            })
+            .count();
+        let (cut, end) = end.split_at(end.len() - kept);
+        let count = |units: &[Unit]| units.iter().map(|unit| unit.bytes).sum::<usize>();
+        let dropped = self.dropped + count(cut) + if gap { count(rest) } else { 0 };
+        let mut text: String = start.iter().map(|unit| unit.text).collect();
+        if dropped > 0 {
+            text.push_str(&format!("\n[… {dropped} bytes left out …]\n"));
         }
-        text.push_str(&String::from_utf8_lossy(self.tail.make_contiguous()));
-        (text, self.dropped > 0)
+        text.extend(end.iter().map(|unit| unit.text));
+        (text, dropped > 0)
+    }
+}
+
+/// One character of output: as it is sent, its size in a JSON string, and the bytes it
+/// came from.
+struct Unit {
+    text: char,
+    size: usize,
+    bytes: usize,
+}
+
+/// Output as characters, each invalid sequence as one replacement character, as
+/// `String::from_utf8_lossy` reads it.
+fn units(bytes: &[u8]) -> Vec<Unit> {
+    let mut all = Vec::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        all.extend(chunk.valid().chars().map(|text| Unit {
+            text,
+            size: escaped(text),
+            bytes: text.len_utf8(),
+        }));
+        if !chunk.invalid().is_empty() {
+            all.push(Unit {
+                text: char::REPLACEMENT_CHARACTER,
+                size: char::REPLACEMENT_CHARACTER.len_utf8(),
+                bytes: chunk.invalid().len(),
+            });
+        }
+    }
+    all
+}
+
+/// Bytes a character takes in a JSON string.
+fn escaped(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        '\0'..='\u{1f}' => 6,
+        _ => c.len_utf8(),
     }
 }
 
@@ -369,14 +449,17 @@ fn read(call: ReadFile) -> Answer<Lines> {
     let from = call.offset.unwrap_or(1).max(1);
     let limit = call.limit.unwrap_or(READ_LINES).clamp(1, READ_LINES);
     let mut numbered = String::new();
+    let mut size = 0;
     let mut shown = 0;
     let mut shortened = Vec::new();
     for (index, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
         let cut = line.char_indices().nth(LINE_CHARS).map(|(end, _)| end);
         let entry = format!("{:>6}\t{}\n", index + 1, &line[..cut.unwrap_or(line.len())]);
-        if numbered.len() + entry.len() > READ_BYTES {
+        let cost = entry.chars().map(escaped).sum::<usize>();
+        if size + cost > READ_BYTES {
             break;
         }
+        size += cost;
         numbered.push_str(&entry);
         shown += 1;
         if cut.is_some() {
