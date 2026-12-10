@@ -207,24 +207,30 @@ fn valid(text: &str) -> Result<String, Error> {
 }
 
 /// The reply of conversation `chat` that `id` names, as the transcript shows it: the
-/// reply itself, or a message's first.
+/// reply itself, or a message's first in the message's own voice. A message that answers
+/// questions holds each question before its answer, so its first answer is the operator's.
 async fn target(
     tx: &mut Transaction<'_, Postgres>,
     chat: Uuid,
     id: Uuid,
 ) -> Result<Option<Target>, Error> {
+    // A question an agent asked is that agent's, and one without an agent is Mira's.
     let found = sqlx::query_as::<_, (Uuid, Uuid, Option<String>)>(
         "SELECT p.id,p.message_id,
              CASE WHEN coalesce(part.value->>'role',m.role)='user' THEN m.sender
-                  ELSE coalesce((SELECT a.name FROM mira_runs w JOIN mira_agents a
+                  ELSE coalesce((SELECT a.name FROM mira_agents a
+                      JOIN mira_conversations c ON c.owner=a.owner
+                      WHERE c.id=m.conversation_id AND a.id::text=part.value->>'agent'),
+                      (SELECT a.name FROM mira_runs w JOIN mira_agents a
                       ON a.owner=w.owner AND a.id::text=w.settings->>'agent'
                       WHERE w.assistant_message_id=m.id),'Mira') END
          FROM mira_message_replies p
          JOIN mira_messages m ON m.id=p.message_id AND m.conversation_id=p.conversation_id
          LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(m.parts)
              WHERE value->>'id'=p.id::text LIMIT 1) part ON true
-         WHERE p.conversation_id=$1 AND (p.id=$2 OR (p.message_id=$2 AND p.offset=0))
-         ORDER BY p.id LIMIT 1",
+         WHERE p.conversation_id=$1 AND (p.id=$2 OR p.message_id=$2)
+         ORDER BY p.id=$2 DESC,coalesce(part.value->>'role',m.role)=m.role DESC,p.offset
+         LIMIT 1",
     )
     .bind(chat)
     .bind(id)

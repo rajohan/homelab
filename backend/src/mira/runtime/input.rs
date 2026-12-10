@@ -409,9 +409,11 @@ pub(in crate::mira) async fn prepare(
     if !restored.is_empty() {
         items.push(text(format!("Earlier messages from this conversation are historical context. Failed and interrupted replies are unverified. An entry's author names the agent that wrote it; without one, a user message is the operator's and an assistant message is Mira's. An entry's reactions say who reacted to it with which emoji, the operator included. {}\n{}",if omitted||summary.is_some(){"Older entries are available via mira_conversation_history."}else{""},serde_json::to_string(&restored)?)));
     }
-    if !restore && p.allows("mira_conversation_history") {
+    if p.allows("mira_conversation_history") {
         // A provider thread that already holds the conversation has not seen the reactions
-        // given since the turn before this one, other than those of whoever runs this turn.
+        // given since the turn before this one. Restored history leaves out the message
+        // this turn answers, whose reactions can be all another agent answering it said.
+        // Neither repeats those of whoever runs this turn.
         let reacted = sqlx::query_scalar::<_, Option<String>>(
             "SELECT left(string_agg(format('%s from %s to %s, which starts %s',x.emoji,
                      CASE x.reactor WHEN 'operator' THEN 'the operator' WHEN 'mira' THEN 'Mira' ELSE a.name END,
@@ -423,20 +425,26 @@ pub(in crate::mira) async fn prepare(
              LEFT JOIN mira_agents a ON a.id=x.agent_id
              JOIN mira_runs me ON me.id=$2 AND me.owner=$3
              WHERE x.conversation_id=$1
-                 AND x.created_at>(SELECT max(o.created_at) FROM mira_runs o
-                     WHERE o.owner=$3 AND o.conversation_id=$1 AND o.id<$2)
+                 AND CASE WHEN $4 THEN x.message_id=me.user_message_id
+                     ELSE x.created_at>(SELECT max(o.created_at) FROM mira_runs o
+                         WHERE o.owner=$3 AND o.conversation_id=$1 AND o.id<$2) END
                  AND NOT (x.reactor='mira' AND me.settings->>'agent' IS NULL)
                  AND NOT (x.reactor='agent' AND x.agent_id::text IS NOT DISTINCT FROM me.settings->>'agent')",
         )
         .bind(claim.chat)
         .bind(claim.id)
         .bind(&claim.owner)
+        .bind(restore)
         .fetch_one(pool)
         .await?;
         if let Some(reacted) = reacted {
-            items.push(text(format!(
-                "Reactions given in this conversation since the turn before this one: {reacted}."
-            )));
+            items.push(text(if restore {
+                format!("Reactions to the message this turn answers: {reacted}.")
+            } else {
+                format!(
+                    "Reactions given in this conversation since the turn before this one: {reacted}."
+                )
+            }));
         }
     }
     let mut followups = None;
