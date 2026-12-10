@@ -4,8 +4,8 @@ import { SmilePlus } from "lucide-react";
 import { ReactionChoices } from "./ReactionChoices";
 
 /**
- * Let the operator react to a message. With a mouse the button shows while the message is
- * hovered or focused; on touch it always shows.
+ * Let the operator react to a message. The button always shows, beside the message's other
+ * actions, so it never leaves an empty gap under a message.
  * @returns The message's "Add reaction" button and its popover, which closes once an emoji
  * is chosen and gives focus back to the button.
  */
@@ -26,7 +26,6 @@ export function ReactionPicker({
             label="Add reaction"
             trigger={<SmilePlus size={20} aria-hidden="true" />}
             anchor={anchor}
-            triggerClassName="pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100 pointer-fine:data-open:opacity-100"
             panelClassName="w-[min(22rem,calc(100vw-1rem))] p-3 sm:p-3"
         >
             {({ close }) => (

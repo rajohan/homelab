@@ -332,8 +332,9 @@ isolated synthetic preview before production deployment.
   assignment's answer started, since a reaction is shown like its reply. Automations,
   reminders, task turns and delegated assignments do not, as no one reads along there.
 - The operator reacts to any message of a live conversation, their own included, with
-  the "Add reaction" button beside a message's copy and read-aloud actions. With a mouse
-  it shows while the message is hovered or focused, and on touch it always shows. It
+  the "Add reaction" button on the line under the message, beside its reactions and its
+  copy and read-aloud actions. The button always shows. The message's time sits on the
+  line above it, across from the sender's name. The button
   opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and More, the composer's emoji picker; Escape closes it
   and gives focus back to the button. Under the message each emoji is a small chip with
   the pictures of the agents who gave it and how many reacted. Its tooltip and what a

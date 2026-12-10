@@ -44,7 +44,7 @@ export function ChatMessage({
     return (
         <article
             aria-label={label}
-            className={`group flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
+            className={`flex min-w-0 flex-col ${user ? "items-end" : "items-start"}`}
         >
             <div
                 className={`flex max-w-full min-w-0 items-center gap-2 ${writer ? "mb-2" : "mb-1"} ${user ? "" : "w-full"}`}
