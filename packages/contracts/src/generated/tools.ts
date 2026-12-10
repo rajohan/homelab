@@ -3660,9 +3660,14 @@ export interface Revoke1 {
     version: number;
 }
 export interface Timeline {
+    /**
+     * The previous page's `nextCursor`, to read the entries before it.
+     */
     before?: string | null;
-    id: string;
-    kind: "tools" | "notes" | "timeline";
+    /**
+     * The conversation whose runs to read, every agent's included.
+     */
+    conversationId: string;
 }
 export interface Timeline1 {
     nextCursor: string | null;
@@ -3685,6 +3690,10 @@ export interface Timeline1 {
             jobId: string;
         };
         message: string | null;
+        /**
+         * The run that recorded the entry, where its command output is read.
+         */
+        runId: string;
         state: string;
         tool: string;
     }[];
@@ -5006,11 +5015,6 @@ export interface Transcript {
         version: number;
     };
     messages: {
-        activity?: {
-            notes: boolean;
-            runId: string;
-            tools: boolean;
-        };
         /**
          * The specialist agent that wrote the reply, when its run was one's.
          */

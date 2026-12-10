@@ -6,31 +6,40 @@ import { api } from "../../api/client";
 import { ChatActivity } from "./ChatActivity";
 import type { ChatDisplaySettings } from "./chatDisplay";
 
-function useActivity(id: string, active: boolean, enabled: boolean, open: boolean) {
-    const kind = "timeline";
+/** The newest activity, and whether a run was working when it was read. */
+type Latest = Awaited<ReturnType<typeof api.mira.activity.query>> & {
+    readonly active: boolean;
+};
+
+function useActivity(
+    conversationId: string,
+    active: boolean,
+    enabled: boolean,
+    open: boolean
+) {
     const client = useQueryClient();
-    const queryKey = ["operations", "mira", "activity", id, kind, active];
-    const interval = active ? 1000 : 10_000;
+    // One cache for the whole conversation, so runs starting and ending keep what is shown.
+    const queryKey = ["operations", "mira", "activity", conversationId];
     const latest = useQuery({
         queryKey,
         enabled,
-        queryFn: async ({ signal }) => {
-            type Page = Awaited<ReturnType<typeof api.mira.activity.query>>;
-            const previous = client.getQueryData<Page>(queryKey);
-            const current = await api.mira.activity.query({ id, kind }, { signal });
-            if (!previous?.rows.length) return current;
+        queryFn: async ({ signal }): Promise<Latest> => {
+            const previous = client.getQueryData<Latest>(queryKey);
+            const current = await api.mira.activity.query({ conversationId }, { signal });
+            if (!previous?.rows.length) return { ...current, active };
             const known = new Set(previous.rows.map((row) => row.id));
             const pages = [current];
             let page = current;
             while (page.nextCursor && !page.rows.some((row) => known.has(row.id))) {
                 page = await api.mira.activity.query(
-                    { id, kind, before: page.nextCursor },
+                    { conversationId, before: page.nextCursor },
                     { signal }
                 );
                 pages.unshift(page);
             }
             return {
                 ...current,
+                active,
                 nextCursor: previous.nextCursor,
                 rows: [
                     ...new Map(
@@ -41,17 +50,20 @@ function useActivity(id: string, active: boolean, enabled: boolean, open: boolea
                 ],
             };
         },
-        refetchInterval: active || open ? interval : false,
+        // Poll while a run works, then read once more for what it recorded after the last read.
+        refetchInterval: (query) => {
+            if (active || query.state.data?.active) return 1000;
+            return open ? 10_000 : false;
+        },
     });
     const history = useInfiniteQuery({
-        queryKey: ["operations", "mira", "activity-history", id, kind],
+        queryKey: ["operations", "mira", "activity-history", conversationId],
         initialPageParam: undefined as string | undefined,
         enabled: false,
         queryFn: ({ pageParam, signal }) =>
             api.mira.activity.query(
                 {
-                    id,
-                    kind,
+                    conversationId,
                     before: pageParam ?? latest.data?.nextCursor ?? undefined,
                 },
                 { signal }
@@ -82,36 +94,26 @@ function useActivity(id: string, active: boolean, enabled: boolean, open: boolea
     };
 }
 
-/** Load newest activity separately from older pages so live polling stays bounded.
- * @returns Current tools and provider work notes using the shared chat presentation.
+/** Gather the activity of every run in the conversation, each agent's included, and load
+ * the newest page separately from older ones so live polling stays bounded.
+ * @returns The conversation's tools and provider work notes, with the latest run's status.
  */
 export function LiveChatActivity({
+    conversationId,
     run,
     display,
-    historicalRunId,
-}:
-    | {
-          readonly run: MiraRun;
-          readonly historicalRunId?: never;
-          readonly display: ChatDisplaySettings;
-      }
-    | {
-          readonly run?: never;
-          readonly historicalRunId: string;
-          readonly display: ChatDisplaySettings;
-      }) {
+}: {
+    readonly conversationId: string;
+    /** The conversation's latest run, whose status shows while it works. */
+    readonly run: MiraRun | null | undefined;
+    readonly display: ChatDisplaySettings;
+}) {
     const [open, setOpen] = useState(false);
     const active = run?.state === "queued" || run?.state === "running";
-    const activity = useActivity(
-        historicalRunId ?? run.id,
-        active,
-        display.showActivity && (!historicalRunId || open),
-        open
-    );
+    const activity = useActivity(conversationId, active, display.showActivity, open);
     return (
         <ChatActivity
-            run={run}
-            runId={historicalRunId ?? run.id}
+            run={run ?? undefined}
             rows={activity.rows}
             display={display}
             total={activity.total}

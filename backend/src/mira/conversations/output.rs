@@ -55,14 +55,6 @@ enum MessageState {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MessageActivity {
-    run_id: Uuid,
-    tools: bool,
-    notes: bool,
-}
-
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Message {
     pub id: Uuid,
     role: Role,
@@ -70,9 +62,6 @@ pub(super) struct Message {
     content: String,
     created_at: String,
     attachment_ids: Vec<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "MessageActivity")]
-    activity: Option<MessageActivity>,
     /// The specialist agent that wrote the reply, when its run was one's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent: Option<String>,

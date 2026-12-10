@@ -8,9 +8,7 @@ import {
 import { ArrowDown } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-import type { ChatDisplaySettings } from "./chatDisplay";
 import { ChatMessage } from "./ChatMessage";
-import { LiveChatActivity } from "./LiveChatActivity";
 
 /**
  * Keep the transcript inside the workspace and follow new replies without moving a reader in history.
@@ -20,8 +18,6 @@ export function ChatTranscript({
     messages,
     continuation,
     activity,
-    display,
-    currentRunId,
     onReadAloud,
     readingId,
     to = "Mira",
@@ -33,9 +29,8 @@ export function ChatTranscript({
     readonly to?: string;
     /** The channel's name in a thread, whose agents all take part. */
     readonly channel?: string | undefined;
+    /** The conversation's one Activity and Files and changes, below every message. */
     readonly activity?: ReactNode;
-    readonly currentRunId?: string | undefined;
-    readonly display?: ChatDisplaySettings;
     readonly messages: MiraMessage[];
     readonly continuation: InfiniteScrollContinuation;
 }) {
@@ -44,13 +39,6 @@ export function ChatTranscript({
     const content = useRef<HTMLDivElement>(null);
     const following = useRef(true);
     const [showJump, setShowJump] = useState(false);
-    const showActivity = (activityRef: MiraMessage["activity"]) =>
-        Boolean(
-            display?.showActivity &&
-            activityRef &&
-            activityRef.runId !== currentRunId &&
-            (activityRef.notes || activityRef.tools)
-        );
     const anchor = useRef<{
         element: HTMLElement;
         top: number;
@@ -139,8 +127,7 @@ export function ChatTranscript({
                             (message) =>
                                 message.role === "user" ||
                                 message.content.trim() ||
-                                message.attachmentIds.length > 0 ||
-                                showActivity(message.activity)
+                                message.attachmentIds.length > 0
                         )
                         .map((message) => (
                             <div key={message.id} data-message-id={message.id}>
@@ -149,16 +136,6 @@ export function ChatTranscript({
                                     onReadAloud={onReadAloud}
                                     reading={readingId === message.id}
                                 />
-                                {display &&
-                                    message.activity &&
-                                    showActivity(message.activity) && (
-                                        <div className="mt-2">
-                                            <LiveChatActivity
-                                                historicalRunId={message.activity.runId}
-                                                display={display}
-                                            />
-                                        </div>
-                                    )}
                             </div>
                         ))}
                     {activity}
