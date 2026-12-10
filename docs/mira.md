@@ -333,11 +333,12 @@ isolated synthetic preview before production deployment.
   reminders, task turns and delegated assignments do not, as no one reads along there.
 - The operator reacts to any message of a live conversation, their own included, with
   the "Add reaction" button. Every message is a bubble: the operator's own in the card
-  colour on the right, Mira's and an agent's tinted on the left with the writer's
-  picture, name and title at its top. The bubble's last line holds a reply's copy
-  and read-aloud actions and the button, and at its end the message's time: the time of
+  colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
+  names the writer, with their picture and title, and the message's time: the time of
   day, after the day and month when the message is not from today, and the year when it
-  is not from this year, with the full date and time in its tooltip. The button always
+  is not from this year, with the full date and time in its tooltip. A reply's copy and
+  read-aloud actions and the button sit at the end of that line as small icons that
+  change colour on hover, with a 44 px touch target around each. The button always
   shows. It opens 👍 ❤️ 😂 🎉 👀 ✅ 🙏 and More, the composer's emoji picker; Escape closes it
   and gives focus back to the button. Under the bubble each emoji is a small chip with
   the pictures of the agents who gave it and how many reacted. Its tooltip and what a
