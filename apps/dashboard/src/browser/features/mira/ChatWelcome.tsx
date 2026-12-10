@@ -29,6 +29,7 @@ import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibrary } from "./FileLibrary";
+import { canSendMessage } from "./messageSend";
 import { useAgents } from "./useAgents";
 import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
@@ -155,6 +156,13 @@ export function ChatWelcome({
                       {
                           label: "Try again",
                           icon: RotateCcw,
+                          // Try again sends the draft as Send would.
+                          disabled: !canSendMessage({
+                              text,
+                              uploading,
+                              sending: start.isPending,
+                              blocked: false,
+                          }),
                           onClick: () => start.mutate(undefined),
                       },
                   ],

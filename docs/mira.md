@@ -309,12 +309,14 @@ isolated synthetic preview before production deployment.
 - What needs the operator shares one attention slot, docked on the composer's top
   edge: Mira offline, a provider account to sign in again, a message or action that
   failed, a computer Mira waits for or holds, questions and approvals. The most
-  urgent shows first, in that order; the pictures beside its title switch to the others
-  and say how many wait. A question is answered in the slot, and a half-written answer
-  survives a look at another item; an approval or action request opens its review
+  urgent shows first, in that order; up to five pictures beside its title switch to the others,
+  and with more, Previous and Next step through them; both say how many wait. A
+  question is answered in the slot, and a half-written answer survives a look at
+  another item or folding the slot; an approval or action request opens its review
   dialog. ChatGPT signs in right in the slot: **Sign in** brings it forward with the
   one-time code, Copy and the OpenAI page, and on a narrow screen only that box is
-  centred. The slot folds to one line that keeps its main action. An archived
+  centred. The slot folds to one line whose button takes its main action. Try again on a
+  failed message waits for what Send waits for, such as an upload. An archived
   conversation shows the slot without the composer. Every button in it has an icon,
   and it shows no keyboard hints. The header keeps the Connections menu, whose dot takes
   the worst state: red while Mira is offline, amber while an account needs the operator.

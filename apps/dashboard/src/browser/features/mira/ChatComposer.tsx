@@ -7,6 +7,7 @@ import { AttachmentPicker } from "./AttachmentPicker";
 import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
+import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { MiraVoice } from "./MiraVoice";
 import { SendMessageButton } from "./SendMessageButton";
 import { useAgents } from "./useAgents";
@@ -80,13 +81,8 @@ export function ChatComposer({
         ? `Add guidance while ${to} works…`
         : `Message ${recipient}…`;
     // Cancellation remains part of a terminal run's history, not a composer lock.
-    const blocked = active && (stopping || stopPending || !steerable);
-    const canSend =
-        Boolean(text.trim()) &&
-        text.length <= 32_000 &&
-        !blocked &&
-        !uploading &&
-        !sending;
+    const blocked = sendBlocked({ active, steerable, stopping, stopPending });
+    const canSend = canSendMessage({ text, uploading, sending, blocked });
     return (
         <div
             data-editor-frame
@@ -160,7 +156,7 @@ export function ChatComposer({
                                 <MarkdownField
                                     label={`Message ${recipient}`}
                                     chat
-                                    maxLength={32_000}
+                                    maxLength={MESSAGE_LIMIT}
                                     ref={field}
                                     value={text}
                                     onChange={(value) => {

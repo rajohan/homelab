@@ -68,6 +68,7 @@ import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibrary } from "./FileLibrary";
 import { LiveChatActivity } from "./LiveChatActivity";
+import { canSendMessage, sendBlocked } from "./messageSend";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -337,18 +338,32 @@ export function ChatPanel({
                   "The browser is unavailable. Check the browser integration and try again."
               )
             : null);
+    const run = latest?.run ?? null;
     const connections = useConnectionAttention(auth);
     const requests = useRequestAttention(id);
     const computer = useComputerAttention(
-        latest?.run ?? null,
-        latest?.run?.state === "running" &&
-            !latest.run.cancelRequested &&
-            (latest.tools ?? []).some(
+        run,
+        run?.state === "running" &&
+            !run.cancelRequested &&
+            (latest?.tools ?? []).some(
                 (tool) => tool.tool === "mira_computer_wait" && tool.state === "running"
             ),
         () => setDialog("computer")
     );
     const failed = cancel.error ?? change.error ?? rename.error;
+    const steerable = run?.manual === true && !run.automationId;
+    // Try again sends the draft as Send would, so it waits for what Send waits for.
+    const sendable = canSendMessage({
+        text,
+        uploading,
+        sending: send.isPending,
+        blocked: sendBlocked({
+            active,
+            steerable,
+            stopping: run?.cancelRequested ?? false,
+            stopPending: cancel.isPending,
+        }),
+    });
     const failures: AttentionItem[] = [];
     if (send.error)
         failures.push({
@@ -368,6 +383,7 @@ export function ChatPanel({
                 {
                     label: "Try again",
                     icon: RotateCcw,
+                    disabled: !sendable,
                     onClick: () => send.mutate(undefined),
                 },
             ],
@@ -406,7 +422,7 @@ export function ChatPanel({
                 <ErrorNotice error={query.error} />
             </Card>
         );
-    const { conversation, run } = latest;
+    const { conversation } = latest;
     // Older pages are prepended; the live first page wins if page boundaries overlap.
     const messages = [
         ...new Map(
@@ -717,7 +733,7 @@ export function ChatPanel({
                             onUploading={setUploading}
                             sending={send.isPending}
                             active={Boolean(active)}
-                            steerable={run?.manual === true && !run.automationId}
+                            steerable={steerable}
                             stopping={run?.cancelRequested ?? false}
                             stopPending={cancel.isPending}
                             onStop={() => {
