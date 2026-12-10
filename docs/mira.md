@@ -244,20 +244,20 @@ isolated synthetic preview before production deployment.
   level for it. Tasks, reminders, automations and conversations that chose no model run
   on the default, and those that also chose no thinking level use the default's. They
   are saved with the conversation's own settings, and the conversation's fields follow
-  them before they are saved. A model, thinking level, speed or fallback list left open
+  them before they are saved. A model, thinking level, speed or fallback model left open
   shows what the work runs on and whose choice that is, such as the agent's model, Mira's
   default or the model's own, instead of a bare default. A model pinned in the deployment
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
-- Fallback models let work go on when its model cannot run it. Mira's defaults hold an
-  ordered list of up to three for chat turns, automations, task turns, reminders and
-  delegated assignments. Chat settings, the header's model settings, and the
-  automation, task and agent editors offer the same picker for a list of their own;
-  left empty, its first picker shows the list that applies instead. A
-  run uses its automation's or task's own list, else its conversation's, else the list
-  of the agent it runs as, else Mira's; an operator's chat turn so uses the
-  conversation's, the agent's, then Mira's. A run moves to the next model, on either
+- A fallback model lets work go on when its model cannot run it. Mira's defaults hold
+  one for chat turns, automations, task turns, reminders and delegated assignments.
+  Chat settings, the header's model settings, and the automation, task and agent
+  editors offer the same picker for one of their own; left empty, it shows the fallback
+  model that applies instead. A run uses its automation's or task's own, else its
+  conversation's, else that of the agent it runs as, else Mira's; an operator's chat
+  turn so uses the conversation's, the agent's, then Mira's. The contracts keep it as
+  a list, `fallbackModels`, that holds one model or none. A run moves to it, on either
   provider, only when its model cannot run the work: the account that runs it is not
   connected, is signed out, has spent its allowance or is rate-limited, the provider no
   longer offers the model, the provider fails before the turn has done anything, or
@@ -280,14 +280,14 @@ isolated synthetic preview before production deployment.
   naming each model tried and why, which a chat shows under the turn. A run that
   returns to the queue tries its own model first again. An assignment it gives a
   helper, or an agent without a model of its own, runs on the model and thinking level
-  the run is on, a fallback model included. Changing a list needs Mira
-  connected and adds only models she offers; a list kept as it was saves while she is
-  disconnected. A conversation keeps its list in its settings as `fallbackModels`; an
+  the run is on, a fallback model included. Changing a fallback model needs Mira
+  connected and accepts only a model she offers; one kept as it was saves while she is
+  disconnected. A conversation keeps its own in its settings as `fallbackModels`; an
   automation keeps its own beside its settings. Mira's own tools cannot change a task's
-  fallback models.
+  fallback model.
 - Specialist agents are profiles the operator writes from the chat sidebar, with the
   add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level and fallback models, a title of at most 40 characters such as Team lead, and a picture.
+  thinking level and a fallback model, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of eight colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
@@ -301,7 +301,7 @@ isolated synthetic preview before production deployment.
   runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither, and
-  the agent's fallback models when the conversation chose none.
+  the agent's fallback model when the conversation chose none.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, title, role, picture, model and whether

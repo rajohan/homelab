@@ -1,10 +1,10 @@
 import type { MiraModel } from "@homelab/contracts/mira";
 import { Fieldset, FormField, Select } from "@homelab/ui";
 
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
 import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
 
-/** Mira's defaults: the model, thinking level and fallback models work uses when it
+/** Mira's defaults: the model, thinking level and fallback model work uses when it
  * chooses none. */
 export interface MiraDefaultChoice {
     readonly model: string | null;
@@ -13,7 +13,7 @@ export interface MiraDefaultChoice {
 }
 
 /**
- * Choose the model, thinking level and fallback models that tasks, reminders,
+ * Choose the model, thinking level and fallback model that tasks, reminders,
  * automations and conversations use when they choose none.
  * @returns Controlled fields for Mira's defaults.
  */
@@ -91,7 +91,7 @@ export function MiraDefaults({
                         </FormField>
                     )}
             </div>
-            <FallbackModels
+            <FallbackModel
                 owner="mira"
                 value={value.fallbackModels}
                 onChange={(fallbackModels) => onChange({ ...value, fallbackModels })}

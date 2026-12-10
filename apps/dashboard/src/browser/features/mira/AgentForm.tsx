@@ -17,7 +17,7 @@ import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
 import { AgentTitleField } from "./AgentTitleField";
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
 import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
 import { useChatModels } from "./useChatModels";
 
@@ -178,7 +178,7 @@ export function AgentForm({
                         </FormField>
                     )}
                 </div>
-                <FallbackModels
+                <FallbackModel
                     owner="agent"
                     value={fallbackModels}
                     onChange={setFallbackModels}

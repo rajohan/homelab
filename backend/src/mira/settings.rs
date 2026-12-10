@@ -15,7 +15,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Edit>(
         "mira_runtime_settings",
-        "Save chat preferences, fallback models and permission to use memory and history.",
+        "Save chat preferences, the fallback model and permission to use memory and history.",
     ),
     Operation::operator::<Preferred>(
         "mira_runtime_default",
@@ -33,19 +33,20 @@ struct Preferred {
     #[serde(deserialize_with = "required_option")]
     #[schemars(schema_with = "Option::<String>::json_schema")]
     effort: Option<String>,
-    /// The models work tries in order when its own model cannot run it: conversations,
-    /// automations, task turns, reminders and delegated assignments whose own list and
-    /// agent's list are empty. Leave out to keep the current list.
+    /// The model work moves to when its own model cannot run it: conversations,
+    /// automations, task turns, reminders and delegated assignments that choose none and
+    /// whose agent chooses none. Leave out to keep the current choice.
     #[serde(default)]
     #[schemars(with = "Fallbacks")]
     fallback_models: Option<Fallbacks>,
 }
 
-/// The most fallback models one list holds.
-const FALLBACKS: usize = 3;
+/// The most fallback models one list holds: one model to move to.
+const FALLBACKS: usize = 1;
 
-/// Models work tries in order, each at most once, when its own model cannot run it. An
-/// empty list on a conversation, automation, task or agent uses the next list that applies.
+/// The model work moves to when its own model cannot run it, as a list of one model or
+/// none. An empty list on a conversation, automation, task or agent uses the next one that
+/// applies.
 #[derive(Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub(crate) struct Fallbacks(#[schemars(length(max = FALLBACKS))] Vec<String>);
@@ -67,17 +68,10 @@ impl Fallbacks {
     ) -> Result<(), Error> {
         let models = &self.0;
         if models.len() > FALLBACKS {
-            return Err(Error::bad("Choose at most three fallback models."));
+            return Err(Error::bad("Choose one fallback model at most."));
         }
         if !models.iter().all(|model| identifier(model)) {
             return Err(Error::bad("Invalid fallback model."));
-        }
-        if models
-            .iter()
-            .enumerate()
-            .any(|(index, model)| models[..index].contains(model))
-        {
-            return Err(Error::bad("Choose each fallback model once."));
         }
         let kept = saved.map_or(&[][..], |saved| &saved.0[..]);
         if models.iter().all(|model| kept.contains(model)) {
@@ -86,13 +80,13 @@ impl Fallbacks {
         let data = catalog(conn).await?;
         if !data.fresh {
             return Err(Error::precondition(
-                "Reconnect Mira before changing fallback models.",
+                "Reconnect Mira before changing the fallback model.",
             ));
         }
         if !models.iter().all(|model| {
             kept.contains(model) || data.models.iter().any(|entry| entry.model == *model)
         }) {
-            return Err(Error::bad("Choose fallback models that are available."));
+            return Err(Error::bad("Choose a fallback model that is available."));
         }
         Ok(())
     }
@@ -138,9 +132,9 @@ pub(super) struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "context_limit_schema")]
     context_limit: Option<u8>,
-    /// The models the conversation's turns try in order when their model cannot run them,
-    /// at most three. Leave out or empty to use the agent's list, else the one in Mira's
-    /// settings. An automation chooses its own beside its settings, not here.
+    /// The model the conversation's turns move to when their model cannot run them, as a
+    /// list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+    /// An automation chooses its own beside its settings, not here.
     #[serde(default, skip_serializing_if = "Fallbacks::is_empty")]
     fallback_models: Fallbacks,
 }
@@ -179,7 +173,7 @@ fn preference_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sch
 }
 
 impl Settings {
-    /// The conversation's own fallback models.
+    /// The conversation's own fallback model.
     pub(super) fn fallbacks(&self) -> &Fallbacks {
         &self.fallback_models
     }
@@ -498,7 +492,7 @@ pub(super) async fn call(
             let q: Preferred = serde_json::from_value(input)?;
             let mut tx = pool.begin().await?;
             let data = catalog(&mut tx).await?;
-            // A default kept as it was stays valid, so the fallback models can be saved
+            // A default kept as it was stays valid, so the fallback model can be saved
             // while it is unavailable.
             let kept = q.model == data.chosen_model && q.effort == data.chosen_effort;
             if let Some(model) = q.model.as_ref().filter(|_| !kept) {

@@ -24,7 +24,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
 import { useChatModels } from "./useChatModels";
@@ -140,7 +140,7 @@ export function AutomationEditor({
                         disabled={save.isPending}
                         label="Automation model"
                     />
-                    <FallbackModels
+                    <FallbackModel
                         agent={settings.agent}
                         value={fallbackModels}
                         onChange={setFallbackModels}

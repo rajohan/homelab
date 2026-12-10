@@ -17,7 +17,7 @@ import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AgentLabel } from "./AgentLabel";
 import type { ChatDisplaySettings } from "./chatDisplay";
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
 import { type MiraDefaultChoice, MiraDefaults } from "./MiraDefaults";
 import { inheritedModel } from "./modelChoices";
 import { ModelSettings } from "./ModelSettings";
@@ -188,7 +188,7 @@ export function ChatSettings({
                 disabled={save.isPending}
                 defaults={defaults}
             />
-            <FallbackModels
+            <FallbackModel
                 agent={draft.agent}
                 mira={chosen.fallbackModels}
                 value={fallbackModels}

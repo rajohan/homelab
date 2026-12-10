@@ -1014,8 +1014,8 @@ struct AgentProfile {
     model: Option<String>,
     /// The thinking level for that model.
     effort: Option<String>,
-    /// The models the agent's work tries in order when its model cannot run it, at most
-    /// three. Leave out or empty to use the fallback models in Mira's settings.
+    /// The model the agent's work moves to when its model cannot run it, as a list of one.
+    /// Leave out or empty to use the fallback model in Mira's settings.
     #[serde(default, rename = "fallbackModels")]
     fallback_models: Fallbacks,
     /// Whether an assignment Mira delegates to the agent may change tasks, appointments
@@ -1099,8 +1099,8 @@ pub(super) struct Agent {
     code: bool,
     model: Option<String>,
     effort: Option<String>,
-    /// The models the agent's work falls back to. Empty uses the fallback models in
-    /// Mira's settings.
+    /// The model the agent's work falls back to, as a list of one. Empty uses the
+    /// fallback model in Mira's settings.
     fallback_models: Fallbacks,
     version: i32,
     updated_at: String,
@@ -1121,8 +1121,8 @@ pub(super) struct Profile {
     instructions: String,
     model: Option<String>,
     effort: Option<String>,
-    /// The models the agent's work falls back to. Empty uses the fallback models in
-    /// Mira's settings.
+    /// The model the agent's work falls back to, as a list of one. Empty uses the
+    /// fallback model in Mira's settings.
     fallback_models: Fallbacks,
     changes: bool,
     code: bool,
