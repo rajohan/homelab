@@ -19,6 +19,15 @@ use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
+/// How long a claim or renewal in `journal` holds a job's lease.
+const LEASE: Duration = Duration::from_secs(90);
+/// How often a running check renews its lease.
+const RENEW_EVERY: Duration = Duration::from_secs(2);
+
+fn expired() -> Error {
+    Error::conflict("The local code lease could not be renewed in time.")
+}
+
 fn unavailable(_: std::io::Error) -> Error {
     Error::precondition(
         "The Main code container or isolated network could not be verified.",
@@ -42,6 +51,13 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         .validate_input(input.as_deref().map(str::as_bytes))
         .map_err(Error::bad)?;
     let input = Input { request, input };
+    // Confirm the lease before the container exists, so a renewal that never answers cannot
+    // leave a check running. The clock then bounds every later renewal.
+    let renewal = async { job.renew(pool).await.map(|()| true) };
+    let Some(mut clock) = crate::LeaseClock::confirm(LEASE, RENEW_EVERY, renewal).await?
+    else {
+        return Err(expired());
+    };
     engine
         .verify_slot(slot, None, None)
         .await
@@ -73,22 +89,49 @@ async fn execute(pool: &PgPool, engine: &Engine, job: &Job) -> Result<Outcome, E
         .map_err(unavailable)?;
     let receiving = CheckStream::from(stream).execute(&input);
     let monitor = async {
-        let period = Duration::from_secs(2);
-        let mut tick = time::interval_at(time::Instant::now() + period, period);
+        let mut tick = time::interval_at(time::Instant::now() + RENEW_EVERY, RENEW_EVERY);
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        // Other Mira work can hold the owner's controls lock for longer than a renewal waits
+        // for it. A renewal that fails that way is retried. Neither a renewal nor the
+        // container check after it runs past the lease from the last renewal that succeeded,
+        // and the lease must outlast the wait for the next renewal.
         loop {
             tick.tick().await;
-            job.renew(pool).await?;
-            container
-                .verify_check_output(slot, &id)
-                .await
-                .map_err(unavailable)?;
+            let sent = time::Instant::now();
+            match time::timeout(clock.remaining(), job.renew(pool)).await {
+                Ok(Ok(())) => clock.renewed(sent),
+                Ok(Err(error)) if error.transient() => {
+                    tracing::warn!(error = %error.1, "Code job lease renewal will retry");
+                }
+                Ok(Err(error)) => return Err(error),
+                Err(_) => return Err(expired()),
+            }
+            let verified = container.verify_check_output(slot, &id);
+            match time::timeout(clock.remaining(), verified).await {
+                Ok(result) => result.map_err(unavailable)?,
+                Err(_) => return Err(expired()),
+            }
+            if !clock.outlasts(RENEW_EVERY) {
+                return Err(expired());
+            }
         }
     };
-    let outcome = tokio::select! {
+    let finished = tokio::select! {
         biased;
-        result = receiving => result.map_err(unavailable)?,
-        error = monitor => return error,
+        result = receiving => result.map_err(unavailable),
+        error = monitor => error,
+    };
+    let outcome = match finished {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            // The result can no longer be used, so stop the check now. Cleanup removes the
+            // container as well, but it records each step in the database first, and the
+            // database may be what failed.
+            if container.remove(&id).await.is_err() {
+                tracing::warn!("A code check that failed could not be removed yet");
+            }
+            return Err(error);
+        }
     };
     container
         .verify_check_output(slot, &id)
