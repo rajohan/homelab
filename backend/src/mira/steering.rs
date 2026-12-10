@@ -76,7 +76,7 @@ async fn continue_input(
     if matches!(state.as_str(), "queued" | "running") {
         return Ok(None);
     }
-    // Pending messages have never been sent to Codex. A sending message may already
+    // Pending messages have never been sent to a provider. A sending message may already
     // have been delivered when the earlier run lost its acknowledgement.
     if !row.try_get::<bool, _>("available")?
         || row.try_get::<bool, _>("cancel_requested")?

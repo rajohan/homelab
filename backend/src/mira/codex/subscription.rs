@@ -5,6 +5,15 @@ use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+/// The shared ChatGPT subscription Codex runs on, which an operator signs in from the
+/// dashboard.
+pub(in crate::mira) static ACCOUNT: crate::mira::runtime::Account =
+    crate::mira::runtime::Account {
+        id: "chatgpt",
+        name: "ChatGPT",
+        sign_in: true,
+    };
+
 pub(super) async fn account(
     rpc: &mut Connection,
     refresh: bool,
@@ -93,26 +102,26 @@ fn quota(raw: Value) -> Result<Vec<Value>, Error> {
 impl Runtime {
     pub(in crate::mira) async fn inspect(&self) -> Inspection {
         let Ok(mut rpc) = self.connect().await else {
-            return Inspection::new("error");
+            return Inspection::new(&ACCOUNT, "error");
         };
         let result:Result<Inspection,Error>=async{
-            if !account(&mut rpc,true).await?.0{return Ok(Inspection::new("disconnected"))}
-            let mut status=Inspection::new("connected");
+            if !account(&mut rpc,true).await?.0{return Ok(Inspection::new(&ACCOUNT, "disconnected"))}
+            let mut status=Inspection::new(&ACCOUNT, "connected");
             let windows=match rpc.request("account/rateLimits/read",json!({})).await{
                 Ok(raw)=>quota(raw).unwrap_or_default(),
                 Err(error) if rpc.authentication_failed=>return Err(error),
                 Err(_)=>vec![],
             };
             status.models=models(&mut rpc).await?;
-            status.quotas.push(json!({"provider":"chatgpt","observedAt":status.at.to_rfc3339_opts(SecondsFormat::Millis,true),"windows":windows}));
+            status.quotas.push(json!({"provider":ACCOUNT.id,"observedAt":status.at.to_rfc3339_opts(SecondsFormat::Millis,true),"windows":windows}));
             Ok(status)
         }.await;
         let rejected = rpc.authentication_failed;
         if rpc.close().await.is_err() {
-            return Inspection::new("error");
+            return Inspection::new(&ACCOUNT, "error");
         }
         result.unwrap_or_else(|_| {
-            Inspection::new(if rejected { "expired" } else { "error" })
+            Inspection::new(&ACCOUNT, if rejected { "expired" } else { "error" })
         })
     }
     pub(in crate::mira) fn configured_model(&self) -> Option<&str> {

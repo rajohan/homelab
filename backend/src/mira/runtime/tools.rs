@@ -195,3 +195,37 @@ pub(in crate::mira) async fn call(
     }
     Ok(vec![Content::Text(text)])
 }
+
+/// A tool call the provider ran itself, such as its own web search.
+pub(in crate::mira) struct Native<'a> {
+    /// Identifies the call within the run.
+    pub hash: &'a str,
+    pub tool: &'a str,
+    /// `succeeded`, `failed` or `rejected`.
+    pub state: &'a str,
+    /// What the run's activity shows of it.
+    pub record: Value,
+    /// The subagent thread that made the call, when it was not the run itself.
+    pub child: Option<Uuid>,
+}
+
+/// Save a call the provider ran itself among the run's receipts, once. Only an operator's
+/// own run that still works on `turn` keeps one.
+pub(in crate::mira) async fn receipt(
+    pool: &PgPool,
+    claim: &Claim,
+    turn: &str,
+    call: Native<'_>,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at,agent_thread_id)
+        SELECT $1,r.id,'provider:'||$2,$8,$8='web_search',$2,$9,$3,clock_timestamp(),$10
+        FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
+        WHERE r.id=$4 AND r.owner=$5 AND r.manual AND r.automation_id IS NULL AND r.state='running'
+            AND NOT r.cancel_requested AND r.provider_turn=$6 AND r.lease_token=$7 AND r.lease_expires_at>clock_timestamp()
+            AND ($10::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=r.id AND a.thread_id=$10))
+            AND c.deleted_at IS NULL AND c.archived_at IS NULL FOR SHARE OF c,r
+        ON CONFLICT(run_id,call_id) DO NOTHING")
+        .bind(Uuid::now_v7()).bind(call.hash).bind(call.record).bind(claim.id).bind(&claim.owner).bind(turn)
+        .bind(claim.token).bind(call.tool).bind(call.state).bind(call.child).execute(pool).await?;
+    Ok(())
+}

@@ -4037,9 +4037,38 @@ export interface Settings2 {
 export interface Requested {
     requestId: string;
 }
+/**
+ * The ChatGPT account and the operator's own sign-in to it.
+ */
 export interface Subscription {
+    /**
+     * One provider account's connection, in the shape every provider reports.
+     */
+    account: {
+        /**
+         * When the executor last checked the account. Missing while the check is not recent.
+         */
+        checkedAt: string | null;
+        /**
+         * What the state means for the work waiting for the account.
+         */
+        message: string;
+        /**
+         * The name people see.
+         */
+        name: string;
+        /**
+         * The name the account's models and quotas carry, such as `chatgpt`.
+         */
+        provider: string;
+        /**
+         * Whether an operator signs the account in here. The deployment holds the sign-in of
+         * an account that is not.
+         */
+        signIn: boolean;
+        state: "connected" | "disconnected" | "expired" | "error";
+    };
     canManage: boolean;
-    checkedAt: string | null;
     login: {
         expiresAt: string;
         message: string | null;
@@ -4055,9 +4084,7 @@ export interface Subscription {
         userCode: string | null;
         verificationUrl: string | null;
     } | null;
-    message: string;
     online: boolean;
-    state: "connected" | "disconnected" | "expired" | "error";
 }
 export interface Approve {
     contentHash: string;
@@ -6462,6 +6489,38 @@ export interface RuntimeStatus {
     message: string | null;
     model: string | null;
     online: boolean;
+    /**
+     * Every provider account the executor runs on, each with its own connection.
+     *
+     * Items: One provider account's connection, in the shape every provider reports.
+     */
+    providers: {
+        /**
+         * When the executor last checked the account. Missing while the check is not recent.
+         */
+        checkedAt: string | null;
+        /**
+         * What the state means for the work waiting for the account.
+         */
+        message: string;
+        /**
+         * The name people see.
+         */
+        name: string;
+        /**
+         * The name the account's models and quotas carry, such as `chatgpt`.
+         */
+        provider: string;
+        /**
+         * Whether an operator signs the account in here. The deployment holds the sign-in of
+         * an account that is not.
+         */
+        signIn: boolean;
+        state: "connected" | "disconnected" | "expired" | "error";
+    }[];
+    /**
+     * Whether any provider account can take work.
+     */
     ready: boolean;
     version: string | null;
 }

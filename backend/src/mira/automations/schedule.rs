@@ -75,7 +75,7 @@ pub(crate) async fn tick(pool: &PgPool) -> Result<usize, Error> {
         .await?;
     super::controls::resume(&mut tx, now).await?;
     let due=sqlx::query_as::<_,(Uuid,String)>("SELECT a.id,a.owner FROM mira_automations a JOIN mira_runtime_status s ON s.id=1 AND s.ready AND s.heartbeat_at>now()-interval '45 seconds'
-      WHERE a.deleted_at IS NULL AND a.next_run_at<=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) m WHERE m->>'model'=COALESCE(a.settings->>'model',s.model)) ORDER BY a.next_run_at,a.id LIMIT 20")
+      WHERE a.deleted_at IS NULL AND a.next_run_at<=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.models) m JOIN jsonb_array_elements(s.providers) p ON p->>'provider'=m->>'provider' AND p->>'state'='connected' WHERE m->>'model'=COALESCE(a.settings->>'model',s.model)) ORDER BY a.next_run_at,a.id LIMIT 20")
         .bind(now).fetch_all(&mut *tx).await?;
     for owner in due.iter().map(|(_, o)| o).collect::<BTreeSet<_>>() {
         controls(&mut tx, owner).await?

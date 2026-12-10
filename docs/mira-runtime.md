@@ -6,13 +6,29 @@ durable state, scheduling and explicit product tools; see [Mira](mira.md). The r
 independent. This document describes the runtime and its qualification procedure.
 
 The executor reaches a model provider only through the `Runtime` contract in
-`backend/src/mira/runtime.rs`: inspect the account, advance a requested sign-in, carry
-one claimed run to an outcome, and clean up provider state. Queueing, leases, budgets,
-tool authority and the stored conversation stay in Mira. A tool call from any
-provider goes through `runtime/tools.rs`, which checks the run's authority, records
-the receipt, dispatches the call and returns the result in no provider's wire format;
-a runtime only translates the call and its result. Codex is the one
-implementation today.
+`backend/src/mira/runtime.rs`: inspect each account it runs on, name the account that
+runs a model, advance a requested sign-in, carry one claimed run to an outcome, and
+clean up provider state. Queueing, leases, budgets, tool authority and the stored
+conversation stay in Mira. A tool call from any provider goes through
+`runtime/tools.rs`, which checks the run's authority, records the receipt, dispatches
+the call and returns the result in no provider's wire format; a runtime only translates
+the call and its result. A chat or task run shows what it is doing through
+`runtime/progress.rs`, saves the provider's own tool calls, such as its web searches,
+with `tools::receipt`, and takes the operator's messages and task changes from
+`runtime/guidance.rs` while it works. Codex and Claude are the two implementations.
+
+Each account is ready on its own. The executor stores every account's state in the
+runtime status, and the dashboard shows them all in the same shape and words. A run
+starts only while the account that runs its model is connected, and a queued run says
+which account it waits for. Mira is ready while any account is connected. A default
+model whose account is signed out stays the default, so work using it waits for that
+account instead of moving to another provider.
+
+A further provider implements `Runtime` with an `Account` of its own: its inspection
+with its models, the models it runs, and a run that translates its stream into
+`Progress`, its own tool calls into receipts and each `Guidance` into its own way of
+reaching a running turn. The executor's `Providers` routes to it, and the dashboard
+lists it without changes.
 
 ## Operator workspaces on Main
 
@@ -28,12 +44,16 @@ Display preferences apply immediately. Permission changes revoke delegated appro
 and apply to new actions in the current run. Recall restrictions prevent further
 retrieval but cannot withdraw context already sent to the model.
 
-Mira uses ChatGPT/Codex exclusively. The executor refreshes its native model catalog
-and reported quota. An unavailable selection waits without advancing an automation's
+The executor refreshes Codex's native model catalog and reported quota, and adds the
+Claude models while Claude's subscription is accepted, whether or not ChatGPT is signed
+in ([Claude through Claude Code](#claude-through-claude-code)). An account that cannot
+be checked keeps the models of its last check, and its work waits until it is checked
+again.
+An unavailable selection waits without advancing an automation's
 occurrence; an explicitly available model can still run when the deployment default
 is unavailable. Automation preferences are copied into conversations and queued runs.
-There is no alternate provider or subscription credential for inference in the
-executor. Its OpenAI API key is used for memory embeddings only.
+Inference uses the ChatGPT and Claude subscriptions only. The executor's OpenAI API key
+is used for memory embeddings only.
 
 The removal migration resets retired provider model/effort/speed preferences to the
 ChatGPT default in conversations, automation definitions and queued runs, preserving
@@ -75,7 +95,9 @@ Example nonsecret external configuration (replace paths for the selected host):
 }
 ```
 
-The dashboard's Chat connection status verifies the stored ChatGPT login with an
+The dashboard's Chat connection status lists every provider account with the same
+states: connected, signed out, sign-in expired, or unavailable when it could not be
+checked recently. It verifies the stored ChatGPT login with a
 managed-authentication refresh during periodic inspection and after login. Expired or
 revoked credentials are shown separately from connection failures. Quota telemetry is
 optional: a quota-service error alone does not block model discovery or inference.
@@ -94,8 +116,8 @@ the settings in `deploy/compose.mira.yaml`. Codex regenerates its system skills 
 startup and Mira verifies them against the running image. The rest of the profile
 persists across releases. Apply the same mount to separately managed Compose files.
 
-Messages waiting for authentication display the reason and retain their existing
-queue identity. The normal Stop control cancels them. Reconnecting resumes unstarted
+Messages waiting for their account's authentication display the reason and retain
+their existing queue identity. The normal Stop control cancels them. Reconnecting resumes unstarted
 messages automatically; failed or uncertain turns that already reached the provider
 are not replayed. Connection failures retry automatically without requiring a new login.
 
@@ -164,12 +186,34 @@ the pinned Codex model or the subscription's default. The tool is not offered to
 runs, which generate natively, to delegated assignments, or where generated files have
 no directory.
 
-Current limits: no code workspace or subagents,
-no live activity trail, and no allowance display. A message sent while a Claude run is
-working is not delivered into that run. Claude models are offered only while ChatGPT is
-connected, because readiness still follows the ChatGPT sign-in. Running a conversation
-on Claude retires its stored Codex thread, so a later Codex turn starts a new thread
-from the dashboard's record and the old one is deleted by cleanup.
+Claude is ready on its own: its models are offered, and its runs start, while
+`claude auth status` accepts the token, whether or not ChatGPT is signed in. The
+Connections menu shows it like ChatGPT, without a sign-in action. Image generation
+still goes through Codex and fails while ChatGPT is signed out.
+
+A chat or task run on Claude shows its work like a Codex run. Claude Code is started
+with `--include-partial-messages` and `--thinking-display summarized`, so the run's
+activity follows its thinking summaries, its replies, its Homelab tool calls and its
+web searches, and each finished search is saved among the run's receipts. The Agent SDK
+passes `--thinking-display` in the same way, but Claude Code leaves it out of `--help`;
+without it a session that has no terminal omits thinking text. Claude Code compacts a
+long conversation within a turn by itself, and the activity shows it while it does.
+
+The process reads its input with `--input-format stream-json` and the input stays open,
+so a message the operator sends while the run works reaches it like a Codex steer. Mira
+writes the message with an identifier of its own, and `--replay-user-messages` makes
+Claude Code repeat it once taken, between model requests, or name it among the messages
+its turn consumed. Only then is the message marked delivered, so it is not also queued
+as a new run. A message the turn did not take starts the next turn in the same
+process, which carries the run to its outcome; when Claude Code takes it neither way
+within 30 seconds of the turn ending, the run fails and the message is not replayed. A
+task run takes changes to its task the same way.
+
+Current limits: no code workspace, Codex subagents (the operator's specialist agents
+work, through `mira_agents_delegate`), native skill discovery, sleep tool, screenshot
+budget or allowance display. Running a conversation on Claude retires its stored Codex thread, so
+a later Codex turn starts a new thread from the dashboard's record and the old one is
+deleted by cleanup.
 
 ## What is exercised
 

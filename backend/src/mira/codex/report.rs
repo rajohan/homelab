@@ -14,7 +14,10 @@ use std::{
 };
 
 use super::threads::{Session, TOOL_NAMESPACE};
-use crate::mira::runtime::tools::{self, Invocation};
+use crate::mira::runtime::{
+    progress::Progress,
+    tools::{self, Invocation},
+};
 fn invalid() -> Error {
     Error::precondition("Codex returned an unexpected report session.")
 }
@@ -296,7 +299,7 @@ impl ActiveTurn<'_> {
         let mut receipt_ids = HashSet::new();
         let mut provider_items = 0;
         let mut generated = HashSet::new();
-        let mut progress = super::progress::Progress::default();
+        let mut progress = Progress::default();
         let mut checkpoint = Instant::now();
         let mut edits = tokio::time::interval(Duration::from_secs(2));
         edits.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -339,7 +342,8 @@ impl ActiveTurn<'_> {
                 && p["threadId"] == thread
                 && p["turnId"] == turn
             {
-                progress.observe(pool, claim, turn, method, p).await?;
+                super::progress::observe(&mut progress, pool, claim, turn, method, p)
+                    .await?;
             }
             if finished.is_none()
                 && frame.get("id").is_none()
@@ -403,13 +407,10 @@ impl ActiveTurn<'_> {
                                 "This tool call was already received or the call limit was reached.",
                             ))
                         } else {
-                            if interactive
-                                && child.is_none()
-                                && crate::mcp::operation(tool)
-                                    .is_some_and(|op| principal.allows(op))
-                            {
-                                progress.stage("tool", Some(tool));
-                                progress.flush(pool, claim, turn).await?;
+                            if interactive && child.is_none() {
+                                progress
+                                    .calling(pool, claim, turn, principal, tool)
+                                    .await?;
                             }
                             tools::call(
                                 pool,

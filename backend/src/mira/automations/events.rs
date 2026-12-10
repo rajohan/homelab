@@ -296,7 +296,7 @@ pub(super) async fn dispatch(
 ) -> Result<usize, Error> {
     let pending=sqlx::query("SELECT e.id AS event,d.automation_id AS automation,e.owner,e.task_id,e.reference,e.kind AS trigger,e.created_at,a.title,a.prompt,a.kind,a.settings,a.budget_seconds FROM mira_event_deliveries d JOIN mira_events e ON e.id=d.event_id JOIN mira_automations a ON a.id=d.automation_id AND a.owner=e.owner
         JOIN mira_runtime_status runtime ON runtime.id=1 AND runtime.ready AND runtime.heartbeat_at>now()-interval '45 seconds'
-        WHERE d.state='pending' AND d.next_attempt_at<=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(runtime.models)m WHERE m->>'model'=coalesce(a.settings->>'model',runtime.model))
+        WHERE d.state='pending' AND d.next_attempt_at<=$1 AND EXISTS(SELECT 1 FROM jsonb_array_elements(runtime.models)m JOIN jsonb_array_elements(runtime.providers)p ON p->>'provider'=m->>'provider' AND p->>'state'='connected' WHERE m->>'model'=coalesce(a.settings->>'model',runtime.model))
         ORDER BY d.next_attempt_at,e.id,d.automation_id LIMIT 20 FOR UPDATE OF d,a SKIP LOCKED").bind(now).fetch_all(&mut **tx).await?;
     let mut count = 0;
     for p in pending {

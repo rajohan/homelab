@@ -1,6 +1,10 @@
 use crate::{
     Error,
-    mira::{activity::record, executor::leases::Claim},
+    mira::{
+        activity::record,
+        executor::leases::Claim,
+        runtime::{search, tools},
+    },
 };
 use serde_json::Value;
 use sqlx::PgPool;
@@ -67,11 +71,7 @@ fn file_changes(item: &Value) -> Option<Value> {
 
 fn completed(item: &Value) -> Option<(&'static str, &'static str, Value)> {
     match item["type"].as_str()? {
-        "webSearch" => Some((
-            "web_search",
-            "succeeded",
-            super::web_search::search_record(item)?,
-        )),
+        "webSearch" => Some(("web_search", "succeeded", search::record(item)?)),
         "fileChange" => Some(("apply_patch", status(item)?, file_changes(item)?)),
         "commandExecution" => {
             let command = item["command"].as_str()?;
@@ -132,15 +132,18 @@ pub(super) async fn save(
             record["target"].as_str().unwrap_or("Codex")
         ));
     }
-    sqlx::query("INSERT INTO mira_tool_receipts(id,run_id,call_id,tool,read_only,input_hash,state,command_record,finished_at,agent_thread_id)
-        SELECT $1,r.id,'provider:'||$2,$8,$8='web_search',$2,$9,$3,clock_timestamp(),$10
-        FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
-        WHERE r.id=$4 AND r.owner=$5 AND r.manual AND r.automation_id IS NULL AND r.state='running'
-            AND NOT r.cancel_requested AND r.provider_turn=$6 AND r.lease_token=$7 AND r.lease_expires_at>clock_timestamp()
-            AND ($10::uuid IS NULL OR EXISTS(SELECT 1 FROM mira_subagents a WHERE a.run_id=r.id AND a.thread_id=$10))
-            AND c.deleted_at IS NULL AND c.archived_at IS NULL FOR SHARE OF c,r
-        ON CONFLICT(run_id,call_id) DO NOTHING")
-        .bind(Uuid::now_v7()).bind(hash).bind(record).bind(claim.id).bind(&claim.owner).bind(turn)
-        .bind(claim.token).bind(tool).bind(state).bind(child.map(|(id,_)|id)).execute(pool).await?;
+    tools::receipt(
+        pool,
+        claim,
+        turn,
+        tools::Native {
+            hash: &hash,
+            tool,
+            state,
+            record,
+            child: child.map(|(id, _)| id),
+        },
+    )
+    .await?;
     Ok(true)
 }

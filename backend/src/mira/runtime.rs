@@ -1,10 +1,17 @@
 //! What the executor needs from a model provider. Queueing, leases, budgets, tool
 //! authority and the stored conversation belong to Mira; a runtime signs in, reports
 //! what the account can use, and carries one claimed run to an outcome.
+//!
+//! What a run shows while it works is shared as well: a runtime translates its own
+//! stream into `progress` and provider receipts, and hands operator updates from
+//! `guidance` to the model in its own way.
 
 pub(in crate::mira) mod endpoint;
+pub(in crate::mira) mod guidance;
 pub(in crate::mira) mod input;
+pub(in crate::mira) mod progress;
 mod reply;
+pub(in crate::mira) mod search;
 pub(in crate::mira) mod tools;
 pub(in crate::mira) mod visual;
 pub(in crate::mira) use reply::Reply;
@@ -16,8 +23,20 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// A provider account, as its models, its quotas and the dashboard name it.
+pub(in crate::mira) struct Account {
+    /// The name its models and quotas carry, such as `chatgpt`.
+    pub id: &'static str,
+    /// The name people see.
+    pub name: &'static str,
+    /// Whether an operator signs it in from the dashboard. The deployment holds the
+    /// sign-in of an account that is not.
+    pub sign_in: bool,
+}
+
 /// What a provider account can do right now.
 pub(in crate::mira) struct Inspection {
+    pub account: &'static Account,
     /// `connected`, `disconnected`, `expired` or `error`.
     pub state: &'static str,
     pub at: DateTime<Utc>,
@@ -25,8 +44,9 @@ pub(in crate::mira) struct Inspection {
     pub quotas: Vec<Value>,
 }
 impl Inspection {
-    pub(in crate::mira) fn new(state: &'static str) -> Self {
+    pub(in crate::mira) fn new(account: &'static Account, state: &'static str) -> Self {
         Self {
+            account,
             state,
             at: Utc::now(),
             models: vec![],
@@ -38,12 +58,18 @@ impl Inspection {
 pub(in crate::mira) trait Runtime {
     /// The model the deployment pins, when it pins one.
     fn configured_model(&self) -> Option<&str>;
-    /// Read the account's sign-in state, models and remaining allowance.
-    async fn inspect(&self) -> Inspection;
+    /// Read each account's sign-in state, models and remaining allowance. Each account
+    /// is ready on its own: one that is signed out holds back only its own models.
+    async fn inspect(&self) -> Vec<Inspection>;
+    /// The account that runs `model`, whether or not it offers the model right now.
+    fn account(&self, model: &str) -> &'static Account;
     /// Advance a sign-in the operator requested. `true` when one was handled, so the
     /// account is worth inspecting again.
     async fn login_next(&self, pool: &PgPool, worker: Uuid) -> Result<bool, Error>;
-    /// Carry a claimed run to an outcome, writing what the model says into `reply`.
+    /// Carry a claimed run to an outcome, writing what the model says into `reply`. An
+    /// interactive run keeps its activity in `progress`, saves the provider's own tool
+    /// calls with `tools::receipt`, and takes the operator's updates from `guidance`
+    /// while it works.
     async fn report(
         &self,
         pool: &PgPool,
