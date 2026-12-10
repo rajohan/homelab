@@ -27,14 +27,15 @@ pub(crate) struct RunPrincipal {
     /// change only what `working` and `coding` allow.
     delegated: bool,
     /// The run continues from an assignment's answer, which is not the operator's. It
-    /// works within that assignment's permissions, and neither gives work of its own nor
-    /// passes the conversation on.
+    /// works within that assignment's permissions, opens no code workspace, and neither
+    /// gives work of its own nor passes the conversation on.
     bounded: bool,
     /// The delegated run's agent, and every agent whose assignment led to it, is one the
     /// operator lets change things.
     working: bool,
     /// The delegated run's agent, and every agent whose assignment led to it, is one the
-    /// operator lets edit in the code workspace.
+    /// operator lets edit in the code workspace. A run an assignment's answer started never
+    /// is: it would open a checkout the operator's turn did not.
     coding: bool,
     /// The run answers the operator, not a task the scheduler started or resumed. Only
     /// such a turn passes the conversation on, since the next turn runs as the
@@ -63,6 +64,12 @@ impl RunPrincipal {
     /// or continuing from its answer.
     pub(in crate::mira) fn delegated(&self) -> bool {
         self.delegated
+    }
+    /// Whether the run may work in a code workspace: the operator's own run, or a
+    /// delegated one whose agents may all edit code.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(in crate::mira) fn may_edit_code(&self) -> bool {
+        !self.delegated || self.coding
     }
     pub(in crate::mira) fn web_search(&self) -> bool {
         self.manual || self.report
@@ -268,7 +275,7 @@ impl RunPrincipal {
         // the work on still stands: none stopped, archived or deleted, each above the
         // operator's still working, so revoking the top ends every level at once. A run
         // that continues from an assignment's answer is bounded by that assignment's
-        // conversations as well.
+        // conversations as well, and ends when any of them is archived or deleted.
         let row=sqlx::query("WITH RECURSIVE chain AS (
                 SELECT c.id,c.owner,c.parent_run_id,c.settings,0 AS level,true AS standing FROM mira_runs r
                 JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner WHERE r.id=$1
@@ -281,10 +288,12 @@ impl RunPrincipal {
                 JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
                 WHERE chain.level<3),
             ceiling AS (
-                SELECT c.owner,c.parent_run_id,c.settings,0 AS level FROM mira_runs r
+                SELECT c.owner,c.parent_run_id,c.settings,0 AS level,
+                    c.deleted_at IS NULL AND c.archived_at IS NULL AS standing FROM mira_runs r
                 JOIN mira_conversations c ON c.id=r.ceiling_conversation_id AND c.owner=r.owner WHERE r.id=$1
                 UNION ALL
-                SELECT pc.owner,pc.parent_run_id,pc.settings,ceiling.level+1 FROM ceiling
+                SELECT pc.owner,pc.parent_run_id,pc.settings,ceiling.level+1,
+                    pc.deleted_at IS NULL AND pc.archived_at IS NULL FROM ceiling
                 JOIN mira_runs p ON p.id=ceiling.parent_run_id AND p.owner=ceiling.owner
                 JOIN mira_conversations pc ON pc.id=p.conversation_id AND pc.owner=p.owner
                 WHERE ceiling.level<3),
@@ -303,7 +312,7 @@ impl RunPrincipal {
             r.ceiling_conversation_id IS NOT NULL AS bounded,
             ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_change))) AS working,
-            ((c.parent_run_id IS NOT NULL OR r.ceiling_conversation_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
+            (c.parent_run_id IS NOT NULL AND r.ceiling_conversation_id IS NULL AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_edit_code))) AS coding,
             (r.task_resumed OR r.task_auto_started) AS scheduled
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
@@ -314,7 +323,8 @@ impl RunPrincipal {
             AND NOT EXISTS(SELECT 1 FROM mira_tasks t WHERE t.id=r.task_id AND t.owner=r.owner AND (t.deleted_at IS NOT NULL OR t.work_stopped_at>=r.created_at))
             AND ((r.manual AND NOT r.task_resumed) OR NOT EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=r.owner AND s.key='autonomy' AND NOT s.enabled))
             AND EXISTS(SELECT 1 FROM chain WHERE chain.parent_run_id IS NULL) AND NOT EXISTS(SELECT 1 FROM chain WHERE NOT chain.standing)
-            AND (r.ceiling_conversation_id IS NULL OR EXISTS(SELECT 1 FROM ceiling WHERE ceiling.parent_run_id IS NOT NULL))
+            AND (r.ceiling_conversation_id IS NULL OR (EXISTS(SELECT 1 FROM ceiling WHERE ceiling.parent_run_id IS NOT NULL)
+                AND NOT EXISTS(SELECT 1 FROM ceiling WHERE NOT ceiling.standing)))
             AND (r.automation_id IS NULL OR EXISTS(SELECT 1 FROM mira_automations a WHERE a.owner=r.owner AND a.id=r.automation_id AND a.deleted_at IS NULL
               AND (r.manual OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='automation:'||a.id::text AND s.enabled))
               AND (a.schedule->>'event' IS DISTINCT FROM 'agentmail' OR EXISTS(SELECT 1 FROM mira_switches s WHERE s.owner=a.owner AND s.key='integration:agentmail' AND s.enabled))))")
