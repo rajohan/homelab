@@ -60,28 +60,28 @@ export function ChatModelControl({
     ]
         .filter(Boolean)
         .join(" · ");
-    // A narrow header shows the model's icon alone, amber when its settings are
-    // unavailable; the label names everything.
+    // With too little room for its words the model shows its icon alone, amber when its
+    // settings are unavailable; the label names everything.
     const summary = (
         <>
             <span className="inline-flex max-w-full min-w-0 items-center gap-1 font-semibold text-primary-100">
                 <Cpu
                     size={13}
                     aria-hidden="true"
-                    className={`shrink-0 ${unavailable ? "text-amber-300 @min-[34rem]/chat-header:text-primary-300" : "text-primary-300"}`}
+                    className={`shrink-0 ${unavailable ? "text-amber-300 @min-[36rem]/chat-tools:text-primary-300" : "text-primary-300"}`}
                 />
-                <span className="hidden truncate @min-[34rem]/chat-header:inline">
+                <span className="hidden truncate @min-[36rem]/chat-tools:inline">
                     {name}
                 </span>
             </span>
             {thinking && (
-                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[34rem]/chat-header:inline-flex">
+                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[36rem]/chat-tools:inline-flex">
                     <Brain size={13} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{thinking}</span>
                 </span>
             )}
             {speedLabel && (
-                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[34rem]/chat-header:inline-flex">
+                <span className="hidden max-w-full min-w-0 items-center gap-1 text-primary-300 @min-[36rem]/chat-tools:inline-flex">
                     <Zap size={13} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{speedLabel}</span>
                 </span>
@@ -90,14 +90,14 @@ export function ChatModelControl({
                 <CircleAlert
                     size={13}
                     aria-hidden="true"
-                    className="hidden shrink-0 text-amber-300 @min-[34rem]/chat-header:block"
+                    className="hidden shrink-0 text-amber-300 @min-[36rem]/chat-tools:block"
                 />
             )}
             {!archived && (
                 <ChevronDown
                     size={13}
                     aria-hidden="true"
-                    className="hidden shrink-0 text-primary-400 @min-[34rem]/chat-header:block"
+                    className="hidden shrink-0 text-primary-400 @min-[36rem]/chat-tools:block"
                 />
             )}
         </>
@@ -106,7 +106,7 @@ export function ChatModelControl({
         <Popover
             triggerStyle="label"
             layout="feed"
-            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8 @max-[34rem]/chat-header:min-w-8 @max-[34rem]/chat-header:justify-center"
+            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8 @max-[36rem]/chat-tools:min-w-8 @max-[36rem]/chat-tools:justify-center"
             trigger={summary}
             disabled={archived}
             label={archived ? label : `Open model settings. ${label}`}

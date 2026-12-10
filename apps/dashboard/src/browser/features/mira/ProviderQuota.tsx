@@ -55,8 +55,8 @@ export function ProviderQuota({
     const periodPrefix = onlyDuration ? `${onlyDuration} · ` : "";
     const compact =
         remaining === null ? "Quota unavailable" : `${periodPrefix}${remaining}% left`;
-    // A narrow header shows the gauge alone: amber when the quota is unknown or low,
-    // red when it is spent.
+    // With too little room for its words the quota shows its gauge alone: amber when it
+    // is unknown or low, red when it is spent.
     let warning = "";
     if (remaining === 0) warning = "text-red-300";
     else if (remaining === null || remaining <= LOW_PERCENT) warning = "text-amber-300";
@@ -72,7 +72,7 @@ export function ProviderQuota({
         <Popover
             label={`ChatGPT quota · ${summary}`}
             triggerStyle="label"
-            triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8 @max-[34rem]/chat-header:min-w-8 @max-[34rem]/chat-header:justify-center"
+            triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8 @max-[36rem]/chat-tools:min-w-8 @max-[36rem]/chat-tools:justify-center"
             layout="feed"
             panelClassName="w-[min(21rem,calc(100vw-1rem))]"
             trigger={
@@ -82,19 +82,19 @@ export function ProviderQuota({
                         size={14}
                         className={
                             warning
-                                ? `${warning} @min-[34rem]/chat-header:text-inherit`
+                                ? `${warning} @min-[36rem]/chat-tools:text-inherit`
                                 : undefined
                         }
                     />
                     <span
                         className={
-                            paired ? "hidden" : "hidden @min-[34rem]/chat-header:inline"
+                            paired ? "hidden" : "hidden @min-[36rem]/chat-tools:inline"
                         }
                     >
                         {compact}
                     </span>
                     {paired && (
-                        <span className="hidden items-center gap-2.5 @min-[34rem]/chat-header:inline-flex">
+                        <span className="hidden items-center gap-2.5 @min-[36rem]/chat-tools:inline-flex">
                             {windows.map((entry, index) => (
                                 <span
                                     key={entry.label}

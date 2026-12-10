@@ -449,36 +449,42 @@ export function ChatPanel({
                                     {speakers}
                                 </span>
                             </span>
-                            <ChatModelControl
-                                model={selectedModel}
-                                modelId={modelId}
-                                settings={runSettings}
-                                active={active}
-                                resolved={active && run?.settingsResolved === true}
-                                archived={archived}
-                                fresh={fresh}
-                                loading={catalog.isPending}
-                            >
-                                {({ close }) => (
-                                    <ChatSettings
-                                        modelOnly
-                                        destination={{
-                                            id,
-                                            version: conversation.version,
-                                        }}
-                                        settings={stored}
-                                        models={catalog.data?.models ?? []}
-                                        defaultModel={catalog.data?.defaultModel ?? null}
-                                        fresh={fresh}
-                                        onClose={close}
-                                    />
-                                )}
-                            </ChatModelControl>
-                            <ChatContextMeter context={latest?.context} />
-                            <ProviderQuota
-                                quotas={catalog.data?.quotas ?? []}
-                                fresh={fresh}
-                            />
+                            {/* Model, context and quota measure the room left to them, so they
+                                drop their words before the row would wrap. */}
+                            <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
+                                <ChatModelControl
+                                    model={selectedModel}
+                                    modelId={modelId}
+                                    settings={runSettings}
+                                    active={active}
+                                    resolved={active && run?.settingsResolved === true}
+                                    archived={archived}
+                                    fresh={fresh}
+                                    loading={catalog.isPending}
+                                >
+                                    {({ close }) => (
+                                        <ChatSettings
+                                            modelOnly
+                                            destination={{
+                                                id,
+                                                version: conversation.version,
+                                            }}
+                                            settings={stored}
+                                            models={catalog.data?.models ?? []}
+                                            defaultModel={
+                                                catalog.data?.defaultModel ?? null
+                                            }
+                                            fresh={fresh}
+                                            onClose={close}
+                                        />
+                                    )}
+                                </ChatModelControl>
+                                <ChatContextMeter context={latest?.context} />
+                                <ProviderQuota
+                                    quotas={catalog.data?.quotas ?? []}
+                                    fresh={fresh}
+                                />
+                            </div>
                         </>
                     }
                 >

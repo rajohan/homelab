@@ -603,9 +603,11 @@ sharing history also require manual deletion.
 **ChatGPT quota** shows provider-reported remaining percentages,
 reset times when supplied, and observation time. Missing or stale telemetry is shown as
 unavailable and never interpreted as a full allowance. Quotas do not independently
-prove model availability. On a narrow chat header the model and the quota show their
-icons alone: the model's turns amber when its settings are unavailable, and the
-quota's amber when it is unavailable or at 20 % or less, red when it is spent.
+prove model availability. When the chat header leaves the model, context and quota
+too little room for their words, before the row would wrap, the model and the quota
+show their icons alone and the context its number: the model's icon turns amber when
+its settings are unavailable, and the quota's amber when it is unavailable or at 20 %
+or less, red when it is spent.
 
 Generated, imported and browser-downloaded files allow up to 100 attachments per run.
 Files retain their originating reply even as more commentary arrives; files created before
