@@ -1,22 +1,24 @@
 use super::{
     admission,
     discovered::requires_fresh_ssh,
+    evidence::Active,
     plans::{self, Entry},
     recipe::{self, Kind},
+    worker::{observe, save},
 };
 use crate::{
     Error,
     ops::{
         inbox::{Publication, publish_notification},
         lock_queue,
-        runtime::Registry,
+        runtime::{Registry, claims::Claim},
         updates::config,
     },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{Acquire, PgPool, Postgres, Transaction};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
@@ -58,6 +60,10 @@ struct Step {
     waiting_since: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    /// The unit runs with unit files of an earlier release, which Linux does not report:
+    /// it needs the restart for as long as the same instance runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outdated: Option<bool>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +109,55 @@ pub(in crate::ops) async fn stage(
     if count > 1024 {
         return Err(Error::bad("Too many services in the restart observation."));
     }
+    let host = connection.address();
+    let mut seen = HashSet::new();
+    let mut steps = Vec::new();
+    for service in changes.services {
+        let u = &service.unit;
+        if u.is_empty()
+            || u.len() > 255
+            || u.chars().any(char::is_control)
+            || service
+                .invocation_id
+                .as_ref()
+                .is_some_and(|s| !super::evidence::invocation(s))
+            || !seen.insert(u.clone())
+        {
+            return Err(Error::bad("The service restart observation is invalid."));
+        }
+        steps.push(Step {
+            host: host.clone(),
+            port: Some(connection.port),
+            host_label: connection.id.clone(),
+            unit: u.clone(),
+            label: service.unit,
+            boot_id: changes.boot_id,
+            invocation_id: service.invocation_id,
+            checked_after: measured,
+            state: State::Waiting,
+            target: None,
+            configuration: None,
+            child: None,
+            channel: None,
+            not_started: None,
+            resource_keys: None,
+            waiting_since: None,
+            reason: None,
+            outdated: None,
+        });
+    }
+    merge(tx, parent, measured, steps).await?;
+    Ok(count)
+}
+
+/// Adds steps to the system-owned batch of the job `parent` while that batch waits for
+/// it, each in place of an earlier step for the same unit.
+async fn merge(
+    tx: &mut Tx<'_>,
+    parent: Uuid,
+    measured: i64,
+    steps: Vec<Step>,
+) -> Result<(), Error> {
     let key = format!("maintenance.batch:{parent}");
     let existing: Option<Value> = sqlx::query_scalar(
         "SELECT value FROM operation_snapshots WHERE key=$1 FOR UPDATE",
@@ -131,44 +186,11 @@ pub(in crate::ops) async fn stage(
             "The post-update restart batch has already advanced.",
         ));
     }
-    let host = connection.address();
-    let mut seen = HashSet::new();
-    for service in changes.services {
-        let u = &service.unit;
-        if u.is_empty()
-            || u.len() > 255
-            || u.chars().any(char::is_control)
-            || service
-                .invocation_id
-                .as_ref()
-                .is_some_and(|s| !super::evidence::invocation(s))
-            || !seen.insert(u.clone())
-        {
-            return Err(Error::bad("The service restart observation is invalid."));
-        }
-        let step = Step {
-            host: host.clone(),
-            port: Some(connection.port),
-            host_label: connection.id.clone(),
-            unit: u.clone(),
-            label: service.unit,
-            boot_id: changes.boot_id,
-            invocation_id: service.invocation_id,
-            checked_after: measured,
-            state: State::Waiting,
-            target: None,
-            configuration: None,
-            child: None,
-            channel: None,
-            not_started: None,
-            resource_keys: None,
-            waiting_since: None,
-            reason: None,
-        };
+    for step in steps {
         if let Some(prior) = batch
             .steps
             .iter_mut()
-            .find(|s| s.host == host && s.port == step.port && s.unit == step.unit)
+            .find(|s| s.host == step.host && s.port == step.port && s.unit == step.unit)
         {
             *prior = step;
         } else {
@@ -176,7 +198,146 @@ pub(in crate::ops) async fn stage(
         }
     }
     sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,$2,clock_timestamp()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,captured_at=excluded.captured_at").bind(key).bind(serde_json::to_value(batch)?).execute(&mut **tx).await?;
-    Ok(count)
+    Ok(())
+}
+
+/// The instances of units that ran with an earlier release's unit files and that a batch
+/// tried to restart, newest last. Batch history expires, so they are kept apart from it.
+const TRIED: &str = "maintenance.restart.tried";
+/// How many such instances [`TRIED`] keeps. Each is one run of a unit, which a restart
+/// replaces, so only recent ones can still be waiting.
+const KEPT: i64 = 256;
+
+/// Whether a batch has this instance of a unit that runs with an earlier release's unit
+/// files to restart, or tried it: only one it skipped before trying leaves it to a later
+/// batch.
+async fn tried<'c>(
+    db: impl sqlx::Executor<'c, Database = Postgres>,
+    instance: &str,
+) -> Result<bool, Error> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT FROM operation_snapshots s CROSS JOIN jsonb_array_elements(s.value->'steps') e
+        WHERE starts_with(s.key,'maintenance.batch:') AND e->>'invocationId'=$1 AND e->>'outdated'='true' AND e->>'state'<>'skipped')
+        OR EXISTS(SELECT FROM operation_snapshots WHERE key=$2 AND value @> jsonb_build_array($1::text))")
+        .bind(instance).bind(TRIED).fetch_one(db).await?)
+}
+
+/// Records that a batch tried to restart `instance`, so no later batch tries it again
+/// after the batch's history expires.
+async fn remember(tx: &mut Tx<'_>, instance: &str) -> Result<(), Error> {
+    sqlx::query("INSERT INTO operation_snapshots(key,value,captured_at) VALUES($1,jsonb_build_array($2::text),clock_timestamp())
+        ON CONFLICT(key) DO UPDATE SET captured_at=excluded.captured_at,value=(SELECT jsonb_agg(e ORDER BY n) FROM (
+            SELECT e,n FROM jsonb_array_elements(operation_snapshots.value||jsonb_build_array($2::text)) WITH ORDINALITY t(e,n)
+            ORDER BY n DESC LIMIT $3) kept)
+        WHERE NOT operation_snapshots.value @> jsonb_build_array($2::text)")
+        .bind(TRIED).bind(instance).bind(KEPT).execute(&mut **tx).await?;
+    Ok(())
+}
+
+/// Has Proxmox restart, as a system-owned follow-up of the scheduled configuration check
+/// `claim`, each unit that `host` runs with an earlier release's unit files and that the
+/// worker depends on. `waiting` names the instance of each that waits. An instance is
+/// tried once. A check someone started does not restart anything, since starting it needs
+/// no permission to restart. Units the worker restarts itself, and units without a plan,
+/// stay with the operator.
+pub(in crate::ops) async fn outdated(
+    pool: &PgPool,
+    claim: &Claim,
+    connections: &[config::Target],
+    host: &config::Target,
+    waiting: &BTreeMap<String, String>,
+) -> Result<(), Error> {
+    let requested: Option<String> =
+        sqlx::query_scalar("SELECT requested_by FROM job_runs WHERE id=$1")
+            .bind(claim.id)
+            .fetch_optional(pool)
+            .await?;
+    if requested.as_deref() != Some("system:scheduler") {
+        return Ok(());
+    }
+    let recipes = recipe::load(connections)?;
+    let mut steps = Vec::new();
+    for (unit, instance) in waiting {
+        let Some(r) = recipes.iter().find(|r| {
+            r.kind == Kind::Service
+                && r.service.as_deref() == Some(unit.as_str())
+                && r.proxmox.is_some()
+                && !r.worker_independent
+                && connections
+                    .iter()
+                    .any(|c| c.id == r.connection && c.same_endpoint(host))
+        }) else {
+            continue;
+        };
+        if tried(pool, instance).await? {
+            continue;
+        }
+        let connection = connections
+            .iter()
+            .find(|c| c.id == r.connection)
+            .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
+        // Read now, so the batch need not wait for the next reading, and only while the
+        // instance that waits still runs.
+        let Ok(state) = observe(
+            connection,
+            Some(unit),
+            false,
+            false,
+            &crate::ops::host::call,
+        )
+        .await
+        else {
+            continue;
+        };
+        if state.active != Some(Active::Active)
+            || state.invocation_id.as_ref() != Some(instance)
+        {
+            continue;
+        }
+        let configuration = r.revision(connections, None)?;
+        let mut tx = claim.transaction(pool).await?;
+        save(&mut tx, &r.id, &configuration, Some(&state), false).await?;
+        tx.commit().await?;
+        steps.push(Step {
+            host: connection.address(),
+            port: Some(connection.port),
+            host_label: connection.id.clone(),
+            unit: unit.clone(),
+            label: r.label.clone(),
+            boot_id: state.boot_id,
+            invocation_id: state.invocation_id,
+            state: State::Waiting,
+            checked_after: 0,
+            target: Some(r.id.clone()),
+            configuration: Some(configuration),
+            child: None,
+            channel: None,
+            not_started: None,
+            resource_keys: None,
+            waiting_since: None,
+            reason: None,
+            outdated: Some(true),
+        });
+    }
+    if steps.is_empty() {
+        return Ok(());
+    }
+    let mut tx = claim.queue_transaction(pool).await?;
+    let mut untried = Vec::new();
+    for step in steps {
+        if !tried(&mut *tx, step.invocation_id.as_deref().unwrap_or_default()).await? {
+            untried.push(step);
+        }
+    }
+    if !untried.is_empty() {
+        let now: i64 = sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        merge(&mut tx, claim.id, now, untried).await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 struct Child {
@@ -266,24 +427,45 @@ impl Step {
         if let Some(e) = service {
             self.label.clone_from(&e.target.label);
         }
-        if host
-            .and_then(|h| h.measured_at)
-            .is_none_or(|stamp| stamp < self.checked_after)
-            || service.is_some_and(|e| {
-                !e.plan.external
-                    && (!e.plan.observed
-                        || e.plan.required.is_none()
-                        || e.plan.required == Some(true) && !e.plan.allowed)
+        let outdated = self.outdated == Some(true);
+        let current = if outdated {
+            // Linux does not report this restart, so only the reading taken for this step
+            // authorizes it. Nothing reads the unit again meanwhile.
+            if service.is_some_and(|e| e.observation.is_none()) {
+                self.end(
+                    State::Skipped,
+                    "The service reading expired before the restart could start. The next configuration check tries again.",
+                );
+                return Ok(true);
+            }
+            service.filter(|e| {
+                e.observation.as_ref().is_some_and(|s| {
+                    s.boot_id == self.boot_id
+                        && s.active == Some(Active::Active)
+                        && s.invocation_id == self.invocation_id
+                })
             })
-        {
-            return Ok(self.wait(now));
-        }
-        let Some(e) = service.filter(|e| {
-            e.plan.required != Some(false)
-                && host
-                    .and_then(|h| h.observation.as_ref())
-                    .is_some_and(|s| s.boot_id == self.boot_id)
-        }) else {
+        } else {
+            if host
+                .and_then(|h| h.measured_at)
+                .is_none_or(|stamp| stamp < self.checked_after)
+                || service.is_some_and(|e| {
+                    !e.plan.external
+                        && (!e.plan.observed
+                            || e.plan.required.is_none()
+                            || e.plan.required == Some(true) && !e.plan.allowed)
+                })
+            {
+                return Ok(self.wait(now));
+            }
+            service.filter(|e| {
+                e.plan.required != Some(false)
+                    && host
+                        .and_then(|h| h.observation.as_ref())
+                        .is_some_and(|s| s.boot_id == self.boot_id)
+            })
+        };
+        let Some(e) = current else {
             self.end(
                 State::Skipped,
                 "The host or service no longer requires this restart.",
@@ -316,7 +498,8 @@ impl Step {
                 return Ok(true);
             }
             let mut attempt = tx.begin().await?;
-            match admission::dispatch(&mut attempt, actor, Uuid::now_v7(), e, true).await
+            match admission::dispatch(&mut attempt, actor, Uuid::now_v7(), e, !outdated)
+                .await
             {
                 Ok(id) => {
                     attempt.commit().await?;
@@ -336,6 +519,12 @@ impl Step {
                 }
                 Err(e) => return Err(e),
             }
+        }
+        if outdated
+            && !matches!(self.state, State::Waiting | State::Skipped)
+            && let Some(instance) = &self.invocation_id
+        {
+            remember(tx, instance).await?;
         }
         Ok(true)
     }

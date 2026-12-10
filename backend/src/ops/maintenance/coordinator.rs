@@ -5,7 +5,10 @@ use super::{
 };
 use crate::{
     Error,
-    ops::{audit, host, lock_queue, releases, sha256, updates::config},
+    ops::{
+        audit, host, lock_queue, releases, sha256,
+        updates::{config, configuration},
+    },
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -100,6 +103,10 @@ impl Restart {
                 &self.target,
             )
             .await?;
+            // The unit may be one a host lists as running with an earlier release's files.
+            if state == "verified" {
+                configuration::soon(&mut tx).await?;
+            }
         }
         tx.commit().await?;
         Ok(())

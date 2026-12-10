@@ -1594,6 +1594,11 @@ export type ArrayOf_HostConfiguration = {
     error: string | null;
     label: string;
     /**
+     * Units of `report.restartRequired` that the worker depends on and that Proxmox
+     * restarts while jobs are paused.
+     */
+    proxmoxRestarts: string[];
+    /**
      * What `homelab-host host-files` reports for one host. Anything else it prints is ignored.
      */
     report: {

@@ -2,6 +2,7 @@ use super::{Entry, Rollout, bootstrap, table, units};
 use crate::{Result, command, software};
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     os::unix::fs::{MetadataExt, PermissionsExt},
@@ -245,7 +246,9 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             // their timer recorded, and the next one re-arms it.
             let mut units = Vec::new();
             for entry in &retry {
-                units.extend(units::units_of(entry.path).await?);
+                if units::restart_needed(entry.path, entry.body)? {
+                    units.extend(units::units_of(entry.path).await?);
+                }
             }
             units::note(&units).await?;
             let marker = Path::new(DAEMON);
@@ -293,8 +296,15 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
             retiring.extend(units::units_of(path).await?);
         }
         retiring.sort_by_key(|unit| unit.ends_with(".service"));
+        // A unit file that changes nothing a running unit started with leaves it current.
+        let mut replaced = Vec::new();
+        for entry in &stale {
+            if units::restart_needed(entry.path, entry.body)? {
+                replaced.push(entry.path);
+            }
+        }
         let mut touched = Vec::new();
-        for path in changed.iter().chain(&removed) {
+        for path in replaced.iter().chain(&removed) {
             for unit in units::units_of(path).await? {
                 if !touched.contains(&unit) && !retiring.contains(&unit) {
                     touched.push(unit);
@@ -412,7 +422,12 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
         "notEnabled": if apply { &[] } else { disabled.as_slice() },
         "enabled": enabled,
         "restarted": restarted,
-        "restartRequired": manual,
+        "restartRequired": manual.iter().map(|(unit, _)| unit).collect::<Vec<_>>(),
+        // The run that waits, so that a restart from elsewhere can tell it from a later one.
+        "restartInvocations": manual
+            .iter()
+            .filter_map(|(unit, run)| Some((unit, run.as_ref()?)))
+            .collect::<BTreeMap<_, _>>(),
         "retiredAccounts": accounts,
     });
     if lenient {
@@ -430,15 +445,18 @@ async fn reload() -> Result<()> {
     remove(Path::new(DAEMON))
 }
 
-/// Before a guarded drop-in changes: its unit, if it runs, then waits for a restart,
-/// and systemd reads the file before that restart or at the next `--apply`.
-async fn stale_unit(path: &str) -> Result<()> {
+/// Before a guarded drop-in becomes `body`, or goes: its unit, if it runs and would start
+/// differently, then waits for a restart, and systemd reads the file before that restart
+/// or at the next `--apply`.
+async fn stale_unit(path: &str, body: Option<&[u8]>) -> Result<()> {
     let units = units::units_of(path).await?;
-    if !units.is_empty() || units::defines(path) {
-        units::note(&units).await?;
-        replace(Path::new(DAEMON), b"")?;
+    if units.is_empty() && !units::defines(path) {
+        return Ok(());
     }
-    Ok(())
+    if body.map_or(Ok(true), |body| units::restart_needed(path, body))? {
+        units::note(&units).await?;
+    }
+    replace(Path::new(DAEMON), b"")
 }
 
 /// Restarts a unit that kept running with its old files.
@@ -557,7 +575,7 @@ pub(super) async fn guarded(path: &str) -> Result<Value> {
         persist(stage(&absent(path), b"", 0o600, 0, false)?, &absent(path))?;
         remove(&previous(path))?;
     }
-    stale_unit(path).await?;
+    stale_unit(path, Some(entry.body)).await?;
     persist(temp, target)?;
     Ok(json!({"path":path,"changed":true,"previousKept":kept}))
 }
@@ -568,7 +586,7 @@ pub(super) async fn restore(path: &str) -> Result<Value> {
     let _lock = lock()?;
     rooted(Path::new(entry.path))?;
     if absent(path).try_exists()? {
-        stale_unit(path).await?;
+        stale_unit(path, None).await?;
         remove(Path::new(entry.path))?;
         remove(&absent(path))?;
         return Ok(json!({"path":path,"restored":true,"removed":true}));
@@ -584,15 +602,16 @@ pub(super) async fn restore(path: &str) -> Result<Value> {
     {
         return Err("host_file_previous_invalid".into());
     }
+    let body = fs::read(&kept)?;
     let temp = stage(
         Path::new(entry.path),
-        &fs::read(&kept)?,
+        &body,
         found.permissions().mode() & 0o7777,
         found.gid(),
         false,
     )?;
     std::os::unix::fs::fchown(temp.as_file(), Some(found.uid()), None)?;
-    stale_unit(path).await?;
+    stale_unit(path, Some(body.as_slice())).await?;
     persist(temp, Path::new(entry.path))?;
     // The copy is used up: a later restore without a new apply has nothing to put back.
     remove(&kept)?;

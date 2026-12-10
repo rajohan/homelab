@@ -60,6 +60,73 @@ pub(super) fn defines(path: &str) -> bool {
     name_of(path).is_some_and(|name| path.ends_with(name))
 }
 
+/// The whitespace systemd trims from unit file lines.
+const BLANK: [char; 4] = [' ', '\t', '\n', '\r'];
+
+/// What of a unit file or drop-in shapes a run of its unit, in order: every setting
+/// with its section, lines joined where a backslash continues them, as systemd reads
+/// them. Comments, blank lines, the description, `[Install]` and the settings in
+/// `IN_PLACE` are left out.
+fn startup(body: &[u8]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut continued: Option<String> = None;
+    for line in String::from_utf8_lossy(body).lines() {
+        // systemd skips a comment wherever it is, also between continued lines.
+        if line.trim_start_matches(BLANK).starts_with(['#', ';']) {
+            continue;
+        }
+        let mut line = continued.take().unwrap_or_default() + line;
+        // A backslash that is not itself escaped continues the line, as a space.
+        if line.chars().fold(false, |escaped, c| !escaped && c == '\\') {
+            line.pop();
+            line.push(' ');
+            continued = Some(line);
+        } else {
+            lines.push(line);
+        }
+    }
+    lines.extend(continued);
+    let mut section = "";
+    let mut settings = Vec::new();
+    for line in &lines {
+        let line = line.trim_matches(BLANK);
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = name;
+            continue;
+        }
+        let setting = match line.split_once('=') {
+            Some((key, value)) => (key.trim_matches(BLANK), value.trim_matches(BLANK)),
+            None => (line, ""),
+        };
+        let in_place = match section {
+            "Unit" => matches!(setting.0, "Description" | "Documentation"),
+            "Service" => policy::IN_PLACE.contains(&setting.0),
+            "Install" => true,
+            _ => false,
+        };
+        if !in_place {
+            settings.push(format!("[{section}] {}={}", setting.0, setting.1));
+        }
+    }
+    settings
+}
+
+/// Whether a unit that runs while its file or drop-in at `path` becomes `body` would
+/// start differently from now on. A file that does not exist yet always counts.
+pub(super) fn restart_needed(path: &str, body: &[u8]) -> Result<bool> {
+    if name_of(path).is_none() {
+        return Ok(false);
+    }
+    match fs::read(path) {
+        Ok(old) => Ok(startup(&old) != startup(body)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// The units that a file defines or changes: its unit or, for a template, the
 /// instances systemd has loaded.
 pub(super) async fn units_of(path: &str) -> Result<Vec<String>> {
@@ -328,13 +395,15 @@ pub(super) async fn read() -> Result<()> {
     record(&running)
 }
 
-/// The units that wait for an operator to restart them.
-pub(super) async fn waiting() -> Result<Vec<String>> {
+/// The units that wait for an operator to restart them, each with the id of the run
+/// that waits once systemd has read the new files: a restart before that keeps the old.
+pub(super) async fn waiting() -> Result<Vec<(String, Option<String>)>> {
     let mut waiting = Vec::new();
     for (unit, stamp) in stale().await? {
+        let read = !stamp.starts_with(UNREAD);
         // One that systemd has not read the files of yet waits only if it runs.
-        if !automatic(&unit) && (!stamp.starts_with(UNREAD) || running(&unit).await?) {
-            waiting.push(unit);
+        if !automatic(&unit) && (read || running(&unit).await?) {
+            waiting.push((unit, read.then_some(stamp)));
         }
     }
     Ok(waiting)
@@ -374,7 +443,7 @@ pub(super) async fn settle() -> Result<(Vec<String>, Vec<String>)> {
 
 /// Restarts a unit that waits for an operator, and only such a unit.
 pub(super) async fn restart(unit: &str) -> Result<()> {
-    if !waiting().await?.iter().any(|name| name == unit) {
+    if !waiting().await?.iter().any(|(name, _)| name == unit) {
         return Err("host_unit_not_waiting".into());
     }
     restarted(unit, false).await?;

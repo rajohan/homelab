@@ -2,6 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -180,6 +181,11 @@ pub(in crate::ops) struct HostFiles {
     /// Units that still run with the files of an earlier release.
     #[serde(default)]
     pub restart_required: Vec<String>,
+    /// The invocation of each of those that waits, once systemd has read the new files.
+    /// Read for the automatic restart, neither kept nor shown.
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    pub restart_invocations: BTreeMap<String, String>,
     /// Accounts no release uses any more.
     #[serde(default)]
     pub retired_accounts: Vec<String>,
@@ -199,4 +205,7 @@ pub(in crate::ops) struct HostConfiguration {
     /// The host shares a critical service with another one, which has to answer
     /// before this host is changed.
     pub critical: bool,
+    /// Units of `report.restartRequired` that the worker depends on and that Proxmox
+    /// restarts while jobs are paused.
+    pub proxmox_restarts: Vec<String>,
 }

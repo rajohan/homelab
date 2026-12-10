@@ -606,11 +606,16 @@ A unit that has a restart plan on the host, such as AdGuard Home, is restarted t
 that plan says: systemd first reads the changed files, then the host runs the plan's
 check before the restart (for AdGuard Home, that the other DNS server answers) and its
 health check afterwards, and the restart is recorded as one made under Maintenance. A
-unit whose plan says the worker cannot verify its restart, such as the dashboard worker
-itself, Docker or PostgreSQL, stays listed as waiting for a restart but is never
-restarted from here: the request is refused with the plan's reason, and it is restarted
-the way that plan describes. sudo matches the arguments of a command exactly,
-so `homelab-host host-files` in the rules allows only the report without arguments.
+unit the worker depends on and that Proxmox restarts, such as PgBouncer or PostgreSQL,
+goes the same way as a confirmation under Restarts once systemd has read the files: jobs
+pause, and Proxmox restarts the unit and checks its health once running jobs have
+finished. Worker activity shows the result. The hourly check also does this on its own,
+once for each run of such a unit that waits, as a system-owned follow-up like the one
+after an update: a failed restart is reported and not tried again. A unit whose plan has
+neither the worker nor Proxmox restart it stays listed and is never restarted from here:
+the request is refused with the plan's reason. sudo matches the arguments of a command
+exactly, so `homelab-host host-files` in the rules allows only the report without
+arguments.
 
 The updater account needs `homelab-host host-files` and `homelab-host host-files-action`
 in `/etc/sudoers.d/homelab-updater-rust`. That file is guarded, so after the host tool

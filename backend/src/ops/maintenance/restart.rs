@@ -1,6 +1,7 @@
 use super::{
-    discovered,
+    admission, discovered,
     evidence::{Active, Observation},
+    plans,
     recipe::{self, Kind, Recipe},
     worker::{observe, save},
 };
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::time::Duration;
 use tokio::time::{Instant, sleep};
+use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -377,6 +379,72 @@ pub(in crate::ops) async fn planned(
     .execute(&host::call)
     .await
 }
+
+/// Has Proxmox restart the unit of a service plan that the worker depends on, within
+/// another job that a human confirmed, as a confirmation under Restarts does: jobs pause,
+/// and the restart and its health check run once nothing else does. Returns once the
+/// restart is admitted, or with the reason it was not.
+pub(in crate::ops) async fn controlled(
+    pool: &PgPool,
+    claim: &Claim,
+    connections: &[Target],
+    host: &Target,
+    unit: &str,
+) -> Result<Option<&'static str>, Error> {
+    let recipes = recipe::load(connections)?;
+    let base = recipes
+        .iter()
+        .find(|r| {
+            r.kind == Kind::Service
+                && r.service.as_deref() == Some(unit)
+                && r.proxmox.is_some()
+                && connections
+                    .iter()
+                    .any(|t| t.id == r.connection && t.same_endpoint(host))
+        })
+        .ok_or_else(|| Error::missing("Maintenance target no longer exists."))?;
+    let c = connections
+        .iter()
+        .find(|c| c.id == base.connection)
+        .ok_or_else(|| Error::missing("Maintenance host no longer exists."))?;
+    // The instance Proxmox restarts is the one read here, right before.
+    let Ok(state) = observe(c, Some(unit), false, false, &host::call).await else {
+        return Ok(Some(UNCONFIRMED));
+    };
+    let actor: String =
+        sqlx::query_scalar("SELECT requested_by FROM job_runs WHERE id=$1")
+            .bind(claim.id)
+            .fetch_one(pool)
+            .await?;
+    let mut tx = claim.queue_transaction(pool).await?;
+    save(
+        &mut tx,
+        &base.id,
+        &base.revision(connections, None)?,
+        Some(&state),
+        false,
+    )
+    .await?;
+    let Some(entry) = plans::fleet(&mut tx, &recipes, connections)
+        .await?
+        .into_iter()
+        .find(|e| e.target.id == base.id && e.plan.allowed)
+    else {
+        return Ok(Some(UNCONFIRMED));
+    };
+    match admission::dispatch(&mut tx, &actor, Uuid::now_v7(), &entry, false).await {
+        Ok(_) => {
+            tx.commit().await?;
+            Ok(None)
+        }
+        Err(e) if e.0.is_client_error() => Ok(Some(
+            "Another restart through Proxmox or a release deployment is in progress. Nothing was changed.",
+        )),
+        Err(e) => Err(e),
+    }
+}
+
+const UNCONFIRMED: &str = "The host could not confirm a running instance of this unit, so Proxmox was not asked to restart it.";
 
 pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Error> {
     let (reported, id) =

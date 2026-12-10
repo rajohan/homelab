@@ -25,6 +25,31 @@ pub(super) const RESTART: &[&str] = &[
     "vmalert.service",
 ];
 
+/// `[Service]` settings that systemd takes over into a running unit when it reads the
+/// unit files again, or uses only to stop, reload or restart it. A unit whose file or
+/// drop-in changes only in these, in comments, in its description or in `[Install]`
+/// keeps running as it would start now, so it is not recorded as needing a restart.
+pub(super) const IN_PLACE: &[&str] = &[
+    "KillSignal",
+    "KillMode",
+    "FinalKillSignal",
+    "RestartKillSignal",
+    "SendSIGKILL",
+    "SendSIGHUP",
+    "TimeoutStopSec",
+    "TimeoutAbortSec",
+    "ExecStop",
+    "ExecStopPost",
+    "ExecReload",
+    "Restart",
+    "RestartSec",
+    "RestartSteps",
+    "RestartMaxDelaySec",
+    "SuccessExitStatus",
+    "RestartPreventExitStatus",
+    "RestartForceExitStatus",
+];
+
 /// Units that their own workflow enables once its conditions hold, so `--apply` never
 /// enables them or a unit that starts them: PgBouncer starts only through the database
 /// activation.
