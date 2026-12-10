@@ -25,18 +25,26 @@ async fn main() -> std::process::ExitCode {
         println!("{}", serde_json::Value::Array(http::contracts::catalog()));
         return std::process::ExitCode::SUCCESS;
     }
+    // A configuration error names its setting and never the value. Other error chains,
+    // from certificates and SQL, may repeat secret values and stay hidden.
     if !args.is_empty() && args != ["serve"] {
-        if admin::run(&args).await.is_err() {
+        if let Err(error) = admin::run(&args).await {
+            if let Some(invalid) = error.downcast_ref::<config::Invalid>() {
+                eprintln!("Invalid configuration: {invalid}");
+            }
             eprintln!(
                 "Administrative command failed. Use generate-keys, create-user, recover-user [--reset-mfa], or rotate-data-key --check|--service-stopped. Check scoped configuration and private input."
             );
             return std::process::ExitCode::FAILURE;
         }
-    } else if serve().await.is_err() {
-        // Error chains from configuration, certificates and SQL may repeat secret values.
-        tracing::error!(
-            "Identity service failed. Check listener, database, access policy and scoped credentials."
-        );
+    } else if let Err(error) = serve().await {
+        if let Some(invalid) = error.downcast_ref::<config::Invalid>() {
+            tracing::error!(reason = %invalid, "Identity configuration is invalid");
+        } else {
+            tracing::error!(
+                "Identity service failed. Check listener, database, access policy and scoped credentials."
+            );
+        }
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS
