@@ -40,11 +40,11 @@ pub(in crate::mira) const OPS: &[Operation] = &[
     ),
     Operation::operator::<tool::Read>(
         "mira_checkout_read",
-        "Read a text file in the open Main checkout, its lines numbered from 1. Read a long file in parts with offset and limit.",
+        "Read a text file in the open Main checkout, its lines numbered from 1. Read a long file in parts with offset and limit. A line longer than 2,000 characters is cut and listed in shortenedLines: read it whole with mira_checkout_exec.",
     ),
     Operation::operator::<tool::Write>(
         "mira_checkout_write",
-        "Write a whole text file in the open Main checkout, creating it and its directories when needed. Prefer mira_checkout_edit to change part of an existing file.",
+        "Write a whole text file in the open Main checkout, creating it and its directories when needed. Prefer mira_checkout_edit to change part of an existing file. One call carries at most 1 MiB, so write a larger file in parts.",
     ),
     Operation::operator::<tool::Edit>(
         "mira_checkout_edit",

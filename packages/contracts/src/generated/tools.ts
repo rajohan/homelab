@@ -4289,6 +4289,11 @@ export interface Lines {
     lines: number;
     path: string;
     /**
+     * The returned lines that were cut at their first 2,000 characters, by number. A
+     * command reads them whole.
+     */
+    shortenedLines?: number[];
+    /**
      * How many lines the file has.
      */
     totalLines: number;

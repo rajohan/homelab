@@ -21,10 +21,11 @@ pub const READ_LINES: usize = 2000;
 pub const LINE_CHARS: usize = 2000;
 /// Bytes of numbered text one read returns at most, within a tool result's size.
 pub const READ_BYTES: usize = 100_000;
-/// Bytes of the largest file a call reads, writes or edits.
+/// Bytes of the largest file a call reads or edits.
 pub const FILE_BYTES: usize = 4 << 20;
-/// Bytes of the largest request the guest takes.
-pub const REQUEST_BYTES: usize = FILE_BYTES + (64 << 10);
+/// Bytes one call carries at most, as the JSON it is sent in. A file written whole, or an
+/// edit's text, must fit in it with its escapes, so a larger file is written in parts.
+pub const REQUEST_BYTES: usize = 1 << 20;
 /// Bytes of the largest result the guest returns.
 pub const REPLY_BYTES: usize = 256 << 10;
 
@@ -134,6 +135,10 @@ pub struct Lines {
     pub lines: usize,
     /// How many lines the file has.
     pub total_lines: usize,
+    /// The returned lines that were cut at their first 2,000 characters, by number. A
+    /// command reads them whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortened_lines: Vec<usize>,
 }
 
 /// A file written.

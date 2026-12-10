@@ -233,6 +233,15 @@ impl Lease {
             ));
         }
         let body = serde_json::to_vec(request).map_err(io::Error::other)?;
+        if body.len() > crate::tool::REQUEST_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "One call carries at most {} MiB. Write a larger file in parts, or change it in several edits.",
+                    crate::tool::REQUEST_BYTES >> 20
+                ),
+            ));
+        }
         let (status, bytes) = self
             .post(
                 "/tool",

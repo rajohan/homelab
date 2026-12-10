@@ -44,12 +44,24 @@ pub(super) fn run() -> Result<()> {
     });
     let reply = match serde_json::from_slice::<Request>(&input) {
         Ok(request) => answer(request).unwrap_or_else(|error| json!({"error":error})),
+        // A line cut at the limit is a request larger than one call may carry.
+        Err(_) if input.len() > REQUEST_BYTES && input.last() != Some(&b'\n') => {
+            json!({"error":too_large()})
+        }
         Err(_) => json!({"error":"The workspace tool call is invalid."}),
     };
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, &reply)?;
     out.write_all(b"\n")?;
     Ok(())
+}
+
+/// What a call larger than one call may carry is told.
+fn too_large() -> String {
+    format!(
+        "One call carries at most {} MiB. Write a larger file in parts, or change it in several edits.",
+        REQUEST_BYTES >> 20
+    )
 }
 
 fn answer(request: Request) -> Answer<Value> {
@@ -358,17 +370,18 @@ fn read(call: ReadFile) -> Answer<Lines> {
     let limit = call.limit.unwrap_or(READ_LINES).clamp(1, READ_LINES);
     let mut numbered = String::new();
     let mut shown = 0;
+    let mut shortened = Vec::new();
     for (index, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
-        let line = match line.char_indices().nth(LINE_CHARS) {
-            Some((end, _)) => &line[..end],
-            None => line,
-        };
-        let entry = format!("{:>6}\t{line}\n", index + 1);
+        let cut = line.char_indices().nth(LINE_CHARS).map(|(end, _)| end);
+        let entry = format!("{:>6}\t{}\n", index + 1, &line[..cut.unwrap_or(line.len())]);
         if numbered.len() + entry.len() > READ_BYTES {
             break;
         }
         numbered.push_str(&entry);
         shown += 1;
+        if cut.is_some() {
+            shortened.push(index + 1);
+        }
     }
     Ok(Lines {
         total_lines: lines.len(),
@@ -376,17 +389,12 @@ fn read(call: ReadFile) -> Answer<Lines> {
         content: numbered,
         from_line: from,
         lines: shown,
+        shortened_lines: shortened,
     })
 }
 
 fn write(call: WriteFile) -> Answer<Written> {
     let file = inside(&call.path)?;
-    if call.content.len() > FILE_BYTES {
-        return Err(format!(
-            "The content is larger than {} MiB.",
-            FILE_BYTES >> 20
-        ));
-    }
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| failed(&call.path, &e))?;
     }
