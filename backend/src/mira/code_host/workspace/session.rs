@@ -1,7 +1,10 @@
 use super::*;
 use homelab_workspace::{Plan, broker::SnapshotProblem, retained};
 use std::sync::atomic::{AtomicBool, Ordering};
-use tokio::task::JoinSet;
+use tokio::{
+    sync::{OwnedRwLockReadGuard, RwLock},
+    task::JoinSet,
+};
 
 pub(super) struct Live {
     pub key: Key,
@@ -14,6 +17,9 @@ pub(super) struct Live {
     /// Something a tool call started may still run in the guest, so the workspace
     /// closes without saving.
     tainted: Arc<AtomicBool>,
+    /// Held by each tool call until it has settled, and taken whole by a snapshot, so a
+    /// snapshot never reads the checkout while a call, or what it left, can change it.
+    calls: Arc<RwLock<()>>,
     monitor: JoinSet<()>,
 }
 
@@ -26,6 +32,7 @@ pub(super) struct Settle {
     exec: String,
     tainted: Arc<AtomicBool>,
     stop: watch::Sender<bool>,
+    _call: OwnedRwLockReadGuard<()>,
 }
 impl Settle {
     pub async fn run(self) {
@@ -101,6 +108,7 @@ impl Live {
             peers: Arc::new(Semaphore::new(6)),
             stop,
             tainted: Arc::new(AtomicBool::new(false)),
+            calls: Arc::new(RwLock::new(())),
             monitor,
         })
     }
@@ -130,6 +138,11 @@ impl Live {
     /// A stream to one Mira workspace tool call in the guest.
     pub async fn tool(&self) -> Result<Channel, StatusCode> {
         let permit = self.permit()?;
+        let call = self
+            .calls
+            .clone()
+            .try_read_owned()
+            .map_err(|_| StatusCode::CONFLICT)?;
         let (exec, stream) = self.guest.tool().await.map_err(|_| UNAVAILABLE)?;
         Ok(Channel {
             stream,
@@ -139,6 +152,7 @@ impl Live {
                 exec,
                 tainted: self.tainted.clone(),
                 stop: self.stop.clone(),
+                _call: call,
             }),
             _permit: permit,
         })
@@ -154,6 +168,12 @@ impl Live {
         ctx: &Context,
         revision: &str,
     ) -> Result<Reply, StatusCode> {
+        // A call still running or settling, such as one of an agent whose access ended,
+        // could change the checkout while it is read, so the snapshot waits for none.
+        let _calls = self.calls.try_write().map_err(|_| StatusCode::CONFLICT)?;
+        if self.tainted.load(Ordering::SeqCst) {
+            return Err(UNAVAILABLE);
+        }
         let document = self
             .guest
             .snapshot(revision)
