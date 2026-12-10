@@ -416,7 +416,21 @@ pub(super) async fn pass(
     Ok(id)
 }
 
+/// Queue an operator's message and mark the conversation read through it: the operator
+/// has seen what they answer.
 async fn send(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    q: Send,
+    asker: Option<&Asker>,
+) -> Result<Value, Error> {
+    let chat = q.conversation_id;
+    let sent = queue(tx, owner, q, asker).await?;
+    super::conversations::unread::sent(tx, owner, chat).await?;
+    Ok(sent)
+}
+
+async fn queue(
     tx: &mut Tx<'_>,
     owner: &str,
     q: Send,

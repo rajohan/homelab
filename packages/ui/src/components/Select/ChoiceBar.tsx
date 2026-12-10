@@ -16,7 +16,14 @@ export function ChoiceBar<T extends string>({
     readonly fullWidth?: boolean;
     readonly size?: "compact" | "field";
     readonly value: T;
-    readonly options: readonly { value: T; label: string; count?: number | string }[];
+    readonly options: readonly {
+        value: T;
+        label: string;
+        /** How many items the choice shows, as quiet text beside its label. */
+        count?: number | string;
+        /** How many items wait under the choice, such as unread ones, in an accent pill. */
+        badge?: number | string;
+    }[];
     readonly onChange: (value: T) => void;
 }) {
     return (
@@ -53,6 +60,11 @@ export function ChoiceBar<T extends string>({
                     {item.count !== undefined && (
                         <span className="text-xs tabular-nums opacity-80">
                             {item.count}
+                        </span>
+                    )}
+                    {item.badge !== undefined && (
+                        <span className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-accent-500 px-1.25 text-[0.625rem] leading-none font-semibold text-white tabular-nums">
+                            {item.badge}
                         </span>
                     )}
                 </button>
