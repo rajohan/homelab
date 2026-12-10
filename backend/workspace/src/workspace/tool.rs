@@ -24,6 +24,9 @@ type Answer<T> = std::result::Result<T, String>;
 
 /// The caller gave the call up: the command and everything it started end.
 static GIVEN_UP: AtomicBool = AtomicBool::new(false);
+/// What the command started outlasted its cleanup. The helper then fails, and the host
+/// ends every process in the guest.
+static LEFT_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn run() -> Result<()> {
     // Processes the command leaves behind come to this one when their parents end, even
@@ -60,6 +63,9 @@ pub(super) fn run() -> Result<()> {
     }
     reply.push(b'\n');
     io::stdout().lock().write_all(&reply)?;
+    if LEFT_RUNNING.load(Ordering::SeqCst) {
+        return Err("Processes the command started kept running.".into());
+    }
     Ok(())
 }
 
@@ -306,12 +312,13 @@ fn descendants(root: i32) -> Vec<i32> {
 
 /// End every process this one started, however it left the command's process group:
 /// stop them all first, so none starts another meanwhile, then kill and reap them.
-fn end_descendants() {
+/// Whether none is left.
+fn end_descendants() -> bool {
     let me = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
     for _ in 0..100 {
         let all = descendants(me);
         if all.is_empty() {
-            return;
+            return true;
         }
         for signal in [libc::SIGSTOP, libc::SIGKILL] {
             for &pid in &all {
@@ -323,6 +330,7 @@ fn end_descendants() {
         while unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) } > 0 {}
         thread::sleep(Duration::from_millis(10));
     }
+    descendants(me).is_empty()
 }
 
 /// End every process in the guest but init and the process that holds the guest open,
@@ -408,7 +416,14 @@ fn bounded(command: &mut Command, seconds: u64) -> Answer<Finished> {
     if status.is_none() {
         let _ = child.wait();
     }
-    end_descendants();
+    // A process that keeps starting others between passes can outlast them. It may still
+    // hold the output open, so the call ends without it.
+    if !end_descendants() {
+        LEFT_RUNNING.store(true, Ordering::SeqCst);
+        return Err(
+            "Processes the command started kept starting others, so every process in the workspace is being ended.".into(),
+        );
+    }
     let output = collect
         .join()
         .map_err(|_| "The command's output could not be read.")?;
