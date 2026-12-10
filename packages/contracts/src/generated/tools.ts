@@ -2913,7 +2913,7 @@ export interface Access {
 export interface Create {
     /**
      * @minItems 1
-     * @maxItems 49
+     * @maxItems 50
      */
     capabilities: [
         (
@@ -2926,6 +2926,7 @@ export interface Create {
             | "mira:observations:read"
             | "mira:skills:read"
             | "mira:runs:read"
+            | "mira:agents:read"
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
@@ -2977,6 +2978,7 @@ export interface Create {
             | "mira:observations:read"
             | "mira:skills:read"
             | "mira:runs:read"
+            | "mira:agents:read"
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
@@ -3057,6 +3059,7 @@ export interface Accounts {
         | "mira:observations:read"
         | "mira:skills:read"
         | "mira:runs:read"
+        | "mira:agents:read"
         | "mira:activity:read"
         | "mira:conversations:read"
         | "mira:conversations:write"
@@ -3112,7 +3115,7 @@ export interface Accounts {
 export interface Permissions {
     /**
      * @minItems 1
-     * @maxItems 49
+     * @maxItems 50
      */
     capabilities: [
         (
@@ -3125,6 +3128,7 @@ export interface Permissions {
             | "mira:observations:read"
             | "mira:skills:read"
             | "mira:runs:read"
+            | "mira:agents:read"
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
@@ -3176,6 +3180,7 @@ export interface Permissions {
             | "mira:observations:read"
             | "mira:skills:read"
             | "mira:runs:read"
+            | "mira:agents:read"
             | "mira:activity:read"
             | "mira:conversations:read"
             | "mira:conversations:write"
@@ -3742,7 +3747,8 @@ export interface Passed {
 }
 /**
  * An agent as its editor needs it. The instructions are the operator's own text, so only
- * the operator reads them back.
+ * the operator reads them back, or a machine account they granted Read agent
+ * instructions. No tool of Mira's own runs reads them.
  */
 export interface Profile {
     changes: boolean;
