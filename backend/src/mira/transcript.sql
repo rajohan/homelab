@@ -29,18 +29,10 @@ WITH page AS MATERIALIZED (
 SELECT (to_jsonb(replies)-'message_id'-'sender'-'suggestion'-'asker') || CASE WHEN replies.role='user' AND replies.sender IS NOT NULL
     THEN jsonb_build_object('sender',replies.sender) ELSE '{}'::jsonb END
     || CASE WHEN replies.role='assistant' AND replies.state='completed' AND replies.suggestion IS NOT NULL
-    THEN jsonb_build_object('suggestion',replies.suggestion) ELSE '{}'::jsonb END || CASE WHEN activity.tools OR activity.notes
-    THEN jsonb_build_object('activity',to_jsonb(activity)) ELSE '{}'::jsonb END
+    THEN jsonb_build_object('suggestion',replies.suggestion) ELSE '{}'::jsonb END
     || CASE WHEN answered.agent IS NOT NULL
     THEN jsonb_build_object('agent',answered.agent) ELSE '{}'::jsonb END
 FROM replies
-LEFT JOIN LATERAL (
-    SELECT r.id AS "runId",
-        EXISTS(SELECT 1 FROM mira_tool_receipts t WHERE t.run_id=r.id) AS tools,
-        EXISTS(SELECT 1 FROM mira_work_notes n WHERE n.run_id=r.id) AS notes
-    FROM mira_runs r WHERE r.assistant_message_id=replies.id AND r.conversation_id=$2 AND r.owner=$1
-        AND replies.role='assistant' AND replies.message_id=replies.id
-) activity ON true
 LEFT JOIN LATERAL (
     SELECT a.name AS agent FROM mira_runs r
     JOIN mira_agents a ON a.owner=r.owner AND a.id::text=r.settings->>'agent'

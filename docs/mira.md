@@ -641,9 +641,10 @@ including retained actions without a live conversation.
 
 ### Chat activity and provider allowance
 
-**Activity** shows the latest event beside the run status. Expand it for a chronological
-list of tool outcomes and provider-supplied work summaries. Earlier replies keep their
-own activity, loaded on demand. Open a recorded command to see its target, exit code when
+**Activity**, below the last message, collects the tool outcomes and provider-supplied
+work summaries of every run in the conversation, each agent's included, and shows the
+latest on one line beside the run status. Expand it for the chronological list; earlier
+entries load as you scroll. Open a recorded command to see its target, exit code when
 available, and retained output. Command output is fetched when opened. Chat settings let you show or hide Activity and Files and changes independently.
 
 Manual chat records the command after the SSH transport sends it, then adds its

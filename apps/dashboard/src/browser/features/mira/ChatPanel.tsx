@@ -591,8 +591,6 @@ export function ChatPanel({
                         to={agent?.name ?? MIRA.name}
                         channel={channel?.name}
                         messages={messages}
-                        display={display}
-                        currentRunId={run?.id}
                         onReadAloud={
                             conversation.archivedAt
                                 ? undefined
@@ -615,13 +613,11 @@ export function ChatPanel({
                         }}
                         activity={
                             <div className="grid min-w-0 gap-2 empty:hidden">
-                                {run && (
-                                    <LiveChatActivity
-                                        key={run.id}
-                                        run={run}
-                                        display={display}
-                                    />
-                                )}
+                                <LiveChatActivity
+                                    conversationId={id}
+                                    run={run}
+                                    display={display}
+                                />
                                 {display.showFiles && (
                                     <ChatChanges conversationId={id} active={active} />
                                 )}
