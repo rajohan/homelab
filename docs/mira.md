@@ -366,7 +366,9 @@ isolated synthetic preview before production deployment.
   navigation shows the total of all active conversations, and the browser tab's title
   starts with it, such as `(3) Homelab`, while there are any. All and Unread above the
   sections choose between every conversation and the active ones with unread messages,
-  in the channels and agents that have any. Each conversation's menu has Mark as read,
+  in the channels and agents that have any. Unread keeps the conversation open when it
+  was chosen, or opened from it since, in its place and shown as read, until another is
+  opened, All is chosen or the page is reloaded. Each conversation's menu has Mark as read,
   or Mark as unread, which makes the newest message from Mira or an agent unread.
   Opening a conversation shows a New divider above its first unread message; it goes
   once that message is read and the operator scrolls or sends. A conversation marked

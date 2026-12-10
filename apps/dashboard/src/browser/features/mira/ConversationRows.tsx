@@ -4,6 +4,8 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import { ConversationRow } from "./ConversationRow";
+import { useSidebar } from "./sidebarContext";
+import type { StickyConversation } from "./useUnreadSticky";
 
 /** Which conversations a list shows: a channel's threads, an agent's conversations
  * outside channels, Mira's own, the archive, or what a search finds; all of them, or
@@ -17,9 +19,27 @@ export type ConversationFilter = (
 ) & { readonly unread?: true };
 
 /**
+ * Whether a list of unread conversations keeps the conversation the operator reads: a
+ * channel's, an agent's or Mira's when it is there, and a search's when it was opened
+ * from that search's results.
+ * @param filter - What the list shows.
+ * @param sticky - The conversation kept.
+ * @returns Whether the list shows it.
+ */
+function keeps(filter: ConversationFilter, sticky: StickyConversation): boolean {
+    const { row } = sticky;
+    if (!filter.unread || "archived" in filter) return false;
+    if ("channel" in filter) return row.channelId === filter.channel;
+    if ("agent" in filter) return !row.channelId && row.agentId === filter.agent;
+    if ("mira" in filter) return !row.channelId && !row.agentId;
+    return sticky.search === filter.search;
+}
+
+/**
  * The conversations a filter selects, newest first, loading older ones as the list
  * scrolls to its end. A refresh fetches every loaded page again from the newest, so the
- * conversations already shown stay when a new one arrives.
+ * conversations already shown stay when a new one arrives. A list of unread
+ * conversations also keeps the one the operator reads, in its place by last activity.
  * @returns The rows with their loading, empty, error and continuation states.
  */
 export function ConversationRows({
@@ -32,6 +52,7 @@ export function ConversationRows({
     readonly place: string;
     readonly empty?: string;
 }) {
+    const { sticky } = useSidebar();
     const threads = useInfiniteQuery({
         queryKey: ["operations", "mira", "conversations", "group", filter],
         initialPageParam: undefined as MiraConversationCursor | undefined,
@@ -48,6 +69,11 @@ export function ConversationRows({
     const byId = new Map<string, (typeof loaded)[number]>();
     for (const chat of loaded) if (!byId.has(chat.id)) byId.set(chat.id, chat);
     const rows = [...byId.values()];
+    if (threads.data && sticky && !byId.has(sticky.row.id) && keeps(filter, sticky)) {
+        const at = Date.parse(sticky.row.updatedAt);
+        const after = rows.findIndex((chat) => Date.parse(chat.updatedAt) < at);
+        rows.splice(after === -1 ? rows.length : after, 0, sticky.row);
+    }
     return (
         <>
             {threads.isPending && (

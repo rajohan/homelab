@@ -83,7 +83,7 @@ export function ConversationRow({
             <Link
                 to="/mira/$conversationId"
                 params={{ conversationId: chat.id }}
-                onClick={sidebar.onSelect}
+                onClick={() => sidebar.open(chat, place)}
             >
                 {content}
             </Link>
@@ -191,7 +191,12 @@ export function ConversationRow({
                 title={chat.title}
                 to="/mira/$conversationId"
                 params={{ conversationId: chat.id }}
-                onClick={sidebar.onSelect}
+                onClick={(event) => {
+                    // A modified click opens the conversation elsewhere, such as a new tab.
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+                        sidebar.onSelect?.();
+                    else sidebar.open(chat, place);
+                }}
                 draggable={false}
                 // eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- The drag library gives an element without a role the button role; this one stays a link.
                 role="link"

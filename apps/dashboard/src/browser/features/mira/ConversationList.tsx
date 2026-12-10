@@ -52,6 +52,7 @@ import { unreadCount } from "./unreadCount";
 import { useAgents } from "./useAgents";
 import { useChannels } from "./useChannels";
 import { useMenuPoint } from "./useMenuPoint";
+import { useUnreadSticky } from "./useUnreadSticky";
 import { useUnreadTotals } from "./useUnreadTotals";
 
 /** Only a pointer drags: keyboard users move conversations from their menus. A mouse
@@ -102,7 +103,9 @@ function failure(error: unknown) {
  * Shift+F10 act on sections, groups and conversations; dragging a conversation onto a
  * channel, an agent or Mira moves it there. A search lists the matching active and
  * archived conversations. All or Unread chooses between every conversation and the
- * active ones with unread messages, in the channels and agents that have any.
+ * active ones with unread messages, in the channels and agents that have any; Unread
+ * keeps the conversation the operator opens from it, shown as read, until they open
+ * another, choose All or reload.
  * @returns The same history list for the desktop rail and mobile history dialog.
  */
 export function ConversationList({
@@ -124,6 +127,9 @@ export function ConversationList({
     const [show, setShow] = useState<"all" | "unread">("all");
     const unreadOnly = show === "unread";
     const only = unreadOnly ? ({ unread: true } as const) : {};
+    const { sticky, opened } = useUnreadSticky({ active: unreadOnly, selected });
+    // Where the kept conversation is listed, which stays shown though nothing there is unread.
+    const kept = sticky && !searching ? sticky.row : undefined;
     const [channel, setChannel] = useState<MiraChannel | "new">();
     const [removingChannel, setRemovingChannel] = useState<MiraChannel>();
     const [editingAgent, setEditingAgent] = useState<MiraAgent | "new">();
@@ -148,10 +154,14 @@ export function ConversationList({
     );
     const agentUnread = new Map(totals?.agents.map((entry) => [entry.id, entry.unread]));
     const shownChannels = (channels.data ?? []).filter(
-        (entry) => !unreadOnly || channelUnread.has(entry.id)
+        (entry) =>
+            !unreadOnly || channelUnread.has(entry.id) || kept?.channelId === entry.id
     );
     const shownAgents = (agents.data ?? []).filter(
-        (agent) => !unreadOnly || agentUnread.has(agent.id)
+        (agent) =>
+            !unreadOnly ||
+            agentUnread.has(agent.id) ||
+            (kept !== undefined && !kept.channelId && kept.agentId === agent.id)
     );
     const miraUnread = totals?.mira ?? 0;
     const agentsUnread = (totals?.agents ?? []).reduce(
@@ -329,6 +339,11 @@ export function ConversationList({
     const sidebar: Sidebar = {
         selected,
         onSelect,
+        open: (chat, place) => {
+            opened(chat, place === "results" ? search : undefined);
+            onSelect?.();
+        },
+        sticky,
         now,
         channels: channels.data ?? [],
         agents: agents.data ?? [],
@@ -440,7 +455,7 @@ export function ConversationList({
                         // The dialog that embeds the list scrolls it; the rail scrolls its own.
                         className={`space-y-0.5 p-0.5 ${embedded ? "" : "-mr-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3.5"}`}
                     >
-                        {unreadOnly && !searching && totals?.total === 0 && (
+                        {unreadOnly && !searching && totals?.total === 0 && !kept && (
                             <p className="px-2.5 py-1 text-xs text-primary-400">
                                 No unread conversations.
                             </p>
@@ -454,147 +469,160 @@ export function ConversationList({
                                 />
                             </SidebarSection>
                         )}
-                        {!searching && (!unreadOnly || channelsUnread > 0) && (
-                            <SidebarSection
-                                id="channels"
-                                title="Channels"
-                                unread={channelsUnread}
-                                add={{
-                                    label: "New channel",
-                                    onSelect: () => setChannel("new"),
-                                }}
-                            >
-                                {channels.data?.length === 0 && (
-                                    <p className="px-2.5 pb-1 text-xs text-primary-400">
-                                        Group agents in a channel to work together.
-                                    </p>
-                                )}
-                                {shownChannels.map((entry) => (
-                                    <ThreadGroup
-                                        key={entry.id}
-                                        id={`channel:${entry.id}`}
-                                        label={entry.name}
-                                        leading={
-                                            <Hash
-                                                size={14}
-                                                aria-hidden="true"
-                                                className="shrink-0 text-primary-400"
-                                            />
-                                        }
-                                        trailing={
-                                            <span className="ml-auto pl-1">
-                                                <AgentFaces agents={members(entry)} />
-                                            </span>
-                                        }
-                                        filter={{ channel: entry.id, ...only }}
-                                        unread={channelUnread.get(entry.id) ?? 0}
-                                        target={{
-                                            destination: {
-                                                to: "channel",
-                                                channel: entry.id,
-                                            },
-                                        }}
-                                        start={{
-                                            label: "New thread",
-                                            title: `New thread in #${entry.name}`,
-                                            search: { channel: entry.id },
-                                        }}
-                                        actions={[
-                                            {
-                                                id: "edit",
-                                                label: "Edit channel",
-                                                icon: Pencil,
-                                                onSelect: () => setChannel(entry),
-                                            },
-                                            {
-                                                id: "delete",
-                                                label: "Delete channel",
-                                                icon: Trash2,
-                                                danger: true,
-                                                onSelect: () => setRemovingChannel(entry),
-                                            },
-                                        ]}
-                                    />
-                                ))}
-                            </SidebarSection>
-                        )}
-                        {!searching && (!unreadOnly || agentsUnread > 0) && (
-                            <SidebarSection
-                                id="agents"
-                                title="Agents"
-                                unread={agentsUnread}
-                                add={{
-                                    label: "New agent",
-                                    onSelect: () => setEditingAgent("new"),
-                                }}
-                            >
-                                {(!unreadOnly || miraUnread > 0) && (
-                                    <ThreadGroup
-                                        id="mira"
-                                        label={MIRA.name}
-                                        leading={<AgentPicture agent="mira" />}
-                                        trailing={
-                                            <Badge className="block min-w-0 truncate">
-                                                {MIRA.title}
-                                            </Badge>
-                                        }
-                                        filter={{ mira: true, ...only }}
-                                        unread={miraUnread}
-                                        target={{
-                                            destination: { to: "agent", agent: null },
-                                        }}
-                                        initiallyOpen
-                                        start={{
-                                            label: "New chat",
-                                            title: `New chat with ${MIRA.name}`,
-                                        }}
-                                    />
-                                )}
-                                {shownAgents.map((agent) => (
-                                    <ThreadGroup
-                                        key={agent.id}
-                                        id={`agent:${agent.id}`}
-                                        label={agent.name}
-                                        leading={<AgentPicture agent={agent} />}
-                                        trailing={
-                                            agent.title && (
+                        {!searching &&
+                            (!unreadOnly ||
+                                channelsUnread > 0 ||
+                                Boolean(kept?.channelId)) && (
+                                <SidebarSection
+                                    id="channels"
+                                    title="Channels"
+                                    unread={channelsUnread}
+                                    add={{
+                                        label: "New channel",
+                                        onSelect: () => setChannel("new"),
+                                    }}
+                                >
+                                    {channels.data?.length === 0 && (
+                                        <p className="px-2.5 pb-1 text-xs text-primary-400">
+                                            Group agents in a channel to work together.
+                                        </p>
+                                    )}
+                                    {shownChannels.map((entry) => (
+                                        <ThreadGroup
+                                            key={entry.id}
+                                            id={`channel:${entry.id}`}
+                                            label={entry.name}
+                                            leading={
+                                                <Hash
+                                                    size={14}
+                                                    aria-hidden="true"
+                                                    className="shrink-0 text-primary-400"
+                                                />
+                                            }
+                                            trailing={
+                                                <span className="ml-auto pl-1">
+                                                    <AgentFaces agents={members(entry)} />
+                                                </span>
+                                            }
+                                            filter={{ channel: entry.id, ...only }}
+                                            unread={channelUnread.get(entry.id) ?? 0}
+                                            target={{
+                                                destination: {
+                                                    to: "channel",
+                                                    channel: entry.id,
+                                                },
+                                            }}
+                                            start={{
+                                                label: "New thread",
+                                                title: `New thread in #${entry.name}`,
+                                                search: { channel: entry.id },
+                                            }}
+                                            actions={[
+                                                {
+                                                    id: "edit",
+                                                    label: "Edit channel",
+                                                    icon: Pencil,
+                                                    onSelect: () => setChannel(entry),
+                                                },
+                                                {
+                                                    id: "delete",
+                                                    label: "Delete channel",
+                                                    icon: Trash2,
+                                                    danger: true,
+                                                    onSelect: () =>
+                                                        setRemovingChannel(entry),
+                                                },
+                                            ]}
+                                        />
+                                    ))}
+                                </SidebarSection>
+                            )}
+                        {!searching &&
+                            (!unreadOnly ||
+                                agentsUnread > 0 ||
+                                (kept !== undefined && !kept.channelId)) && (
+                                <SidebarSection
+                                    id="agents"
+                                    title="Agents"
+                                    unread={agentsUnread}
+                                    add={{
+                                        label: "New agent",
+                                        onSelect: () => setEditingAgent("new"),
+                                    }}
+                                >
+                                    {(!unreadOnly ||
+                                        miraUnread > 0 ||
+                                        (kept !== undefined &&
+                                            !kept.channelId &&
+                                            !kept.agentId)) && (
+                                        <ThreadGroup
+                                            id="mira"
+                                            label={MIRA.name}
+                                            leading={<AgentPicture agent="mira" />}
+                                            trailing={
                                                 <Badge className="block min-w-0 truncate">
-                                                    {agent.title}
+                                                    {MIRA.title}
                                                 </Badge>
-                                            )
-                                        }
-                                        filter={{ agent: agent.id, ...only }}
-                                        unread={agentUnread.get(agent.id) ?? 0}
-                                        target={{
-                                            destination: {
-                                                to: "agent",
-                                                agent: agent.id,
-                                            },
-                                        }}
-                                        start={{
-                                            label: "New chat",
-                                            title: `New chat with ${agent.name}`,
-                                            search: { agent: agent.id },
-                                        }}
-                                        actions={[
-                                            {
-                                                id: "edit",
-                                                label: "Edit agent",
-                                                icon: Pencil,
-                                                onSelect: () => setEditingAgent(agent),
-                                            },
-                                            {
-                                                id: "delete",
-                                                label: "Delete agent",
-                                                icon: Trash2,
-                                                danger: true,
-                                                onSelect: () => setRemovingAgent(agent),
-                                            },
-                                        ]}
-                                    />
-                                ))}
-                            </SidebarSection>
-                        )}
+                                            }
+                                            filter={{ mira: true, ...only }}
+                                            unread={miraUnread}
+                                            target={{
+                                                destination: { to: "agent", agent: null },
+                                            }}
+                                            initiallyOpen
+                                            start={{
+                                                label: "New chat",
+                                                title: `New chat with ${MIRA.name}`,
+                                            }}
+                                        />
+                                    )}
+                                    {shownAgents.map((agent) => (
+                                        <ThreadGroup
+                                            key={agent.id}
+                                            id={`agent:${agent.id}`}
+                                            label={agent.name}
+                                            leading={<AgentPicture agent={agent} />}
+                                            trailing={
+                                                agent.title && (
+                                                    <Badge className="block min-w-0 truncate">
+                                                        {agent.title}
+                                                    </Badge>
+                                                )
+                                            }
+                                            filter={{ agent: agent.id, ...only }}
+                                            unread={agentUnread.get(agent.id) ?? 0}
+                                            target={{
+                                                destination: {
+                                                    to: "agent",
+                                                    agent: agent.id,
+                                                },
+                                            }}
+                                            start={{
+                                                label: "New chat",
+                                                title: `New chat with ${agent.name}`,
+                                                search: { agent: agent.id },
+                                            }}
+                                            actions={[
+                                                {
+                                                    id: "edit",
+                                                    label: "Edit agent",
+                                                    icon: Pencil,
+                                                    onSelect: () =>
+                                                        setEditingAgent(agent),
+                                                },
+                                                {
+                                                    id: "delete",
+                                                    label: "Delete agent",
+                                                    icon: Trash2,
+                                                    danger: true,
+                                                    onSelect: () =>
+                                                        setRemovingAgent(agent),
+                                                },
+                                            ]}
+                                        />
+                                    ))}
+                                </SidebarSection>
+                            )}
                         {/* Archived conversations are not counted as unread. */}
                         {!unreadOnly && (
                             <SidebarSection
