@@ -1,10 +1,7 @@
 //! Emoji reactions the running agent, or Mira, gives the messages of its conversation, as
 //! in a chat app. A reaction is shown under the message it is given to.
 use super::*;
-use unicode_properties::{
-    EmojiStatus, UnicodeEmoji,
-    emoji::{is_regional_indicator, is_zwj},
-};
+use unicode_properties::{EmojiStatus, UnicodeEmoji, emoji::is_zwj};
 
 pub(in crate::mira) const TOOL: &str = "mira_message_react";
 
@@ -165,53 +162,119 @@ pub(super) async fn react(
     }))
 }
 
-/// `text` as one emoji, the way a reaction keeps it: a character shown as text by default
-/// takes the emoji presentation selector, and one shown as an emoji does without it.
-/// `None` when `text` is not one emoji as Unicode's emoji sequences compose it.
+/// The regions whose flags Unicode recommends, by their letters: the countries and
+/// territories of ISO 3166, the codes it reserves for flags such as EU and UN, and Kosovo.
+const REGIONS: &str = "AC AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH \
+    BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CP CQ CR CU \
+    CV CW CX CY CZ DE DG DJ DK DM DO DZ EA EC EE EG EH ER ES ET EU FI FJ FK FM FO FR GA GB GD \
+    GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU IC ID IE IL IM IN IO IQ \
+    IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA \
+    MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO \
+    NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE \
+    SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TA TC TD TF TG TH TJ TK TL TM TN TO TR TT \
+    TV TW TZ UA UG UM UN US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW";
+/// The subdivisions whose flags Unicode recommends: England, Scotland and Wales.
+const SUBDIVISIONS: [&str; 3] = ["gbeng", "gbsct", "gbwls"];
+/// How far a regional indicator lies above its letter.
+const INDICATOR: u32 = 0x1F1E6 - 0x41;
+/// How far a tag lies above its character.
+const TAG: u32 = 0xE0000;
+
+/// `text` as one emoji, the way a reaction keeps it: in each of its parts, a character
+/// shown as text by default takes the emoji presentation selector, and one shown as an
+/// emoji does without it. `None` when `text` is not one emoji: a recommended flag, a
+/// keycap, or emoji that stand on their own, joined into one. A skin tone, hair, a regional
+/// indicator or a joiner, selector or tag is none on its own.
 fn emoji(text: &str) -> Option<String> {
     let chars: Vec<char> = text.trim().chars().collect();
-    if chars.is_empty()
-        || chars.len() > LENGTH
-        || !chars.split(|&c| is_zwj(c)).all(element)
-    {
+    if chars.len() > LENGTH {
         return None;
     }
-    Some(match chars.as_slice() {
-        [single] if !presented(*single) => format!("{single}\u{FE0F}"),
-        [single, '\u{FE0F}'] if presented(*single) => single.to_string(),
-        _ => chars.into_iter().collect(),
+    let parts: Vec<&[char]> = chars.split(|&c| is_zwj(c)).collect();
+    let one = match parts.as_slice() {
+        [single] => flag(single) || keycap(single) || element(single),
+        [first, middle @ .., last] => {
+            element(first)
+                && middle.iter().all(|part| element(part))
+                && (element(last) || hair(last))
+        }
+        [] => false,
+    };
+    one.then(|| {
+        parts
+            .iter()
+            .map(|part| match part {
+                [single] | [single, '\u{FE0F}'] if presented(*single) => {
+                    single.to_string()
+                }
+                [single] | [single, '\u{FE0F}'] => format!("{single}\u{FE0F}"),
+                _ => part.iter().collect(),
+            })
+            .collect::<Vec<_>>()
+            .join("\u{200D}")
     })
 }
 
-/// Whether `part` is one element of an emoji's joined sequence: a flag, or an emoji
-/// character with at most one modification: a skin tone, the emoji presentation selector
-/// with an optional keycap, or a tag sequence. A digit, `#` or `*` is one only as a keycap.
-fn element(part: &[char]) -> bool {
-    let flag = |c: &char| is_regional_indicator(*c);
-    let tag = |c: &char| ('\u{E0020}'..='\u{E007E}').contains(c);
+/// Whether `part` is a flag Unicode recommends: a region's pair of regional indicators,
+/// or a black flag with a subdivision's tags.
+fn flag(part: &[char]) -> bool {
     match part {
-        [first, second] if flag(first) && flag(second) => true,
-        [base, '\u{FE0F}', '\u{20E3}'] => base.is_ascii() && base.is_emoji_char(),
-        [base, rest @ ..] if base.is_emoji_char() && !base.is_ascii() => match rest {
-            [] | ['\u{FE0F}'] => true,
-            [modifier] => matches!(
-                modifier.emoji_status(),
-                EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
-            ),
-            [tags @ .., '\u{E007F}'] => !tags.is_empty() && tags.iter().all(tag),
-            _ => false,
-        },
+        ['\u{1F3F4}', tags @ .., '\u{E007F}'] => {
+            SUBDIVISIONS.iter().any(|code| spells(tags, code, TAG))
+        }
+        _ => REGIONS
+            .split_whitespace()
+            .any(|code| spells(part, code, INDICATOR)),
+    }
+}
+
+/// Whether `part` is `code` with each of its characters moved `offset` above it.
+fn spells(part: &[char], code: &str, offset: u32) -> bool {
+    code.chars()
+        .map(|c| char::from_u32(u32::from(c) + offset))
+        .eq(part.iter().map(|&c| Some(c)))
+}
+
+/// Whether `part` is a keycap: a digit, `#` or `*`, the emoji presentation selector and
+/// the enclosing keycap.
+fn keycap(part: &[char]) -> bool {
+    matches!(part, ['0'..='9' | '#' | '*', '\u{FE0F}', '\u{20E3}'])
+}
+
+/// Whether `part` is an emoji that stands on its own: an emoji character that is no
+/// component, with the emoji presentation selector or, when it takes one, a skin tone.
+fn element(part: &[char]) -> bool {
+    match part {
+        [base] | [base, '\u{FE0F}'] => matches!(
+            base.emoji_status(),
+            EmojiStatus::EmojiPresentation
+                | EmojiStatus::EmojiModifierBase
+                | EmojiStatus::EmojiPresentationAndModifierBase
+                | EmojiStatus::EmojiOther
+        ),
+        [base, tone] => {
+            matches!(
+                base.emoji_status(),
+                EmojiStatus::EmojiModifierBase
+                    | EmojiStatus::EmojiPresentationAndModifierBase
+            ) && tone.emoji_status()
+                == EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+        }
         _ => false,
     }
 }
 
-/// Whether `c` is shown as an emoji without the presentation selector.
+/// Whether `part` is a hair component, which only ends a person's joined sequence.
+fn hair(part: &[char]) -> bool {
+    matches!(part, ['\u{1F9B0}'..='\u{1F9B3}'])
+}
+
+/// Whether `c` is shown as an emoji without the presentation selector, as hair is too.
 fn presented(c: char) -> bool {
     matches!(
         c.emoji_status(),
         EmojiStatus::EmojiPresentation
             | EmojiStatus::EmojiPresentationAndModifierBase
             | EmojiStatus::EmojiPresentationAndEmojiComponent
-            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
     )
 }

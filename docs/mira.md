@@ -325,9 +325,11 @@ isolated synthetic preview before production deployment.
 - Mira and the agents react to messages with emoji, as in a chat app, with
   `mira_message_react`: to the operator's messages and to the other agents' replies,
   never their own. Without a message named, the reaction goes to the message the turn
-  answers; `mira_conversation_history` gives the others. A reaction is one emoji, a
-  flag, keycap or joined sequence included, of at most 16 code points, and one that
-  shows as text by default is kept in its emoji form. Each agent, and Mira, gives one
+  answers; `mira_conversation_history` gives the others. A reaction is one emoji of at
+  most 16 code points: a flag Unicode recommends, a keycap, or emoji joined into one
+  that starts with one standing on its own. A skin tone, hair, a lone regional letter
+  or a joiner is none by itself, and an emoji shown as text by default is kept in its
+  emoji form. Each agent, and Mira, gives one
   message each emoji once and at most three; giving one again changes nothing, and
   `remove` takes it back. A chat run is told it may react instead of replying when an
   emoji says all it would, and to leave out reactions that add nothing; a turn that
