@@ -245,9 +245,32 @@ isolated synthetic preview before production deployment.
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
+- Fallback models let background work go on when its model cannot run it. Models in
+  the conversation menu holds an ordered list of up to three for automations, task
+  turns, reminders and delegated assignments. The automation, task and agent editors
+  offer the same picker for a list of their own; left empty, the list in Models
+  applies. A run uses its automation's or task's own list, else the list of the agent
+  it runs as, else the one in Models. The operator's own chat messages do not fall
+  back. A run moves to the next model, on either provider, only when its model cannot
+  run the work: the account that runs it is not connected, is signed out, has spent
+  its allowance or is rate-limited, the provider no longer offers the model, or the
+  provider fails before the turn has done anything. Codex names the cause of a failed
+  turn, and Claude Code reports a rejected allowance or a failed model request. The
+  move happens when the run starts, or during the turn while it has written nothing
+  and called no tool; work that ran and then failed or needs attention keeps that
+  outcome. Each model is tried at most once per run, within the run's time limit. A
+  fallback model keeps the work's thinking level and speed when it offers them and
+  uses its own defaults otherwise. The run records the model it is on and the models
+  that could not run it, with why: its details show both, its activity gets a work
+  note for each move, and a run that completes on a fallback model says so in its
+  message. When no model can run the work, the run fails with a message naming each
+  model tried and why. A run that returns to the queue tries its own model first
+  again. Changing a list needs Mira connected and adds only models she offers; a list
+  kept as it was saves while she is disconnected. Mira's own tools cannot change a
+  task's fallback models.
 - Specialist agents are profiles the operator writes from the chat sidebar, with the
   add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level, a title of at most 40 characters such as Team lead, and a picture.
+  thinking level and fallback models, a title of at most 40 characters such as Team lead, and a picture.
   The picture is a coloured tile with a white icon, one of eight colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the

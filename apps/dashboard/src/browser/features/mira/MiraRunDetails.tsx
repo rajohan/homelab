@@ -15,6 +15,16 @@ import { History, Play, Wrench } from "lucide-react";
 
 import { api } from "../../api/client";
 import { miraStatusTone } from "./statusTone";
+import { useChatModels } from "./useChatModels";
+
+/** Why a model could not run a run's work, as its details say it. */
+const unavailableReasons = {
+    disconnected: "account not connected",
+    signedOut: "signed out",
+    limited: "allowance spent or rate-limited",
+    notOffered: "model not offered",
+    failed: "provider failed to start",
+} as const;
 
 /**
  * Inspect durable tool outcomes for the selected run, including old uncertain effects.
@@ -37,6 +47,8 @@ export function MiraRunDetails({
     });
     const run = query.data?.pages[0]?.run;
     const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
+    const catalog = useChatModels();
+    const model = catalog.data?.models.find((entry) => entry.model === run?.model);
     return (
         <Modal
             title={run?.title ?? "Run details"}
@@ -76,6 +88,27 @@ export function MiraRunDetails({
                                             ? formatDateTime(run.finishedAt)
                                             : "Not finished",
                                     },
+                                    ...(run.model
+                                        ? [
+                                              {
+                                                  label: "Model",
+                                                  value: model?.displayName || run.model,
+                                              },
+                                          ]
+                                        : []),
+                                    ...(run.unavailable.length > 0
+                                        ? [
+                                              {
+                                                  label: "Could not run it",
+                                                  value: run.unavailable
+                                                      .map(
+                                                          (entry) =>
+                                                              `${entry.name} (${unavailableReasons[entry.reason]})`
+                                                      )
+                                                      .join(", "),
+                                              },
+                                          ]
+                                        : []),
                                 ]}
                             />
                             {run.message && (

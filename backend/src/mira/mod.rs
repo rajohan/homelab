@@ -41,6 +41,7 @@ mod reports;
 mod runs;
 mod runtime;
 mod settings;
+pub(crate) use settings::Fallbacks;
 mod skill_source;
 pub(crate) mod skills;
 #[cfg(unix)]

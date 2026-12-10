@@ -10,7 +10,7 @@ use super::{
     authority::RunPrincipal,
     executor::leases::{Claim, Outcome},
     runtime::{
-        self, Account, Inspection, Reply, continuation,
+        self, Account, Inspection, Reply, Unavailable, continuation,
         endpoint::Endpoint,
         guidance::{self, Guidance},
         input::{self, Item},
@@ -569,11 +569,12 @@ impl Runtime {
                     compact_at,
                 },
             );
-            let mut child = command
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .map_err(|_| unavailable())?;
+            let Ok(mut child) =
+                command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+            else {
+                reply.unavailable = Some(Unavailable::Failed);
+                return Err(unavailable());
+            };
             // The input stays open, so the process waits for more after each turn instead
             // of exiting. It is stopped once the run has its outcome.
             let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
@@ -593,13 +594,18 @@ impl Runtime {
                     line = output.next() => {
                         let Some(line) = line? else {
                             // The process ended without reporting how the turn went.
+                            reply.unavailable.get_or_insert(Unavailable::Failed);
                             break Leg::Done(Outcome::Unknown);
                         };
                         let Ok(message) = serde_json::from_slice::<Value>(&line) else {
                             continue;
                         };
                         if message["type"] == "rate_limit_event" {
-                            self.limited(&message["rate_limit_info"]);
+                            let info = &message["rate_limit_info"];
+                            if info["status"] == "rejected" {
+                                reply.unavailable = Some(Unavailable::Limited);
+                            }
+                            self.limited(info);
                             continue;
                         }
                         if message["type"] == "system" && message["subtype"] == "compact_boundary" {
@@ -1360,6 +1366,20 @@ impl Stream {
                     },
                     None => Seen::Nothing,
                 });
+            }
+            // A model request that failed is reported as an assistant message with the
+            // cause. One the model cannot run under says so, for the run to fall back.
+            Some("assistant") if message["parent_tool_use_id"].is_null() => {
+                let cause = match message["error"].as_str() {
+                    Some("authentication_failed") => Some(Unavailable::SignedOut),
+                    Some("billing_error" | "rate_limit") => Some(Unavailable::Limited),
+                    Some("server_error") => Some(Unavailable::Failed),
+                    _ => None,
+                };
+                if cause.is_some() {
+                    reply.unavailable = cause;
+                }
+                return Ok(Seen::Nothing);
             }
             // A subagent's stream carries the tool call that started it.
             Some("stream_event") if message["parent_tool_use_id"].is_null() => {}

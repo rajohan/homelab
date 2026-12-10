@@ -1,0 +1,21 @@
+-- The models background work tries in order when its own model cannot run it: chosen
+-- for all such work in Mira's settings, and for one automation, task or agent. An empty
+-- list on an automation, task or agent uses the list from Mira's settings.
+SET LOCAL lock_timeout = '15s';
+
+ALTER TABLE mira_runtime_status
+    ADD COLUMN fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    ADD CONSTRAINT mira_runtime_status_fallback_models CHECK
+        (jsonb_typeof(fallback_models) = 'array' AND jsonb_array_length(fallback_models) <= 3);
+ALTER TABLE mira_automations
+    ADD COLUMN fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    ADD CONSTRAINT mira_automations_fallback_models CHECK
+        (jsonb_typeof(fallback_models) = 'array' AND jsonb_array_length(fallback_models) <= 3);
+ALTER TABLE mira_tasks
+    ADD COLUMN fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    ADD CONSTRAINT mira_tasks_fallback_models CHECK
+        (jsonb_typeof(fallback_models) = 'array' AND jsonb_array_length(fallback_models) <= 3);
+ALTER TABLE mira_agents
+    ADD COLUMN fallback_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    ADD CONSTRAINT mira_agents_fallback_models CHECK
+        (jsonb_typeof(fallback_models) = 'array' AND jsonb_array_length(fallback_models) <= 3);

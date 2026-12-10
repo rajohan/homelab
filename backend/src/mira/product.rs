@@ -222,6 +222,11 @@ pub(super) async fn apply(
                     "Automatic task start can only be changed in the dashboard.",
                 ));
             }
+            if input.get("fallbackModels").is_some() {
+                return Err(Error::bad(
+                    "Fallback models can only be changed in the dashboard.",
+                ));
+            }
             crate::tasks::write_in(tx, owner, op, input).await
         }
         "calendar.create" | "calendar.update" | "calendar.delete" => {

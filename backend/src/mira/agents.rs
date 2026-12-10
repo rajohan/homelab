@@ -847,6 +847,10 @@ struct AgentProfile {
     model: Option<String>,
     /// The thinking level for that model.
     effort: Option<String>,
+    /// The models the agent's background work tries in order when its model cannot run
+    /// it, at most three. Leave out or empty to use the fallback models in Mira's settings.
+    #[serde(default, rename = "fallbackModels")]
+    fallback_models: Fallbacks,
     /// Whether an assignment Mira delegates to the agent may change tasks, appointments
     /// and reports. Leave out to let it only read.
     #[serde(default)]
@@ -928,6 +932,9 @@ pub(super) struct Agent {
     code: bool,
     model: Option<String>,
     effort: Option<String>,
+    /// The models the agent's background work falls back to. Empty uses the fallback
+    /// models in Mira's settings.
+    fallback_models: Fallbacks,
     version: i32,
     updated_at: String,
 }
@@ -947,12 +954,16 @@ pub(super) struct Profile {
     instructions: String,
     model: Option<String>,
     effort: Option<String>,
+    /// The models the agent's background work falls back to. Empty uses the fallback
+    /// models in Mira's settings.
+    fallback_models: Fallbacks,
     changes: bool,
     code: bool,
     version: i32,
 }
 
 /// What a run needs from the agent its conversation is given.
+#[derive(Clone)]
 pub(in crate::mira) struct Persona {
     pub name: String,
     pub instructions: String,
@@ -1339,7 +1350,8 @@ pub(super) async fn call(
                 r#"
                 SELECT to_jsonb(a) FROM (
                     SELECT id,name,title,role,color,icon,may_change AS changes,
-                        may_edit_code AS code,model,effort,version,updated_at::text AS "updatedAt"
+                        may_edit_code AS code,model,effort,fallback_models AS "fallbackModels",
+                        version,updated_at::text AS "updatedAt"
                     FROM mira_agents WHERE owner=$1 ORDER BY lower(name)
                 ) a"#,
             )
@@ -1417,11 +1429,12 @@ pub(super) async fn call(
         "mira_agents_read" => {
             let q: Record = serde_json::from_value(input)?;
             let row = sqlx::query_scalar::<_, sqlx::types::Json<Profile>>(
-                "SELECT to_jsonb(a) FROM (
+                r#"SELECT to_jsonb(a) FROM (
                     SELECT id,name,title,role,color,icon,instructions,model,effort,
+                        fallback_models AS "fallbackModels",
                         may_change AS changes,may_edit_code AS code,version
                     FROM mira_agents WHERE owner=$1 AND id=$2
-                ) a",
+                ) a"#,
             )
             .bind(owner)
             .bind(q.id)
@@ -1449,21 +1462,28 @@ pub(super) async fn call(
             .await?;
             // A model already saved stays valid to keep: the name, role and instructions
             // can be edited while Mira is disconnected or the model is unavailable.
-            let kept = match q.id {
-                Some(id) => sqlx::query_as::<_, (Option<String>, Option<String>)>(
-                    "SELECT model,effort FROM mira_agents WHERE owner=$1 AND id=$2",
+            let saved = match q.id {
+                Some(id) => sqlx::query_as::<_, (Option<String>, Option<String>, Value)>(
+                    "SELECT model,effort,fallback_models FROM mira_agents WHERE owner=$1 AND id=$2",
                 )
                 .bind(owner)
                 .bind(id)
                 .fetch_optional(&mut *tx)
-                .await?
-                .is_some_and(|saved| saved == (q.model.clone(), q.effort.clone())),
-                None => false,
+                .await?,
+                None => None,
             };
+            let kept = saved.as_ref().is_some_and(|(model, effort, _)| {
+                (model, effort) == (&q.model, &q.effort)
+            });
             if q.model.is_some() && !kept {
                 let pair = json!({"model":q.model,"effort":q.effort,"serviceTier":null});
                 settings::validate(&mut tx, &serde_json::from_value(pair)?, true).await?;
             }
+            let fallbacks: Option<Fallbacks> = saved
+                .map(|(_, _, list)| serde_json::from_value(list).unwrap_or_default());
+            q.fallback_models
+                .validate(&mut tx, fallbacks.as_ref())
+                .await?;
             let taken = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM mira_agents WHERE owner=$1
                      AND lower(name)=lower($2) AND id IS DISTINCT FROM $3)",
@@ -1483,7 +1503,7 @@ pub(super) async fn call(
                 let changed = sqlx::query(
                     "UPDATE mira_agents SET name=$4,role=$5,instructions=$6,model=$7,effort=$8,
                          may_change=$9,may_edit_code=$10,title=$11,color=$12,icon=$13,
-                         version=version+1,updated_at=now()
+                         fallback_models=$14,version=version+1,updated_at=now()
                      WHERE id=$1 AND owner=$2 AND version=$3",
                 )
                 .bind(id)
@@ -1499,6 +1519,7 @@ pub(super) async fn call(
                 .bind(title)
                 .bind(&color)
                 .bind(&icon)
+                .bind(json!(q.fallback_models))
                 .execute(&mut *tx)
                 .await?;
                 require_changed(changed.rows_affected())?;
@@ -1518,8 +1539,8 @@ pub(super) async fn call(
                 let id = Uuid::now_v7();
                 sqlx::query(
                     "INSERT INTO mira_agents(id,owner,name,role,instructions,model,effort,may_change,
-                         may_edit_code,title,color,icon)
-                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+                         may_edit_code,title,color,icon,fallback_models)
+                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
                 )
                 .bind(id)
                 .bind(owner)
@@ -1533,6 +1554,7 @@ pub(super) async fn call(
                 .bind(title)
                 .bind(&color)
                 .bind(&icon)
+                .bind(json!(q.fallback_models))
                 .execute(&mut *tx)
                 .await?;
                 (id, "agent.created")

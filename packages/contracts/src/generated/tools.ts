@@ -154,6 +154,13 @@ export type ArrayOf_Agent = {
         | null;
     effort: string | null;
     /**
+     * The models the agent's background work falls back to. Empty uses the fallback
+     * models in Mira's settings.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
+    /**
      * The symbol on the agent's picture. None is the automatic one.
      */
     icon:
@@ -179,6 +186,13 @@ export type ArrayOf_Agent = {
     updatedAt: string;
     version: number;
 }[];
+/**
+ * The models the agent's background work tries in order when its model cannot run
+ * it, at most three. Leave out or empty to use the fallback models in Mira's settings.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks = string[];
 export type Attached1 =
     | {
           message: "Images are supplied with their message. Ask the operator to reattach an older image when its pixels are needed.";
@@ -189,6 +203,22 @@ export type Attached1 =
           nextOffset: number | null;
           text: string;
       };
+/**
+ * The models the automation tries in order when its model cannot run it, at most
+ * three. Empty uses the fallback models in Mira's settings. Leave out to keep the
+ * current list.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks1 = string[];
+/**
+ * The models the automation tries in order when its model cannot run it, at most
+ * three. Empty uses the fallback models in Mira's settings. Leave out to keep the
+ * current list.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks2 = string[];
 export type Input = (
     | {
           action: "click";
@@ -835,6 +865,14 @@ export type Asked = {
     requestId: string;
     state: "awaiting_answer";
 };
+/**
+ * The models background work tries in order when its own model cannot run it:
+ * automations, task turns, reminders and delegated assignments that have no list of
+ * their own. Leave out to keep the current list.
+ *
+ * @maxItems 3
+ */
+export type Fallbacks3 = string[];
 export type Awaiting = {
     requestId: string;
     state: "awaiting_approval";
@@ -3784,6 +3822,13 @@ export interface Profile {
         | null;
     effort: string | null;
     /**
+     * The models the agent's background work falls back to. Empty uses the fallback
+     * models in Mira's settings.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
+    /**
      * The symbol on an agent's picture.
      */
     icon:
@@ -3827,6 +3872,7 @@ export interface AgentProfile {
      * The thinking level for that model.
      */
     effort?: string | null;
+    fallbackModels?: Fallbacks;
     /**
      * The symbol on the agent's picture. Leave out for the automatic one.
      */
@@ -3883,6 +3929,7 @@ export interface Attached {
 export interface Definition {
     budgetSeconds: number;
     delivery?: "reports" | "changes" | "silent";
+    fallbackModels?: Fallbacks1;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
     prompt: string;
     schedule:
@@ -3937,6 +3984,13 @@ export interface Page2 {
     rows: {
         budgetSeconds: number;
         delivery: "reports" | "changes" | "silent";
+        /**
+         * The models the automation tries in order when its model cannot run it. Empty uses
+         * the fallback models in Mira's settings.
+         *
+         * @maxItems 3
+         */
+        fallbackModels: string[];
         id: string;
         kind: "brief" | "summary" | "improvement" | "memory" | "custom";
         nextRunAt: string | null;
@@ -4000,6 +4054,7 @@ export interface StartedRun {
 export interface Update1 {
     budgetSeconds: number;
     delivery?: "reports" | "changes" | "silent";
+    fallbackModels?: Fallbacks2;
     id: string;
     kind: "brief" | "summary" | "improvement" | "memory" | "custom";
     prompt: string;
@@ -6697,6 +6752,10 @@ export interface Details {
         finishedAt: string | null;
         id: string;
         message: string | null;
+        /**
+         * The model the run is on, or ran on, once it started.
+         */
+        model: string | null;
         startedAt: string | null;
         state:
             | "queued"
@@ -6707,6 +6766,24 @@ export interface Details {
             | "needs_attention";
         taskId: string | null;
         title: string;
+        /**
+         * The models that could not run the work before it moved to `model`, in the order
+         * they were tried.
+         *
+         * Items: A model that could not run the work, and why.
+         */
+        unavailable: {
+            model: string;
+            /**
+             * The name people see.
+             */
+            name: string;
+            /**
+             * Why a model could not take a run's work. Work that has fallback models goes on with
+             * the next one that can, as long as nothing was done yet.
+             */
+            reason: "disconnected" | "signedOut" | "limited" | "notOffered" | "failed";
+        }[];
     };
 }
 export interface Preferred {
@@ -6714,6 +6791,7 @@ export interface Preferred {
      * The thinking level used with that model. `null` uses the model's own default.
      */
     effort: string | null;
+    fallbackModels?: Fallbacks3;
     /**
      * The default model. `null` leaves the choice to the provider.
      */
@@ -6729,6 +6807,12 @@ export interface Catalog {
      */
     chosenModel: string | null;
     defaultModel: string | null;
+    /**
+     * The models background work tries in order when its own model cannot run it.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
     fresh: boolean;
     models: {
         defaultReasoningEffort: string | null;
@@ -8815,6 +8899,14 @@ export interface Create4 {
     description: string;
     dueAt?: string | null;
     /**
+     * The models the task's turns try in order when their model cannot run them, at most
+     * three. Empty uses the fallback models in Mira's settings. Leave out to keep the
+     * current list. Only the operator changes it, from the dashboard.
+     *
+     * @maxItems 3
+     */
+    fallbackModels?: string[];
+    /**
      * @maxItems 12
      */
     labels: string[];
@@ -8859,6 +8951,13 @@ export interface Page20 {
         createdAt: string;
         description: string;
         dueAt: string | null;
+        /**
+         * The models the task's turns try in order when their model cannot run them. Empty
+         * uses the fallback models in Mira's settings.
+         *
+         * @maxItems 3
+         */
+        fallbackModels: string[];
         id: string;
         labels: string[];
         number: number;
@@ -8899,6 +8998,13 @@ export interface Task {
     createdAt: string;
     description: string;
     dueAt: string | null;
+    /**
+     * The models the task's turns try in order when their model cannot run them. Empty
+     * uses the fallback models in Mira's settings.
+     *
+     * @maxItems 3
+     */
+    fallbackModels: string[];
     id: string;
     labels: string[];
     number: number;
@@ -8927,6 +9033,14 @@ export interface Update3 {
     conversationId?: string | null;
     description: string;
     dueAt?: string | null;
+    /**
+     * The models the task's turns try in order when their model cannot run them, at most
+     * three. Empty uses the fallback models in Mira's settings. Leave out to keep the
+     * current list. Only the operator changes it, from the dashboard.
+     *
+     * @maxItems 3
+     */
+    fallbackModels?: string[];
     id: string;
     /**
      * @maxItems 12
@@ -8954,6 +9068,13 @@ export const taskFields = {
     conversationId: { format: "uuid", type: ["string", "null"] },
     description: { maxLength: 32000, type: "string" },
     dueAt: { format: "date-time", type: ["string", "null"] },
+    fallbackModels: {
+        description:
+            "The models the task's turns try in order when their model cannot run them, at most\nthree. Empty uses the fallback models in Mira's settings. Leave out to keep the\ncurrent list. Only the operator changes it, from the dashboard.",
+        items: { type: "string" },
+        maxItems: 3,
+        type: "array",
+    },
     labels: {
         items: { maxLength: 40, minLength: 1, type: "string" },
         maxItems: 12,

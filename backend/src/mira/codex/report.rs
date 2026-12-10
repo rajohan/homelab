@@ -15,7 +15,7 @@ use std::{
 
 use super::threads::{Session, TOOL_NAMESPACE};
 use crate::mira::runtime::{
-    continuation,
+    Unavailable, continuation,
     progress::Progress,
     tools::{self, Invocation},
 };
@@ -50,7 +50,13 @@ impl Runtime {
         let workspace =
             crate::mira::runtime::workspace::Worktree::for_run(pool, claim, &principal)
                 .await?;
-        let (mut rpc, skills) = self.connect_with(&installed).await?;
+        let (mut rpc, skills) = match self.connect_with(&installed).await {
+            Ok(connected) => connected,
+            Err(error) => {
+                reply.unavailable = Some(Unavailable::Failed);
+                return Err(error);
+            }
+        };
         rpc.image_frames = principal.manual_activity()
             && claim.kind == "chat"
             && !principal.delegated()
@@ -67,6 +73,18 @@ impl Runtime {
                 ),
             )
             .await;
+        // Codex refusing the account, or its connection failing, is the provider's doing
+        // rather than the work's.
+        if outcome.as_ref().is_err_and(|error| {
+            reply.unavailable.is_none()
+                && (rpc.authentication_failed || super::transport::failed(error))
+        }) {
+            reply.unavailable = Some(if rpc.authentication_failed {
+                Unavailable::SignedOut
+            } else {
+                Unavailable::Failed
+            });
+        }
         if rpc.close().await.is_err() {
             tracing::warn!("Codex did not shut down cleanly after the run");
         }
@@ -403,6 +421,35 @@ impl ActiveTurn<'_> {
         }
     }
 }
+/// Whether a failed turn's error says the model could not run it, rather than that the
+/// work failed: the account is out of allowance or signed out, the model is gone, or the
+/// service failed. Codex names the cause in `codexErrorInfo`, as a string or as an object
+/// keyed by it.
+fn unavailable(error: &Value) -> Option<Unavailable> {
+    let info = &error["codexErrorInfo"];
+    let cause = match info.as_str() {
+        Some(cause) => cause,
+        None => info.as_object()?.keys().next()?,
+    };
+    match cause {
+        "usageLimitExceeded"
+        | "rateLimitExceeded"
+        | "apiKeySpendLimitExceeded"
+        | "projectSpendLimitExceeded"
+        | "organizationSpendLimitExceeded" => Some(Unavailable::Limited),
+        "unauthorized" => Some(Unavailable::SignedOut),
+        "modelNotFound" => Some(Unavailable::NotOffered),
+        "serverOverloaded"
+        | "policyCapacityUnavailable"
+        | "flexUnavailable"
+        | "internalServerError"
+        | "httpConnectionFailed"
+        | "responseStreamConnectionFailed"
+        | "responseStreamDisconnected"
+        | "responseTooManyFailedAttempts" => Some(Unavailable::Failed),
+        _ => None,
+    }
+}
 pub(super) fn notification(
     reply: &mut Reply,
     start_part: usize,
@@ -421,7 +468,10 @@ pub(super) fn notification(
             }
             Some("completed") => Ok(Some(Outcome::Unknown)),
             Some("interrupted") => Ok(Some(Outcome::Stopped)),
-            Some("failed") => Ok(Some(Outcome::Failed)),
+            Some("failed") => {
+                reply.unavailable = unavailable(&p["turn"]["error"]);
+                Ok(Some(Outcome::Failed))
+            }
             Some("inProgress") => Ok(None),
             _ => Err(invalid()),
         };
