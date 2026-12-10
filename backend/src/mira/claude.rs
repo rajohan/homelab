@@ -544,6 +544,9 @@ impl Runtime {
         let mut searches = 0;
         // What the operator's updates gave the model, for a process that continues the run.
         let mut updates = Vec::new();
+        // Where the reply of the run's latest turn begins: only that turn's answer counts
+        // as the run's, not what an earlier turn or process wrote.
+        let mut answer;
         /// How one process ended: with the run's outcome, or with the run to go on in a
         /// new process that drops the earlier images.
         enum Leg {
@@ -551,6 +554,7 @@ impl Runtime {
             Again,
         }
         let outcome = loop {
+            answer = reply.parts_len();
             let mut command = self.process();
             arguments(
                 &mut command,
@@ -622,6 +626,7 @@ impl Runtime {
                                     // An update the turn did not take starts the next turn,
                                     // which carries the run to its outcome instead.
                                     steer.deadline = Some(Instant::now() + guidance::LIMIT);
+                                    answer = reply.parts_len();
                                     progress.stage("working", None);
                                 } else {
                                     match continuation::next(pool, principal, &outcome).await? {
@@ -632,6 +637,7 @@ impl Runtime {
                                             let (text, parts) = reply.snapshot();
                                             claim.checkpoint(pool, &text, &parts).await?;
                                             reply.dirty = false;
+                                            answer = reply.parts_len();
                                             let id = Uuid::new_v4().to_string();
                                             write(&mut stdin, &steer(&id, next.text(), None)?).await?;
                                             progress.stage("working", None);
@@ -743,13 +749,8 @@ impl Runtime {
             let mut items = prepared.items.clone();
             if !updates.is_empty() {
                 items.push(Item::Text(format!(
-                    "Updates the operator sent while this run worked, oldest first:
-{}",
-                    updates.join(
-                        "
-
-"
-                    )
+                    "Updates the operator sent while this run worked, oldest first:\n{}",
+                    updates.join("\n\n")
                 )));
             }
             items.push(Item::Text(
@@ -760,7 +761,7 @@ impl Runtime {
             progress.stage("working", None);
         };
         Ok(match outcome {
-            Outcome::Completed if !reply.verified_from(0) => Outcome::Unknown,
+            Outcome::Completed if !reply.verified_from(answer) => Outcome::Unknown,
             outcome => outcome,
         })
     }
