@@ -15,6 +15,7 @@ use std::{
 
 use super::threads::{Session, TOOL_NAMESPACE};
 use crate::mira::runtime::{
+    continuation,
     progress::Progress,
     tools::{self, Invocation},
 };
@@ -61,7 +62,9 @@ impl Runtime {
         let outcome = crate::mira::runtime::workspace::CURRENT
             .scope(
                 workspace.clone(),
-                self.run_turn(&mut rpc, pool, claim, &principal, &skills, reply),
+                continuation::scope(
+                    self.run_turn(&mut rpc, pool, claim, &principal, &skills, reply),
+                ),
             )
             .await;
         if rpc.close().await.is_err() {
@@ -99,7 +102,8 @@ impl Runtime {
         let skills = skills.selections;
         let session = Session::take(pool, claim).await?;
         if claim.images && principal.allows("mira_computer_observe") {
-            instructions.push_str("\nWhen the operator requests computer assistance, obtain a fresh screen observation. Local sharing alone does not request work. Call mira_live_assistance_finish when the task ends or the operator asks you to stop.");
+            instructions.push('\n');
+            instructions.push_str(continuation::ASSISTANCE_POLICY);
         }
         let spec = super::threads::Spec::new(
             self,
@@ -160,8 +164,9 @@ impl Runtime {
             .items
             .extend(super::native_skills::mentions(&claim.prompt, skills));
         let mut input = json!(prepared.items);
-        let mut assistance = Assistance::default();
         loop {
+            // Codex keeps a turn's images to itself, so each turn has a budget of its own.
+            continuation::dropped();
             let mut params = json!({
                 "threadId":thread,"summary":"auto","input":input,
                 "environments":[{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}],
@@ -176,10 +181,7 @@ impl Runtime {
             let (started, early) = rpc.start_turn(params).await?;
             let turn = field(&started["turn"], "id")?;
             claim.started(pool, turn).await?;
-            let mut images = super::history::Images::default();
             let outcome = ActiveTurn {
-                images: &mut images,
-                assistance: &mut assistance,
                 thread: &thread,
                 home: &self.config.codex_home,
                 skills,
@@ -188,12 +190,12 @@ impl Runtime {
             }
             .drive(rpc, pool, claim, principal, reply)
             .await?;
-            let continue_visual = images.due()
-                && !assistance.finished
-                && matches!(outcome, Outcome::Completed);
-            if continue_visual {
-                let (text, parts) = reply.snapshot();
-                claim.checkpoint(pool, &text, &parts).await?;
+            let Some(next) = continuation::next(pool, principal, &outcome).await? else {
+                return Ok(outcome);
+            };
+            let (text, parts) = reply.snapshot();
+            claim.checkpoint(pool, &text, &parts).await?;
+            if matches!(next, continuation::Next::Visual) {
                 if durable {
                     thread = super::maintenance::maintain(
                         rpc,
@@ -210,20 +212,8 @@ impl Runtime {
                     // Ephemeral turns can be compacted in place without writing a provider history.
                     super::maintenance::compact(rpc, &thread).await?;
                 }
-                input = json!([{"type":"text","text":"Continue the same task after context maintenance. Preserve verified progress and decisions. Obtain a fresh observation before more screen input.","text_elements":[]}]);
-                continue;
             }
-            if assistance.observed
-                && !assistance.finished
-                && matches!(outcome, Outcome::Completed)
-                && crate::companion::model::continue_assistance(pool, principal).await?
-            {
-                let (text, parts) = reply.snapshot();
-                claim.checkpoint(pool, &text, &parts).await?;
-                input = json!([{"type":"text","text":"Continue the requested computer assistance with a fresh observation. Give a reply only when useful. Finish assistance once the requested work ends.","text_elements":[]}]);
-                continue;
-            }
-            return Ok(outcome);
+            input = json!([{"type":"text","text":next.text(),"text_elements":[]}]);
         }
     }
 }
@@ -235,15 +225,8 @@ struct Skills<'a> {
     selections: &'a super::Selections,
 }
 
-#[derive(Default)]
-struct Assistance {
-    observed: bool,
-    finished: bool,
-}
 struct ActiveTurn<'a> {
     home: &'a std::path::Path,
-    assistance: &'a mut Assistance,
-    images: &'a mut super::history::Images,
     thread: &'a str,
     skills: &'a super::Selections,
     turn: &'a str,
@@ -339,14 +322,7 @@ impl ActiveTurn<'_> {
                         } else {
                             provider_call.to_owned()
                         };
-                        let result = if self.images.due()
-                            && crate::mcp::operation(tool)
-                                .is_some_and(crate::mira::runtime::visual::observation)
-                        {
-                            Err(Error::precondition(
-                                "Finish this turn to compact the previous observations. A new observation can then be obtained.",
-                            ))
-                        } else if let Err(refused) = ledger.admit(&call) {
+                        let result = if let Err(refused) = ledger.admit(&call) {
                             Err(refused)
                         } else {
                             if interactive {
@@ -367,29 +343,12 @@ impl ActiveTurn<'_> {
                             )
                             .await
                         };
-                        let (success, mut items) = match result {
+                        let (success, items) = match result {
                             Ok(v) => (true, v.into_iter().map(super::item).collect()),
                             Err(e) => {
                                 (false, vec![json!({"type":"inputText","text":e.1})])
                             }
                         };
-                        if success {
-                            match tool {
-                                "mira_computer_observe" => {
-                                    self.assistance.observed = true
-                                }
-                                "mira_live_assistance_finish" => {
-                                    self.assistance.finished = true
-                                }
-                                _ => (),
-                            }
-                            for item in &items {
-                                self.images.add(item);
-                            }
-                            if self.images.due() {
-                                items.push(json!({"type":"inputText","text":"Finish this turn with verified progress and remaining work. The host will compact the observations and continue automatically."}));
-                            }
-                        }
                         json!({"id":id,"result":{"success":success,"contentItems":items}})
                     }
                     _ => {

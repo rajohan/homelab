@@ -32,9 +32,6 @@ pub(super) struct Images {
     bytes: usize,
 }
 impl Images {
-    pub fn due(&self) -> bool {
-        self.count >= 12 || self.bytes >= VISUAL_BYTES
-    }
     pub fn add(&mut self, value: &Value) {
         if let Some(s) = generated(value) {
             self.count += 1;

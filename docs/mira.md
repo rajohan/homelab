@@ -184,9 +184,11 @@ isolated synthetic preview before production deployment.
   summary and all but the most recent half of the budget, in a request of its own
   without tools, and the summary and the last reply it covers are stored on the
   conversation. Replies are summarized oldest first in batches of at most 300,000
-  bytes, and a run writes up to eight summaries until what is left fits. Later runs restore the summary and what followed it. If the summary
-  cannot be written the run continues with the recent replies, the request the
-  conversation began with and up to 20 outcomes of actions earlier runs took. A Codex
+  bytes, and a run writes up to eight summaries until what is left fits. Later runs
+  restore the summary and what followed it. A summary keeps what was said but not what
+  earlier actions did, so these runs also get the request the conversation began with
+  and up to 20 outcomes of actions earlier runs took. If the summary cannot be written
+  the run continues with the recent replies, that request and those outcomes. A Codex
   thread that is resumed compacts itself: once its whole context reaches the chosen
   share of the window, passed as `model_auto_compact_token_limit` when the thread is
   started or resumed, or at Codex's own threshold when the conversation chose none or

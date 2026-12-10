@@ -7,6 +7,7 @@
 //! `guidance` to the model in its own way. Installed skills reach every provider's model
 //! through `skills`.
 
+pub(in crate::mira) mod continuation;
 pub(in crate::mira) mod endpoint;
 pub(in crate::mira) mod guidance;
 pub(in crate::mira) mod input;
