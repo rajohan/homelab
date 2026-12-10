@@ -32,7 +32,7 @@ export function AttentionStrip({
                 className="size-2 shrink-0 rounded-full bg-amber-400 motion-safe:animate-pulse"
             />
             {item.picture}
-            <span className="min-w-0 shrink-0 truncate font-medium text-primary-50">
+            <span className="min-w-0 truncate font-medium text-primary-50">
                 {item.title}
             </span>
             <span className="hidden min-w-0 truncate text-primary-300 @min-[26rem]/attention:inline">
