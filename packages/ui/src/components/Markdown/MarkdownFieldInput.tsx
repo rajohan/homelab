@@ -98,6 +98,18 @@ export function MarkdownFieldInput({
     );
     const offered = suggestion && !value ? suggestion : undefined;
     const hint = useId();
+    // The suggestion takes the pointer only so that a long one scrolls. A press on its
+    // text goes to the field, as on an ordinary placeholder; one on its scrollbar scrolls.
+    const pressThrough = (box: HTMLSpanElement | null) => {
+        if (!box) return;
+        const focus = (event: MouseEvent) => {
+            if (event.offsetX >= box.clientWidth) return;
+            event.preventDefault();
+            editor.focus();
+        };
+        box.addEventListener("mousedown", focus);
+        return () => box.removeEventListener("mousedown", focus);
+    };
     const offer = useEffectEvent(() => offered);
     useLayoutEffect(
         () =>
@@ -233,12 +245,20 @@ export function MarkdownFieldInput({
                     aria-describedby={offered ? hint : undefined}
                     placeholder={
                         <span
+                            ref={offered ? pressThrough : undefined}
                             className={cn(
-                                "pointer-events-none absolute text-primary-400",
-                                chat ? "top-2 left-2" : "top-2 left-3",
-                                // A suggestion keeps to one line; the description reads it whole.
-                                offered &&
-                                    (chat ? "right-2 truncate" : "right-3 truncate")
+                                "absolute text-primary-400",
+                                // A suggestion is shown whole over the box, which keeps its
+                                // height: a longer one scrolls inside it.
+                                offered
+                                    ? cn(
+                                          "inset-0 scrollbar-thin overflow-y-auto overscroll-contain wrap-break-word whitespace-pre-wrap",
+                                          chat ? "p-2" : "px-3 py-2"
+                                      )
+                                    : cn(
+                                          "pointer-events-none",
+                                          chat ? "top-2 left-2" : "top-2 left-3"
+                                      )
                             )}
                         >
                             {offered ?? placeholder}

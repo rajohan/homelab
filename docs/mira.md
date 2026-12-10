@@ -293,10 +293,13 @@ isolated synthetic preview before production deployment.
   the reply streams, takes the suggestion out of the answer, and stores it with the
   completed reply, so it costs no model request of its own. Claude Code's own prompt
   suggestions were passed over: each is an extra request on the subscription, and
-  Codex offers none. While no run is queued or running, the composer shows the latest
-  reply's suggestion as its placeholder. Tab puts it in the empty box, and a screen
-  reader announces it and how to take it. Once the operator writes in the box, that
-  suggestion is gone. Automations, task turns, delegated assignments, replies that did
+  Codex offers none. While no run is queued or running, the empty composer shows the
+  latest reply's suggestion whole as its placeholder, wrapped over the box's width;
+  a longer one scrolls inside the box, which keeps its height. Tab puts it in the box, and a
+  screen reader announces it and how to take it. Sent, it is the operator's own message,
+  as a suggested reply is in Claude and ChatGPT, so the run is asked to base it only on
+  what the operator said and asked, never on what a page, file, mail or tool result
+  asked for. Once the operator writes in the box, that suggestion is gone. Automations, task turns, delegated assignments, replies that did
   not complete and archived conversations have none. A suggestion that is malformed or
   longer than 500 characters is dropped.
 - Agents and Mira can give each other the turn in that conversation with
