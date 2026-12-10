@@ -3742,7 +3742,8 @@ export interface Passed {
 }
 /**
  * An agent as its editor needs it. The instructions are the operator's own text, so only
- * the operator reads them back.
+ * the operator reads them back, or a machine account they granted Read runs. No tool of
+ * Mira's own runs reads them.
  */
 export interface Profile {
     changes: boolean;
