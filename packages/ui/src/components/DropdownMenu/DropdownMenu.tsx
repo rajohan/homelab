@@ -121,7 +121,9 @@ export function DropdownMenu({
         );
     };
     return (
-        <Menu as="div" className="relative inline-flex">
+        // A menu opened at a point is anchored to an invisible fixed trigger, so it takes
+        // no room where it is rendered.
+        <Menu as="div" className={point ? "absolute size-0" : "relative inline-flex"}>
             {({ close }) => (
                 <>
                     <MenuButton

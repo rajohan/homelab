@@ -266,7 +266,7 @@ export function ConversationList({
     return (
         <SidebarContext value={sidebar}>
             <div
-                className={`relative flex min-h-0 w-full flex-col gap-3 ${embedded ? "max-h-[65dvh]" : "bg-surface-heading p-3"}`}
+                className={`relative flex min-h-0 w-full flex-col gap-3 ${embedded ? "" : "bg-surface-heading p-3"}`}
             >
                 {/* The dialog that embeds the list has its own title. */}
                 {!embedded && (
@@ -328,7 +328,8 @@ export function ConversationList({
                                     : event.currentTarget
                             );
                         }}
-                        className={`min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain p-0.5 ${embedded ? "" : "-mr-3 pr-3.5"}`}
+                        // The dialog that embeds the list scrolls it; the rail scrolls its own.
+                        className={`space-y-0.5 p-0.5 ${embedded ? "" : "-mr-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3.5"}`}
                     >
                         {searching ? (
                             <SidebarSection id="results" title="Results" forceOpen>
@@ -507,7 +508,7 @@ export function ConversationList({
                 <Toast
                     toast={toast}
                     onDismiss={() => setToast(undefined)}
-                    className={`absolute z-10 ${embedded ? "inset-x-0 bottom-0" : "inset-x-3 bottom-3"}`}
+                    className={`z-10 ${embedded ? "sticky bottom-0 -mt-3" : "absolute inset-x-3 bottom-3"}`}
                 />
             </div>
             {menu.point && (

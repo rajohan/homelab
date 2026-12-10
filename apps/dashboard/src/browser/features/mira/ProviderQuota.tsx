@@ -64,6 +64,7 @@ export function ProviderQuota({
         <Popover
             label={`ChatGPT quota · ${summary}`}
             triggerStyle="label"
+            triggerClassName="min-h-8 px-1.5 py-1 sm:min-h-8"
             layout="feed"
             panelClassName="w-[min(21rem,calc(100vw-1rem))]"
             trigger={

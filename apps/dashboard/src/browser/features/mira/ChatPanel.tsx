@@ -411,7 +411,7 @@ export function ChatPanel({
                     details={
                         <>
                             {channel && (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs font-semibold text-primary-100">
+                                <span className="inline-flex max-w-full min-w-0 items-center gap-1 px-1.5 text-xs font-semibold text-primary-100">
                                     <Hash
                                         aria-hidden="true"
                                         size={14}
@@ -422,7 +422,7 @@ export function ChatPanel({
                                 </span>
                             )}
                             {agent && (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-100">
+                                <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-1.5 text-xs font-semibold text-primary-100">
                                     <AgentPicture agent={agent} size="xs" />
                                     <span className="sr-only">Agent</span>
                                     <span className="truncate">{agent.name}</span>

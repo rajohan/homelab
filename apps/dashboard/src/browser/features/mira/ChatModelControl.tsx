@@ -98,7 +98,7 @@ export function ChatModelControl({
         <Popover
             triggerStyle="label"
             layout="feed"
-            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8 @min-[34rem]/chat-header:-translate-x-1.5"
+            triggerClassName="min-h-8 max-w-full min-w-0 flex-nowrap justify-start gap-2 px-1.5 py-1 text-xs font-medium disabled:opacity-100 sm:min-h-8"
             trigger={summary}
             disabled={archived}
             label={archived ? label : `Open model settings. ${label}`}

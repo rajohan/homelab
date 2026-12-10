@@ -29,7 +29,7 @@ export function ChatContextMeter({
     return (
         <span
             title={detail}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-300"
+            className="inline-flex items-center gap-1.5 px-1.5 text-xs font-medium text-primary-300"
         >
             <ScrollText aria-hidden="true" size={14} />
             <span className="sr-only">{detail}</span>

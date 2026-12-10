@@ -6,6 +6,7 @@ import { type ReactNode, useId } from "react";
 
 import type { Destination } from "./conversationMove";
 import { type ConversationFilter, ConversationRows } from "./ConversationRows";
+import { SIDEBAR_ADD } from "./sidebarColumn";
 import { useSidebar, useSidebarFocus } from "./sidebarContext";
 import { useSidebarOpen } from "./sidebarOpen";
 import { useMenuPoint } from "./useMenuPoint";
@@ -110,8 +111,7 @@ export function ThreadGroup({
                     buttonStyles({
                         variant: "ghost",
                         size: "sm",
-                        className:
-                            "size-8 min-h-8 shrink-0 p-0 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 sm:min-h-8 pointer-coarse:size-11 pointer-coarse:opacity-100",
+                        className: `${SIDEBAR_ADD} opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100`,
                     }),
                     start.title
                 )}

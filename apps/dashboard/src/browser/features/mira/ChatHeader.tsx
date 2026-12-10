@@ -29,7 +29,7 @@ export function ChatHeader({
                     {title}
                 </h1>
                 {details && (
-                    <div className="col-span-full row-start-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1 @min-[34rem]/chat-header:col-span-1 @min-[34rem]/chat-header:col-start-2 @min-[34rem]/chat-header:justify-start @min-[34rem]/chat-header:gap-x-3 [&>div]:max-w-full">
+                    <div className="col-span-full row-start-2 -ms-1.5 flex min-w-0 flex-wrap items-center gap-x-1 @min-[34rem]/chat-header:col-span-1 @min-[34rem]/chat-header:col-start-2 [&>div]:max-w-full">
                         {details}
                     </div>
                 )}

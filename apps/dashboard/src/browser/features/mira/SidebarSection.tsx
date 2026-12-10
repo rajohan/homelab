@@ -1,7 +1,8 @@
-import { DropdownMenu, IconButton } from "@homelab/ui";
+import { buttonStyles, DropdownMenu } from "@homelab/ui";
 import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
+import { SIDEBAR_ADD, SIDEBAR_MENU_ROOM } from "./sidebarColumn";
 import { useSidebarOpen } from "./sidebarOpen";
 import { useMenuPoint } from "./useMenuPoint";
 
@@ -40,7 +41,8 @@ export function SidebarSection({
     return (
         <section
             aria-label={title}
-            className="pb-2"
+            // A closed section sits right under the one above.
+            className={open ? "pb-2" : undefined}
             onContextMenu={(event) => {
                 if (event.nativeEvent.defaultPrevented) return;
                 // The list's own menu belongs to the space outside the sections.
@@ -54,7 +56,7 @@ export function SidebarSection({
                     );
             }}
         >
-            <div className="flex min-h-9 items-center justify-between gap-2 pr-0.5">
+            <div className="flex min-h-9 items-center justify-between gap-2">
                 <h3 className="min-w-0 flex-1">
                     <button
                         type="button"
@@ -63,12 +65,14 @@ export function SidebarSection({
                         aria-keyshortcuts={add ? "Shift+F10" : undefined}
                         disabled={forceOpen}
                         onClick={() => setOpen(!open)}
-                        className="flex min-h-9 w-full items-center gap-1 rounded-lg px-1.5 text-xs font-medium text-primary-400 transition-colors hover:text-primary-100 disabled:cursor-default hover:disabled:text-primary-400"
+                        className="flex min-h-9 w-full items-center gap-1 rounded-lg ps-1.5 pe-0 text-xs font-medium text-primary-400 transition-colors hover:text-primary-100 disabled:cursor-default hover:disabled:text-primary-400"
                     >
                         <Chevron size={14} aria-hidden="true" className="shrink-0" />
                         <span className="truncate">{title}</span>
                         {count !== undefined && (
-                            <span className="ml-auto pr-1 tabular-nums">
+                            <span
+                                className={`ml-auto w-8 shrink-0 text-center tabular-nums pointer-coarse:w-11 ${SIDEBAR_MENU_ROOM}`}
+                            >
                                 <span className="sr-only">, </span>
                                 {count}
                             </span>
@@ -76,31 +80,38 @@ export function SidebarSection({
                     </button>
                 </h3>
                 {add && (
-                    <IconButton
-                        icon={Plus}
-                        label={add.label}
-                        size="sm"
+                    <button
+                        type="button"
+                        aria-label={add.label}
+                        title={add.label}
                         onClick={add.onSelect}
+                        className={buttonStyles({
+                            variant: "ghost",
+                            size: "sm",
+                            className: `${SIDEBAR_ADD} ${SIDEBAR_MENU_ROOM}`,
+                        })}
+                    >
+                        <Plus size={16} aria-hidden="true" />
+                    </button>
+                )}
+                {menu.point && add && (
+                    <DropdownMenu
+                        point={menu.point}
+                        label={`${title} actions`}
+                        actions={[
+                            {
+                                id: "add",
+                                label: add.label,
+                                icon: Plus,
+                                onSelect: add.onSelect,
+                            },
+                        ]}
                     />
                 )}
             </div>
             <div id={content} hidden={!open} className="pl-2">
                 {open && children}
             </div>
-            {menu.point && add && (
-                <DropdownMenu
-                    point={menu.point}
-                    label={`${title} actions`}
-                    actions={[
-                        {
-                            id: "add",
-                            label: add.label,
-                            icon: Plus,
-                            onSelect: add.onSelect,
-                        },
-                    ]}
-                />
-            )}
         </section>
     );
 }
