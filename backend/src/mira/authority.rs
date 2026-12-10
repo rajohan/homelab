@@ -146,11 +146,11 @@ impl RunPrincipal {
                     || self.memory_upkeep
             }
             "mira_controls_list" => self.manual || self.report || self.assessment,
-            "mira_code_workspace_open" | "mira_code_workspace_snapshot" => {
+            op if op == "mira_code_workspace_open"
+                || op == "mira_code_workspace_snapshot"
+                || crate::mira::runtime::workspace::is_tool(op) =>
+            {
                 self.manual && crate::mira::runtime::workspace::offered(self.id)
-            }
-            op if crate::mira::runtime::workspace::is_tool(op) => {
-                self.manual && crate::mira::runtime::workspace::tools_offered(self.id)
             }
             "mira_moltbook_publish" => {
                 self.manual && super::integrations::moltbook::for_owner(&self.owner)

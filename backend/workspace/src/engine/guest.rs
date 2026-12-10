@@ -84,7 +84,7 @@ impl Engine {
         config["AutoRemove"] = json!(true);
         config["Tmpfs"]["/workspace"] =
             json!("rw,nosuid,nodev,exec,size=4g,mode=0700,uid=1000,gid=1000");
-        let spec = json!({"Image":image,"User":"1000:1000","WorkingDir":"/tmp","Entrypoint":["/usr/bin/timeout"],"Cmd":["--signal=KILL","7200s","/opt/homelab/workspace","wait"],"Labels":{"io.homelab.mira.workspace-host":host,"io.homelab.mira.workspace-run":run},"OpenStdin":true,"StdinOnce":true,"Tty":false,"AttachStdin":true,"AttachStdout":false,"AttachStderr":false,"NetworkDisabled":false,"Env":["HOME=/tmp","TMPDIR=/tmp","CARGO_HOME=/tmp/.cargo","CODEX_HOME=/tmp/.codex","GIT_CONFIG_NOSYSTEM=1","GIT_CONFIG_GLOBAL=/dev/null","GIT_TERMINAL_PROMPT=0","CI=true"],"HostConfig":config});
+        let spec = json!({"Image":image,"User":"1000:1000","WorkingDir":"/tmp","Entrypoint":["/usr/bin/timeout"],"Cmd":["--signal=KILL","7200s","/opt/homelab/workspace","wait"],"Labels":{"io.homelab.mira.workspace-host":host,"io.homelab.mira.workspace-run":run},"OpenStdin":true,"StdinOnce":true,"Tty":false,"AttachStdin":true,"AttachStdout":false,"AttachStderr":false,"NetworkDisabled":false,"Env":["HOME=/tmp","TMPDIR=/tmp","CARGO_HOME=/tmp/.cargo","GIT_CONFIG_NOSYSTEM=1","GIT_CONFIG_GLOBAL=/dev/null","GIT_TERMINAL_PROMPT=0","CI=true"],"HostConfig":config});
         let (status, body) = self
             .json(
                 Method::POST,
@@ -305,20 +305,6 @@ impl Guest {
         )
         .await?;
         Ok(data)
-    }
-    pub async fn connect(&self) -> io::Result<Duplex> {
-        self.start_exec(
-            &[
-                "/app/mira/runtime/codex",
-                "exec-server",
-                "--listen",
-                "stdio://",
-            ],
-            false,
-            true,
-        )
-        .await
-        .map(|(_, s)| s)
     }
     /// Start one Mira workspace tool call, which reads its request from the stream and
     /// writes its result back. The exec's id tells how the call's helper ended.

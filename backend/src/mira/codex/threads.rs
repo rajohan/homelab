@@ -82,46 +82,17 @@ pub(super) fn validate(
     workspace: &Path,
     ephemeral: bool,
 ) -> Result<String, Error> {
-    validate_bound(r, workspace, ephemeral, Binding::Local)
-}
-
-pub(super) fn remote_env(id: &str) -> Value {
-    let root = crate::mira::runtime::workspace::ROOT;
-    json!({"environmentId":id,"cwd":root,"runtimeWorkspaceRoots":[root]})
-}
-fn local_env(env: &Value, id: &str, workspace: &Path) -> bool {
-    env["environmentId"] == id
-        && same_path(&env["cwd"], workspace)
-        && env["runtimeWorkspaceRoots"]
-            .as_array()
-            .is_some_and(|v| v.len() == 1 && same_path(&v[0], workspace))
-}
-pub(super) enum Binding<'a> {
-    Local,
-    Checkout(&'a str),
-    ResumedCheckout(&'a str),
-}
-
-pub(super) fn validate_bound(
-    r: &Value,
-    workspace: &Path,
-    ephemeral: bool,
-    binding: Binding<'_>,
-) -> Result<String, Error> {
-    let envs = r["thread"]["environments"]
+    let scope = match r["thread"]["environments"]
         .as_array()
-        .ok_or_else(invalid_thread)?;
-    let scope = match (&binding, envs.as_slice()) {
-        (Binding::Local, [env]) => local_env(env, "local", workspace),
-        (Binding::Checkout(id) | Binding::ResumedCheckout(id), [env]) => {
-            let root = crate::mira::runtime::workspace::ROOT;
-            env["environmentId"] == *id
-                && env["cwd"] == root
-                && env["runtimeWorkspaceRoots"] == json!([root])
-        }
-        (Binding::ResumedCheckout(id), [_, _]) => {
-            envs.iter().any(|e| local_env(e, "local", workspace))
-                && envs.iter().any(|e| local_env(e, id, workspace))
+        .ok_or_else(invalid_thread)?
+        .as_slice()
+    {
+        [env] => {
+            env["environmentId"] == "local"
+                && same_path(&env["cwd"], workspace)
+                && env["runtimeWorkspaceRoots"]
+                    .as_array()
+                    .is_some_and(|v| v.len() == 1 && same_path(&v[0], workspace))
         }
         _ => false,
     };
@@ -200,44 +171,6 @@ impl<'a> Spec<'a> {
             persistent: principal.manual_activity() && claim.files.is_empty(),
             hash: crate::ops::sha256(&fingerprint),
         })
-    }
-
-    pub(super) async fn activate(
-        &self,
-        rpc: &mut Connection,
-        thread: &str,
-        id: &str,
-        ephemeral: bool,
-    ) -> Result<String, Error> {
-        let mut params = self.params.clone();
-        for key in ["features.shell_tool", "features.unified_exec"] {
-            params["config"][key] = json!(true);
-        }
-        // Ephemeral threads have no rollout to resume. Keep image-bearing continuations ephemeral.
-        if ephemeral {
-            params["environments"] = json!([remote_env(id)]);
-            params["dynamicTools"] = json!(self.tools);
-            params["ephemeral"] = json!(true);
-            params["allowProviderModelFallback"] = json!(false);
-            let result = rpc.request("thread/start", params).await?;
-            return validate_bound(&result, self.workspace, true, Binding::Checkout(id));
-        }
-        if rpc
-            .request("thread/unsubscribe", json!({"threadId":thread}))
-            .await?["status"]
-            != "unsubscribed"
-        {
-            return Err(invalid_thread());
-        }
-        params["threadId"] = json!(thread);
-        params["excludeTurns"] = json!(true);
-        let result = rpc.request("thread/resume", params).await?;
-        let restored =
-            validate_bound(&result, self.workspace, false, Binding::ResumedCheckout(id))?;
-        if restored != thread {
-            return Err(invalid_thread());
-        }
-        Ok(restored)
     }
 
     pub(super) async fn start(

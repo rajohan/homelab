@@ -3,12 +3,12 @@ use crate::mira::socket::{SocketFile, listen};
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, State, ws::WebSocketUpgrade},
+    extract::{DefaultBodyLimit, State},
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::post,
 };
-use homelab_workspace::{bridge::BROKER, commit_id, retained::DIRECTORY};
+use homelab_workspace::{broker::BROKER, commit_id, retained::DIRECTORY};
 use serde::Deserialize;
 use std::{io, path::Path};
 use tokio::net::UnixListener;
@@ -118,33 +118,8 @@ async fn tool(
     };
     // The call's slot is free again only once its helper has ended what the command
     // started, or the guest has ended everything a command could have left running.
-    if let Some(settle) = settle {
-        settle.run().await;
-    }
+    settle.run().await;
     result
-}
-async fn exec(
-    State(queue): State<Queue>,
-    headers: HeaderMap,
-    ws: WebSocketUpgrade,
-) -> Result<Response, StatusCode> {
-    let Reply::Channel(channel) = request(queue, headers, Action::Exec).await? else {
-        return Err(UNAVAILABLE);
-    };
-    Ok(ws
-        .max_message_size(relay::MAX)
-        .max_frame_size(relay::MAX)
-        .max_write_buffer_size(relay::MAX + 65536)
-        .on_upgrade(move |socket| async move {
-            let Channel {
-                stream,
-                stop,
-                _permit,
-                ..
-            } = channel;
-            relay::serve(socket, stream, stop).await;
-            drop(_permit);
-        }))
 }
 pub(in crate::mira::code_host) struct Broker {
     listener: UnixListener,
@@ -198,7 +173,6 @@ impl Broker {
                 post(|State(q): State<Queue>, h: HeaderMap| request(q, h, Action::Close)),
             )
             .route("/snapshot", post(snapshot))
-            .route("/exec", get(exec))
             .route(
                 "/tool",
                 post(tool).layer(DefaultBodyLimit::max(

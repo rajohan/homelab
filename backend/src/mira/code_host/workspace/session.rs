@@ -125,19 +125,13 @@ impl Live {
             && grant.conversation == self.grant.conversation
             && !*self.stop.borrow()
     }
-    pub async fn connect(&self) -> Result<Channel, StatusCode> {
-        let permit = self.permit()?;
-        let stream = self.guest.connect().await.map_err(|_| UNAVAILABLE)?;
-        Ok(Channel {
-            stream,
-            stop: self.cancelled(),
-            settle: None,
-            _permit: permit,
-        })
-    }
-    /// A stream to one Mira workspace tool call in the guest.
+    /// A stream to one Mira checkout tool call in the guest.
     pub async fn tool(&self) -> Result<Channel, StatusCode> {
-        let permit = self.permit()?;
+        let permit = self
+            .peers
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
         let call = self
             .calls
             .clone()
@@ -147,21 +141,15 @@ impl Live {
         Ok(Channel {
             stream,
             stop: self.cancelled(),
-            settle: Some(Settle {
+            settle: Settle {
                 guest: self.guest.clone(),
                 exec,
                 tainted: self.tainted.clone(),
                 stop: self.stop.clone(),
                 _call: call,
-            }),
+            },
             _permit: permit,
         })
-    }
-    fn permit(&self) -> Result<OwnedSemaphorePermit, StatusCode> {
-        self.peers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StatusCode::TOO_MANY_REQUESTS)
     }
     pub async fn snapshot(
         &self,

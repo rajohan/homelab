@@ -1,5 +1,5 @@
 //! Controller side of the private Main workspace protocol.
-use crate::{Plan, bridge::BROKER, commit_id, repo_path};
+use crate::{Plan, commit_id, repo_path};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{Request, StatusCode, body::Bytes, header};
 use hyper_util::rt::TokioIo;
@@ -8,6 +8,8 @@ use std::{io, time::Duration};
 use tokio::{net::UnixStream, task::JoinSet, time::timeout};
 use uuid::Uuid;
 
+/// The private broker's socket, which the executor reaches the Main workspace through.
+pub const BROKER: &str = "/run/mira-workspace/broker.sock";
 pub const CWD: &str = "/workspace/repo";
 
 pub struct Lease {

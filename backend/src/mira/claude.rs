@@ -442,9 +442,9 @@ impl Runtime {
         reply: &mut Reply,
     ) -> Result<Outcome, Error> {
         let principal = RunPrincipal::load(pool, claim.id, claim.token).await?;
-        // A run that may change code works in the Main checkout through Mira's workspace
+        // A run that may change code works in the Main checkout through Mira's checkout
         // tools, which Claude Code is offered while the run has one.
-        let workspace = Worktree::for_run(pool, claim, &principal, false).await?;
+        let workspace = Worktree::for_run(pool, claim, &principal).await?;
         let outcome = workspace::CURRENT
             .scope(workspace.clone(), self.work(pool, claim, &principal, reply))
             .await;

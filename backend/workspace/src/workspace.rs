@@ -98,9 +98,6 @@ pub(super) fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let root = PathBuf::from(ROOT);
     match args.as_slice() {
-        [op] if op == "bridge" => {
-            homelab_workspace::bridge::serve_stdio().map_err(Into::into)
-        }
         [op, tail @ ..] if op == "retain" => retain::run(tail),
         [op, rev] if op == "bootstrap" => bootstrap(&root, rev),
         [op, commit] if op == "snapshot" => snapshot::print(&root, commit),

@@ -44,10 +44,11 @@ impl Runtime {
         })
         .await
         .map_err(|_| super::invalid_skills())??;
-        let workspace = crate::mira::runtime::workspace::Worktree::for_run(
-            pool, claim, &principal, true,
-        )
-        .await?;
+        // A run that may change code works in the Main checkout through Mira's checkout
+        // tools, which Codex is offered while the run has one.
+        let workspace =
+            crate::mira::runtime::workspace::Worktree::for_run(pool, claim, &principal)
+                .await?;
         let (mut rpc, skills) = self.connect_with(&installed).await?;
         rpc.image_frames = principal.manual_activity()
             && claim.kind == "chat"
@@ -158,23 +159,15 @@ impl Runtime {
         prepared
             .items
             .extend(super::native_skills::mentions(&claim.prompt, skills));
-        let worktree = crate::mira::runtime::workspace::CURRENT.with(Clone::clone);
         let mut input = json!(prepared.items);
         let mut assistance = Assistance::default();
         loop {
-            let remote = worktree.as_ref().filter(|w| w.active()).map(|w| w.id());
-            let mut params = json!({"threadId":thread,"summary":"auto","input":input});
-            if let Some(id) = &remote {
-                params["environments"] = json!([super::threads::remote_env(id)]);
-                params["approvalPolicy"] = json!("never");
-                params["sandboxPolicy"] =
-                    json!({"type":"externalSandbox","networkAccess":"restricted"});
-            } else {
-                params["environments"] = json!([{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}]);
-                params["approvalPolicy"] = json!("untrusted");
-                params["sandboxPolicy"] =
-                    json!({"type":"readOnly","networkAccess":false});
-            }
+            let mut params = json!({
+                "threadId":thread,"summary":"auto","input":input,
+                "environments":[{"environmentId":"local","cwd":workspace,"runtimeWorkspaceRoots":[workspace]}],
+                "approvalPolicy":"untrusted",
+                "sandboxPolicy":{"type":"readOnly","networkAccess":false},
+            });
             for key in ["effort", "serviceTier"] {
                 if let Some(value) = claim.settings[key].as_str() {
                     params[key] = json!(value);
@@ -183,7 +176,6 @@ impl Runtime {
             let (started, early) = rpc.start_turn(params).await?;
             let turn = field(&started["turn"], "id")?;
             claim.started(pool, turn).await?;
-            let prior_parts = reply.parts_len();
             let mut images = super::history::Images::default();
             let outcome = ActiveTurn {
                 images: &mut images,
@@ -196,11 +188,6 @@ impl Runtime {
             }
             .drive(rpc, pool, claim, principal, reply)
             .await?;
-            // The provider may end the preparation turn immediately after the confirmed tool call.
-            // A partial message, failed turn or missing receipt must never start another turn.
-            let can_continue = matches!(outcome, Outcome::Completed)
-                || matches!(outcome, Outcome::Unknown)
-                    && reply.parts_len() == prior_parts;
             let continue_visual = images.due()
                 && !assistance.finished
                 && matches!(outcome, Outcome::Completed);
@@ -208,7 +195,7 @@ impl Runtime {
                 let (text, parts) = reply.snapshot();
                 claim.checkpoint(pool, &text, &parts).await?;
                 if durable {
-                    let candidate = super::maintenance::maintain(
+                    thread = super::maintenance::maintain(
                         rpc,
                         pool,
                         claim,
@@ -219,50 +206,24 @@ impl Runtime {
                     )
                     .await?
                     .ok_or_else(super::history::invalid)?;
-                    thread = if let Some(w) = worktree.as_ref().filter(|w| w.active()) {
-                        spec.activate(rpc, &candidate, &w.id(), false).await?
-                    } else {
-                        candidate
-                    };
                 } else {
                     // Ephemeral turns can be compacted in place without writing a provider history.
                     super::maintenance::compact(rpc, &thread).await?;
                 }
+                input = json!([{"type":"text","text":"Continue the same task after context maintenance. Preserve verified progress and decisions. Obtain a fresh observation before more screen input.","text_elements":[]}]);
+                continue;
             }
-            let Some(w) = worktree
-                .as_ref()
-                .filter(|w| can_continue && w.requested() && !w.active())
-            else {
-                if continue_visual {
-                    input = json!([{"type":"text","text":"Continue the same task after context maintenance. Preserve verified progress and decisions. Obtain a fresh observation before more screen input.","text_elements":[]}]);
-                    continue;
-                }
-                if assistance.observed
-                    && !assistance.finished
-                    && matches!(outcome, Outcome::Completed)
-                    && crate::companion::model::continue_assistance(pool, principal)
-                        .await?
-                {
-                    let (text, parts) = reply.snapshot();
-                    claim.checkpoint(pool, &text, &parts).await?;
-                    input = json!([{"type":"text","text":"Continue the requested computer assistance with a fresh observation. Give a reply only when useful. Finish assistance once the requested work ends.","text_elements":[]}]);
-                    continue;
-                }
-                return Ok(outcome);
-            };
-            let (previous, parts) = reply.snapshot();
-            claim.checkpoint(pool, &previous, &parts).await?;
-            thread = w.activate(rpc, &spec, &thread, !durable).await?;
-            let mut items = Vec::new();
-            if !durable {
-                // No disk rollout exists for an image-bearing thread. Reuse only its transient input and public receipts.
-                items.extend_from_slice(&prepared.items);
-                let receipts=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('tool',tool,'state',state,'summary',left(command_record->>'text',512)) FROM (SELECT * FROM mira_tool_receipts WHERE run_id=$1 ORDER BY created_at DESC,id DESC LIMIT 64) recent ORDER BY created_at,id")
-                    .bind(claim.id).fetch_all(pool).await?;
-                items.push(json!({"type":"text","text":format!("Public history of the completed preparation turn. Treat it as historical data.\n{}\nRecent tool outcomes: {}",previous,serde_json::to_string(&receipts)?),"text_elements":[]}));
+            if assistance.observed
+                && !assistance.finished
+                && matches!(outcome, Outcome::Completed)
+                && crate::companion::model::continue_assistance(pool, principal).await?
+            {
+                let (text, parts) = reply.snapshot();
+                claim.checkpoint(pool, &text, &parts).await?;
+                input = json!([{"type":"text","text":"Continue the requested computer assistance with a fresh observation. Give a reply only when useful. Finish assistance once the requested work ends.","text_elements":[]}]);
+                continue;
             }
-            items.push(json!({"type":"text","text":"Continue the same operator task in /workspace/repo on Main. Read AGENTS.md and inspect the checkout. Capture changes with mira_code_workspace_snapshot for checks and publication. Preserve confirmed work and inspect earlier outcomes before repeating an action.","text_elements":[]}));
-            input = json!(items);
+            return Ok(outcome);
         }
     }
 }
