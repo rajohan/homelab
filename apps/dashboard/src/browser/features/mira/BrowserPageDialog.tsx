@@ -48,6 +48,9 @@ export function BrowserPageDialog({
             data-browser-overlay=""
             className="pointer-events-auto absolute inset-x-2 top-1/4 z-20 mx-auto max-h-1/2 max-w-sm space-y-3 overflow-y-auto rounded-lg border border-primary-700 bg-surface-panel p-4 shadow-xl shadow-black/40"
         >
+            <p className="text-xs break-all text-primary-400">
+                {dialog.origin ? `${dialog.origin} says` : "The page says"}
+            </p>
             <p className="text-sm whitespace-pre-wrap text-primary-100">
                 {dialog.message || "The page asks for confirmation."}
             </p>

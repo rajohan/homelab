@@ -435,7 +435,7 @@ export function DesktopBrowserLiveView({
                         displayedPage={frame}
                         accessId={accessId}
                         epoch={epoch}
-                        target={viewport}
+                        target={canvas}
                         onControlsChange={setClipboard}
                     />
                 </Fragment>

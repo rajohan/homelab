@@ -184,6 +184,26 @@ impl Operator {
             json!({"objectId":node}),
         );
         let object = found.ok()?["result"]["objectId"].as_str()?.to_owned();
+        self.choices(page, object, x, y)
+    }
+    /// The same list for the `<select>` that has the keyboard, opened below it.
+    fn focused_select(&self, page: &Page) -> Option<Menu> {
+        let found = self.call(page, "Runtime.evaluate", json!({
+            "expression":"(()=>{let e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;return e&&e.tagName==='SELECT'&&!e.multiple&&e.size<=1&&!e.disabled?e:null})()"})).ok()?;
+        let object = found["result"]["objectId"].as_str()?.to_owned();
+        let placed = self.call(page, "Runtime.callFunctionOn", json!({"objectId":object,"returnByValue":true,
+            "functionDeclaration":"function(){const r=this.getBoundingClientRect();return{x:r.left,y:r.bottom}}"})).ok();
+        let at = placed.as_ref().map(|p| &p["result"]["value"]);
+        let x = at.and_then(|a| a["x"].as_f64()).unwrap_or(0.0);
+        let y = at.and_then(|a| a["y"].as_f64()).unwrap_or(0.0);
+        self.choices(
+            page,
+            object,
+            x.clamp(0.0, f64::from(page.width)),
+            y.clamp(0.0, f64::from(page.height)),
+        )
+    }
+    fn choices(&self, page: &Page, object: String, x: f64, y: f64) -> Option<Menu> {
         let listed = self.call(page, "Runtime.callFunctionOn", json!({"objectId":object,"returnByValue":true,
             "functionDeclaration":"function(){return{selected:this.selectedIndex,options:Array.from(this.options).slice(0,500).map(o=>{const g=o.parentElement&&o.parentElement.tagName==='OPTGROUP'?o.parentElement:null;return{label:String(o.label||o.text||'').slice(0,200),disabled:o.disabled||!!(g&&g.disabled),group:g?String(g.label||'').slice(0,200):null}})}}"})).ok();
         let options = listed.as_ref().and_then(|l| {
@@ -220,12 +240,36 @@ impl Operator {
     /// Gives the page its secondary click. A page that shows a menu of its own prevents the
     /// browser's, and then the viewer draws none either.
     fn context(&self, page: &Page, id: u64, x: f64, y: f64) -> io::Result<()> {
-        let frame = self.call(page, "Page.getFrameTree", json!({}))?;
-        let world = self.call(
-            page,
-            "Page.createIsolatedWorld",
-            json!({"frameId":frame["frameTree"]["frame"]["id"],"worldName":"mira-context"}),
-        )?;
+        // The event stays in the document it happens in, so it is watched in the frame
+        // under the pointer. A frame of another site's process is not reachable from here,
+        // and then the page's own document stands in.
+        let under = self
+            .call(
+                page,
+                "DOM.getNodeForLocation",
+                json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
+            )
+            .ok()
+            .and_then(|at| at["frameId"].as_str().map(str::to_owned));
+        let inner = under.and_then(|frame| {
+            self.call(
+                page,
+                "Page.createIsolatedWorld",
+                json!({"frameId":frame,"worldName":"mira-context"}),
+            )
+            .ok()
+        });
+        let world = match inner {
+            Some(world) => world,
+            None => {
+                let frame = self.call(page, "Page.getFrameTree", json!({}))?;
+                self.call(
+                    page,
+                    "Page.createIsolatedWorld",
+                    json!({"frameId":frame["frameTree"]["frame"]["id"],"worldName":"mira-context"}),
+                )?
+            }
+        };
         let watch = self.call(page, "Runtime.evaluate", json!({"contextId":world["executionContextId"],
             "expression":"(()=>{const s={};const seen=e=>{s.event=e;const a=e.composedPath().find(n=>n instanceof Element&&n.matches('a[href],area[href]'));s.link=a?a.href:null};addEventListener('contextmenu',seen,{capture:true,once:true});s.off=()=>removeEventListener('contextmenu',seen,{capture:true});return s})()"}))?;
         let object = watch["result"]["objectId"].as_str().ok_or_else(invalid)?;
@@ -439,6 +483,18 @@ impl Operator {
                 {
                     return Err(invalid());
                 }
+                // The keys that open a closed list. Chromium would draw it outside the picture.
+                let opens = down
+                    && !repeat
+                    && match key.as_str() {
+                        " " | "F4" => modifiers == 0,
+                        "ArrowDown" | "ArrowUp" => modifiers == ALT,
+                        _ => false,
+                    };
+                if opens && let Some(menu) = self.focused_select(&page) {
+                    self.hub.open_menu(menu);
+                    return Ok(());
+                }
                 let text = text.filter(|_| down);
                 let mut params = json!({"type":if !down {"keyUp"} else if text.is_some() {"keyDown"} else {"rawKeyDown"},
                     "key":key,"code":code,"windowsVirtualKeyCode":key_code,"nativeVirtualKeyCode":key_code,
@@ -536,12 +592,19 @@ fn key(name: &str, shift: bool) -> Option<(String, String, u16, Option<String>)>
             ));
         }
         if c.is_ascii_digit() {
-            let digit = (*c as char).to_string();
+            let digit = *c as char;
+            // The character Shift gives the digit on the keyboard the pages expect.
+            let typed = if shift {
+                b")!@#$%^&*("[usize::from(*c - b'0')] as char
+            } else {
+                digit
+            }
+            .to_string();
             return Some((
-                digit.clone(),
+                typed.clone(),
                 format!("Digit{digit}"),
                 u16::from(*c),
-                Some(digit),
+                Some(typed),
             ));
         }
         return None;
