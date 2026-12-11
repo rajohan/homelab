@@ -1006,6 +1006,14 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/usr/sbin/policy-rc.d",
+        mode: 0o755,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!("../../files/main/usr/sbin/policy-rc.d"),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/homelab-container-shutdown.service",
         mode: 0o644,
         group: "root",

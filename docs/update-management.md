@@ -472,6 +472,12 @@ them when the parent job finishes. Restart authority, live identity and health a
 checked for each affected service. Whole hosts require a separate operator action.
 The repository metadata refresh remains the host's existing APT responsibility.
 
+Docker's package restarts Docker when it is upgraded. On Main the dashboard, its
+worker and Mira restart with Docker, which ended the worker's own installation job.
+`/usr/sbin/policy-rc.d` on Main refuses that one restart during an upgrade. Docker
+keeps running, the next restart check reports it, and the restart runs from Proxmox
+like any other restart of Main's runtime, after the worker has finished its jobs.
+
 ### Native software
 
 Native binary recipes allow up to 1 GiB for both installed and downloaded
