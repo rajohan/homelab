@@ -78,9 +78,6 @@ impl Workspace for Tabs {
     fn snapshot(&mut self, session: &str) -> io::Result<Value> {
         super::stream::snapshot(&mut self.browser, session)
     }
-    fn blank(&mut self) -> io::Result<Value> {
-        super::stream::blank()
-    }
     fn problems(&mut self, session: &str) -> Value {
         json!(self.browser.hub().problems(session))
     }

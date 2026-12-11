@@ -3,11 +3,7 @@ use crate::view::{Surface, string, wide};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::mpsc,
 };
 use uuid::Uuid;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -45,37 +41,14 @@ pub struct Page {
     pub emulated_size: Cell<Option<(i32, i32)>>,
     /// What the page reported to its console since the model last looked.
     pub problems: Rc<RefCell<homelab_browser::diagnostics::Problems>>,
-    link: Rc<RefCell<Option<LinkNavigation>>>,
-}
-struct LinkNavigation {
-    target: url::Url,
-    id: Option<u64>,
-    changes: Arc<AtomicU64>,
-    version: u64,
-}
-impl LinkNavigation {
-    fn same_origin(&self, uri: &str) -> bool {
-        self.changes.load(Ordering::Acquire) == self.version
-            && runtime::website(uri)
-            && url::Url::parse(uri).is_ok_and(|next| {
-                next.origin() == self.target.origin()
-                    && ((next.query().is_none() && next.fragment().is_none())
-                        || (next.path() == self.target.path()
-                            && next.query() == self.target.query()
-                            && (next.fragment().is_none()
-                                || next.fragment() == self.target.fragment())))
-            })
-    }
-    fn permits(&mut self, id: u64, uri: &str) -> bool {
-        if let Some(started) = self.id {
-            return id == started && self.same_origin(uri);
-        }
-        if uri != self.target.as_str() {
-            return false;
-        }
-        self.id = Some(id);
-        self.same_origin(uri)
-    }
+    /// How often the operator changed this tab.
+    pub generation: Cell<u64>,
+    /// The operator typed here after Mira last acted here.
+    pub human: Cell<bool>,
+    /// Mira is kept out while the operator enters a secret.
+    pub shield: Cell<bool>,
+    /// The size of the page in its own units when Mira last saw it.
+    pub seen_size: Cell<(f64, f64)>,
 }
 impl Page {
     pub fn new(
@@ -99,7 +72,6 @@ impl Page {
         let doc = Rc::new(Cell::new(Uuid::new_v4()));
         let loaded = Rc::new(Cell::new(true));
         let navigation = Rc::new(Cell::new(0u64));
-        let link = Rc::new(RefCell::new(None::<LinkNavigation>));
         let mut t = 0;
         unsafe {
             let s = core.Settings()?;
@@ -120,7 +92,6 @@ impl Page {
                 .SetAllowExternalDrop(false)?;
             let (generation, loading, nav) =
                 (doc.clone(), loaded.clone(), navigation.clone());
-            let pending = link.clone();
             core.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, e| {
                     let e = e.ok_or(E_POINTER)?;
@@ -130,13 +101,6 @@ impl Page {
                     }
                     let mut n = 0;
                     e.NavigationId(&mut n)?;
-                    if pending
-                        .borrow_mut()
-                        .as_mut()
-                        .is_some_and(|l| !l.permits(n, &uri))
-                    {
-                        return e.SetCancel(true);
-                    }
                     generation.set(Uuid::new_v4());
                     loading.set(false);
                     nav.set(n);
@@ -158,14 +122,10 @@ impl Page {
                 &mut t,
             )?;
             let (loading, nav) = (loaded.clone(), navigation.clone());
-            let completed = link.clone();
             core.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |_, e| {
                     let mut n = 0;
                     e.ok_or(E_POINTER)?.NavigationId(&mut n)?;
-                    if completed.borrow().as_ref().is_some_and(|l| l.id == Some(n)) {
-                        completed.borrow_mut().take();
-                    }
                     if nav.get() == n {
                         loading.set(true);
                     }
@@ -199,7 +159,6 @@ impl Page {
                 &mut t,
             )?;
             let env = view.environment.clone();
-            let requested = link.clone();
             core.cast::<ICoreWebView2_22>()?
                 .AddWebResourceRequestedFilterWithRequestSourceKinds(
                     &wide("*"),
@@ -212,13 +171,7 @@ impl Page {
                     let uri = string(|p| e.Request()?.Uri(p))?;
                     let mut kind = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
                     e.ResourceContext(&mut kind)?;
-                    if !runtime::resource(&uri)
-                        || kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
-                            && requested
-                                .borrow()
-                                .as_ref()
-                                .is_some_and(|nav| !nav.same_origin(&uri))
-                    {
+                    if !runtime::resource(&uri) {
                         let reply = env.CreateWebResourceResponse(
                             None::<&IStream>,
                             403,
@@ -339,7 +292,10 @@ impl Page {
             presentation: Cell::new((1., false)),
             emulated_size: Cell::new(None),
             problems: Rc::default(),
-            link,
+            generation: Cell::new(0),
+            human: Cell::new(false),
+            shield: Cell::new(false),
+            seen_size: Cell::new((1., 1.)),
         })
     }
     // A preview includes scrollbars. CSS visualViewport.clientWidth excludes
@@ -387,26 +343,7 @@ impl Page {
         }
         Ok((w / f64::from(frame.0), h / f64::from(frame.1)))
     }
-    pub fn follow_link(
-        &self,
-        url: &url::Url,
-        changes: Arc<AtomicU64>,
-        version: u64,
-    ) -> ComResult<()> {
-        self.link.replace(Some(LinkNavigation {
-            target: url.clone(),
-            id: None,
-            changes,
-            version,
-        }));
-        let result = self.navigate(url);
-        if result.is_err() {
-            self.link.take();
-        }
-        result
-    }
     pub fn go_to(&self, url: &url::Url) -> ComResult<()> {
-        self.link.take();
         self.navigate(url)
     }
     fn navigate(&self, url: &url::Url) -> ComResult<()> {
@@ -421,6 +358,30 @@ impl Page {
     pub fn source(&self) -> ComResult<String> {
         string(|p| unsafe { self.view.core.Source(p) })
     }
+}
+/// The same call for a frame of another site that this page attached to.
+pub fn devtools_in(
+    core: &ICoreWebView2,
+    session: &str,
+    method: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let (tx, rx) = mpsc::channel();
+    let c: ICoreWebView2_11 = core.cast()?;
+    let s = wide(session);
+    let m = wide(method);
+    let arg = wide(&args.to_string());
+    CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
+        Box::new(move |h| unsafe {
+            c.CallDevToolsProtocolMethodForSession(&s, &m, &arg, &h)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(move |status, data| {
+            let _ = tx.send(status.map(|()| data));
+            Ok(())
+        }),
+    )?;
+    Ok(serde_json::from_str(&rx.recv()??)?)
 }
 pub fn devtools(
     core: &ICoreWebView2,

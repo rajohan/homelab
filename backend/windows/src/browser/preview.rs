@@ -269,6 +269,14 @@ impl Picture {
             Ok(Some(read_bytes(&stream, len)?))
         }
     }
+    /// The picture at a given size, for a model that points in the page's own units.
+    pub(super) fn sized(&self, w: u32, h: u32) -> Result<Vec<u8>> {
+        self.encode(w, h, 0.8, LIMIT)?
+            .ok_or_else(|| "Preview exceeds image budget".into())
+    }
+    pub(super) fn pixels(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
     fn jpeg(self, limit: usize) -> Result<(u32, u32, Vec<u8>)> {
         if self.len <= limit {
             return Ok((self.width, self.height, read_bytes(&self.stream, self.len)?));

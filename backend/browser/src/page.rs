@@ -632,10 +632,16 @@ pub trait Workspace: Scene {
     fn dialog_text(&mut self, session: &str) -> Option<(String, String)>;
     /// A picture of the tab: `mediaType`, `data`, `width` and `height`.
     fn snapshot(&mut self, session: &str) -> io::Result<Value>;
-    /// A picture that shows nothing, in the same form.
-    fn blank(&mut self) -> io::Result<Value>;
     /// What the page reported since Mira last looked, as a list.
     fn problems(&mut self, session: &str) -> Value;
+}
+
+/// A picture that shows nothing: one white pixel as PNG.
+pub const BLANK: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+/// That picture in the form of a snapshot, for a tab the model may not see now.
+pub fn blank() -> Value {
+    json!({"width":1,"height":1,"mediaType":"image/png","data":BLANK})
 }
 
 /// The call ended because its page waits in a dialog.
@@ -920,14 +926,14 @@ pub fn observe<G, W: Workspace + ?Sized>(
             outline.text.push_str(&list);
         }
         let mut frame = if hidden {
-            tabs.blank()?
+            blank()
         } else {
             tabs.snapshot(&tab.session)?
         };
         // The secret may have been reached while the picture was taken.
         let hidden = hidden || (!operator && shielded(tabs, &tab));
         if hidden {
-            frame = tabs.blank()?;
+            frame = blank();
             outline = Outline {
                 text: "The operator is entering a password or a code in this tab. It is hidden until they have finished. Work in another tab, or wait and observe again.".into(),
                 ..Default::default()

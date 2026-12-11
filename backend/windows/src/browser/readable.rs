@@ -102,11 +102,8 @@ impl Outline {
         true
     }
 }
-
-/// Visible slices indexed by the Chromium backend node identity of each text node.
-pub(super) type Passages = HashMap<i64, String>;
 /// Walk from the root so editable controls, foreign frames and their descendants can be excluded together.
-fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<String> {
+fn outline(tree: &Value, frame: &str) -> Result<String> {
     let rows = tree["nodes"]
         .as_array()
         .ok_or("Invalid accessibility tree")?;
@@ -121,12 +118,9 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
         })
         .ok_or("Document changed")?;
     let mut full = Outline::default();
-    let mut reading = Outline::default();
-    let mut controls = Outline::default();
     let mut seen = HashSet::new();
-    let mut stack = vec![(root, "text", None)];
-    let mut last_control = None;
-    while let Some((node, parent_role, parent_control)) = stack.pop() {
+    let mut stack = vec![(root, "text")];
+    while let Some((node, parent_role)) = stack.pop() {
         let role = field(node, "role");
         let Some(id) = node["nodeId"].as_str() else {
             continue;
@@ -143,10 +137,6 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
             | "caption" | "blockquote" | "code" => role,
             _ => parent_role,
         };
-        let control = match role {
-            "link" | "button" | "tab" | "menuitem" | "treeitem" => Some(id),
-            _ => parent_control,
-        };
         let child_ids = node["childIds"].as_array();
         let named_control =
             matches!(role, "link" | "button" | "tab" | "menuitem" | "treeitem")
@@ -158,32 +148,8 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
         if node["ignored"] != true && (role == "StaticText" || named_control) {
             let name = field(node, "name").trim();
             let label = bounded(name, 256);
-            if !label.is_empty() {
-                if let Some(passages) = passages {
-                    let excerpt = node["backendDOMNodeId"]
-                        .as_i64()
-                        .and_then(|id| passages.get(&id));
-                    if role == "StaticText"
-                        && let Some(excerpt) = excerpt
-                        && name
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                            .contains(excerpt)
-                    {
-                        reading.line(
-                            readable_role,
-                            bounded(excerpt, 12_000 - readable_role.len() - 1),
-                        );
-                    } else if let Some(id) = control
-                        && last_control != Some((id, label))
-                    {
-                        controls.line(readable_role, label);
-                        last_control = Some((id, label));
-                    }
-                } else if !full.line(readable_role, label) {
-                    break;
-                }
+            if !label.is_empty() && !full.line(readable_role, label) {
+                break;
             }
         }
         if let Some(children) = child_ids {
@@ -193,27 +159,11 @@ fn outline(tree: &Value, frame: &str, passages: Option<&Passages>) -> Result<Str
                 .filter_map(Value::as_str)
                 .filter_map(|id| nodes.get(id))
             {
-                stack.push((*child, readable_role, control))
+                stack.push((*child, readable_role))
             }
         }
     }
-    if passages.is_none() {
-        return Ok(full.text);
-    }
-    if !controls.text.is_empty() {
-        let budget = 12_000 - 1 - controls.units.min(3_000);
-        let len = bounded(&reading.text, budget).len();
-        reading.text.truncate(len);
-        reading.units = reading.text.encode_utf16().count();
-    }
-    for line in controls.text.lines() {
-        if let Some((role, label)) = line.split_once(' ')
-            && !reading.line(role, label)
-        {
-            break;
-        }
-    }
-    Ok(reading.text)
+    Ok(full.text)
 }
 pub(super) fn call(
     page: &Page,
@@ -255,37 +205,9 @@ pub(super) fn call(
     }
     Err("Browser observation expired".into())
 }
-/// Create a named isolated world in the observed top-level document.
-pub(super) fn world(
-    page: &Page,
-    source: &str,
-    name: &'static str,
-    until: Instant,
-    current: &impl Fn() -> bool,
-) -> Result<i64> {
-    let tree = call(page, "Page.getFrameTree", json!({}), until, current)?;
-    let root = &tree["frameTree"]["frame"];
-    if root["url"].as_str().and_then(|u| u.split('#').next()) != source.split('#').next()
-    {
-        return Err("Document changed".into());
-    }
-    let frame = root["id"].as_str().ok_or("No active document")?;
-    let result = call(
-        page,
-        "Page.createIsolatedWorld",
-        json!({"frameId":frame,"worldName":name}),
-        until,
-        current,
-    )?;
-    result["executionContextId"]
-        .as_i64()
-        .ok_or_else(|| "No active document".into())
-}
-
 pub fn read(
     page: &Page,
     source: &str,
-    passages: Option<&Passages>,
     deadline: Instant,
     current: &impl Fn() -> bool,
 ) -> Result<String> {
@@ -306,7 +228,7 @@ pub fn read(
         deadline,
         current,
     )?;
-    let text = outline(&tree, id, passages)?;
+    let text = outline(&tree, id)?;
     let end = call(page, "Page.getFrameTree", json!({}), deadline, current)?;
     let frame = &end["frameTree"]["frame"];
     if frame["id"] != id
@@ -318,20 +240,6 @@ pub fn read(
         return Err("Document changed".into());
     }
     Ok(text)
-}
-pub(super) fn response(mut tabs: Value, outline: String) -> Result<Value> {
-    let items = tabs["items"].as_array_mut().ok_or("Invalid tab list")?;
-    for tab in items.iter_mut() {
-        if let Some(raw) = tab["url"].as_str() {
-            let mut url = url::Url::parse(raw)?;
-            url.set_query(None);
-            url.set_fragment(None);
-            tab["url"] = json!(url.as_str());
-        }
-    }
-    let mut result = metadata(tabs, outline)?;
-    result["representation"] = json!("text");
-    Ok(result)
 }
 pub(super) fn metadata(tabs: Value, outline: String) -> Result<Value> {
     let selected = tabs["items"]

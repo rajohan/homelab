@@ -44,8 +44,6 @@ const UNDRAWN: u32 = 2;
 /// A viewer that confirms nothing still gets the newest picture this often.
 const RELEASE: Duration = Duration::from_secs(1);
 const CONNECTIONS: usize = 8;
-/// One white pixel as PNG.
-const BLANK: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 pub(super) const HELLO: u8 = 1;
 const PICTURED: u8 = 2;
@@ -813,11 +811,6 @@ fn send(socket: &mut UnixStream, kind: u8, parts: &[&[u8]]) -> io::Result<()> {
     socket.write_all(&bytes)
 }
 
-/// A picture that shows nothing, for a tab the model may not see now.
-pub(super) fn blank() -> io::Result<Value> {
-    Ok(json!({"width":1,"height":1,"mediaType":"image/png","data":BLANK}))
-}
-
 /// A still of a tab for the model, as PNG or, when that is too large, JPEG.
 pub(super) fn snapshot(
     browser: &mut super::pipe::Browser,
@@ -840,9 +833,9 @@ pub(super) fn snapshot(
         }
         None => {
             let blank = STANDARD
-                .decode(BLANK)
+                .decode(homelab_browser::page::BLANK)
                 .map_err(|_| io::Error::other("Invalid browser image."))?;
-            frame(&blank, "image/png", BLANK.to_owned())
+            frame(&blank, "image/png", homelab_browser::page::BLANK.to_owned())
         }
     };
     if browser.hub().waits(session) {
