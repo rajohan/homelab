@@ -277,6 +277,17 @@ pub(super) fn observe(
                 text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
             }),
         };
+        if !hidden
+            && dialog.is_none()
+            && let Some(list) =
+                super::input::focused_choices(&mut tabs.browser, &tab.session)
+            && outline.text.encode_utf16().count() + list.encode_utf16().count() < 48000
+        {
+            if !outline.text.is_empty() {
+                outline.text.push('\n');
+            }
+            outline.text.push_str(&list);
+        }
         let mut frame = if hidden {
             super::stream::blank()?
         } else {

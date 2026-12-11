@@ -154,36 +154,7 @@ impl Operator {
     /// A closed `<select>` opens a list Chromium draws outside the page, which the picture
     /// cannot show. The viewer draws the choices instead.
     fn select(&self, page: &Page, x: f64, y: f64) -> Option<Menu> {
-        let at = self
-            .call(
-                page,
-                "DOM.getNodeForLocation",
-                json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
-            )
-            .ok()?;
-        let world = self
-            .call(
-                page,
-                "Page.createIsolatedWorld",
-                json!({"frameId":at["frameId"],"worldName":"mira-input"}),
-            )
-            .ok()?;
-        let node = self
-            .call(
-                page,
-                "DOM.resolveNode",
-                json!({"backendNodeId":at["backendNodeId"],"executionContextId":world["executionContextId"]}),
-            )
-            .ok()?;
-        let node = node["object"]["objectId"].as_str()?;
-        let found = self.call(page, "Runtime.callFunctionOn", json!({"objectId":node,
-            "functionDeclaration":"function(){const e=this.nodeType===1?this:this.parentElement;const s=e&&e.closest('select');return s&&!s.multiple&&s.size<=1&&!s.disabled?s:null}"}));
-        self.hub.cdp().post(
-            Some(&page.session),
-            "Runtime.releaseObject",
-            json!({"objectId":node}),
-        );
-        let object = found.ok()?["result"]["objectId"].as_str()?.to_owned();
+        let object = closed_select(self.hub.cdp(), &page.session, x, y)?;
         self.choices(page, object, x, y)
     }
     /// The same list for the `<select>` that has the keyboard, opened below it.
@@ -599,6 +570,74 @@ enum Button {
     Right,
 }
 
+/// The closed single `<select>` at a point of the page, as an object of an isolated world.
+fn closed_select(
+    cdp: &super::pipe::Cdp,
+    session: &str,
+    x: f64,
+    y: f64,
+) -> Option<String> {
+    let call = |method: &str, params: Value| {
+        cdp.call(Some(session), method, params, TIMEOUT).ok()
+    };
+    let at = call(
+        "DOM.getNodeForLocation",
+        json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
+    )?;
+    let world = call(
+        "Page.createIsolatedWorld",
+        json!({"frameId":at["frameId"],"worldName":"mira-input"}),
+    )?;
+    let node = call(
+        "DOM.resolveNode",
+        json!({"backendNodeId":at["backendNodeId"],"executionContextId":world["executionContextId"]}),
+    )?;
+    let node = node["object"]["objectId"].as_str()?;
+    let found = call(
+        "Runtime.callFunctionOn",
+        json!({"objectId":node,
+        "functionDeclaration":"function(){const e=this.nodeType===1?this:this.parentElement;const s=e&&e.closest('select');return s&&!s.multiple&&s.size<=1&&!s.disabled?s:null}"}),
+    );
+    cdp.post(
+        Some(session),
+        "Runtime.releaseObject",
+        json!({"objectId":node}),
+    );
+    found?["result"]["objectId"].as_str().map(str::to_owned)
+}
+
+/// The choices of the closed `<select>` that has the keyboard, for the model's outline.
+/// Its list would open outside the page, where no picture shows it.
+pub(super) fn focused_choices(browser: &mut Browser, session: &str) -> Option<String> {
+    let found = browser
+        .call(Some(session), "Runtime.evaluate", json!({"returnByValue":true,
+            "expression":"(()=>{let e=document.activeElement;for(let i=0;i<8&&e;i++){if(e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;else if((e.tagName==='IFRAME'||e.tagName==='FRAME')){let d=null;try{d=e.contentDocument}catch{}if(!d)break;e=d.activeElement}else break}if(!e||e.tagName!=='SELECT'||e.multiple||e.size>1||e.disabled)return null;return{selected:e.selectedIndex,options:Array.from(e.options).slice(0,100).map(o=>({label:String(o.label||o.text||'').slice(0,120),disabled:o.disabled||!!(o.parentElement&&o.parentElement.tagName==='OPTGROUP'&&o.parentElement.disabled)})),more:e.options.length>100}})()"}))
+        .ok()?;
+    let list = &found["result"]["value"];
+    let options = list["options"].as_array().filter(|o| !o.is_empty())?;
+    let mut text = String::from(
+        "The focused list is closed, and opening it would show nothing here. Its choices, changed with the Down, Up, Home and End keys or by typing the start of one:",
+    );
+    for (index, option) in options.iter().enumerate() {
+        let mark = if list["selected"].as_u64() == Some(index as u64) {
+            " (selected)"
+        } else if option["disabled"] == true {
+            " (disabled)"
+        } else {
+            ""
+        };
+        text.push_str(&format!(
+            "\n{}. {}{mark}",
+            index + 1,
+            option["label"].as_str().unwrap_or("")
+        ));
+    }
+    if list["more"] == true {
+        text.push_str("\nMore choices follow.");
+    }
+    Some(text)
+}
+
 /// A key the model may name, as Chromium wants it: key, code, virtual key and its text.
 fn key(name: &str, shift: bool) -> Option<(String, String, u16, Option<String>)> {
     if let [c] = name.as_bytes() {
@@ -726,6 +765,27 @@ pub(super) fn gesture(
             };
             hub.agent(session, x, y);
             mouse(browser, "mouseMoved", x, y, json!({}))?;
+            // A press would open the list outside the page, where neither the picture nor
+            // the next observation shows it. The list gets the keyboard instead, and the
+            // observation names its choices.
+            let list = (matches!(button, Button::Left) && count == 1)
+                .then(|| closed_select(hub.cdp(), session, x, y))
+                .flatten();
+            if let Some(object) = list {
+                let focused = hub.cdp().call(
+                    Some(session),
+                    "Runtime.callFunctionOn",
+                    json!({"objectId":object,"functionDeclaration":"function(){this.focus()}"}),
+                    TIMEOUT,
+                );
+                hub.cdp().post(
+                    Some(session),
+                    "Runtime.releaseObject",
+                    json!({"objectId":object}),
+                );
+                focused?;
+                return Ok(());
+            }
             for click in 1..=count {
                 if click > 1 {
                     thread::sleep(Duration::from_millis(100));
@@ -895,7 +955,89 @@ pub(super) fn gesture(
 pub(super) use homelab_browser::wire::viewer::Clipboard;
 
 /// The text the operator copies out of the page: the selection of its focused document.
-const SELECTION: &str = "(()=>{let d=document;for(let i=0;i<8;i++){const f=d.activeElement;if(!f||(f.tagName!=='IFRAME'&&f.tagName!=='FRAME'))break;try{if(!f.contentDocument)break;d=f.contentDocument}catch{break}}const e=d.activeElement;if(e&&(e.tagName==='TEXTAREA'||(e.tagName==='INPUT'&&e.type!=='password'))&&typeof e.selectionStart==='number')return e.value.slice(e.selectionStart,e.selectionEnd);return String(d.getSelection()||'')})()";
+/// `inner` says the focus is in a frame of another site, which this document cannot read.
+const SELECTION: &str = "(()=>{let d=document;for(let i=0;i<8;i++){const f=d.activeElement;if(!f||(f.tagName!=='IFRAME'&&f.tagName!=='FRAME'))break;let c=null;try{c=f.contentDocument}catch{}if(!c)return{inner:true,focused:d.hasFocus(),text:''};d=c}const e=d.activeElement;const text=e&&(e.tagName==='TEXTAREA'||(e.tagName==='INPUT'&&e.type!=='password'))&&typeof e.selectionStart==='number'?e.value.slice(e.selectionStart,e.selectionEnd):String(d.getSelection()||'');return{inner:false,focused:document.hasFocus(),text}})()";
+
+/// The selection of the document that has the keyboard. A frame of another site runs in a
+/// process of its own, so it is asked there: the frames under this page are attached for
+/// the question and released again.
+fn selection(browser: &mut Browser, session: &str) -> io::Result<String> {
+    let read = |browser: &mut Browser, session: &str| -> io::Result<Value> {
+        let found = browser.call(
+            Some(session),
+            "Runtime.evaluate",
+            json!({"expression":SELECTION,"returnByValue":true}),
+        )?;
+        Ok(found["result"]["value"].clone())
+    };
+    let frames = |browser: &mut Browser, session: &str, known: &mut Vec<String>| {
+        let Ok(tree) = browser.call(Some(session), "Page.getFrameTree", json!({})) else {
+            return;
+        };
+        let mut pending = vec![&tree["frameTree"]];
+        while let Some(node) = pending.pop() {
+            if let Some(id) = node["frame"]["id"].as_str() {
+                known.push(id.to_owned());
+            }
+            pending.extend(node["childFrames"].as_array().into_iter().flatten());
+        }
+    };
+    let top = read(browser, session)?;
+    if top["inner"] != true {
+        return top["text"].as_str().map(str::to_owned).ok_or_else(invalid);
+    }
+    let mut known = Vec::new();
+    frames(browser, session, &mut known);
+    let listed = browser.call(
+        None,
+        "Target.getTargets",
+        json!({"filter":[{"type":"iframe"}]}),
+    )?;
+    let mut waiting: Vec<(String, String)> = listed["targetInfos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            Some((
+                t["targetId"].as_str()?.to_owned(),
+                t["parentFrameId"].as_str()?.to_owned(),
+            ))
+        })
+        .collect();
+    let mut answer = None;
+    // A frame is reached through its parent, so the frames are walked from the page down.
+    for _ in 0..16 {
+        let Some(at) = waiting
+            .iter()
+            .position(|(_, parent)| known.contains(parent))
+        else {
+            break;
+        };
+        let (target, _) = waiting.swap_remove(at);
+        let Ok(attached) = browser.call(
+            None,
+            "Target.attachToTarget",
+            json!({"targetId":target,"flatten":true}),
+        ) else {
+            continue;
+        };
+        let Some(inner) = attached["sessionId"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        frames(browser, &inner, &mut known);
+        let seen = read(browser, &inner);
+        let _ = browser.call(None, "Target.detachFromTarget", json!({"sessionId":inner}));
+        if let Ok(seen) = seen
+            && seen["focused"] == true
+            && seen["inner"] != true
+        {
+            answer = seen["text"].as_str().map(str::to_owned);
+            break;
+        }
+    }
+    // Rather no text than the text of another document.
+    answer.ok_or_else(invalid)
+}
 
 /// Text moves between the operator's device and the page without a clipboard in between:
 /// a paste is typed where the caret is, and a copy reads the page's selection.
@@ -920,16 +1062,11 @@ pub(super) fn clipboard(
                 Ok(String::new())
             }
             Clipboard::Copy {} | Clipboard::Read {} => {
-                let found = browser.call(
-                    Some(session),
-                    "Runtime.evaluate",
-                    json!({"expression":SELECTION,"returnByValue":true}),
-                )?;
-                let text = found["result"]["value"].as_str().ok_or_else(invalid)?;
+                let text = selection(browser, session)?;
                 if text.encode_utf16().count() > 8192 {
                     return Err(invalid());
                 }
-                Ok(text.to_owned())
+                Ok(text)
             }
         }
     })();

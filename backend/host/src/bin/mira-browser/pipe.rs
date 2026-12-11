@@ -127,14 +127,16 @@ impl Cdp {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         let exempt = UNBLOCKED.contains(&method);
-        if !exempt && self.blocks(session) {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
         let (reply, result) = mpsc::sync_channel(1);
         let id = {
             // Registered under the same lock as the write, so the reader cannot meet the
             // reply before its waiter exists.
             let mut waiting = self.waiting.lock().map_err(|_| gone())?;
+            // Checked under that lock too. A dialog marks its session before it ends the
+            // waiters, so one that opens now either shows here or ends this call.
+            if !exempt && self.blocks(session) {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
             let id = self.write(session, method, params)?;
             // An exempt call is not ended by a dialog, so it is not listed under its session.
             waiting.insert(id, (session.filter(|_| !exempt).map(str::to_owned), reply));
