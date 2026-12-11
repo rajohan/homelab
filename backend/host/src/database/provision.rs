@@ -440,6 +440,48 @@ pub(crate) async fn activate(args: &[String]) -> crate::Result<()> {
     Ok(())
 }
 
+/// The extensions whose SQL objects follow their package: an update of these is the
+/// extension's own upgrade script and needs no change in the applications.
+const EXTENSIONS: &[&str] = &["vector"];
+
+/// `database-extensions` brings each of [`EXTENSIONS`], in every database that has it, to
+/// the version its installed package provides. A database that is already there is left
+/// alone. It prints one line for each extension it updated.
+pub(crate) async fn extensions() -> crate::Result<()> {
+    let stopped = |stop: Stop| {
+        eprintln!("Extension update stopped ({}).", stop.kind);
+        "database_extensions_stopped"
+    };
+    let databases = sql(
+        "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname;",
+        "postgres",
+    )
+    .await
+    .map_err(stopped)?;
+    for database in databases.lines() {
+        for extension in EXTENSIONS {
+            let outdated = sql(
+                &format!(
+                    "SELECT a.default_version FROM pg_extension e JOIN pg_available_extensions a \
+                     ON a.name=e.extname WHERE e.extname='{extension}' \
+                     AND e.extversion<>a.default_version;"
+                ),
+                database,
+            )
+            .await
+            .map_err(stopped)?;
+            if outdated.is_empty() {
+                continue;
+            }
+            sql(&format!("ALTER EXTENSION {extension} UPDATE;"), database)
+                .await
+                .map_err(stopped)?;
+            println!("{database}: {extension} {outdated}");
+        }
+    }
+    Ok(())
+}
+
 /// `database-render KIND` prints one configuration file as the plan defines it.
 pub(crate) fn render(kind: &str) -> crate::Result<()> {
     let rendered = match kind {

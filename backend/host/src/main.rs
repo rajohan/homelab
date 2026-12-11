@@ -156,6 +156,10 @@ async fn run() -> Result<()> {
             return database::provision::activate(options).await;
         }
         #[cfg(unix)]
+        [verb] if verb == "database-extensions" => {
+            return database::provision::extensions().await;
+        }
+        #[cfg(unix)]
         [verb, kind] if verb == "database-render" => {
             return database::provision::render(kind);
         }

@@ -600,6 +600,10 @@ isolated synthetic preview before production deployment.
   The separate `deploy/compose.computer.yaml` overlay enables the machine receiver
   behind a same-host private TLS proxy; it is not part of the public dashboard route.
   See the [deployment configuration](../deploy/README.md#optional-mira-and-private-computer-receiver).
+  A pgvector package update replaces the library, and PostgreSQL restarts with it. On
+  the database host `homelab-database-extensions.service` then runs
+  `ALTER EXTENSION vector UPDATE` in each database that has the extension, as `postgres`,
+  each time PostgreSQL starts, so the extension's SQL objects follow the package.
 
 Verification includes lint, formatting, type checks, migration metadata and
 application builds. `bun run dev` uses the real applications with a temporary
