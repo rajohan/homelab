@@ -1,7 +1,7 @@
 [Unit]
 Description=Homelab mira-browser-host - verified release service
 Requires=docker.service homelab-secrets.service
-After=docker.service network-online.target homelab-secrets.service homelab-mira-browser-proxy-a.service homelab-mira-browser-proxy-b.service homelab-mira-browser-proxy-c.service homelab-mira-browser-proxy-d.service homelab-mira-code-proxy.service
+After=docker.service network-online.target homelab-secrets.service homelab-mira-browser-proxy-a.service homelab-mira-browser-proxy-b.service homelab-mira-browser-proxy-c.service homelab-mira-browser-proxy-d.service homelab-mira-browser-proxy-e.service homelab-mira-browser-proxy-f.service homelab-mira-code-proxy.service
 Wants=network-online.target
 PartOf=docker.service
 StartLimitIntervalSec=0

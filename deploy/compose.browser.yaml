@@ -67,6 +67,24 @@ services:
             mira-browser-outbound:
                 interface_name: external
                 gw_priority: 1
+    mira-browser-proxy-e:
+        <<: *browser-proxy
+        networks:
+            mira-browser-e:
+                aliases: [mira-egress]
+                interface_name: browser
+            mira-browser-outbound:
+                interface_name: external
+                gw_priority: 1
+    mira-browser-proxy-f:
+        <<: *browser-proxy
+        networks:
+            mira-browser-f:
+                aliases: [mira-egress]
+                interface_name: browser
+            mira-browser-outbound:
+                interface_name: external
+                gw_priority: 1
     mira-browser-host:
         image: ${HOMELAB_MIRA_IMAGE:?Set the tested Mira digest from container-images.json}
         pull_policy: always
@@ -106,6 +124,10 @@ services:
             mira-browser-proxy-c:
                 condition: service_healthy
             mira-browser-proxy-d:
+                condition: service_healthy
+            mira-browser-proxy-e:
+                condition: service_healthy
+            mira-browser-proxy-f:
                 condition: service_healthy
         read_only: true
         cap_drop: [ALL]
@@ -162,6 +184,16 @@ networks:
         driver_opts:
             com.docker.network.bridge.gateway_mode_ipv4: isolated
     mira-browser-d:
+        internal: true
+        enable_ipv6: false
+        driver_opts:
+            com.docker.network.bridge.gateway_mode_ipv4: isolated
+    mira-browser-e:
+        internal: true
+        enable_ipv6: false
+        driver_opts:
+            com.docker.network.bridge.gateway_mode_ipv4: isolated
+    mira-browser-f:
         internal: true
         enable_ipv6: false
         driver_opts:

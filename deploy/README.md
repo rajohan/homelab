@@ -209,7 +209,7 @@ Provisioning uses the standard Compose overlay, not a second setup framework:
 
 1. Pull the exact Mira image from `container-images.json` and both browser images from `browser-image.json` for the same reviewed release. Keep their immutable digest references. The release publisher publishes only images already qualified in CI.
 2. Set `HOMELAB_MIRA_BROWSER_PROXY_IMAGE`, `HOMELAB_MIRA_IMAGE`, `HOMELAB_DOCKER_GID`, `HOMELAB_DOCKER_SOCKET`, `HOMELAB_DASHBOARD_DATABASE_URL`, `HOMELAB_MIRA_FILES_DIR` and `HOMELAB_MIRA_BROWSER_CONFIG`. The config file is nonsecret and must exist before starting the host. Do not pass model/provider credentials to this service.
-3. Start only `mira-browser-proxy-a` to `mira-browser-proxy-d` with Compose. Read their immutable container IDs and image IDs with `docker inspect`, and the slot network IDs with `docker network inspect`. The browser worker image ID comes from `docker image inspect` after pulling its published digest.
+3. Start only `mira-browser-proxy-a` to `mira-browser-proxy-f` with Compose. Read their immutable container IDs and image IDs with `docker inspect`, and the slot network IDs with `docker network inspect`. The browser worker image ID comes from `docker image inspect` after pulling its published digest.
 4. Write the configuration below with those exact IDs and a stable host UUID. Inside the host container the canonical socket path is `/run/docker.sock`. Apply the dashboard migrations before starting `mira-browser-host`.
 5. Start the host, verify its private health check, and qualify a disposable human-granted Chat session before enabling browser access for normal use.
 
@@ -228,22 +228,12 @@ Provisioning uses the standard Compose overlay, not a second setup framework:
             "networkId": "<slot-b-network-id>",
             "proxyId": "<proxy-b-container-id>",
             "proxyImageId": "sha256:<installed-proxy-image-config-digest>"
-        },
-        {
-            "networkId": "<slot-c-network-id>",
-            "proxyId": "<proxy-c-container-id>",
-            "proxyImageId": "sha256:<installed-proxy-image-config-digest>"
-        },
-        {
-            "networkId": "<slot-d-network-id>",
-            "proxyId": "<proxy-d-container-id>",
-            "proxyImageId": "sha256:<installed-proxy-image-config-digest>"
         }
     ]
 }
 ```
 
-One to four slots may be listed. Each carries one browser at a time, and the host runs three browsers in all. A missing `networks` property preserves the existing fully offline mode. The database reserves each configured slot until the original browser's removal is confirmed, including after host crashes. Before start and every two seconds while active, the host checks the exact proxy/image, healthy capless startup, isolated network and absence of other peers or browser routes. Losing that configuration retires the session; input is never replayed.
+One to six slots may be listed, C to F in the same form as A and B. Each carries one browser at a time, and the host runs three browsers in all. A missing `networks` property preserves the existing fully offline mode. The database reserves each configured slot until the original browser's removal is confirmed, including after host crashes. Before start and every two seconds while active, the host checks the exact proxy/image, healthy capless startup, isolated network and absence of other peers or browser routes. Losing that configuration retires the session; input is never replayed.
 
 ### Optional local code execution
 

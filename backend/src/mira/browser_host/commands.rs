@@ -226,7 +226,8 @@ pub(super) async fn step(
                 }
                 let strip = channel.request("workspace", json!({"input":input})).await?;
                 let strip = console::scoped_tabs(strip, &l.scope).ok_or_else(lost)?;
-                tabs.checkpoint(pool, l, Some(&strip), false).await?;
+                tabs.checkpoint(pool, l, Some(&strip), Duration::ZERO)
+                    .await?;
                 strip
             }
             "observe" | "tabs" => {
@@ -295,7 +296,8 @@ pub(super) async fn step(
                     interactive,
                     page_origin.as_deref(),
                 )?;
-                tabs.checkpoint(pool, l, result.get("tabs"), false).await?;
+                tabs.checkpoint(pool, l, result.get("tabs"), Duration::ZERO)
+                    .await?;
                 if let Some(frame) = frame {
                     preview =
                         Some(files.preview(c.epoch, c.human, frame, pending, started)?);

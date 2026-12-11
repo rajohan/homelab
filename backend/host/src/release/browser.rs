@@ -40,7 +40,7 @@ pub(super) fn bindings(
         None => vec![],
         Some(v) => v
             .as_array()
-            .filter(|a| (1..=4).contains(&a.len()))
+            .filter(|a| (1..=6).contains(&a.len()))
             .ok_or("browser_configuration")?
             .clone(),
     };
