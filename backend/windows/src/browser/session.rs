@@ -823,7 +823,15 @@ impl Session {
             if action == "select" {
                 self.work(id)?;
             } else {
-                self.select_or_close(id, true)?;
+                // Mira does not close a tab under an operator who enters a secret there.
+                // The tab stays, and her next look at it says why.
+                let tab = homelab_browser::page::Tab {
+                    id,
+                    session: id.to_string(),
+                };
+                if !homelab_browser::page::shielded(self, &tab) {
+                    self.select_or_close(id, true)?;
+                }
             }
         } else {
             return Err(UNAVAILABLE.into());
@@ -1870,6 +1878,8 @@ impl homelab_browser::page::Workspace for Session {
         self.page_of(session).map_or(0, |p| p.generation.get())
     }
     fn human(&mut self, session: &str) -> bool {
+        // Taking the picture lets the window on the PC receive keys: count them first.
+        self.generation(session);
         self.page_of(session).is_ok_and(|p| p.human.get())
     }
     fn taken(&mut self, session: &str, generation: u64) -> bool {

@@ -490,6 +490,21 @@ impl Tabs {
                     if self.tabs.len() == 1 {
                         return Ok(Some("Keep one browser tab open."));
                     }
+                    if !operator {
+                        // Mira does not close a tab under an operator who enters a
+                        // secret there, and what they type next is not for its successor.
+                        // The tab stays, and her next look at it says why.
+                        let shown = homelab_browser::page::Tab {
+                            id: tab.id,
+                            session: tab.session.clone(),
+                        };
+                        if homelab_browser::page::shielded(self, &shown) {
+                            return Ok(None);
+                        }
+                        if self.selected == Some(tab.id) {
+                            self.browser.hub().moving();
+                        }
+                    }
                     self.browser.call(
                         None,
                         "Target.closeTarget",
@@ -669,18 +684,26 @@ impl Tabs {
     }
     pub(super) fn navigate_current(&mut self, input: &str) -> io::Result<Value> {
         let url = homelab_browser::website(input, &self.scope).ok_or_else(invalid)?;
-        self.sync(false)?;
+        let pages = self.sync(false)?;
         let tab = self.held(false)?;
         // Mira does not take a tab away from an operator who enters a secret there. The
-        // tab stays where it is, and its address tells her so.
+        // tab stays where it is, and its address tells her so. A page that waits in a
+        // dialog answers no question about its frame: the browser's own list does.
         let shown = homelab_browser::page::Tab {
             id: tab.id,
             session: tab.session.clone(),
         };
-        if !homelab_browser::page::shielded(self, &shown) {
-            self.browser.hub().dismiss(&tab.session);
-            self.navigate(&tab, url.as_str(), true)?;
+        if homelab_browser::page::shielded(self, &shown) {
+            let url = pages
+                .iter()
+                .find(|p| p["targetId"] == tab.target)
+                .and_then(|p| p["url"].as_str())
+                .and_then(|u| homelab_browser::website(u, &self.scope))
+                .ok_or_else(invalid)?;
+            return Ok(json!({"url":url.as_str()}));
         }
+        self.browser.hub().dismiss(&tab.session);
+        self.navigate(&tab, url.as_str(), true)?;
         let frame = tab.frame(&mut self.browser)?;
         let url = text(&frame, "url")? + frame["urlFragment"].as_str().unwrap_or("");
         let url = homelab_browser::website(&url, &self.scope).ok_or_else(invalid)?;
