@@ -6,10 +6,10 @@ import {
 import { FormField, Select } from "@homelab/ui";
 
 import {
-    chosenEffort,
     clearedModel,
     inheritedModel,
     keptChoice,
+    keptShown,
     type ModelDefaults,
     ownThinking,
     thinkingName,
@@ -147,10 +147,9 @@ export function ModelSettings({
                                 ]}
                                 onChange={(effort) =>
                                     setDraft(
-                                        chosenEffort(
-                                            draft,
-                                            effort || null,
-                                            selected.model,
+                                        keptShown(
+                                            { ...draft, effort: effort || null },
+                                            { model: selected.model, effort: keptEffort },
                                             agent,
                                             defaults ?? catalog
                                         )
@@ -185,10 +184,17 @@ export function ModelSettings({
                                         : []),
                                 ]}
                                 onChange={(serviceTier) =>
-                                    setDraft({
-                                        ...draft,
-                                        serviceTier: serviceTier || null,
-                                    })
+                                    setDraft(
+                                        keptShown(
+                                            {
+                                                ...draft,
+                                                serviceTier: serviceTier || null,
+                                            },
+                                            { model: selected.model, effort: keptEffort },
+                                            agent,
+                                            defaults ?? catalog
+                                        )
+                                    )
                                 }
                             />
                         </FormField>

@@ -117,8 +117,12 @@ export function ChatWelcome({
     const settings = draft.settings ?? miraDefaultChatSettings;
     // The chat starts with whoever answers it: a thread's leader, the agent it is with, or
     // the one Chat settings chose. The header's model settings show what that one runs on.
+    // A thread takes its channel's leader as the backend does, and no agent when Mira leads.
     let begin = chatStart(settings, { channel, agent });
-    if (room && answering) begin = { ...begin, agent: answering.id };
+    if (room) {
+        const { agent: _, ...rest } = begin;
+        begin = room.leader ? { ...rest, agent: room.leader } : rest;
+    }
     const catalog = useChatModels();
     const fresh = !catalog.isError && !!catalog.data?.fresh;
     const speaker = agents?.find((entry) => entry.id === begin.agent);

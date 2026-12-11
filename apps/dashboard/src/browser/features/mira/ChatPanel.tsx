@@ -58,6 +58,7 @@ import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
+import { StopRunButton } from "./StopRunButton";
 import { useAgents } from "./useAgents";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
@@ -626,9 +627,20 @@ export function ChatPanel({
                     {conversation.archivedAt || asker ? (
                         <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
                             {asker && !conversation.archivedAt && (
-                                <p className="pb-1 text-center text-xs text-primary-400">
-                                    {`This conversation holds ${asker}'s assignment and takes no messages.`}
-                                </p>
+                                // The assignment takes no messages, but its run can still
+                                // be stopped from here.
+                                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pb-1">
+                                    <p className="text-center text-xs text-primary-400">
+                                        {`This conversation holds ${asker}'s assignment and takes no messages.`}
+                                    </p>
+                                    {active && run && (
+                                        <StopRunButton
+                                            stopping={run.cancelRequested}
+                                            pending={cancel.isPending}
+                                            onStop={() => cancel.mutate(run.id)}
+                                        />
+                                    )}
+                                </div>
                             )}
                             {waiting.length > 0 && (
                                 <ComposerSurface attention={attention} />

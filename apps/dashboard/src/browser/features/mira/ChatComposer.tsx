@@ -1,6 +1,6 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Button, IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
-import { SlidersHorizontal, Square } from "lucide-react";
+import { IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
+import { SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
@@ -10,6 +10,7 @@ import { ComposerSurface } from "./ComposerSurface";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { MiraVoice } from "./MiraVoice";
 import { SendMessageButton } from "./SendMessageButton";
+import { StopRunButton } from "./StopRunButton";
 import { useAgents } from "./useAgents";
 import type { MiraVoiceConnection } from "./voiceConnection";
 
@@ -156,15 +157,11 @@ export function ChatComposer({
                         actions={
                             <>
                                 {active && (
-                                    <Button
-                                        variant="secondary"
-                                        busy={stopPending}
-                                        disabled={stopping}
-                                        onClick={onStop}
-                                    >
-                                        <Square size={16} aria-hidden="true" />
-                                        {stopping ? "Stopping" : "Stop"}
-                                    </Button>
+                                    <StopRunButton
+                                        stopping={stopping}
+                                        pending={stopPending}
+                                        onStop={onStop}
+                                    />
                                 )}
                                 <SendMessageButton busy={sending} disabled={!canSend} />
                             </>

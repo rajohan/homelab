@@ -107,31 +107,40 @@ export function inheritedModel(
 }
 
 /**
- * Choose a thinking level for the model the picker shows. Work that chooses a level no
- * longer takes the agent's pair, so a level chosen while the agent's model is shown
- * names that model too, and the work stays on it.
- * @param settings What the work chose.
- * @param effort The level chosen, or null to leave it open.
- * @param shown The model the picker shows the levels of.
+ * Keep the model and thinking level the pickers show when a thinking level or speed is
+ * chosen while the model is left open. The backend checks such a choice against the
+ * default model, and work that names a level no longer takes the agent's pair, so a
+ * choice made while another model is shown names that model, and the level shown with it.
+ * @param next The settings with the thinking level or speed chosen.
+ * @param shown The model the pickers show, and the level they show when none is chosen.
  * @param agent The agent the work answers as, if any.
  * @param defaults The model catalog, once loaded.
- * @returns The settings with the level, and the shown model where the level would
- * otherwise move the work to another one.
+ * @returns The settings, naming the shown model and level where the work would otherwise
+ * run, or be checked, on another model.
  */
-export function chosenEffort<
-    T extends { readonly model?: string | null; readonly effort?: string | null },
+export function keptShown<
+    T extends {
+        readonly model?: string | null;
+        readonly effort?: string | null;
+        readonly serviceTier?: string | null;
+    },
 >(
-    settings: T,
-    effort: string | null,
-    shown: string,
+    next: T,
+    shown: { readonly model: string; readonly effort: string | null },
     agent: Parameters<typeof inheritedModel>[1],
     defaults: ModelDefaults | undefined
 ): T {
-    const next = { ...settings, effort };
-    if (settings.model || !effort) return next;
-    return inheritedModel(next, agent, defaults).model === shown
-        ? next
-        : { ...next, model: shown };
+    if (next.model || (!next.effort && !next.serviceTier)) return next;
+    const checked =
+        defaults?.defaultModel ??
+        defaults?.models.find((entry) => entry.isDefault)?.model ??
+        null;
+    if (
+        checked === shown.model &&
+        inheritedModel(next, agent, defaults).model === shown.model
+    )
+        return next;
+    return { ...next, model: shown.model, effort: next.effort ?? shown.effort };
 }
 
 /**
