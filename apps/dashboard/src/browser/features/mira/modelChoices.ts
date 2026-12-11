@@ -105,3 +105,44 @@ export function inheritedModel(
         effortFrom: mira ? "Mira's default" : "model's own",
     };
 }
+
+/**
+ * What clearing a chosen model leads to: the model the work then inherits, and the
+ * settings it keeps. The thinking level and speed stay only where that model offers
+ * them, and a level dropped this way can hand the choice to the agent's pair.
+ * @param settings What the work chose, its model included.
+ * @param agent The agent the work answers as, if any.
+ * @param defaults The model catalog, once loaded.
+ * @returns The settings without a model, and the model and thinking level they inherit.
+ */
+export function clearedModel<
+    T extends {
+        readonly model?: string | null;
+        readonly effort?: string | null;
+        readonly serviceTier?: string | null;
+    },
+>(
+    settings: T,
+    agent: Parameters<typeof inheritedModel>[1],
+    defaults: ModelDefaults | undefined
+): { readonly settings: T; readonly inherited: ReturnType<typeof inheritedModel> } {
+    const offered = (id: string | null) =>
+        defaults?.models.find((entry) => entry.model === id);
+    let effort = settings.effort ?? null;
+    let inherited = inheritedModel({ model: null, effort }, agent, defaults);
+    if (
+        effort &&
+        !offered(inherited.model)?.supportedReasoningEfforts.some(
+            (entry) => entry.reasoningEffort === effort
+        )
+    ) {
+        effort = null;
+        inherited = inheritedModel({ model: null, effort }, agent, defaults);
+    }
+    const tier = settings.serviceTier ?? null;
+    const serviceTier =
+        tier && offered(inherited.model)?.serviceTiers.some((entry) => entry.id === tier)
+            ? tier
+            : null;
+    return { settings: { ...settings, model: null, effort, serviceTier }, inherited };
+}

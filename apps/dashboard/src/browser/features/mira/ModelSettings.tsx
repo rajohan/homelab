@@ -6,6 +6,7 @@ import {
 import { FormField, Select } from "@homelab/ui";
 
 import {
+    clearedModel,
     inheritedModel,
     keptChoice,
     type ModelDefaults,
@@ -41,7 +42,10 @@ export function ModelSettings({
     const agent = useAgents().data?.find((entry) => entry.id === draft.agent);
     const catalog = useChatModels().data;
     const kept = inheritedModel(draft, agent, defaults ?? catalog);
-    const automatic = models.find((model) => model.model === kept.model);
+    // The model left open offers what clearing a chosen one leads to, not the chosen one.
+    const cleared = clearedModel(draft, agent, defaults ?? catalog);
+    const open = draft.model ? cleared.inherited : kept;
+    const automatic = models.find((model) => model.model === open.model);
     const selected = models.find((model) => model.model === (draft.model ?? kept.model));
     // Thinking left open uses the inherited level with the inherited model, else the
     // model's own.
@@ -72,8 +76,8 @@ export function ModelSettings({
         keptChoice(
             automatic
                 ? automatic.displayName || automatic.model
-                : `${kept.model ?? "Model"} (unavailable)`,
-            kept.modelFrom
+                : `${open.model ?? "Model"} (unavailable)`,
+            open.modelFrom
         ),
         ...models.map((model) => ({
             value: model.model,
@@ -92,12 +96,14 @@ export function ModelSettings({
                     disabled={!fresh || disabled}
                     options={modelOptions}
                     onChange={(model) => {
-                        const next = models.find(
-                            (entry) => entry.model === (model || kept.model)
-                        );
+                        if (!model) {
+                            setDraft(cleared.settings);
+                            return;
+                        }
+                        const next = models.find((entry) => entry.model === model);
                         setDraft({
                             ...draft,
-                            model: model || null,
+                            model,
                             effort: next?.supportedReasoningEfforts.some(
                                 (entry) => entry.reasoningEffort === draft.effort
                             )

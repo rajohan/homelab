@@ -57,7 +57,8 @@ impl Fallbacks {
     }
     /// Check the list, and that one changed from `saved` adds only models Mira offers now.
     /// A list kept as it was stays valid, so the rest of a form can be saved while Mira is
-    /// disconnected or a model is gone.
+    /// disconnected or a model is gone, and a list saved when lists held up to three keeps
+    /// its models until it is changed.
     ///
     /// @param conn Database connection that reads the model catalog.
     /// @param saved The list stored before this change, if any.
@@ -67,13 +68,16 @@ impl Fallbacks {
         saved: Option<&Self>,
     ) -> Result<(), Error> {
         let models = &self.0;
+        let kept = saved.map_or(&[][..], |saved| &saved.0[..]);
+        if !models.is_empty() && models.as_slice() == kept {
+            return Ok(());
+        }
         if models.len() > FALLBACKS {
             return Err(Error::bad("Choose one fallback model at most."));
         }
         if !models.iter().all(|model| identifier(model)) {
             return Err(Error::bad("Invalid fallback model."));
         }
-        let kept = saved.map_or(&[][..], |saved| &saved.0[..]);
         if models.iter().all(|model| kept.contains(model)) {
             return Ok(());
         }
