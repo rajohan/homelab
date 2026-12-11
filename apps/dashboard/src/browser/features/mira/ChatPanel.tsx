@@ -731,7 +731,7 @@ export function ChatPanel({
                     )}
                     {conversation.archivedAt ? (
                         waiting.length > 0 && (
-                            <div className="chat-column shrink-0 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4">
+                            <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4">
                                 <ComposerSurface attention={attention} />
                             </div>
                         )

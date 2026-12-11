@@ -89,10 +89,13 @@ export function ChatComposer({
     return (
         <div
             data-editor-frame
+            // The composer may take all the room the transcript gives up, below any panel
+            // above it, so the attention slot shows whole; only a slot taller than that
+            // room scrolls.
             className={
                 onSetup
                     ? "w-full"
-                    : "chat-column max-h-[min(100%,max(50%,13rem))] shrink-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:28rem)]:py-1"
+                    : "chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:28rem)]:py-1"
             }
         >
             {/* The slot sits outside the form, so its answers and dialogs never send the
