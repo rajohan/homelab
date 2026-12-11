@@ -222,6 +222,27 @@ Success requires a new boot identity and the configured health check. Cancelling
 after the OS accepts a reboot cannot undo that reboot. Failure, cancellation or
 worker loss can leave an unknown external outcome requiring inspection.
 
+## Host shutdown time
+
+Docker on Main keeps containers running when it stops, and systemd does not stop their
+scopes during a shutdown. They would meet the last SIGTERM of the shutdown, and the VM
+would wait 90 seconds for those that ignore it. `homelab-container-shutdown.service`
+stops every container before Docker stops, each with its own grace period and all at
+once. Its stop does this only while the host is shutting down; at any other time it
+stops nothing.
+
+Alloy has five seconds to stop. It sends what it holds within a second when Loki
+answers. In a shutdown of the whole node Loki is already down, and Alloy would wait 15
+seconds on every guest before dropping the same lines.
+
+The guests' start order is in their Proxmox configuration (`startup`), not in a host
+file. Proxmox starts one guest at a time and waits a guest's `up` seconds before the
+next, and it shuts the orders down in reverse, one order at a time. Only two guests
+have a wait: AdGuard (order 0, 5 seconds) for DNS and DB (order 1, 10 seconds) for
+PostgreSQL. Mesh and Edge share order 1. Main, Monitor, NAS and Nextcloud are order 2.
+PBS and Home Assistant, which nothing waits for, are order 3. A new order adds about 20
+seconds to a shutdown, so a new guest joins one of these.
+
 ## Restart navigation
 
 Overview links to Restarts when a host or service needs attention. Restart targets can be searched by host and service, with independent requirement

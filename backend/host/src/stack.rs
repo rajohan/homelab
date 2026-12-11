@@ -21,6 +21,7 @@ use std::{
 
 const DOPPLER: &str = "/usr/bin/doppler";
 const DOCKER: &str = "/usr/bin/docker";
+const SYSTEMCTL: &str = "/usr/bin/systemctl";
 /// Where this tool is installed, for the second stage that Doppler starts.
 const TOOL: &str = "/usr/local/libexec/homelab-host";
 
@@ -121,6 +122,32 @@ fn compose(name: &str, args: &[String]) -> Outcome<()> {
     ))
 }
 
+/// Stops every running container when the host is shutting down, each with its own
+/// grace period and all at once. At any other time it stops nothing, so stopping the
+/// unit that calls this never takes the applications down.
+fn stop_for_shutdown() -> Outcome<()> {
+    let read = |program: &str, args: &[&str]| {
+        Command::new(program)
+            .args(args)
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .map_err(|error| format!("{program} could not be started: {}", error.kind()))
+    };
+    if read(SYSTEMCTL, &["is-system-running"])?.trim() != "stopping" {
+        return Ok(());
+    }
+    let stops = read(DOCKER, &["ps", "--quiet"])?
+        .split_whitespace()
+        .filter_map(|container| {
+            Command::new(DOCKER).args(["stop", container]).spawn().ok()
+        })
+        .collect::<Vec<_>>();
+    for mut stop in stops {
+        let _ = stop.wait();
+    }
+    Ok(())
+}
+
 /// `homelab-host stack NAME ...`:
 /// - `dashboard|auth compose ARGS...` runs `docker compose` on the application's file.
 /// - `dashboard|auth with-secrets COMMAND...` runs any command with the configuration.
@@ -128,6 +155,7 @@ fn compose(name: &str, args: &[String]) -> Outcome<()> {
 /// - `services|tools environment shell|json` prints the project's environment, values
 ///   included, for a shell that keeps it in memory. `services environment compose` adds
 ///   what Compose reads from the project's `.env`.
+/// - `containers stop-for-shutdown` stops every container while the host shuts down.
 pub(crate) async fn run(args: &[String]) {
     let rest = |from: usize| args.get(from..).unwrap_or_default();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -156,8 +184,9 @@ pub(crate) async fn run(args: &[String]) {
             project::services(operation, rest(2)).await
         }
         ["tools", operation @ ("validate" | "up")] => project::tools(operation).await,
+        ["containers", "stop-for-shutdown"] => stop_for_shutdown(),
         _ => fail(
-            "Use dashboard|auth compose ARGS, dashboard|auth with-secrets COMMAND, services validate|up|status, tools validate|up, services|tools environment shell|json, or services environment compose",
+            "Use dashboard|auth compose ARGS, dashboard|auth with-secrets COMMAND, services validate|up|status, tools validate|up, services|tools environment shell|json, services environment compose, or containers stop-for-shutdown",
         ),
     };
     if let Err(reason) = result {
