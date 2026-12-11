@@ -624,7 +624,7 @@ export function ChatPanel({
                         </div>
                     )}
                     {conversation.archivedAt || asker ? (
-                        <div className="chat-column shrink-0 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
+                        <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
                             {asker && !conversation.archivedAt && (
                                 <p className="pb-1 text-center text-xs text-primary-400">
                                     {`This conversation holds ${asker}'s assignment and takes no messages.`}

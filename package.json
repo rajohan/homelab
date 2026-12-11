@@ -95,7 +95,7 @@
         "@types/react-dom": "19.3.0",
         "ajv": "8.20.0",
         "ajv-formats": "3.0.1",
-        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261209.1",
+        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261210.1",
         "eslint-plugin-jsdoc": "65.7.1",
         "eslint-plugin-react-you-might-not-need-an-effect": "1.4.0",
         "json-schema-to-typescript": "16.0.0",
@@ -110,8 +110,8 @@
     "config": {
         "skills": {
             "impeccable": {
-                "version": "4.13.2",
-                "revision": "179c3919db60d1b097268e241c96cd198698a929",
+                "version": "4.13.8",
+                "revision": "246123e2cff965b81ae1faafcacd793fb3fea470",
                 "update": {
                     "kind": "github",
                     "repository": "pbakaus/impeccable",
@@ -128,7 +128,7 @@
                     "README.md"
                 ],
                 "entrypoint": ".agents/skills/impeccable/SKILL.md",
-                "contentHash": "5acc9447cf3f92eed851bd1f24d5148ba317ac88ef1eda8d9a2f3e6af888460f"
+                "contentHash": "a1f42e4accca08ee974ca3ce4bcb3aeb007e4c9cecf747822c8f656be5ce7743"
             },
             "intent": {
                 "version": "1.7.5",

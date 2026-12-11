@@ -367,7 +367,8 @@ isolated synthetic preview before production deployment.
   there, and a sign-in under way only opens. Try again on a failed message waits for
   what Send waits for, such as an upload. An archived
   conversation shows the slot without the composer. Every button in it has an icon,
-  and it shows no keyboard hints. The header keeps the Connections menu, whose dot takes
+  and it shows no keyboard hints. It shows whole, with no scroll of its own: the
+  conversation above gives way, and only a slot taller than the chat scrolls. The header keeps the Connections menu, whose dot takes
   the worst state: red while Mira is offline, amber while an account needs the operator.
   A browser verification stays a dialog: closing it declines the action, and the
   desktop's verification window shares it.
