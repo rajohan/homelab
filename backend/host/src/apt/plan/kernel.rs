@@ -68,7 +68,11 @@ pub(super) async fn successor(
             && root["Architecture"] == part["Architecture"]
             && c.name == format!("proxmox-kernel-{}-pve-signed", req.available)
             && source(part).0 == format!("proxmox-kernel-signed-{series}")
-            && hard_dependencies(root).any(|n| n == c.name)
+            && pve_image(
+                root,
+                &c.name,
+                &format!("proxmox-kernel-{}-pve", req.available),
+            )
             && origins.is_subset(root_origins)
             && root_origins.is_subset(&trusted_indexes(list, "Proxmox", None))
             && installed(&prior).await?.is_some_and(|(v, a, _)| {
@@ -125,6 +129,25 @@ pub(super) async fn successor(
         && installed(&prior).await?.is_some_and(|(v, a, src)| {
             v == req.installed && a == part["Architecture"] && src == "linux"
         }))
+}
+
+/// Proxmox's kernel metapackage depends on the new ABI's signed image, with the unsigned
+/// image of the same ABI as its one alternative. APT takes the first alternative it can
+/// install, and the plan has already shown it takes the signed one, so that group names the
+/// signed image as firmly as a plain dependency would. Any other alternative still needs
+/// review.
+fn pve_image(root: &Fields, signed: &str, unsigned: &str) -> bool {
+    ["Depends", "Pre-Depends"]
+        .into_iter()
+        .filter_map(|k| root.get(k))
+        .flat_map(|v| v.split(','))
+        .any(|group| {
+            let names = group
+                .split('|')
+                .map(|a| a.split_whitespace().next().unwrap_or(""))
+                .collect::<Vec<_>>();
+            names == [signed] || names == [signed, unsigned]
+        })
 }
 
 /// Debian's kernel metapackage depends on exactly one image named after the new ABI.

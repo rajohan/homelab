@@ -130,8 +130,10 @@ pub(super) fn automatic_keys(t: &Target, item: &Value) -> (String, Vec<String>) 
         .is_match(item["id"].as_str().unwrap_or(""))
         && regex!(r"\+rpt[0-9]+$").is_match(item["available"].as_str().unwrap_or(""));
     if matches!(t.driver, Driver::Apt) {
-        let current = format!("{original}:apt-plan-v2");
-        let mut previous = vec![original.clone()];
+        // Each planner change that admits more gets a new key, so an update the earlier
+        // planner refused before dpkg gets one more attempt with the new one.
+        let current = format!("{original}:apt-plan-v3");
+        let mut previous = vec![original.clone(), format!("{original}:apt-plan-v2")];
         if rpi {
             previous.push(format!("{original}:rpi-kernel-v1"));
         }

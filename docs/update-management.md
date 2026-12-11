@@ -103,7 +103,10 @@ leaves Core's own restart requirement unknown.
   to every package in the proposed transaction. APT also accepts a higher numeric
   package revision within the same packaging series when the upstream version is
   unchanged, including date-versioned firmware rebuilt for the same backport and
-  `2.4.13ubuntu0.1` to `2.4.13ubuntu0.2`. A version with Ubuntu's suffix compared with
+  `2.4.13ubuntu0.1` to `2.4.13ubuntu0.2`. Only the number that ends the Debian revision
+  may change there, but the upstream version may take any form, so Debian's security
+  rebuild `2:2.11.0+samba4.22.11+dfsg-0+deb13u1` to `-0+deb13u2` is a patch too. A
+  version with Ubuntu's suffix compared with
   one without it, or with another vendor's, cannot be compared and needs review.
   The host checks its full APT transaction, including dependency versions and holds.
   Major upgrades, prereleases, downgrades and stale observations require review.
@@ -390,7 +393,9 @@ package as a "manual rebuild" entry without an install action.
 Automatic plans require review for new dependencies, unknown version changes and
 major upgrades. An installed Proxmox kernel series can pull its next signed image
 from the same trusted Proxmox repository when the metapackage depends on that
-exact image and the previous signed image is installed. APT keeps the new image
+exact image and the previous signed image is installed. Proxmox names the unsigned
+image of the same ABI as the one alternative to the signed image; APT takes the signed
+one, so that dependency counts as exact, and any other alternative still needs review. APT keeps the new image
 marked as a dependency. Raspberry Pi kernel updates can replace installed
 versioned base, image, header and build packages within the same kernel major.
 Each replacement must match its installed predecessor's architecture and come
@@ -406,7 +411,11 @@ automatically. A change of calendar year or distribution series requires review.
 An automatic APT plan that discovers an unapproved dependency before installation
 is cancelled with a manual-review reason. Software inventory marks that candidate
 for review, and remaining candidates can proceed. The same candidate is not retried
-on every scan. Failures after installation starts are still reported as failures.
+on every scan; it gets one more attempt only when a release changes the planner so that
+it may admit more. Because the host tool plans each APT transaction, an automatic pass
+queues the host tool's own update first, and a host's packages wait while that update
+is queued or running. Its completion starts another pass soon, so the packages are
+planned by the new tool. Failures after installation starts are still reported as failures.
 Exact planned versions are passed to APT, existing
 conffiles are retained and no autoremove,
 distribution upgrade or reboot is performed. A reboot-required flag produces a

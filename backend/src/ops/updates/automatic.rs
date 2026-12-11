@@ -106,6 +106,8 @@ struct Candidate<'a> {
     item: &'a Value,
     revision: &'a str,
     policy: i32,
+    /// The install actions of the host tool on the candidate's source.
+    tool: &'a [String],
 }
 async fn admit(
     tx: &mut Transaction<'_, Postgres>,
@@ -147,8 +149,15 @@ async fn admit(
         return Ok(Decision::Skip("already attempted"));
     }
     let action = format!("updates.install.{}", t.id);
-    let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs WHERE state IN('queued','running') AND (action=$1 OR ($2 AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.')) AND $3=ANY(resource_keys))))")
-        .bind(&action).bind(matches!(t.driver,Driver::HomeAssistant{..})).bind(format!("updates:{}",t.source)).fetch_one(&mut **tx).await?;
+    // The host tool plans and installs APT packages, so a package waits while a new tool
+    // is being installed on its host and is planned by that tool afterwards.
+    let tool: &[String] = if matches!(t.driver, Driver::Apt) {
+        c.tool
+    } else {
+        &[]
+    };
+    let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs WHERE state IN('queued','running') AND (action=$1 OR action=ANY($4) OR ($2 AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.')) AND $3=ANY(resource_keys))))")
+        .bind(&action).bind(matches!(t.driver,Driver::HomeAssistant{..})).bind(format!("updates:{}",t.source)).bind(tool).fetch_one(&mut **tx).await?;
     if active {
         return Ok(
             if matches!(t.driver, Driver::Apt | Driver::HomeAssistant { .. }) {
@@ -219,12 +228,28 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
         let Some(data) = report::read(pool, &source.id).await? else {
             continue;
         };
-        for item in data["items"]
+        let tools = config
+            .targets
+            .iter()
+            .filter(|t| {
+                t.source == source.id
+                    && matches!(&t.driver, Driver::Native { release, .. } if release == "homelab-host")
+            })
+            .collect::<Vec<_>>();
+        let tool = tools
+            .iter()
+            .map(|t| format!("updates.install.{}", t.id))
+            .collect::<Vec<_>>();
+        let mut items = data["items"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|i| i["status"] == "available")
-        {
+            .collect::<Vec<_>>();
+        // The host tool's own update comes first, so packages it would plan in this pass
+        // wait for the new tool.
+        items.sort_by_key(|i| !tools.iter().any(|t| selection::owns(t, i)));
+        for item in items {
             available += 1;
             let mut matches = config
                 .targets
@@ -258,6 +283,7 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
                                 Error::bad("Missing candidate revision.")
                             })?,
                             policy: p.expect("enabled policy").version,
+                            tool: &tool,
                         },
                         parent.is_some(),
                     )
