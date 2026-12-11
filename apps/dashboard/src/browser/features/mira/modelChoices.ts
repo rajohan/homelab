@@ -107,6 +107,34 @@ export function inheritedModel(
 }
 
 /**
+ * Choose a thinking level for the model the picker shows. Work that chooses a level no
+ * longer takes the agent's pair, so a level chosen while the agent's model is shown
+ * names that model too, and the work stays on it.
+ * @param settings What the work chose.
+ * @param effort The level chosen, or null to leave it open.
+ * @param shown The model the picker shows the levels of.
+ * @param agent The agent the work answers as, if any.
+ * @param defaults The model catalog, once loaded.
+ * @returns The settings with the level, and the shown model where the level would
+ * otherwise move the work to another one.
+ */
+export function chosenEffort<
+    T extends { readonly model?: string | null; readonly effort?: string | null },
+>(
+    settings: T,
+    effort: string | null,
+    shown: string,
+    agent: Parameters<typeof inheritedModel>[1],
+    defaults: ModelDefaults | undefined
+): T {
+    const next = { ...settings, effort };
+    if (settings.model || !effort) return next;
+    return inheritedModel(next, agent, defaults).model === shown
+        ? next
+        : { ...next, model: shown };
+}
+
+/**
  * What clearing a chosen model leads to: the model the work then inherits, and the
  * settings it keeps. The thinking level and speed stay only where that model offers
  * them, and a level dropped this way can hand the choice to the agent's pair.

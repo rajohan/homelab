@@ -6,6 +6,7 @@ import {
 import { FormField, Select } from "@homelab/ui";
 
 import {
+    chosenEffort,
     clearedModel,
     inheritedModel,
     keptChoice,
@@ -145,7 +146,15 @@ export function ModelSettings({
                                         : []),
                                 ]}
                                 onChange={(effort) =>
-                                    setDraft({ ...draft, effort: effort || null })
+                                    setDraft(
+                                        chosenEffort(
+                                            draft,
+                                            effort || null,
+                                            selected.model,
+                                            agent,
+                                            defaults ?? catalog
+                                        )
+                                    )
                                 }
                             />
                         </FormField>
