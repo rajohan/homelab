@@ -182,6 +182,9 @@ impl Cdp {
         let mut frame = Vec::new();
         loop {
             frame.clear();
+            // A message beyond the limit is read to its end and dropped, so a page that
+            // writes one to its console does not end the browser for everyone.
+            let mut oversized = false;
             loop {
                 let available = match output.fill_buf() {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -193,13 +196,19 @@ impl Cdp {
                 let end = available.iter().position(|&b| b == 0);
                 let size = end.unwrap_or(available.len());
                 if frame.len() + size > MESSAGE {
-                    return Err(io::Error::other("Browser response is too large."));
+                    oversized = true;
+                    frame.clear();
                 }
-                frame.extend_from_slice(&available[..size]);
+                if !oversized {
+                    frame.extend_from_slice(&available[..size]);
+                }
                 output.consume(size + usize::from(end.is_some()));
                 if end.is_some() {
                     break;
                 }
+            }
+            if oversized {
+                continue;
             }
             let message: Value = serde_json::from_slice(&frame)?;
             if let Some(id) = message["id"].as_u64() {
