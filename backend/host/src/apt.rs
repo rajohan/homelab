@@ -39,6 +39,8 @@ struct Policy {
     security: bool,
     /// Whether any source besides dpkg's own status file lists the package.
     archived: bool,
+    /// Whether the archive still rolls the candidate out to a share of the machines.
+    phased: bool,
 }
 
 fn platform(name: &str) -> bool {
@@ -124,6 +126,9 @@ fn read_policies(
                 .is_some_and(|p| p.parse::<i32>().is_ok())
         {
             candidate_sources = policy.candidate.as_deref() == Some(version);
+            if candidate_sources {
+                policy.phased = priority.contains("(phased ");
+            }
             // The table lists the newest version first.
             if policy.repository.is_none() && !version.contains("+local") {
                 policy.repository = Some(version.to_owned());
@@ -210,6 +215,8 @@ pub async fn observe() -> Result<Observation> {
     let security = sources(&feed);
     let names = packages.keys().map(String::as_str).collect::<Vec<_>>();
     let mut items = Vec::new();
+    // Positions in `items` of the updates whose archive rolls them out in phases.
+    let mut phased = Vec::new();
     for chunk in names.chunks(250) {
         let data = command::run(
             "/usr/bin/apt-cache",
@@ -277,6 +284,9 @@ pub async fn observe() -> Result<Observation> {
                     });
                 }
             }
+            if status == "available" && policy.phased {
+                phased.push(items.len());
+            }
             items.push(Package {
                 id: format!("apt:{name}"),
                 name: name.to_string(),
@@ -287,6 +297,35 @@ pub async fn observe() -> Result<Observation> {
                 held: *held,
                 security: status == "available" && policy.security,
             });
+        }
+    }
+    // Ubuntu offers a phased update to a growing share of the machines. APT names it as
+    // the candidate everywhere, and installs it only where the rollout has arrived. Until
+    // then it is no update for this machine, as in APT's own list of upgrades.
+    if !phased.is_empty() {
+        let plan = command::run(
+            "/usr/bin/apt-get",
+            [
+                "--simulate",
+                "--no-remove",
+                "--no-install-recommends",
+                "--with-new-pkgs",
+                "upgrade",
+            ],
+        )
+        .await?;
+        let offered = plan::changes_from_upgrade(&plan)?;
+        for at in phased {
+            let item = &mut items[at];
+            let (name, arch) = item.name.split_once(':').ok_or("Invalid package name")?;
+            let candidate = item.available.as_deref().unwrap_or("");
+            if !offered.contains(&(name, arch, candidate))
+                && !offered.contains(&(name, "all", candidate))
+            {
+                item.available = Some(item.installed.clone());
+                item.status = "current";
+                item.security = false;
+            }
         }
     }
     if packages.keys().any(|name| {

@@ -424,6 +424,12 @@ Each APT host refreshes its package lists on every run of `apt-daily.timer`, whi
 every four hours: the host tool installs `/etc/apt/apt.conf.d/52homelab-package-lists`
 and a drop-in for the timer. The hourly check therefore sees a published package within
 about four hours instead of up to a day later.
+Ubuntu rolls some updates out in phases, to a growing share of the machines. APT names
+such a version as the candidate everywhere and installs it only where the rollout has
+arrived, so the inventory lists it as an update only once APT's own upgrade plan for
+the host includes it.
+The same file turns the distribution's unattended upgrades off. The dashboard is the
+only installer, so a package that waits for review is not installed behind it.
 Automatic plans require review for new dependencies, unknown version changes and
 major upgrades. An installed Proxmox kernel series can pull its next signed image
 from the same trusted Proxmox repository when the metapackage depends on that

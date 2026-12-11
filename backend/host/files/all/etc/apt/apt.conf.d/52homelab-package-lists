@@ -2,3 +2,10 @@
 // a day. The timer runs every four hours, so the update checker, which reads the lists
 // every hour, sees a new package a few hours after its archive publishes it.
 APT::Periodic::Update-Package-Lists "always";
+// The dashboard installs updates under its own review rules and records them. The
+// distribution's unattended upgrades would install packages past both.
+APT::Periodic::Unattended-Upgrade "0";
+// Debian keeps no record of a refresh that succeeded. The update checker reads this one.
+APT::Update::Post-Invoke-Success {
+    "test ! -d /var/lib/apt/periodic || touch /var/lib/apt/periodic/update-success-stamp";
+};
