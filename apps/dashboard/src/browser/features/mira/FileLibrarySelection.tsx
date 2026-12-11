@@ -58,25 +58,44 @@ export function FileLibrarySelection({
                     Attach
                 </Button>
             )}
+            {/* A narrow library shows the shared icon buttons, a wider one names them. */}
+            <IconButton
+                icon={Download}
+                label="Download"
+                size="sm"
+                variant="secondary"
+                className="sm:size-9 @lg/library:hidden"
+                disabled={count === 0}
+                onClick={onDownload}
+            />
             <Button
                 icon={Download}
                 size="sm"
                 variant="secondary"
-                aria-label="Download"
+                className="hidden @lg/library:inline-flex"
                 disabled={count === 0}
                 onClick={onDownload}
             >
-                <span className="hidden @lg/library:inline">Download</span>
+                Download
             </Button>
+            <IconButton
+                icon={Trash2}
+                label="Delete"
+                size="sm"
+                variant="danger"
+                className="sm:size-9 @lg/library:hidden"
+                disabled={count === 0 || count > maxItems}
+                onClick={onDelete}
+            />
             <Button
                 icon={Trash2}
                 size="sm"
                 variant="danger"
-                aria-label="Delete"
+                className="hidden @lg/library:inline-flex"
                 disabled={count === 0 || count > maxItems}
                 onClick={onDelete}
             >
-                <span className="hidden @lg/library:inline">Delete</span>
+                Delete
             </Button>
             <IconButton
                 icon={X}
