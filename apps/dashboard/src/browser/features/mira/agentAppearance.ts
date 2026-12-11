@@ -55,10 +55,11 @@ export const MIRA = {
     icon: Crown,
 } as const;
 
-/** How the operator's own messages are signed: "You", the owner, with a neutral picture. */
+/** How the operator's own messages are signed: "You", the manager Mira's team works for,
+ * with a neutral picture. */
 export const OPERATOR = {
     name: "You",
-    title: "Owner",
+    title: "Manager",
     className: "bg-primary-600",
     icon: UserRound,
 } as const;

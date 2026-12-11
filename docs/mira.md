@@ -406,7 +406,7 @@ isolated synthetic preview before production deployment.
   the "Add reaction" button. Every message is a bubble: the operator's own in the card
   colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
   names the writer, with their picture and their title (Mira's is Team lead) in the
-  picture's colour, the operator as You with the title Owner, and the message's time: the time of day, after the day and month
+  picture's colour, the operator as You with the title Manager, and the message's time: the time of day, after the day and month
   when the message is not from today, and the year when it is not from this year, with
   the full date and time in its tooltip. The button and a reply's copy and read-aloud
   actions sit at the end of that line as small icons that change colour on hover, with a
