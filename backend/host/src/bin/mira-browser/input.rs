@@ -97,6 +97,7 @@ enum Event {
         text: String,
     },
     Dialog {
+        id: u64,
         accept: bool,
         text: Option<String>,
     },
@@ -347,8 +348,11 @@ impl Operator {
         }
         let dialog = self.hub.dialog();
         match event {
-            Event::Dialog { accept, text } => {
-                let Some(dialog) = dialog else { return Ok(()) };
+            Event::Dialog { id, accept, text } => {
+                // An answer to a dialog that is no longer the one on show is dropped.
+                let Some(dialog) = dialog.filter(|shown| shown.id == id) else {
+                    return Ok(());
+                };
                 let mut params = json!({"accept":accept});
                 if let Some(text) = text {
                     if text.encode_utf16().count() > 2000 {

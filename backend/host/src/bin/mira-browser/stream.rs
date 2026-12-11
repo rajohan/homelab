@@ -73,6 +73,8 @@ pub(super) struct Page {
 pub(super) struct Dialog {
     #[serde(skip)]
     pub(super) session: String,
+    /// Names this dialog, so an answer reaches the one that was shown and no other.
+    pub(super) id: u64,
     /// The site that asks, so an answer is never given to another than the one shown.
     pub(super) origin: String,
     pub(super) kind: String,
@@ -357,10 +359,13 @@ impl Hub {
                     .map(|u| u.origin().ascii_serialization())
                     .unwrap_or_default();
                 let mut state = self.lock();
+                state.serial += 1;
+                let id = state.serial;
                 state.dialogs.insert(
                     session.to_owned(),
                     Dialog {
                         session: session.to_owned(),
+                        id,
                         origin: bounded(&origin, 300),
                         kind: bounded(kind, 16),
                         message: bounded(p["message"].as_str().unwrap_or(""), 2000),
