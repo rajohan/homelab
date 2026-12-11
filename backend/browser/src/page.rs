@@ -877,10 +877,11 @@ pub struct Observation {
 const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(e&&(e.tagName==='IFRAME'||e.tagName==='FRAME')){try{if(e.contentDocument){d=e.contentDocument;continue}}catch(_){}}break}return e})()";
 
 fn shielded<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> bool {
-    let on =
-        tabs.human(&tab.session)
-            && tabs.dialog(&tab.session).is_none()
-            && frame(tabs, &tab.session)
+    // A page that waits in a dialog cannot say where its focus is. It stays closed to
+    // Mira while the operator typed there last.
+    let on = tabs.human(&tab.session)
+        && (tabs.dialog(&tab.session).is_some()
+            || frame(tabs, &tab.session)
                 .and_then(|frame| {
                     let world = tabs.call(
                         Some(&tab.session),
@@ -915,7 +916,7 @@ fn shielded<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> bool {
                     Ok(json!({"result":{"value":closed}}))
                 })
                 // A page that cannot say where its focus is keeps Mira out.
-                .map_or(true, |found| found["result"]["value"] != false);
+                .map_or(true, |found| found["result"]["value"] != false));
     tabs.shield(&tab.session, on);
     on
 }
@@ -1172,8 +1173,11 @@ pub fn observe<W: Workspace + ?Sized>(
         let mut page = json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}});
         // The operator's own observations leave them for the model.
         if !operator && !hidden {
+            // A page can write what its operator typed to the console. None of what it
+            // reported since they typed is kept for the model.
+            let typed = tabs.human(&tab.session);
             let problems = tabs.problems(&tab.session);
-            if problems.as_array().is_some_and(|list| !list.is_empty()) {
+            if !typed && problems.as_array().is_some_and(|list| !list.is_empty()) {
                 page["diagnostics"] = problems;
             }
         }

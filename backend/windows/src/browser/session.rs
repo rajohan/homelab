@@ -317,10 +317,12 @@ impl Session {
             at.is_some_and(|at: Instant| at.elapsed() < Duration::from_secs(time))
         };
         let watching = self.epoch().is_some() || recent(self.watched, 5);
+        // A tab the operator typed in last stays on show: they may still be typing there.
+        let typing = self.selected().is_ok_and(|shown| shown.human.get());
         self.model = Some(id);
         if self.window.stage.is_none()
             || !watching
-            || followed && !recent(self.touched, 10)
+            || followed && !typing && !recent(self.touched, 10)
         {
             self.select(index)
         } else {
@@ -896,6 +898,13 @@ impl Session {
                 }
                 if self.human != next {
                     self.seen = None;
+                }
+                // What a page reported while its operator typed may hold what they typed.
+                // None of it is kept for the model.
+                if self.human && !next {
+                    for page in &self.pages {
+                        page.problems.borrow_mut().take();
+                    }
                 }
                 self.human = next;
                 self.operator_epoch = next_epoch;

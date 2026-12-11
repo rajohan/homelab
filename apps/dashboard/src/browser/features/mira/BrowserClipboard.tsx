@@ -27,15 +27,15 @@ export interface BrowserClipboardControls {
  */
 export function BrowserClipboard({
     target,
-    scope,
+    keyboard,
     accessId,
     epoch,
     displayedPage,
     onControlsChange,
 }: {
     readonly target: RefObject<HTMLElement | null>;
-    /** What holds every element that takes the operator's keys, when that is more than the target. */
-    readonly scope?: RefObject<HTMLElement | null>;
+    /** A second element that takes the operator's keys for the page, beside the target. */
+    readonly keyboard?: RefObject<HTMLElement | null>;
     readonly accessId: string;
     readonly epoch: string;
     readonly displayedPage?: { tabId: string; documentId: string };
@@ -53,7 +53,7 @@ export function BrowserClipboard({
     useEffect(() => {
         const element = target.current;
         if (!element) return;
-        const keys = scope?.current ?? element;
+        const sources = keyboard?.current ? [element, keyboard.current] : [element];
         const lifetime = new AbortController();
         let awaitingPaste: ReturnType<typeof setTimeout> | undefined;
         let busy = false;
@@ -224,7 +224,11 @@ export function BrowserClipboard({
                 // this specific paste gesture never produced clipboard text.
                 clearTimeout(awaitingPaste);
                 awaitingPaste = setTimeout(() => {
-                    if (!busy && keys.contains(document.activeElement)) offerPaste();
+                    if (
+                        !busy &&
+                        sources.some((source) => source.contains(document.activeElement))
+                    )
+                        offerPaste();
                 }, 1000);
             }
         };
@@ -237,8 +241,10 @@ export function BrowserClipboard({
             if (value) void perform(() => send(value));
             else offerPaste();
         };
-        keys.addEventListener("keydown", key, true);
-        keys.addEventListener("paste", pasted, true);
+        for (const source of sources) {
+            source.addEventListener("keydown", key, true);
+            source.addEventListener("paste", pasted, true);
+        }
         sendText.current = (value) => void perform(() => send(value));
         onControlsChange({
             copy: () => void perform(() => copy("read")),
@@ -253,10 +259,12 @@ export function BrowserClipboard({
             sendText.current = null;
             lifetime.abort();
             onControlsChange(null);
-            keys.removeEventListener("keydown", key, true);
-            keys.removeEventListener("paste", pasted, true);
+            for (const source of sources) {
+                source.removeEventListener("keydown", key, true);
+                source.removeEventListener("paste", pasted, true);
+            }
         };
-    }, [target, scope, accessId, epoch, displayedPage, onControlsChange]);
+    }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange]);
     if (!fallback) return <output className="sr-only">{message}</output>;
     const close = () => {
         setFallback(null);

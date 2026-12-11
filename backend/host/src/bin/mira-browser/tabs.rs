@@ -308,8 +308,17 @@ impl Tabs {
     fn work(&mut self, tab: &Tab) -> io::Result<()> {
         let hub = self.browser.hub().clone();
         let followed = self.model.is_none_or(|id| Some(id) == self.selected);
+        // A tab the operator typed in last stays on show: they may still be typing there.
+        let typing = self
+            .tabs
+            .iter()
+            .find(|t| Some(t.id) == self.selected)
+            .is_some_and(|shown| hub.human(&shown.session));
         self.model = Some(tab.id);
-        if hub.watching() == 0 || (followed && hub.quiet(FOLLOW)) {
+        if hub.watching() == 0 || (followed && !typing && hub.quiet(FOLLOW)) {
+            if Some(tab.id) != self.selected {
+                hub.moving();
+            }
             self.activate(tab)?;
         }
         Ok(())
@@ -472,6 +481,7 @@ impl Tabs {
                 let tab = self.tabs[index].clone();
                 if matches!(cmd, Select { .. }) {
                     if operator {
+                        self.browser.hub().present();
                         self.activate(&tab)?;
                     } else {
                         self.work(&tab)?;
