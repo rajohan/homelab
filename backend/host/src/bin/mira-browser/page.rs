@@ -68,6 +68,9 @@ pub(super) struct Observation {
 /// site cannot be looked into, so focus inside one counts as such a field.
 const SECRET: &str = "(()=>{let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return true;d=e.contentDocument;continue}catch(_){return true}}const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)}return true})()";
 
+/// The element that has the focus, as deep as the page's own script can follow it.
+const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(e&&(e.tagName==='IFRAME'||e.tagName==='FRAME')){try{if(e.contentDocument){d=e.contentDocument;continue}}catch(_){}}break}return e})()";
+
 /// Whether Mira is kept out of a tab: the operator typed there last and the focus is in a
 /// field for a secret.
 fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
@@ -82,11 +85,34 @@ fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
                     "Page.createIsolatedWorld",
                     json!({"frameId":frame["id"],"worldName":"mira-input"}),
                 )?;
-                tab.call(
+                let context = &world["executionContextId"];
+                let found = tab.call(
                     &mut tabs.browser,
                     "Runtime.evaluate",
-                    json!({"expression":SECRET,"returnByValue":true,"contextId":world["executionContextId"]}),
-                )
+                    json!({"expression":SECRET,"returnByValue":true,"contextId":context}),
+                )?;
+                if found["result"]["value"] != false {
+                    return Ok(found);
+                }
+                // A closed shadow root hides its focus from the page's own script.
+                let focused = tab.call(
+                    &mut tabs.browser,
+                    "Runtime.evaluate",
+                    json!({"expression":FOCUSED,"contextId":context}),
+                )?;
+                let Some(object) = focused["result"]["objectId"].as_str() else {
+                    return Ok(found);
+                };
+                let node = tab.call(
+                    &mut tabs.browser,
+                    "DOM.describeNode",
+                    json!({"objectId":object,"depth":0}),
+                )?;
+                let closed =
+                    node["node"]["shadowRoots"].as_array().is_some_and(|roots| {
+                        roots.iter().any(|r| r["shadowRootType"] == "closed")
+                    });
+                Ok(json!({"result":{"value":closed}}))
             })
             // A page that cannot say where its focus is keeps Mira out.
             .map_or(true, |found| found["result"]["value"] != false);

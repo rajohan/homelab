@@ -18,6 +18,8 @@ pub(super) struct Control {
     gate: Semaphore,
     viewer: watch::Sender<Option<Viewer>>,
     armed: watch::Sender<Option<Uuid>>,
+    /// The control period of the input connection that holds the gate.
+    holder: watch::Sender<Option<Uuid>>,
     clipboard: mpsc::Sender<ClipboardRequest>,
 }
 pub(super) struct Registration<'a> {
@@ -34,6 +36,7 @@ impl Control {
                 gate: Semaphore::new(1),
                 viewer: watch::channel(None).0,
                 armed: watch::channel(None).0,
+                holder: watch::channel(None).0,
                 clipboard,
             },
             receiver,
@@ -70,11 +73,25 @@ impl Control {
             recipient,
         };
         self.viewer.send_replace(Some(viewer));
+        self.holder.send_replace(Some(epoch));
         Ok(Registration {
             control: self,
             viewer,
             _permit: permit,
         })
+    }
+    /// Mira works beside the input of her own control period. Input left over from an
+    /// earlier one must have stopped before she acts, so none of it reaches her page.
+    pub async fn settled(&self, epoch: Uuid) -> Result<(), Error> {
+        let mut holder = self.holder.subscribe();
+        timeout(
+            Duration::from_secs(14),
+            holder.wait_for(|held| held.is_none_or(|held| held == epoch)),
+        )
+        .await
+        .map_err(|_| lost())?
+        .map(|_| ())
+        .map_err(|_| lost())
     }
     pub fn current(&self) -> Option<Viewer> {
         *self.viewer.borrow()
@@ -134,6 +151,8 @@ impl Registration<'_> {
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
         self.disconnect();
+        // The gate opens with this value: whoever takes it next names its own period.
+        self.control.holder.send_replace(None);
     }
 }
 

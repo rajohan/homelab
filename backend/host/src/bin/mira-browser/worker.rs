@@ -193,6 +193,8 @@ impl State {
                 }
                 let tab = tabs.selected_tab()?;
                 tabs.browser.hub().touch(&tab.session);
+                // A pasted code is the operator's typing: it arms the shield for secrets.
+                tabs.browser.hub().typed(&tab.session, true);
                 Ok(super::input::clipboard(
                     &mut tabs.browser,
                     &tab.session,

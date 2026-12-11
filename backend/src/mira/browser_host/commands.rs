@@ -200,6 +200,9 @@ pub(super) async fn step(
     };
     let mut reservations = Reservations::new(pool);
     let execute = async {
+        if !c.human {
+            endpoint.control.settled(c.epoch).await?;
+        }
         if *endpoint.closed().borrow() {
             return Err(lost());
         }
