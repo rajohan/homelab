@@ -701,9 +701,9 @@ impl Session {
             return Err(UNAVAILABLE.into());
         }
         self.seen = None;
-        self.model_control(queued, version)?;
+        self.model_reading(queued, version)?;
         let (result, seen) = homelab_browser::page::observe(self, false)?;
-        self.model_control(queued, version)?;
+        self.model_reading(queued, version)?;
         self.seen = seen;
         Ok(result)
     }
@@ -723,6 +723,13 @@ impl Session {
             .unwrap_or(self.selected)
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
+        if !self.writable {
+            return Err(UNAVAILABLE.into());
+        }
+        self.model_reading(queued, version)
+    }
+    /// What Mira needs to look at a page, also in a session she may only view.
+    fn model_reading(&mut self, queued: Instant, version: u64) -> Result<()> {
         if self.transfers.busy() {
             return Err(UNAVAILABLE.into());
         }
@@ -730,7 +737,6 @@ impl Session {
     }
     fn model_session(&mut self, queued: Instant, version: u64) -> Result<()> {
         if self.human
-            || !self.writable
             || self.stopped.get()
             || self.changes.load(std::sync::atomic::Ordering::Acquire) != version
             || Instant::now() >= queued + Duration::from_secs(10)
@@ -762,6 +768,17 @@ impl Session {
         self.seen = None;
         self.model_control(queued, version)?;
         let mut target = self.model_address(&data["url"])?;
+        let page = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?;
+        // Mira does not take a tab away from an operator who enters a secret there. The
+        // tab stays where it is, and its address tells her so.
+        let tab = homelab_browser::page::Tab {
+            id: page.id,
+            session: page.id.to_string(),
+        };
+        if homelab_browser::page::shielded(self, &tab) {
+            let page = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?;
+            return Ok(json!({"url":page.source()?}));
+        }
         let page = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?;
         page.go_to(&target)?;
         self.preview = Preview::default();
@@ -1842,8 +1859,10 @@ impl homelab_browser::page::Workspace for Session {
         };
         // Keys and presses in the window on the PC reach the page without passing here.
         if let Some((count, framed)) = page.received() {
+            // A count that differs is input since the last look. A new document starts at
+            // zero, and a tab that was never looked at has no earlier count to compare.
             let known = page.inputs.replace(Some(count));
-            if known.is_some_and(|known| count > known) || framed && page.focused.get() {
+            if count > 0 && known != Some(count) || framed && page.focused.get() {
                 page.touch();
                 self.touched = Some(Instant::now());
             }

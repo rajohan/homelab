@@ -124,6 +124,20 @@ impl Input {
         Ok(parsed.observation_id)
     }
 }
+/// Homelab's own pages hold the operator's sign-in and their approvals. Mira's browser
+/// neither reads nor uses them, whatever a page she visited asks of her.
+fn own(address: Option<&str>) -> bool {
+    let Some(site) = address.and_then(|a| url::Url::parse(a).ok()) else {
+        return false;
+    };
+    ["HOMELAB_DASHBOARD_ORIGIN", "HOMELAB_DASHBOARD_AUTH_ISSUER"]
+        .iter()
+        .filter_map(|name| url::Url::parse(&std::env::var(name).ok()?).ok())
+        .any(|trusted| trusted.origin() == site.origin())
+}
+fn closed() -> Error {
+    Error::forbidden("Homelab's own pages are closed to Mira's browser.")
+}
 pub(crate) fn confirm_input(frame: &Value, input: &Value) -> Result<(), Error> {
     let observation = Input::check(input)?;
     if frame["observationId"] != json!(observation) || frame.get("fileRequest").is_some()
@@ -186,7 +200,11 @@ async fn enqueue(
         .and_then(|v| v[0].as_str())
         .ok_or_else(expired)?;
     let frame = async |tx: &mut PgConnection| -> Result<Value, Error> {
-        sqlx::query_scalar::<_,Option<Value>>("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds' FOR UPDATE").bind(access).fetch_optional(tx).await?.flatten().ok_or_else(expired)
+        let frame=sqlx::query_scalar::<_,Option<Value>>("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds' FOR UPDATE").bind(access).fetch_optional(tx).await?.flatten().ok_or_else(expired)?;
+        if own(frame["url"].as_str()) {
+            return Err(closed());
+        }
+        Ok(frame)
     };
     let payload = match op {
         "mira_browser_observe" => {
@@ -195,14 +213,20 @@ async fn enqueue(
         }
         "mira_browser_tabs" => {
             let tab: Tab = serde_json::from_value(input)?;
-            if let Tab::Open { url } = &tab {
-                reserve::checked_url(url, scope)?;
+            if let Tab::Open { url } = &tab
+                && own(Some(reserve::checked_url(url, scope)?.as_str()))
+            {
+                return Err(closed());
             }
             json!({"method":"tabs","input":tab})
         }
         "mira_browser_navigate" => {
             let n: Navigate = serde_json::from_value(input)?;
-            json!({"method":"navigate","url":reserve::checked_url(&n.url,scope)?.as_str()})
+            let url = reserve::checked_url(&n.url, scope)?;
+            if own(Some(url.as_str())) {
+                return Err(closed());
+            }
+            json!({"method":"navigate","url":url.as_str()})
         }
         "mira_browser_input" if row.try_get::<String, _>("mode")? == "control" => {
             confirm_input(&frame(&mut tx).await?, &input)?;
@@ -303,6 +327,17 @@ pub(crate) async fn call(
             grants::stop(&mut tx, who.owner(), access).await?;
         }
         tx.commit().await?;
+    }
+    // A page of Homelab that the tab reached by itself is neither shown nor kept as
+    // something to act on.
+    if let Ok(seen) = &result
+        && own(seen["url"].as_str())
+    {
+        sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE access_id=$1 AND controller='mira'")
+            .bind(access)
+            .execute(pool)
+            .await?;
+        return Err(closed());
     }
     result
 }

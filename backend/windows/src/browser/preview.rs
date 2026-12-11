@@ -243,9 +243,15 @@ impl Picture {
         }
     }
     /// The picture at a given size, for a model that points in the page's own units.
+    /// It stays at that size, so the points Mira names keep their meaning: a picture
+    /// beyond what a model image may weigh is encoded with less detail instead.
     pub(super) fn sized(&self, w: u32, h: u32) -> Result<Vec<u8>> {
-        self.encode(w, h, 0.8, LIMIT)?
-            .ok_or_else(|| "Preview exceeds image budget".into())
+        for quality in [0.8, 0.55, 0.35, 0.2] {
+            if let Some(data) = self.encode(w, h, quality, 2 << 20)? {
+                return Ok(data);
+            }
+        }
+        Err("Preview exceeds image budget".into())
     }
     pub(super) fn pixels(&self) -> (u32, u32) {
         (self.width, self.height)
