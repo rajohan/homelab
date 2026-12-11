@@ -47,7 +47,7 @@ fn unique(values: &[String]) -> bool {
     values.iter().collect::<HashSet<_>>().len() == values.len()
 }
 pub(super) fn release(s: &str) -> bool {
-    super::feeds::source(s).is_some()
+    super::feeds::known(s)
 }
 fn matches(recipe: &Recipe, provider: &str) -> bool {
     match recipe {

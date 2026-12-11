@@ -119,39 +119,10 @@ async fn native_version(entry: &Native) -> Result<String> {
         .map(|m| m[1].to_owned())
         .ok_or_else(|| "Unknown application version".into());
     }
-    let mut path = path.to_owned();
-    if entry.provider == "pve-exporter"
-        && !path.try_exists()?
-        && path.file_name().is_some_and(|n| n == "METADATA")
-        && path
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|n| n.to_string_lossy().starts_with("prometheus_pve_exporter-"))
-    {
-        let parent = path
-            .parent()
-            .and_then(Path::parent)
-            .ok_or("Invalid site-packages path")?;
-        let mut candidates = Vec::new();
-        for folder in fs::read_dir(parent)? {
-            let dir = folder?;
-            let name = dir.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with("prometheus_pve_exporter-")
-                && name.ends_with(".dist-info")
-            {
-                let file = dir.path().join("METADATA");
-                if file.try_exists()? {
-                    candidates.push(file);
-                }
-            }
-        }
-        if candidates.len() != 1 {
-            return Err("Ambiguous package metadata".into());
-        }
-        path = candidates.remove(0);
+    if entry.provider == "pve-exporter" {
+        return crate::native::exporter_environment(path);
     }
-    let text = read(&path)?;
+    let text = read(path)?;
     let version = match entry.provider.as_str() {
         "nextcloud" => {
             re!(r#"\$OC_VersionString\s*=\s*['"]([0-9]+\.[0-9]+\.[0-9]+)['"]"#)
@@ -168,15 +139,10 @@ async fn native_version(entry: &Native) -> Result<String> {
                 .filter(|v| re!(r"^[0-9]+\.[0-9]+\.[0-9]+$").is_match(v))
                 .map(str::to_owned)
         }
-        "pgadmin" | "pve-exporter" => {
-            let name = if entry.provider == "pgadmin" {
-                "pgadmin4"
-            } else {
-                "prometheus-pve-exporter"
-            };
+        "pgadmin" => {
             if !text.lines().any(|l| {
                 l.strip_prefix("Name: ")
-                    .is_some_and(|v| v.eq_ignore_ascii_case(name))
+                    .is_some_and(|v| v.eq_ignore_ascii_case("pgadmin4"))
             }) {
                 return Err("Unexpected Python distribution metadata".into());
             }

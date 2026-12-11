@@ -3,6 +3,7 @@ mod binary;
 mod download;
 mod links;
 mod packages;
+pub(crate) use packages::exporter_environment;
 mod runtime;
 use crate::{Result, maintenance::report, software};
 use download::Fetch;
@@ -222,6 +223,21 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
     }
     let old = req.installed.strip_prefix('v').unwrap_or(&req.installed);
     let new = req.available.strip_prefix('v').unwrap_or(&req.available);
+    // The PVE exporter's environment follows the lock in the repository, whose digest
+    // follows the exporter's version after `+`. Another lock for the same release is an
+    // update too.
+    let (labels, old, new) = if req.release == "pve-exporter" {
+        let (a, x) = old
+            .split_once('+')
+            .ok_or("native_version_requires_review")?;
+        let (b, y) = new
+            .split_once('+')
+            .ok_or("native_version_requires_review")?;
+        (Some((old, new, x != y)), a, b)
+    } else {
+        (None, old, new)
+    };
+    let relocked = labels.is_some_and(|(_, _, changed)| changed);
     let (base, preview) = old
         .split_once('-')
         .map_or((old, None), |(n, p)| (n, Some(p)));
@@ -237,7 +253,8 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
     }
     let a = stable(base)?;
     let b = stable(new)?;
-    if b < a || b == a && preview.is_none() || req.automatic && a[0] != b[0] {
+    if b < a || b == a && preview.is_none() && !relocked || req.automatic && a[0] != b[0]
+    {
         return Err("native_version_requires_review".into());
     }
     let before = report::service_snapshot().await;
@@ -263,7 +280,10 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         }
         Some(r) => match req.release.as_str() {
             "nextcloud" => packages::nextcloud(r, old, new, &fetch).await?,
-            "pve-exporter" => packages::exporter(r, old, new, &fetch).await?,
+            "pve-exporter" => {
+                let (old, new, _) = labels.ok_or("native_recipe_changed")?;
+                packages::exporter(r, old, new).await?
+            }
             "code-server" => packages::package(r, old, new, &fetch).await?,
             "bun" | "node" | "github-cli" => {
                 runtime::install(r, &req.release, old, new, &fetch, &driver.health)

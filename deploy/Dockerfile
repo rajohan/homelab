@@ -26,6 +26,7 @@ COPY apps/mira/src/server/skills/packages.json apps/mira/src/server/skills/
 COPY apps/dashboard/config/host-inventory.json apps/dashboard/config/maintenance-targets.homelab.json apps/dashboard/config/update-targets.json apps/dashboard/config/
 COPY backend/ backend/
 COPY xtask/ xtask/
+COPY deploy/monitoring/pve-exporter/requirements.txt deploy/monitoring/pve-exporter/
 
 FROM rust-build AS native-build
 RUN cargo run --release --locked -p homelab-xtask --no-default-features -- linux /output

@@ -30,12 +30,19 @@ pub(in crate::ops) enum Upstream {
     Victoriametrics,
 }
 
-pub(super) fn source(provider: &str) -> Option<&'static str> {
-    let provider = <Upstream as serde::Deserialize>::deserialize(
-        serde::de::value::StrDeserializer::<serde::de::value::Error>::new(provider),
-    )
-    .ok()?;
-    Some(match provider {
+fn upstream_of(provider: &str) -> Option<Upstream> {
+    <Upstream as serde::Deserialize>::deserialize(serde::de::value::StrDeserializer::<
+        serde::de::value::Error,
+    >::new(provider))
+    .ok()
+}
+pub(super) fn known(provider: &str) -> bool {
+    upstream_of(provider).is_some()
+}
+fn source(provider: &str) -> Option<&'static str> {
+    Some(match upstream_of(provider)? {
+        // The exporter's environment follows the lock in the repository.
+        Upstream::PveExporter => return None,
         Upstream::Bun => "https://api.github.com/repos/oven-sh/bun/releases/latest",
         Upstream::Node => "https://nodejs.org/dist/index.json",
         Upstream::GithubCli => "https://api.github.com/repos/cli/cli/releases/latest",
@@ -71,7 +78,6 @@ pub(super) fn source(provider: &str) -> Option<&'static str> {
         Upstream::Traefik => {
             "https://api.github.com/repos/traefik/traefik/releases/latest"
         }
-        Upstream::PveExporter => "https://pypi.org/pypi/prometheus-pve-exporter/json",
         Upstream::Pgadmin => "https://pypi.org/pypi/pgadmin4/json",
         Upstream::Nextcloud => {
             "https://api.github.com/repos/nextcloud/server/releases?per_page=100"
@@ -101,6 +107,15 @@ fn stable(s: &str) -> Option<Version> {
 pub(super) fn compare(local: &str, remote: &str) -> &'static str {
     match (version(local, true), version(remote, false)) {
         (Ok(a), Ok(b)) if a.cmp_precedence(&b).is_lt() => "available",
+        // A locked environment carries its lock's digest as build metadata: the same
+        // release with other packages is an update too.
+        (Ok(a), Ok(b))
+            if a.cmp_precedence(&b).is_eq()
+                && !b.build.is_empty()
+                && a.build != b.build =>
+        {
+            "available"
+        }
         (Ok(_), Ok(_)) => "current",
         _ => "unknown",
     }
@@ -138,6 +153,9 @@ pub(super) fn rollout(item: &mut Value) {
 }
 
 pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Error> {
+    if provider == "pve-exporter" {
+        return homelab_versions::exporter::available().ok_or_else(failed);
+    }
     let url = source(provider).ok_or_else(failed)?;
     let data: Value = upstream(url, 2_000_000).await?;
     let raw = match provider {
@@ -179,7 +197,7 @@ pub(super) async fn latest(provider: &str, installed: &str) -> Result<String, Er
                 .map(|v| v.to_string())
                 .ok_or_else(failed);
         }
-        "pve-exporter" | "pgadmin" => data["info"]["version"].as_str(),
+        "pgadmin" => data["info"]["version"].as_str(),
         "homelab-host" => {
             // A release exists before its packages are uploaded. Offer it once both archives are
             // there with the digest the installer verifies them against.

@@ -567,10 +567,23 @@ bounded and only the selected executable is read. Service state, ownership and m
 are preserved, with concurrent version/metadata changes rejected before replacement.
 The VMBackup recipe verifies the CLI binary without starting a backup.
 
-PVE Exporter uses its existing virtual environment and an exact digest-verified PyPI
-wheel. An offline dry-run must prove that existing dependencies suffice before
-installation; dependency migrations require separate qualification. The recipe does
-not change application credentials or identity.
+PVE Exporter's virtual environment follows `deploy/monitoring/pve-exporter/requirements.txt`.
+pip-compile writes it from `requirements.in`, pinning the exporter, every package it
+needs and pip itself, each with its hashes. Dependabot keeps the lock current. The
+entry's version is the exporter's version, followed after `+` by the start of a SHA-256
+over every package in the environment, so a dependency update shows as an update of
+the same exporter release.
+
+The worker reads the lock from its own release, and the host tool installs the lock from
+its own. Installing:
+
+1. refuses when the host tool's lock is not the one offered, so update the host tool on
+   monitor first;
+2. has pip install every pinned package, checking each file against the lock's hashes;
+3. removes packages the lock no longer has;
+4. runs `pip check` and restarts a running exporter.
+
+The recipe does not change application credentials or identity.
 
 Code Server on Main comes from its vendor's Debian package, which no APT repository
 publishes. Its inventory entry reads the version from

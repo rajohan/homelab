@@ -1,6 +1,9 @@
 use super::*;
 use serde_json::Value;
-use std::io::{Read, Write};
+use std::{
+    fs,
+    io::{Read, Write},
+};
 
 fn small(path: &Path, size: usize) -> Result<String> {
     let mut value = String::new();
@@ -12,66 +15,76 @@ fn small(path: &Path, size: usize) -> Result<String> {
     }
     Ok(value)
 }
-pub(super) async fn exporter(
-    r: &Value,
-    old: &str,
-    new: &str,
-    fetch: &Fetch<'_>,
-) -> Result<Active> {
+/// The packages in a virtual environment, from each distribution's metadata.
+fn installed(venv: &Path) -> Result<Vec<(String, String)>> {
+    let mut lib = fs::read_dir(venv.join("lib"))?
+        .map(|e| e.map(|e| e.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    lib.retain(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("python3."))
+    });
+    let [lib] = lib.as_slice() else {
+        return Err("invalid_python_environment".into());
+    };
+    let mut rows = Vec::new();
+    for entry in fs::read_dir(lib.join("site-packages"))? {
+        let entry = entry?;
+        if !entry.file_name().to_string_lossy().ends_with(".dist-info")
+            || !entry.file_type()?.is_dir()
+        {
+            continue;
+        }
+        if rows.len() >= 500 {
+            return Err("invalid_python_environment".into());
+        }
+        // The metadata's headers end at the first empty line.
+        let text = small(&entry.path().join("METADATA"), 4 << 20)?;
+        let header = |key: &str| {
+            text.lines()
+                .take_while(|l| !l.is_empty())
+                .find_map(|l| l.strip_prefix(key))
+                .map(|v| v.trim().to_owned())
+        };
+        match (header("Name:"), header("Version:")) {
+            (Some(name), Some(version)) if !name.is_empty() && !version.is_empty() => {
+                rows.push((name, version));
+            }
+            _ => return Err("invalid_python_environment".into()),
+        }
+    }
+    Ok(rows)
+}
+/// The label of the PVE exporter's environment: its version and the start of a digest
+/// over all its packages, comparable with the lock's.
+pub(crate) fn exporter_environment(venv: &Path) -> Result<String> {
+    let rows = installed(venv)?;
+    homelab_versions::exporter::label(rows.iter().map(|(n, v)| (n.as_str(), v.as_str())))
+        .ok_or_else(|| "invalid_python_environment".into())
+}
+/// Brings the PVE exporter's environment to the lock in this release: pip installs every
+/// pinned package, checking each file against the lock's hashes, and removes packages
+/// the lock no longer has.
+pub(super) async fn exporter(r: &Value, old: &str, new: &str) -> Result<Active> {
     let dir = Path::new(text(r, "directory")?);
     let unit = text(r, "service")?;
     crate::files::directory(dir, false)?;
     let _lock = lock(dir)?;
-    let python = dir.join("bin/python");
-    let program = python.to_str().ok_or("invalid_native_directory")?;
-    let version = || {
-        software::run(
-            program,
-            &[
-                "-I",
-                "-c",
-                "import importlib.metadata; print(importlib.metadata.version('prometheus-pve-exporter'))",
-            ],
-            30,
-        )
-    };
-    if version().await? != old {
+    let locked = homelab_versions::exporter::locked().ok_or("invalid_python_lock")?;
+    if homelab_versions::exporter::label(locked.iter().copied()).as_deref() != Some(new) {
+        return Err("python_lock_changed".into());
+    }
+    if exporter_environment(dir)? != old {
         return Err("native_version_changed".into());
     }
     let was = active(Some(unit)).await?;
-    let name = "prometheus-pve-exporter";
-    let file = format!("prometheus_pve_exporter-{new}-py3-none-any.whl");
-    let meta = fetch
-        .json(&format!("https://pypi.org/pypi/{name}/{new}/json"))
-        .await?;
-    if meta["info"]["name"] != name || meta["info"]["version"] != new {
-        return Err("release_metadata_changed".into());
-    }
-    let mut assets = meta["urls"]
-        .as_array()
-        .ok_or("missing_python_wheel")?
-        .iter()
-        .filter(|a| a["filename"] == file && a["yanked"] == false);
-    let asset = assets.next().ok_or("missing_python_wheel")?;
-    let url = url::Url::parse(text(asset, "url")?)?;
-    if assets.next().is_some()
-        || url.host_str() != Some("files.pythonhosted.org")
-        || url.path_segments().and_then(|mut p| p.next_back()) != Some(&file)
-    {
-        return Err("unexpected_release_origin".into());
-    }
+    let python = dir.join("bin/python");
+    let program = python.to_str().ok_or("invalid_native_directory")?;
     let tmp = tempfile::Builder::new()
         .prefix(".homelab-python-")
         .tempdir_in(dir)?;
-    let wheel = tmp.path().join(&file);
-    let mut output = File::create_new(&wheel)?;
-    if fetch.copy(url.as_str(), 10 << 20, &mut output).await?
-        != asset["digests"]["sha256"]
-    {
-        return Err("release_integrity_failed".into());
-    }
-    output.flush()?;
-    drop(output);
+    let requirements = tmp.path().join("requirements.txt");
+    fs::write(&requirements, homelab_versions::exporter::LOCK)?;
     let pip = [
         program,
         "-I",
@@ -82,30 +95,40 @@ pub(super) async fn exporter(
         "--no-cache-dir",
     ]
     .map(String::from);
-    let mut install = pip.to_vec();
-    install.extend(
-        ["install", "--quiet", "--no-index", "--only-binary=:all:"].map(String::from),
-    );
-    let wheel = wheel.to_str().ok_or("invalid_native_directory")?;
-    let plan: Value = serde_json::from_str(
-        &invoke(&install, &["--dry-run", "--report", "-", wheel], 120).await?,
-    )?;
-    let changes = plan["install"]
-        .as_array()
-        .ok_or("python_dependency_plan_changed")?;
-    if changes.len() != 1
-        || changes[0]["metadata"]["name"] != name
-        || changes[0]["metadata"]["version"] != new
-        || version().await? != old
-        || active(Some(unit)).await? != was
-    {
-        return Err("python_dependency_plan_changed".into());
-    }
-    invoke(&install, &["--no-deps", wheel], 1200).await?;
-    if version().await? != new {
-        return Err("native_activation_failed".into());
+    invoke(
+        &pip,
+        &[
+            "install",
+            "--quiet",
+            "--require-hashes",
+            "--no-deps",
+            "--only-binary=:all:",
+            "--index-url",
+            "https://pypi.org/simple",
+            "--requirement",
+            requirements.to_str().ok_or("invalid_native_directory")?,
+        ],
+        1200,
+    )
+    .await?;
+    let pinned = locked
+        .iter()
+        .map(|(name, _)| homelab_versions::exporter::normalize(name))
+        .collect::<BTreeSet<_>>();
+    let extra = installed(dir)?
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| !pinned.contains(&homelab_versions::exporter::normalize(name)))
+        .collect::<Vec<_>>();
+    if !extra.is_empty() {
+        let mut args = vec!["uninstall", "--quiet", "--yes"];
+        args.extend(extra.iter().map(String::as_str));
+        invoke(&pip, &args, 300).await?;
     }
     invoke(&pip, &["check"], 120).await?;
+    if exporter_environment(dir)? != new {
+        return Err("native_activation_failed".into());
+    }
     if was == Active::Running {
         software::run("/usr/bin/systemctl", &["restart", unit], 120).await?;
     }
