@@ -7,7 +7,11 @@ pub mod report;
 use crate::{Result, command, files};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Duration,
+};
 use uuid::Uuid;
 
 const QM: &str = "/usr/sbin/qm";
@@ -231,11 +235,59 @@ impl Location {
             .await?;
         Ok(())
     }
-    async fn pending(self, unit: &str) -> Result<bool> {
-        let report = self
-            .run(&["/usr/sbin/needrestart", "-b", "-r", "l"], 30)
+    /// What `needrestart` reports, without the units a restart cannot bring up to date.
+    ///
+    /// A unit with `KillMode=process` keeps its other processes through a restart, as
+    /// containerd keeps the shims of running containers. Those hold the earlier files
+    /// until they end, so the unit stays listed however often it restarts. It counts
+    /// only while its main process, the one a restart replaces, runs earlier files.
+    async fn required(self, timeout: u64) -> Result<report::Requirements> {
+        let raw = self
+            .run(&["/usr/sbin/needrestart", "-b", "-r", "l"], timeout)
             .await?;
-        let report = report::Requirements::parse(&report)?;
+        let mut report = report::Requirements::parse(&raw)?;
+        let mut units = BTreeSet::new();
+        for unit in std::mem::take(&mut report.units) {
+            if !self.outlived(&unit).await {
+                units.insert(unit);
+            }
+        }
+        report.units = units;
+        Ok(report)
+    }
+    /// Whether the unit's main process is current and a restart leaves the rest running.
+    /// A failed probe keeps the unit listed.
+    async fn outlived(self, unit: &str) -> bool {
+        if !unit_name(unit) {
+            return false;
+        }
+        let Ok(shown) = self
+            .run(
+                &[
+                    SYSTEMCTL, "show", "-p", "KillMode", "-p", "MainPID", "--", unit,
+                ],
+                8,
+            )
+            .await
+        else {
+            return false;
+        };
+        let shown = fields(&shown);
+        let pid = shown
+            .get("MainPID")
+            .and_then(|pid| pid.parse::<u32>().ok())
+            .filter(|pid| *pid > 0);
+        let Some(pid) = pid.filter(|_| shown.get("KillMode") == Some(&"process")) else {
+            return false;
+        };
+        // Counts the program and library files the process runs that were replaced.
+        let earlier = r"$2 ~ /x/ && $6 ~ /^\// && $6 !~ /^\/(dev|run|tmp|memfd:|SYSV)/ && /\(deleted\)$/ { n++ } END { print n + 0 }";
+        self.run(&["/usr/bin/awk", earlier, &format!("/proc/{pid}/maps")], 8)
+            .await
+            .is_ok_and(|count| count == "0")
+    }
+    async fn pending(self, unit: &str) -> Result<bool> {
+        let report = self.required(30).await?;
         let names = if unit == "systemd-manager" {
             String::new()
         } else {
