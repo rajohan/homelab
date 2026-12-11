@@ -5,6 +5,9 @@ APT::Periodic::Update-Package-Lists "always";
 // The dashboard installs updates under its own review rules and records them. The
 // distribution's unattended upgrades would install packages past both.
 APT::Periodic::Unattended-Upgrade "0";
+// A refresh that could not fetch every index fails. APT would otherwise warn, keep the
+// old copy and still count as a success, and the record below would call stale lists fresh.
+APT::Update::Error-Mode "any";
 // Debian keeps no record of a refresh that succeeded. The update checker reads this one.
 APT::Update::Post-Invoke-Success {
     "test ! -d /var/lib/apt/periodic || touch /var/lib/apt/periodic/update-success-stamp";
