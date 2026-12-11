@@ -347,6 +347,7 @@ impl Tabs {
             .ok_or_else(invalid)
     }
     fn sync(&mut self, allow_empty: bool) -> io::Result<Vec<Value>> {
+        self.viewport.settle(&mut self.browser, &self.tabs);
         for session in self.browser.hub().crashed() {
             self.revive(&session)?;
         }
