@@ -11,8 +11,10 @@ import {
     Copy,
     Image,
     Link,
+    Link2,
     RotateCw,
     SquareArrowOutUpRight,
+    TextSelect,
 } from "lucide-react";
 
 import type { BrowserClipboardControls } from "./BrowserClipboard";
@@ -66,8 +68,15 @@ export function BrowserPageActions({
             ? [
                   {
                       id: "copy-image",
-                      label: "Copy image address",
+                      label: "Copy image",
                       icon: Image,
+                      disabled: !clipboard,
+                      onSelect: () => clipboard?.copyImage(image),
+                  },
+                  {
+                      id: "copy-image-address",
+                      label: "Copy image address",
+                      icon: Link2,
                       disabled: !clipboard,
                       onSelect: () => clipboard?.copyLink(image),
                   },
@@ -107,6 +116,13 @@ export function BrowserPageActions({
             icon: ClipboardPaste,
             disabled: !clipboard,
             onSelect: () => clipboard?.paste(),
+        },
+        {
+            id: "select-all",
+            label: "Select all",
+            icon: TextSelect,
+            disabled: !clipboard,
+            onSelect: () => clipboard?.selectAll(),
         },
         ...(inspect
             ? [{ id: "inspect", label: "Developer tools", icon: Code, onSelect: inspect }]

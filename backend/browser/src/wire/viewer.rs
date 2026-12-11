@@ -43,17 +43,67 @@ pub enum Clipboard {
         #[schemars(with = "ClipboardText")]
         text: String,
     },
+    /// Selects all of the focused field, or of the page.
+    Select {},
+    /// Reads an image the page shows, by its address.
+    Image {
+        #[schemars(schema_with = "link")]
+        url: String,
+    },
 }
 impl Clipboard {
     pub fn valid(&self) -> bool {
-        !matches!(self, Self::Paste{text} if text.encode_utf16().count()>8192)
+        match self {
+            Self::Paste { text } => text.encode_utf16().count() <= 8192,
+            Self::Image { url } => {
+                url.len() <= 2048
+                    && (url.starts_with("https://") || url.starts_with("http://"))
+            }
+            _ => true,
+        }
     }
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum ClipboardReply {
-    Text { ok: Flag<true>, text: ClipboardText },
-    Unavailable { ok: Flag<false> },
+    Text {
+        ok: Flag<true>,
+        text: ClipboardText,
+    },
+    /// The bytes of the image, in base64.
+    Image {
+        ok: Flag<true>,
+        #[schemars(length(min = 4, max = IMAGE_TEXT), pattern(r"^[A-Za-z0-9+/]+={0,2}$"))]
+        image: String,
+    },
+    Unavailable {
+        ok: Flag<false>,
+    },
+}
+/// The longest base64 text of an image for the clipboard.
+pub const IMAGE_TEXT: usize = crate::page::IMAGE.div_ceil(3) * 4;
+impl ClipboardReply {
+    /// The most bytes of a reply, an image with what wraps it.
+    pub const LIMIT: usize = IMAGE_TEXT + 1024;
+    /// A reply of a host, as far as this contract allows it.
+    pub fn checked(value: &serde_json::Value) -> Option<serde_json::Value> {
+        let text = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
+        match (value["ok"].as_bool()?, text("text"), text("image")) {
+            (false, None, None) => Some(serde_json::json!({"ok":false})),
+            (true, Some(text), None) if text.encode_utf16().count() <= 8192 => {
+                Some(serde_json::json!({"ok":true,"text":text}))
+            }
+            (true, None, Some(image))
+                if (4..=IMAGE_TEXT).contains(&image.len())
+                    && image.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')
+                    }) =>
+            {
+                Some(serde_json::json!({"ok":true,"image":image}))
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -373,6 +423,9 @@ pub struct Context {
     #[serde(default)]
     #[schemars(schema_with = "nullable_link")]
     pub image: Option<String>,
+}
+fn link(_: &mut SchemaGenerator) -> Schema {
+    schemars::json_schema!({"type":"string","format":"http-url-no-credentials","maxLength":2048})
 }
 fn nullable_link(_: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"anyOf":[{"type":"string","format":"http-url-no-credentials","maxLength":2048},{"type":"null"}]})

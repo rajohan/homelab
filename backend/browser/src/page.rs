@@ -562,14 +562,15 @@ fn selection<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<St
 }
 
 /// Text moves between the operator's device and the page without a clipboard in between:
-/// a paste is typed where the caret is, and a copy reads the page's selection.
+/// a paste is typed where the caret is, and a copy reads the page's selection. An image
+/// the page shows is read the same way.
 pub fn clipboard<E: Engine + ?Sized>(
     engine: &mut E,
     session: &str,
     command: Clipboard,
 ) -> Value {
-    let result = (|| -> io::Result<String> {
-        match command {
+    let result = (|| -> io::Result<Value> {
+        let text = match command {
             Clipboard::Paste { text } => {
                 if text.encode_utf16().count() > 8192 {
                     return Err(invalid());
@@ -581,20 +582,175 @@ pub fn clipboard<E: Engine + ?Sized>(
                         json!({"text":text}),
                     )?;
                 }
-                Ok(String::new())
+                String::new()
             }
             Clipboard::Copy {} | Clipboard::Read {} => {
                 let text = selection(engine, session)?;
                 if text.encode_utf16().count() > 8192 {
                     return Err(invalid());
                 }
-                Ok(text)
+                text
             }
-        }
+            Clipboard::Select {} => {
+                select_all(engine, session)?;
+                String::new()
+            }
+            Clipboard::Image { url } => {
+                return Ok(json!({"ok":true,"image":image(engine, session, &url)?}));
+            }
+        };
+        Ok(json!({"ok":true,"text":text}))
     })();
-    match result {
-        Ok(text) => json!({"ok":true,"text":text}),
-        Err(_) => json!({"ok":false}),
+    result.unwrap_or_else(|_| json!({"ok":false}))
+}
+
+/// Selects all of the field that has the keyboard, or all of the page, as the browser's
+/// own menu does. The command reaches the focused document, also in a frame of another site.
+fn select_all<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<()> {
+    engine.call(
+        Some(session),
+        "Input.dispatchKeyEvent",
+        json!({"type":"rawKeyDown","commands":["selectAll"]}),
+    )?;
+    engine.call(
+        Some(session),
+        "Input.dispatchKeyEvent",
+        json!({"type":"keyUp"}),
+    )?;
+    Ok(())
+}
+
+/// The largest image a page hands to the operator's clipboard, so that it fits one reply
+/// of either host.
+pub const IMAGE: usize = 2 << 20;
+
+/// The bytes of an image the page has loaded, in base64. They come from the browser's own
+/// copy, so an image of another site is read too and nothing is fetched for it.
+fn image<E: Engine + ?Sized>(
+    engine: &mut E,
+    session: &str,
+    url: &str,
+) -> io::Result<String> {
+    // Chromium answers for the resources of a page only once the page is listened to.
+    engine.call(Some(session), "Page.enable", json!({}))?;
+    let tree = engine.call(Some(session), "Page.getResourceTree", json!({}))?;
+    let mut pending = vec![&tree["frameTree"]];
+    let mut holder = None;
+    while let Some(node) = pending.pop() {
+        let frame = &node["frame"];
+        let alone = frame["url"] == url
+            && frame["mimeType"]
+                .as_str()
+                .is_some_and(|kind| kind.starts_with("image/"));
+        let size = if alone {
+            // A picture shown alone is the document of its frame, which knows its size.
+            (|| {
+                let world = engine
+                    .call(
+                        Some(session),
+                        "Page.createIsolatedWorld",
+                        json!({"frameId":frame["id"],"worldName":"mira-context"}),
+                    )
+                    .ok()?;
+                let size = engine
+                    .call(
+                        Some(session),
+                        "Runtime.evaluate",
+                        json!({"contextId":world["executionContextId"],"returnByValue":true,
+                            "expression":"performance.getEntriesByType('navigation')[0]?.encodedBodySize"}),
+                    )
+                    .ok()?;
+                size["result"]["value"].as_f64().filter(|size| *size > 0.0)
+            })()
+        } else {
+            node["resources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|r| r["url"] == url && r["type"] == "Image" && r["failed"] != true)
+                .and_then(|r| r["contentSize"].as_f64())
+        };
+        if size.is_some_and(|size| size <= IMAGE as f64) {
+            holder = frame["id"].as_str();
+            break;
+        }
+        pending.extend(node["childFrames"].as_array().into_iter().flatten());
+    }
+    let read = engine.call(
+        Some(session),
+        "Page.getResourceContent",
+        json!({"frameId":holder.ok_or_else(invalid)?,"url":url}),
+    )?;
+    read["content"]
+        .as_str()
+        .filter(|data| {
+            read["base64Encoded"] == true
+                && !data.is_empty()
+                && data.len() <= IMAGE.div_ceil(3) * 4
+        })
+        .map(str::to_owned)
+        .ok_or_else(invalid)
+}
+
+/// What a secondary click of the operator lands on.
+pub struct Target {
+    /// The address its link opens.
+    pub link: Option<String>,
+    /// The address of the image shown there.
+    pub image: Option<String>,
+}
+
+/// The link and the image around a node, looked for through the shadow trees it is in.
+const TARGET: &str = "function(){let e=this.nodeType===1?this:this.parentElement,link=null,image=null;while(e){if(image===null&&e.tagName==='IMG'&&typeof e.currentSrc==='string'&&e.currentSrc)image=e.currentSrc;if(link===null&&e.matches('a[href],area[href]')&&typeof e.href==='string')link=e.href;e=e.parentElement||e.getRootNode().host||null}return{link,image}}";
+
+/// The link and the image at a point of the page. The page chooses these words, so only a
+/// web address of bounded length is passed on.
+pub fn target_at<E: Engine + ?Sized>(
+    engine: &mut E,
+    session: &str,
+    x: f64,
+    y: f64,
+) -> Target {
+    let found = (|| {
+        let mut call =
+            |method: &str, params: Value| engine.call(Some(session), method, params).ok();
+        let at = call(
+            "DOM.getNodeForLocation",
+            json!({"x":x as i64,"y":y as i64,"includeUserAgentShadowDOM":false}),
+        )?;
+        let world = call(
+            "Page.createIsolatedWorld",
+            json!({"frameId":at["frameId"],"worldName":"mira-context"}),
+        )?;
+        let node = call(
+            "DOM.resolveNode",
+            json!({"backendNodeId":at["backendNodeId"],"executionContextId":world["executionContextId"]}),
+        )?;
+        let node = node["object"]["objectId"].as_str()?;
+        let found = call(
+            "Runtime.callFunctionOn",
+            json!({"objectId":node,"returnByValue":true,"functionDeclaration":TARGET}),
+        );
+        engine.post(
+            Some(session),
+            "Runtime.releaseObject",
+            json!({"objectId":node}),
+        );
+        Some(found?["result"]["value"].clone())
+    })();
+    let address = |name: &str| {
+        found
+            .as_ref()?
+            .get(name)?
+            .as_str()
+            .filter(|a| {
+                a.len() <= 2048 && (a.starts_with("https://") || a.starts_with("http://"))
+            })
+            .map(str::to_owned)
+    };
+    Target {
+        link: address("link"),
+        image: address("image"),
     }
 }
 

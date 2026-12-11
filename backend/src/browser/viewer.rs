@@ -94,6 +94,8 @@ async fn viewer_inner(
         json!({"owner":who.owner,"accessId":q.id,"epoch":epoch,"request":req}),
         if req["kind"] == "preview" || req["preview"].is_object() {
             3 * 1024 * 1024 + 1024
+        } else if req["kind"] == "clipboard" {
+            wire::ClipboardReply::LIMIT
         } else {
             64 * 1024
         },
@@ -133,16 +135,9 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
         Some("viewport") if v["ok"] == true && spec::viewport(&v["viewport"]) => {
             json_response::<wire::Size>(json!({"ok":true,"viewport":v["viewport"]}))
         }
-        Some("clipboard") if v["ok"] == false => {
-            json_response::<wire::ClipboardReply>(json!({"ok":false}))
-        }
-        Some("clipboard")
-            if v["ok"] == true
-                && v["text"]
-                    .as_str()
-                    .is_some_and(|s| s.encode_utf16().count() <= 8192) =>
-        {
-            json_response::<wire::ClipboardReply>(json!({"ok":true,"text":v["text"]}))
+        Some("clipboard") => {
+            Ok(Json(wire::ClipboardReply::checked(v).ok_or_else(invalid)?)
+                .into_response())
         }
         Some("context") if v.get("link").is_some_and(spec::link) => {
             let image = v.get("image").filter(|i| spec::link(i));

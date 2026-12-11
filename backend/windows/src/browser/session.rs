@@ -13,7 +13,8 @@ use super::{
     window::{self, Window},
 };
 use crate::view::{Surface, string, wide};
-use homelab_browser::{files, page::Observation};
+use homelab_browser::{files, page::Observation, wire::viewer::Clipboard};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -1220,6 +1221,24 @@ impl Session {
                 let page = self.selected()?;
                 let doc = page.document.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
+                // Selecting all and reading an image need no window on this PC.
+                if matches!(command["kind"].as_str(), Some("select" | "image")) {
+                    let command = Clipboard::deserialize(command)
+                        .ok()
+                        .filter(Clipboard::valid)
+                        .ok_or("Invalid clipboard action")?;
+                    let tab = page.id.to_string();
+                    page.touch();
+                    let reply = homelab_browser::page::clipboard(self, &tab, command);
+                    if self.granted().is_err()
+                        || self.selected()?.document.get() != doc
+                        || self.changes.load(std::sync::atomic::Ordering::Acquire)
+                            != version
+                    {
+                        return Err(UNAVAILABLE.into());
+                    }
+                    return Ok(reply);
+                }
                 let current = || {
                     self.granted().is_ok()
                         && self.window.visible_page()
@@ -1246,14 +1265,17 @@ impl Session {
                 }
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
                 let p = self.selected()?;
-                let link = super::context::link(p, data, self.preview.size(p)?)?;
+                let (x, y) = super::context::point(p, data, self.preview.size(p)?)?;
+                let tab = p.id.to_string();
+                let at = homelab_browser::page::target_at(self, &tab, x, y);
                 self.same(data)?;
                 if self.changes.load(std::sync::atomic::Ordering::Acquire) != version
                     || self.auth_pending()
                 {
                     return Err(UNAVAILABLE.into());
                 }
-                Ok(link)
+                let allowed = |url: Option<String>| url.filter(|u| runtime::website(u));
+                Ok(json!({"link":allowed(at.link),"image":allowed(at.image)}))
             }
             "operatorDevTools" => {
                 self.same(data)?;

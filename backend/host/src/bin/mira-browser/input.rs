@@ -244,8 +244,15 @@ impl Operator {
             }
         };
         let watch = self.call(page, "Runtime.evaluate", json!({"contextId":world["executionContextId"],
-            "expression":"(()=>{const s={};const seen=e=>{s.event=e;const a=e.composedPath().find(n=>n instanceof Element&&n.matches('a[href],area[href]'));s.link=a?a.href:null;const i=e.composedPath().find(n=>n instanceof HTMLImageElement&&n.currentSrc);s.image=i?i.currentSrc:null};addEventListener('contextmenu',seen,{capture:true,once:true});s.off=()=>removeEventListener('contextmenu',seen,{capture:true});return s})()"}))?;
+            "expression":"(()=>{const s={};const seen=e=>{s.event=e};addEventListener('contextmenu',seen,{capture:true,once:true});s.off=()=>removeEventListener('contextmenu',seen,{capture:true});return s})()"}))?;
         let object = watch["result"]["objectId"].as_str().ok_or_else(invalid)?;
+        // What the click lands on is read before the page answers the click.
+        let at = homelab_browser::page::target_at(
+            &mut self.hub.cdp().as_ref(),
+            &page.session,
+            x,
+            y,
+        );
         let click = |kind: &str, buttons: u8| {
             self.call(
                 page,
@@ -256,7 +263,7 @@ impl Operator {
         let pressed = click("mousePressed", 2);
         let released = click("mouseReleased", 0);
         let seen = self.call(page, "Runtime.callFunctionOn", json!({"objectId":object,"returnByValue":true,
-            "functionDeclaration":"function(){this.off();return {prevented:!!this.event&&this.event.defaultPrevented,link:typeof this.link==='string'?this.link:null,image:typeof this.image==='string'?this.image:null}}"}));
+            "functionDeclaration":"function(){this.off();return !!this.event&&this.event.defaultPrevented}"}));
         self.hub.cdp().post(
             Some(&page.session),
             "Runtime.releaseObject",
@@ -264,23 +271,11 @@ impl Operator {
         );
         pressed?;
         released?;
-        let seen = seen?;
-        let seen = &seen["result"]["value"];
-        if seen["prevented"] != true {
-            // The page chooses these words, so only a web address is passed on.
-            let address = |name: &str| {
-                seen[name]
-                    .as_str()
-                    .filter(|l| {
-                        l.len() <= 2048
-                            && (l.starts_with("https://") || l.starts_with("http://"))
-                    })
-                    .map(str::to_owned)
-            };
+        if seen?["result"]["value"] != true {
             self.hub.context(Context {
                 id,
-                link: address("link"),
-                image: address("image"),
+                link: at.link,
+                image: at.image,
             });
         }
         Ok(())

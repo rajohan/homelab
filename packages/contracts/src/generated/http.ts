@@ -11,11 +11,22 @@ export type Clipboard =
     | {
           kind: "paste";
           text: string;
+      }
+    | {
+          kind: "select";
+      }
+    | {
+          kind: "image";
+          url: string;
       };
 export type ClipboardReply =
     | {
           ok: true;
           text: string;
+      }
+    | {
+          image: string;
+          ok: true;
       }
     | {
           ok: false;
@@ -1336,6 +1347,13 @@ export interface TransportBrowserViewerClipboardInput {
         | {
               kind: "paste";
               text: string;
+          }
+        | {
+              kind: "select";
+          }
+        | {
+              kind: "image";
+              url: string;
           };
     documentId: string;
     kind: "clipboard";
