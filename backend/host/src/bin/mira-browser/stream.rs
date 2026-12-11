@@ -152,6 +152,8 @@ struct State {
     touched: HashMap<String, u64>,
     /// The tabs whose last key or press came from the operator.
     human: HashSet<String>,
+    /// Tabs with a document whose secrets cannot be looked for, by that document.
+    sealed: HashMap<String, String>,
     /// The tab Mira acts in now. The operator's input for it waits until she is done.
     acting: Option<String>,
     /// When the operator last gave input.
@@ -274,6 +276,7 @@ impl Hub {
                 closed: false,
                 touched: HashMap::new(),
                 human: HashSet::new(),
+                sealed: HashMap::new(),
                 acting: None,
                 input_at: None,
                 moved_at: None,
@@ -615,6 +618,15 @@ impl Hub {
         }
         *state.touched.entry(session.to_owned()).or_default() += 1;
         state.input_at = Some(Instant::now());
+    }
+    /// The operator's focus was where the page cannot be searched for a secret.
+    pub(super) fn seal(&self, session: &str, document: &str) {
+        self.lock()
+            .sealed
+            .insert(session.to_owned(), document.to_owned());
+    }
+    pub(super) fn sealed(&self, session: &str) -> Option<String> {
+        self.lock().sealed.get(session).cloned()
     }
     pub(super) fn generation(&self, session: &str) -> u64 {
         self.lock().touched.get(session).copied().unwrap_or(0)
