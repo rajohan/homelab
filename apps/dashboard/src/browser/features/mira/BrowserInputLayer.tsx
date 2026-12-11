@@ -1,5 +1,5 @@
-import { Button } from "@homelab/ui";
-import { Unplug } from "lucide-react";
+import { Button, IconButton } from "@homelab/ui";
+import { Keyboard, Unplug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -48,6 +48,7 @@ export function BrowserInputLayer({
     readonly epoch: string;
 }) {
     const target = useRef<HTMLCanvasElement>(null);
+    const keyboard = useRef<HTMLTextAreaElement>(null);
     const stream = useRef<BrowserStream | null>(null);
     const [attempt, setAttempt] = useState(0);
     const claim = useRef(false);
@@ -57,7 +58,8 @@ export function BrowserInputLayer({
     >("connecting");
     useEffect(() => {
         const element = target.current;
-        if (!element) return;
+        const field = keyboard.current;
+        if (!element || !field) return;
         let retry: ReturnType<typeof setTimeout> | undefined;
         let waiting = false;
         let active = true;
@@ -181,7 +183,13 @@ export function BrowserInputLayer({
         };
         const key = (event: KeyboardEvent) => {
             // Text from an input method arrives whole when it is composed.
-            if (event.isComposing || event.key === "Process" || event.key === "Dead")
+            // An on-screen keyboard names no key: its text arrives as input instead.
+            if (
+                event.isComposing ||
+                event.key === "Process" ||
+                event.key === "Dead" ||
+                event.key === "Unidentified"
+            )
                 return;
             if (event.key === "Escape") event.stopPropagation();
             event.preventDefault();
@@ -210,6 +218,30 @@ export function BrowserInputLayer({
         const composed = (event: CompositionEvent) => {
             if (event.data) input.input({ type: "text", text: event.data });
         };
+        const tap = (name: string, code: number, text: string | null) => {
+            for (const down of [true, false])
+                input.input({
+                    type: "key",
+                    down,
+                    key: name,
+                    code: name,
+                    keyCode: code,
+                    text: down ? text : null,
+                    modifiers: 0,
+                    repeat: false,
+                    location: 0,
+                });
+        };
+        // What an on-screen keyboard or a dictation writes into the hidden field.
+        const written = (event: Event) => {
+            if (!(event instanceof InputEvent) || event.isComposing) return;
+            if (event.inputType === "deleteContentBackward") tap("Backspace", 8, null);
+            else if (event.inputType === "insertLineBreak") tap("Enter", 13, "\r");
+            else if (event.inputType.startsWith("insert") && event.data)
+                input.input({ type: "text", text: event.data });
+            // Kept non-empty, so the keyboard still reports a backspace.
+            field.value = " ";
+        };
         const menu = (event: Event) => event.preventDefault();
         element.addEventListener("pointermove", move);
         element.addEventListener("pointerdown", press);
@@ -218,8 +250,12 @@ export function BrowserInputLayer({
         element.addEventListener("wheel", wheel, { passive: false });
         element.addEventListener("keydown", key);
         element.addEventListener("keyup", key);
-        element.addEventListener("compositionend", composed);
         element.addEventListener("contextmenu", menu);
+        field.value = " ";
+        field.addEventListener("keydown", key);
+        field.addEventListener("keyup", key);
+        field.addEventListener("compositionend", composed);
+        field.addEventListener("input", written);
         document.addEventListener("visibilitychange", reconnect);
         return () => {
             active = false;
@@ -234,8 +270,11 @@ export function BrowserInputLayer({
             element.removeEventListener("wheel", wheel);
             element.removeEventListener("keydown", key);
             element.removeEventListener("keyup", key);
-            element.removeEventListener("compositionend", composed);
             element.removeEventListener("contextmenu", menu);
+            field.removeEventListener("keydown", key);
+            field.removeEventListener("keyup", key);
+            field.removeEventListener("compositionend", composed);
+            field.removeEventListener("input", written);
             input.close();
         };
     }, [accessId, epoch, attempt]);
@@ -252,6 +291,25 @@ export function BrowserInputLayer({
                     className="absolute inset-0 size-full touch-none outline-none"
                     style={{ cursor: status?.cursor ?? "default" }}
                 />
+                <textarea
+                    ref={keyboard}
+                    aria-label="Type in the browser page"
+                    tabIndex={-1}
+                    className="sr-only text-base"
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                />
+                {state === "connected" && (
+                    <IconButton
+                        size="sm"
+                        icon={Keyboard}
+                        label="Show keyboard"
+                        className="absolute right-2 bottom-2 hidden bg-surface-panel shadow pointer-coarse:inline-flex"
+                        onClick={() => keyboard.current?.focus({ preventScroll: true })}
+                    />
+                )}
                 {menu && (
                     <BrowserSelectMenu
                         key={menu.id}
