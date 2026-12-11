@@ -625,7 +625,9 @@ pub trait Workspace: Scene {
     /// The operator typed in this tab after Mira last acted there.
     fn human(&mut self, session: &str) -> bool;
     /// Records who typed in this tab last.
-    fn typed(&mut self, session: &str, human: bool);
+    /// Mira takes the tab as she saw it. The mark of the operator's typing goes only when
+    /// nothing has reached the tab since; otherwise this is false and the mark stays.
+    fn taken(&mut self, session: &str, generation: u64) -> bool;
     /// Tells the viewers whether Mira is kept out of this tab.
     fn shield(&mut self, session: &str, on: bool);
     /// The kind and message of the dialog this page waits in.
@@ -1049,7 +1051,9 @@ impl<G> Observation<G> {
         {
             return Ok(stale());
         }
-        tabs.typed(&tab.session, false);
+        if !tabs.taken(&tab.session, self.generation) {
+            return Ok(stale());
+        }
         if let Some(reference) = action.get("ref") {
             let handle = self
                 .handles

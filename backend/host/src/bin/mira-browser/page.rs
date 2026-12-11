@@ -63,8 +63,8 @@ impl Workspace for Tabs {
     fn human(&mut self, session: &str) -> bool {
         self.browser.hub().human(session)
     }
-    fn typed(&mut self, session: &str, human: bool) {
-        self.browser.hub().typed(session, human);
+    fn taken(&mut self, session: &str, generation: u64) -> bool {
+        self.browser.hub().taken(session, generation)
     }
     fn shield(&mut self, session: &str, on: bool) {
         self.browser.hub().shield(session, on);

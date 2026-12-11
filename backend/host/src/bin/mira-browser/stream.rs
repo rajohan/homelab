@@ -553,21 +553,29 @@ impl Hub {
     }
     /// The operator changed a tab: what Mira saw of it no longer holds.
     pub(super) fn touch(&self, session: &str) {
+        self.touched(session, false);
+    }
+    /// Counts the operator's input in a tab and, in the same step, marks typing there.
+    pub(super) fn touched(&self, session: &str, typed: bool) {
         let mut state = self.lock();
+        if typed {
+            state.human.insert(session.to_owned());
+        }
         *state.touched.entry(session.to_owned()).or_default() += 1;
         state.input_at = Some(Instant::now());
     }
     pub(super) fn generation(&self, session: &str) -> u64 {
         self.lock().touched.get(session).copied().unwrap_or(0)
     }
-    /// Who gave a tab its last key or press.
-    pub(super) fn typed(&self, session: &str, operator: bool) {
+    /// Mira takes the tab as she saw it: the mark of the operator's typing goes only when
+    /// nothing has reached the tab since. Input that arrived meanwhile keeps the mark.
+    pub(super) fn taken(&self, session: &str, generation: u64) -> bool {
         let mut state = self.lock();
-        if operator {
-            state.human.insert(session.to_owned());
-        } else {
-            state.human.remove(session);
+        if state.touched.get(session).copied().unwrap_or(0) != generation {
+            return false;
         }
+        state.human.remove(session);
+        true
     }
     pub(super) fn human(&self, session: &str) -> bool {
         self.lock().human.contains(session)

@@ -192,9 +192,8 @@ impl State {
                     return Err(invalid());
                 }
                 let tab = tabs.selected_tab()?;
-                tabs.browser.hub().touch(&tab.session);
                 // A pasted code is the operator's typing: it arms the shield for secrets.
-                tabs.browser.hub().typed(&tab.session, true);
+                tabs.browser.hub().touched(&tab.session, true);
                 Ok(homelab_browser::page::clipboard(
                     &mut tabs.browser,
                     &tab.session,

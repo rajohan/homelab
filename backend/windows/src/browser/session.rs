@@ -1795,9 +1795,14 @@ impl homelab_browser::page::Workspace for Session {
     fn human(&mut self, session: &str) -> bool {
         self.page_of(session).is_ok_and(|p| p.human.get())
     }
-    fn typed(&mut self, session: &str, human: bool) {
-        if let Ok(page) = self.page_of(session) {
-            page.human.set(human);
+    fn taken(&mut self, session: &str, generation: u64) -> bool {
+        let current = self.generation(session);
+        match self.page_of(session) {
+            Ok(page) if current == generation => {
+                page.human.set(false);
+                true
+            }
+            _ => false,
         }
     }
     fn shield(&mut self, session: &str, on: bool) {
