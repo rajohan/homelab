@@ -256,10 +256,14 @@ impl RunPrincipal {
         pool: &PgPool,
         operation: &str,
     ) -> Result<Self, Error> {
+        // The runs list names other conversations only under the dashboard's grant to
+        // read them.
         let dashboard = super::dashboard::operation(operation)
             || matches!(
                 operation,
-                super::operations::PUBLISH | super::operations::PROPOSE
+                super::operations::PUBLISH
+                    | super::operations::PROPOSE
+                    | "mira_runs_list"
             );
         self.refresh(pool, dashboard).await
     }

@@ -112,17 +112,78 @@ pub(super) struct TaskHistory {
     #[serde(flatten)]
     pub runs: output::Page<Summary>,
 }
-macro_rules! project {
+/// A summary's columns but its title.
+macro_rules! columns {
     () => {r#"r.id,r.conversation_id AS "conversationId",r.automation_id AS "automationId",
         r.task_id AS "taskId",r.state,r.cancel_requested AS "cancelRequested",r.message,r.created_at::text AS "createdAt",
-        r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt",COALESCE(c.title,'Deleted conversation') AS title,
+        r.started_at::text AS "startedAt",r.finished_at::text AS "finishedAt",
         a.title AS "automationName",c.id IS NOT NULL AS "conversationAvailable" "#};
+}
+macro_rules! project {
+    () => {
+        concat!(
+            columns!(),
+            ",COALESCE(c.title,'Deleted conversation') AS title "
+        )
+    };
 }
 macro_rules! joins {
     ()=>{" FROM mira_runs r LEFT JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner AND c.deleted_at IS NULL
         LEFT JOIN mira_automations a ON a.id=r.automation_id AND a.owner=r.owner AND a.deleted_at IS NULL WHERE r.owner="};
 }
-async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value, Error> {
+/// The conversation titles a runs list shows: all of them to the operator, and to a Mira
+/// run only those of the conversations it may read.
+enum Titles {
+    All,
+    Readable {
+        /// The run's own conversation.
+        chat: Uuid,
+        /// The run may read the operator's conversations and search their history, so it
+        /// reads the title of each conversation that search reaches.
+        history: bool,
+    },
+}
+impl Titles {
+    /// The caller's titles. The principal of a Mira run's call was read again for this
+    /// call, its dashboard grants included, so a grant or history withdrawn since the run
+    /// started already counts. Any other caller, the operator's dashboard or an
+    /// automation client, reads every title as before.
+    fn of_caller() -> Self {
+        match super::active_run() {
+            Ok(run) => Self::Readable {
+                chat: run.chat(),
+                history: run.has_grant("mira:conversations:read")
+                    && run.allows("mira_history_search"),
+            },
+            Err(_) => Self::All,
+        }
+    }
+    /// The title column: `Conversation` in place of a title the caller may not read, so
+    /// neither the search nor the sort by conversation reaches it.
+    fn push(&self, query: &mut QueryBuilder<Postgres>) {
+        match *self {
+            Self::All => {
+                query.push("COALESCE(c.title,'Deleted conversation')");
+            }
+            Self::Readable { chat, history } => {
+                query
+                    .push("CASE WHEN c.id IS NULL THEN 'Deleted conversation' WHEN c.id=")
+                    .push_bind(chat);
+                // The conversations mira_history_search reaches.
+                if history {
+                    query.push(" OR (c.parent_run_id IS NULL AND c.archived_at IS NULL AND c.settings->>'useHistory' IS DISTINCT FROM 'false')");
+                }
+                query.push(" THEN c.title ELSE 'Conversation' END");
+            }
+        }
+    }
+}
+async fn list(
+    pool: &PgPool,
+    owner: &str,
+    titles: Titles,
+    req: List,
+) -> Result<Value, Error> {
     let search = bounded(&req.search, 0, 160)?;
     let sort = req.sort.unwrap_or(Sort {
         id: "time".into(),
@@ -145,17 +206,21 @@ async fn list(pool: &PgPool, owner: &str, req: List) -> Result<Value, Error> {
     query
         .push(key)
         .push(" AS cursor_value FROM (SELECT ")
-        .push(project!())
-        .push(",r.created_at AS sort_time")
+        .push(columns!())
+        .push(",");
+    titles.push(&mut query);
+    query
+        .push(" AS title,r.created_at AS sort_time")
         .push(joins!())
         .push_bind(owner);
     if let Some(before) = req.before {
         query.push(" AND r.id<").push_bind(before);
     }
-    if !search.is_empty() {
-        query.push(" AND strpos(lower(coalesce(c.title,'Deleted conversation')||' '||coalesce(a.title,'')||' '||r.state),lower(").push_bind(search).push("))>0");
-    }
     query.push(") history WHERE true");
+    // On the title the caller reads, not the conversation's own.
+    if !search.is_empty() {
+        query.push(" AND strpos(lower(title||' '||coalesce(\"automationName\",'')||' '||state),lower(").push_bind(search).push("))>0");
+    }
     page::seek(&mut query, &sort, req.sort_cursor.as_ref(), &field)?;
     page::order(&mut query, &sort, &field);
     query
@@ -202,7 +267,15 @@ pub(super) async fn call(
     input: Value,
 ) -> Result<Value, Error> {
     match op {
-        "mira_runs_list" => list(pool, owner, serde_json::from_value(input)?).await,
+        "mira_runs_list" => {
+            list(
+                pool,
+                owner,
+                Titles::of_caller(),
+                serde_json::from_value(input)?,
+            )
+            .await
+        }
         "mira_runs_read" => {
             let q: Read = serde_json::from_value(input)?;
             let run = sqlx::query_scalar::<_, sqlx::types::Json<RunDetails>>(concat!(
