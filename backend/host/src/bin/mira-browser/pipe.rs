@@ -4,6 +4,7 @@
 //! so a reader thread hands each reply to the call that waits for it and each event to the
 //! part that follows it.
 use super::stream::Hub;
+use homelab_browser::files::Announced;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -27,7 +28,7 @@ use std::{
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// A bounded 25 MiB attachment arrives as base64 inside one reply.
 const MESSAGE: usize = (25usize << 20).div_ceil(3) * 4 + (1 << 20);
-/// Events the sequential worker reads between its own calls.
+/// The file announcements kept until the worker asks for them.
 const KEPT: usize = 64;
 
 /// What still reaches a page that waits in a dialog: its answer, and what Chromium does
@@ -69,7 +70,8 @@ pub(super) struct Cdp {
     /// Sessions whose page waits in a dialog. Such a page answers nothing until the dialog
     /// is answered, so a call to it ends at once instead of at its timeout.
     blocked: Mutex<HashSet<String>>,
-    kept: Mutex<Vec<Value>>,
+    /// What pages announced about files, each with its session.
+    kept: Mutex<Vec<(String, Announced)>>,
     closed: AtomicBool,
 }
 impl Cdp {
@@ -210,11 +212,13 @@ impl Cdp {
                 continue;
             }
             match message["method"].as_str() {
-                Some("Page.fileChooserOpened" | "Page.downloadWillBegin") => {
-                    if let Ok(mut kept) = self.kept.lock()
+                Some(method @ ("Page.fileChooserOpened" | "Page.downloadWillBegin")) => {
+                    if let Some(session) = message["sessionId"].as_str()
+                        && let Some(event) = Announced::read(method, &message["params"])
+                        && let Ok(mut kept) = self.kept.lock()
                         && kept.len() < KEPT
                     {
-                        kept.push(message);
+                        kept.push((session.to_owned(), event));
                     }
                 }
                 Some(_) => hub.event(self, &message),
@@ -228,7 +232,6 @@ pub(super) struct Browser {
     child: Child,
     cdp: Arc<Cdp>,
     hub: Arc<Hub>,
-    pub(super) events: Option<super::gestures::Events>,
     _temporary: Option<tempfile::TempDir>,
 }
 
@@ -303,7 +306,6 @@ impl Browser {
             child,
             cdp,
             hub,
-            events: None,
             _temporary: temporary,
         };
         browser.call(
@@ -318,35 +320,28 @@ impl Browser {
         &self.hub
     }
 
-    fn exchange(
-        &mut self,
-        session: Option<&str>,
-        method: &str,
-        params: Value,
-        timeout: Duration,
-    ) -> io::Result<Value> {
-        let result = self.cdp.call(session, method, params, timeout);
-        let kept = self
-            .cdp
-            .kept
-            .lock()
-            .map(|mut kept| std::mem::take(&mut *kept))
-            .unwrap_or_default();
-        if let Some(events) = self.events.as_mut() {
-            for event in &kept {
-                events.record(event);
-            }
-        }
-        result
-    }
-
     pub(super) fn call(
         &mut self,
         session: Option<&str>,
         method: &str,
         params: Value,
     ) -> io::Result<Value> {
-        self.exchange(session, method, params, TIMEOUT)
+        self.cdp.call(session, method, params, TIMEOUT)
+    }
+
+    /// What this page announced about files since the last call. The rest is dropped:
+    /// only the tab on show is followed.
+    pub(super) fn announced(&mut self, session: &str) -> Vec<Announced> {
+        let kept = self
+            .cdp
+            .kept
+            .lock()
+            .map(|mut kept| std::mem::take(&mut *kept))
+            .unwrap_or_default();
+        kept.into_iter()
+            .filter(|(owner, _)| owner == session)
+            .map(|(_, event)| event)
+            .collect()
     }
 
     pub(super) fn file_data(
@@ -354,7 +349,7 @@ impl Browser {
         session: &str,
         params: Value,
     ) -> io::Result<Value> {
-        self.exchange(
+        self.cdp.call(
             Some(session),
             "Runtime.callFunctionOn",
             params,

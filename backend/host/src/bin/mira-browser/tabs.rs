@@ -90,6 +90,8 @@ pub(super) struct Tabs {
     pub(super) control: bool,
     pub(super) uploads: bool,
     pub(super) downloads: bool,
+    /// The uploads given to pages, kept for as long as the browser runs.
+    pub(super) staged: Vec<tempfile::TempDir>,
     tabs: Vec<Tab>,
     selected: Option<Uuid>,
     /// The tab Mira works in. It need not be the one on show: she works on while the
@@ -182,6 +184,7 @@ impl Tabs {
             control: grant.mode == Mode::Control,
             uploads: grant.uploads == Some(true),
             downloads: grant.downloads == Some(true),
+            staged: Vec::new(),
             tabs: Vec::new(),
             selected: None,
             model: None,
@@ -644,7 +647,7 @@ impl Tabs {
                 ""
             };
             items.push(
-                json!({"id":tab.id,"url":url.as_ref().map(|u|u.as_str()),"title":super::page::bounded(title,2048)}),
+                json!({"id":tab.id,"url":url.as_ref().map(|u|u.as_str()),"title":homelab_browser::page::bounded(title,2048)}),
             );
         }
         let mut value = json!({"selectedId":selected.id,"viewport":self.viewport.current,"items":items,

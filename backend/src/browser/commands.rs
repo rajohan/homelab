@@ -155,17 +155,6 @@ pub(crate) fn confirm_element(
     {
         return Err(Error::precondition("Request a fresh browser observation."));
     }
-    if let Some(grant) = frame.get("downloadGrant") {
-        if grant["origin"] == origin
-            && method == "download"
-            && frame["downloadLinks"]
-                .as_array()
-                .is_some_and(|links| links.iter().any(|link| link["ref"] == *reference))
-        {
-            return Ok(());
-        }
-        return Err(Error::precondition("Choose a current downloadable file."));
-    }
     let action = if method == "upload" {
         "upload"
     } else {

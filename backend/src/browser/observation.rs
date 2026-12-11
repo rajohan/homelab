@@ -40,7 +40,6 @@ struct Frame<'a> {
     #[serde(borrow)]
     content: Option<Content<'a>>,
     tabs: Option<Value>,
-    download_links: Option<Vec<NamedReference<'a>>>,
     /// Console and loading problems the page reported since the last observation.
     #[schemars(length(max = 21))]
     diagnostics: Option<Vec<&'a str>>,
@@ -61,42 +60,12 @@ pub(super) fn schema() -> Value {
     shape
 }
 
-#[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct NamedReference<'a> {
-    #[serde(rename = "ref")]
-    reference: &'a str,
-    label: &'a str,
-}
-#[cfg(unix)]
-fn check_named_refs(refs: &[NamedReference<'_>], prefix: char) -> Result<(), Error> {
-    if !(1..=100).contains(&refs.len()) {
-        return Err(invalid());
-    }
-    let mut seen = HashSet::new();
-    let generation = refs[0].reference.split_once(':').map(|p| p.0);
-    for item in refs {
-        if !crate::browser::download::numbered_reference(item.reference, prefix)
-            || item.reference.split_once(':').map(|p| p.0) != generation
-            || !seen.insert(item.reference)
-            || item.label.trim().is_empty()
-            || item.label.encode_utf16().count() > 256
-        {
-            return Err(invalid());
-        }
-    }
-    Ok(())
-}
 #[cfg(unix)]
 fn invalid() -> Error {
     Error::precondition("The browser returned an invalid observation.")
 }
 #[cfg(unix)]
-pub(crate) fn validate(
-    mut result: Value,
-    scope: &str,
-    download_grant: Option<&Value>,
-) -> Result<(Value, Value), Error> {
+pub(crate) fn validate(mut result: Value, scope: &str) -> Result<(Value, Value), Error> {
     let frame = Frame::deserialize(&result)?;
     if frame.refs.len() > 300
         || frame.title.encode_utf16().count() > 2048
@@ -150,22 +119,7 @@ pub(crate) fn validate(
         return Err(invalid());
     }
     let title = if frame.url.is_some() { frame.title } else { "" };
-    let mut saved = json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]});
-    if let Some(links) = frame.download_links {
-        let grant = download_grant.ok_or_else(invalid)?;
-        let site = frame
-            .url
-            .and_then(|u| url::Url::parse(u).ok())
-            .ok_or_else(invalid)?;
-        if site.scheme() != "https"
-            || grant["origin"] != site.origin().ascii_serialization()
-        {
-            return Err(invalid());
-        }
-        check_named_refs(&links, 'p')?;
-        saved["downloadGrant"] = grant.clone();
-        saved["downloadLinks"] = result["downloadLinks"].clone();
-    }
+    let saved = json!({"observationId":frame.observation_id,"url":frame.url,"title":title,"refs":result["refs"]});
     if frame.url.is_none() {
         result["title"] = json!("")
     }

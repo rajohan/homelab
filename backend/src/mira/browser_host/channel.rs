@@ -306,13 +306,6 @@ impl Channel {
                 }
                 let mut tx = pool.begin().await.map_err(|_| invalid())?;
                 let row = lease.authority(&mut tx).await.map_err(|_| invalid())?;
-                if let Some(approval) = params.get("chatApproval") {
-                    let grant =
-                        json!({"origin":params["chatOrigin"],"approval":approval});
-                    super::files::approval(&mut tx, lease, &grant)
-                        .await
-                        .map_err(|_| invalid())?;
-                }
                 let current = row
                     .try_get::<String, _>("controller")
                     .map_err(|_| invalid())?

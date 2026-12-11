@@ -700,7 +700,7 @@ pub struct Handle {
     pub link: bool,
     pub href: Option<String>,
 }
-pub struct Observation<G = ()> {
+pub struct Observation {
     pub id: Uuid,
     pub tab: Uuid,
     pub document: Option<Document>,
@@ -709,8 +709,8 @@ pub struct Observation<G = ()> {
     pub width: u16,
     pub height: u16,
     pub handles: HashMap<String, Handle>,
-    /// A file control the host bound this observation to.
-    pub gesture: Option<G>,
+    /// The file control of the operator this observation was made for.
+    pub gesture: Option<crate::files::Binding>,
     /// The tab's change count when it was observed.
     pub generation: u64,
 }
@@ -923,10 +923,10 @@ impl Outline {
     }
 }
 
-pub fn observe<G, W: Workspace + ?Sized>(
+pub fn observe<W: Workspace + ?Sized>(
     tabs: &mut W,
     operator: bool,
-) -> io::Result<(Value, Option<Observation<G>>)> {
+) -> io::Result<(Value, Option<Observation>)> {
     for attempt in 0..2 {
         let tab = tabs.tab_for(operator)?;
         let generation = tabs.generation(&tab.session);
@@ -1025,14 +1025,17 @@ pub fn observe<G, W: Workspace + ?Sized>(
     }
     Err(invalid())
 }
-impl<G> Observation<G> {
+impl Observation {
+    /// Does what Mira asked of the page she observed. `held` is the tab in which the
+    /// operator has a file choice under way.
     pub fn act<W: Workspace + ?Sized>(
         self,
         tabs: &mut W,
         mut action: Value,
+        held: Option<Uuid>,
     ) -> io::Result<Value> {
         let input = action.as_object_mut().ok_or_else(invalid)?;
-        if self.gesture.is_some() || !tabs.control() {
+        if !tabs.control() {
             return Err(invalid());
         }
         // The operator may use the browser too, so the page may no longer be the one that
@@ -1043,7 +1046,9 @@ impl<G> Observation<G> {
             return Ok(stale());
         }
         let tab = tabs.tab_for(self.operator)?;
+        // A file the operator chose is theirs: nothing of Mira's reaches its tab meanwhile.
         if tab.id != self.tab
+            || held == Some(tab.id)
             || document(tabs, &tab.session)? != self.document
             || Instant::now() >= self.until
             || tabs.generation(&tab.session) != self.generation

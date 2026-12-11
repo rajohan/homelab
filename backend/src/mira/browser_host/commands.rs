@@ -120,9 +120,6 @@ impl Command {
         if self.payload["method"] == "save_attachment" {
             files::approval(&mut tx, l, &self.payload).await?;
         }
-        if let Some(grant) = preview.as_ref().and_then(|p| p.get("downloadGrant")) {
-            files::approval(&mut tx, l, grant).await?;
-        }
         if let Some(file) = file {
             let run = if row.try_get::<bool, _>("retained")? {
                 None
@@ -213,20 +210,16 @@ pub(super) async fn step(
         let bytes;
         let mut delivery = None;
         let started = Instant::now();
-        let windows_model = !c.human && matches!(channel, Channel::Windows { .. });
-        if windows_model
+        // The app's browser lets Mira open nothing in a session she may only view.
+        if !c.human
+            && matches!(channel, Channel::Windows { .. })
             && l.mode != "control"
             && (method == "navigate"
                 || method == "tabs" && input != &json!({"action":"list"}))
         {
             return Err(lost());
         }
-        let human_preview =
-            c.human && method == "observe" && matches!(channel, Channel::Windows { .. });
-        if !(matches!(method, "upload" | "download" | "save_attachment")
-            || human_preview && files.pending_gesture()
-            || c.shared)
-        {
+        if !(matches!(method, "upload" | "download" | "save_attachment") || c.shared) {
             files.clear();
         }
 
@@ -246,7 +239,7 @@ pub(super) async fn step(
                 strip
             }
             "observe" | "tabs" => {
-                let mut params =
+                let params =
                     if method == "tabs" {
                         if !matches!(
                             input["action"].as_str(),
@@ -260,41 +253,12 @@ pub(super) async fn step(
                     } else {
                         json!({"operator":c.human})
                     };
-                let site = if windows_model && method == "observe" && l.mode == "control"
-                {
-                    channel.request("synchronize", json!({})).await?;
-                    let mut tx = pool.begin().await?;
-                    let access = l.authority(&mut tx).await?;
-                    if access.try_get::<String, _>("controller")? != "mira"
-                        || access.try_get::<Uuid, _>("epoch")? != c.epoch
-                    {
-                        return Err(lost());
-                    }
-                    receipt(&mut tx, l, c.id, method).await?;
-                    let grant = files::permitted_site(&mut tx, l).await?;
-                    tx.commit().await?;
-                    grant
-                } else {
-                    None
-                };
-                if let Some(site) = &site {
-                    params["chatDownload"] = site.clone();
-                }
-                let mut result = channel.request(method, params).await?;
-                let pending = if human_preview {
-                    result
-                        .as_object_mut()
-                        .and_then(|o| o.remove("pendingFileRequest"))
-                        .map(serde_json::from_value::<Uuid>)
-                        .transpose()?
-                } else {
-                    None
-                };
-                let (result, frame) =
-                    observation::validate(result, &l.scope, site.as_ref())?;
+                let result = channel.request(method, params).await?;
+                let (result, frame) = observation::validate(result, &l.scope)?;
                 tabs.checkpoint(pool, l, result.get("tabs"), Duration::ZERO)
                     .await?;
-                preview = Some(files.preview(c.epoch, c.human, frame, pending, started)?);
+                files.observed(c.epoch, c.human, frame.clone(), started);
+                preview = Some(frame);
                 result
             }
             "navigate" if !c.human => {
@@ -359,9 +323,6 @@ pub(super) async fn step(
                     files::approval(&mut tx, l, &c.payload).await?;
                     tx.commit().await?;
                     input["chatOrigin"] = c.payload["origin"].clone();
-                    if windows_model {
-                        input["chatApproval"] = c.payload["approval"].clone();
-                    }
                 }
                 let device = c.payload["destination"] == "device";
                 if device && (!c.human || !downloads.waiting(c.id, l, c.epoch)) {

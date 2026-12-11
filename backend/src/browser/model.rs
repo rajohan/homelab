@@ -221,11 +221,6 @@ async fn enqueue(
             })?;
             let element = json!({"observationId":d.observation_id,"ref":d.reference});
             let seen = frame(&mut tx).await?;
-            if let Some(grant) = seen.get("downloadGrant")
-                && grant != &json!({"origin":origin,"approval":approval})
-            {
-                return Err(expired());
-            }
             commands::confirm_element(
                 &seen,
                 &policy,

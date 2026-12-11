@@ -6,12 +6,6 @@ function(epoch, uploads, downloads, responseUrl, responseName, responseAt, choos
             if (!event.isTrusted || !listener.epoch || event.button !== 0 ||
                 performance.now() >= listener.until) return;
             const path = event.composedPath();
-            const delivery = listener.delivery;
-            listener.delivery = null;
-            const recipient = delivery && performance.now() < delivery.until && path.includes(delivery.element) &&
-                (delivery.x === null ? event.detail === 0 :
-                    Math.abs(event.clientX - delivery.x) <= 1 && Math.abs(event.clientY - delivery.y) <= 1)
-                ? delivery.recipient : null;
             listener.activation = Date.now();
             listener.trigger = path.find(item => item instanceof HTMLElement && item.checkVisibility());
             listener.target = null;
@@ -34,13 +28,13 @@ function(epoch, uploads, downloads, responseUrl, responseName, responseAt, choos
             if (ready) event.preventDefault();
             const destination = kind === "download" && performance.now() < listener.chatPickerUntil ? "chat" : null;
             if (destination) listener.chatPickerUntil = 0;
-            listener.target = {element, kind, href, name, ready, destination, recipient:kind === "download" ? recipient : null, at:Date.now(),
+            listener.target = {element, kind, href, name, ready, destination, at:Date.now(),
                 label: (element.getAttribute("aria-label") || label?.innerText || element.innerText ||
                     (kind === "upload" ? "Choose file" : "Download file")).trim().slice(0,256)};
         }, true);
     }
     if (listener.epoch !== epoch || performance.now() >= listener.until) {
-        listener.target = null; listener.activation = null; listener.trigger = null; listener.delivery = null; listener.chatPickerUntil = 0;
+        listener.target = null; listener.activation = null; listener.trigger = null; listener.chatPickerUntil = 0;
     }
     listener.epoch = epoch; listener.uploads = uploads; listener.downloads = downloads;
     listener.until = epoch ? performance.now() + 1800 : 0;
@@ -60,6 +54,6 @@ function(epoch, uploads, downloads, responseUrl, responseName, responseAt, choos
     if (!target.ready && (!responseUrl || target.href !== responseUrl || responseAt < target.at)) return null;
     if (target.kind === "download" && target.element.href !== target.href) return null;
     listener.target = null;
-    return {element: target.element, native:false, kind:target.kind, href:target.href, recipient:target.recipient, destination:target.destination, name:target.name ||
+    return {element: target.element, native:false, kind:target.kind, href:target.href, destination:target.destination, name:target.name ||
         (target.href === responseUrl ? responseName : null), label:target.label};
 }

@@ -4152,12 +4152,6 @@ export interface Frame {
      * @maxItems 21
      */
     diagnostics?: string[] | null;
-    downloadLinks?:
-        | {
-              label: string;
-              ref: string;
-          }[]
-        | null;
     height?: number | null;
     observationId: string;
     outline: string;

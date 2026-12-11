@@ -162,7 +162,7 @@ pub(super) struct Hub {
 }
 
 fn bounded(text: &str, max: usize) -> String {
-    super::page::bounded(text, max).to_owned()
+    homelab_browser::page::bounded(text, max).to_owned()
 }
 
 impl State {

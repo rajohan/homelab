@@ -1,13 +1,16 @@
 //! The server worker's side of the shared page code: its tabs as a workspace.
 use super::tabs::Tabs;
-use homelab_browser::page::{Engine, Scene, Tab, Workspace};
+use homelab_browser::{
+    files::{Announced, Files},
+    page::{Engine, Scene, Tab, Workspace},
+};
 use serde_json::{Value, json};
-use std::io;
-
-pub(super) use homelab_browser::page::{Document, Handle, bounded, document, observe};
-/// An observation, bound to a file control when the operator asked for one.
-pub(super) type Observation =
-    homelab_browser::page::Observation<super::gestures::Binding>;
+use std::{
+    fs::{OpenOptions, Permissions},
+    io::{self, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::PathBuf,
+};
 
 impl Engine for Tabs {
     fn call(
@@ -80,5 +83,38 @@ impl Workspace for Tabs {
     }
     fn problems(&mut self, session: &str) -> Value {
         json!(self.browser.hub().problems(session))
+    }
+}
+impl Files for Tabs {
+    fn downloads(&self) -> bool {
+        self.downloads
+    }
+    // Chromium saves nothing here, so a download goes to the chat or to nobody.
+    fn offers(&self) -> bool {
+        true
+    }
+    fn announced(&mut self, session: &str) -> Vec<Announced> {
+        self.browser.announced(session)
+    }
+    fn stage(&mut self, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+        let root = tempfile::Builder::new()
+            .prefix("mira-file-")
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")?;
+        let path = root.path().join(name);
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?
+            .write_all(bytes)?;
+        self.staged.push(root);
+        Ok(path)
+    }
+    fn fetch(&mut self, session: &str, params: Value) -> io::Result<Value> {
+        self.browser.file_data(session, params)
+    }
+    fn chunk(&self) -> usize {
+        24 << 10
     }
 }
