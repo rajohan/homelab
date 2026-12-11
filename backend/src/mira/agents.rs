@@ -38,7 +38,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Pass>(
         "mira_agents_pass",
-        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. An agent the operator's message also addressed, by name or with @all, already answers in a turn of its own after yours: leave its part to it. Find agents with mira_agents_list.",
+        "Give the next turn in this channel's thread to its leader or one of its members. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. An agent the operator's message also addressed, by name or with @all, already answers in a turn of its own after yours: leave its part to it. Find agents with mira_agents_list.",
     ),
 ];
 
@@ -123,11 +123,12 @@ pub(super) async fn pass(
             "You are that agent. Answer in your reply instead.",
         ));
     }
-    // Only the leader and members answer in a channel's thread.
-    if voices(&mut tx, owner, who.chat())
-        .await?
-        .is_some_and(|voices| !voices.contains(&id))
-    {
+    // Several agents answer only in a channel's thread, and there only its leader and
+    // members.
+    let voices = voices(&mut tx, owner, who.chat()).await?.ok_or_else(|| {
+        Error::forbidden("Only a channel's thread can be passed to another agent.")
+    })?;
+    if !voices.contains(&id) {
         return Err(Error::precondition(&format!(
             "{agent} is not a member of this channel. Pass to its leader or a member."
         )));
@@ -1239,36 +1240,29 @@ fn names(text: &str) -> Vec<String> {
     found
 }
 
-/// Who `@all` stands for in a conversation: its own responder first, then in a channel's
-/// thread the channel's members, or elsewhere every agent that has answered in it, and
-/// Mira when she is its responder or, outside a channel, has answered. None is Mira.
+/// Who `@all` stands for in a channel's thread: its own responder first, none being
+/// Mira, then the channel's members.
 async fn everyone(
     db: &mut PgConnection,
     owner: &str,
     chat: Uuid,
 ) -> Result<Vec<Option<Uuid>>, Error> {
-    // A conversation whose agent was deleted is Mira's again.
-    let (own, answered) = sqlx::query_as::<_, (Option<Uuid>, bool)>(
+    // A thread whose agent was deleted is Mira's again.
+    let own = sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT (SELECT a.id FROM mira_agents a WHERE a.owner=c.owner
-                     AND a.id::text=c.settings->>'agent'),
-             c.channel_id IS NULL AND EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=c.owner
-                 AND r.conversation_id=c.id AND r.manual AND r.settings->>'agent' IS NULL)
+                     AND a.id::text=c.settings->>'agent')
          FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2",
     )
     .bind(owner)
     .bind(chat)
     .fetch_optional(&mut *db)
     .await?
-    .unwrap_or((None, false));
+    .flatten();
     let agents: Vec<Uuid> = sqlx::query_scalar(
         "SELECT a.id FROM mira_agents a
          JOIN mira_conversations c ON c.owner=a.owner AND c.id=$2
-         WHERE a.owner=$1 AND CASE WHEN c.channel_id IS NOT NULL
-             THEN EXISTS(SELECT 1 FROM mira_channel_members m
-                 WHERE m.channel_id=c.channel_id AND m.agent_id=a.id)
-             ELSE EXISTS(SELECT 1 FROM mira_runs r WHERE r.owner=a.owner
-                 AND r.conversation_id=$2 AND r.settings->>'agent'=a.id::text) END
-         ORDER BY lower(a.name)",
+         JOIN mira_channel_members m ON m.channel_id=c.channel_id AND m.agent_id=a.id
+         WHERE a.owner=$1 ORDER BY lower(a.name)",
     )
     .bind(owner)
     .bind(chat)
@@ -1276,14 +1270,11 @@ async fn everyone(
     .await?;
     let mut all = vec![own];
     all.extend(agents.into_iter().filter(|id| Some(*id) != own).map(Some));
-    if own.is_some() && answered {
-        all.push(None);
-    }
     Ok(all)
 }
 
 /// Who may answer in a channel's thread: its leader, Mira when she leads, and the
-/// channel's members. None outside a channel, where any agent may.
+/// channel's members. None outside a channel, where a conversation has one agent.
 ///
 /// @param db Database to read the conversation from.
 /// @param owner Owner of the conversation.
@@ -1308,9 +1299,10 @@ async fn voices(
     })
 }
 
-/// Everyone a message addresses, in the order it names them: agents by `@Name`, Mira
-/// by `@Mira`, and the conversation's agents by `@all`. In a channel's thread only its
-/// leader and members can be named. A name that matches nothing is ordinary text.
+/// Everyone a message addresses in a channel's thread, in the order it names them: its
+/// leader and members by `@Name`, Mira by `@Mira` when she leads, and all of them by
+/// `@all`. A name that matches none of them is ordinary text, and so is every name
+/// outside a channel, where a conversation belongs to one agent.
 ///
 /// @param db Database to read the agents from.
 /// @param owner Owner of the conversation.
@@ -1326,7 +1318,9 @@ pub(in crate::mira) async fn mentioned(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let voices = voices(db, owner, chat).await?;
+    let Some(voices) = voices(db, owner, chat).await? else {
+        return Ok(Vec::new());
+    };
     let agents = sqlx::query_as::<_, (Uuid, String, Option<String>, Option<String>)>(
         "SELECT id,lower(name),model,effort FROM mira_agents WHERE owner=$1",
     )
@@ -1337,7 +1331,7 @@ pub(in crate::mira) async fn mentioned(
     for name in names {
         let ids: Vec<Option<Uuid>> = match name.as_str() {
             "mira" => vec![None],
-            "all" => everyone(db, owner, chat).await?,
+            "all" => voices.clone(),
             _ => agents
                 .iter()
                 .filter(|agent| agent.1 == name)
@@ -1347,7 +1341,7 @@ pub(in crate::mira) async fn mentioned(
         for id in ids {
             if found.len() >= ADDRESSED
                 || found.iter().any(|m| m.agent == id)
-                || voices.as_ref().is_some_and(|voices| !voices.contains(&id))
+                || !voices.contains(&id)
             {
                 continue;
             }

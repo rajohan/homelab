@@ -10,16 +10,16 @@ export interface AddressableAgent extends PicturedAgent {
     readonly role: string;
 }
 
-/** Who a chat message can name: in a channel's thread its leader and members alone. */
+/** Who a message in a channel's thread can name: its leader and members alone. */
 export interface ChatAddressees {
     /** The agents a message can name. */
     readonly agents: readonly AddressableAgent[];
-    /** Whether `@Mira` names Mira, which in a channel's thread she does only as its leader. */
+    /** Whether `@Mira` names Mira, which she does only as the thread's leader. */
     readonly mira: boolean;
 }
 
-/** Who Mira's chat composer suggests after @. Absent outside the chat, where @ only
- * completes dates.
+/** Who Mira's chat composer suggests after @. Absent outside a channel's thread, where @
+ * only completes dates.
  */
 export const ChatAgentsContext = createContext<ChatAddressees | null>(null);
 

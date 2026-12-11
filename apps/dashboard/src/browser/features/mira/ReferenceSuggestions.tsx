@@ -92,7 +92,7 @@ function agentOptions(part: string, addressees: ChatAddressees): Suggestion[] {
     return [
         {
             key: "@all",
-            title: "@all · everyone in the conversation",
+            title: "@all · everyone in the channel",
             icon: <UsersRound aria-hidden size={16} />,
         },
         ...(addressees.mira
