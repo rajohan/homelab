@@ -147,6 +147,8 @@ struct State {
     touched: HashMap<String, u64>,
     /// The tabs whose last key or press came from the operator.
     human: HashSet<String>,
+    /// The tab Mira acts in now. The operator's input for it waits until she is done.
+    acting: Option<String>,
     /// When the operator last gave input.
     input_at: Option<Instant>,
     /// When the view last moved to another tab for Mira.
@@ -157,6 +159,8 @@ pub(super) struct Hub {
     control: bool,
     state: Mutex<State>,
     changed: Condvar,
+    /// Told when Mira's action in a tab is over.
+    released: Condvar,
     acks: Mutex<mpsc::Sender<(String, i64)>>,
     connections: AtomicU32,
     /// What each tab reported to its console since the model last looked.
@@ -247,10 +251,12 @@ impl Hub {
                 closed: false,
                 touched: HashMap::new(),
                 human: HashSet::new(),
+                acting: None,
                 input_at: None,
                 moved_at: None,
             }),
             changed: Condvar::new(),
+            released: Condvar::new(),
             acks: Mutex::new(acks),
             connections: AtomicU32::new(0),
             problems: Mutex::default(),
@@ -588,13 +594,30 @@ impl Hub {
     }
     /// Mira takes the tab as she saw it: the mark of the operator's typing goes only when
     /// nothing has reached the tab since. Input that arrived meanwhile keeps the mark.
+    /// From here until `released` the operator's input for the tab waits.
     pub(super) fn taken(&self, session: &str, generation: u64) -> bool {
         let mut state = self.lock();
         if state.touched.get(session).copied().unwrap_or(0) != generation {
             return false;
         }
         state.human.remove(session);
+        state.acting = Some(session.to_owned());
         true
+    }
+    /// Mira's action is over: the operator's input for that tab goes on.
+    pub(super) fn released(&self) {
+        self.lock().acting = None;
+        self.released.notify_all();
+    }
+    /// Holds the operator's input for a tab back while Mira acts in it, so it reaches the
+    /// page after her action and makes her next one stale, instead of landing inside it.
+    pub(super) fn after_action(&self, session: &str) {
+        let state = self.lock();
+        let _ =
+            self.released
+                .wait_timeout_while(state, Duration::from_secs(3), |state| {
+                    state.acting.as_deref() == Some(session)
+                });
     }
     pub(super) fn human(&self, session: &str) -> bool {
         self.lock().human.contains(session)

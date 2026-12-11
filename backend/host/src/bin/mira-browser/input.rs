@@ -342,6 +342,7 @@ impl Operator {
         if self.held.as_ref().is_some_and(|held| held.0 != page) {
             self.release();
         }
+        self.hub.after_action(&page.session);
         // A pointer that only moves changes nothing Mira saw. Anything else may, also a
         // move with a button down, which drags.
         if !matches!(

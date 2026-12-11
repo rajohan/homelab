@@ -393,7 +393,13 @@ pub(super) fn observe(
     Err(invalid())
 }
 impl Observation {
-    pub(super) fn act(self, tabs: &mut Tabs, mut action: Value) -> io::Result<Value> {
+    pub(super) fn act(self, tabs: &mut Tabs, action: Value) -> io::Result<Value> {
+        let hub = tabs.browser.hub().clone();
+        let result = self.perform(tabs, action);
+        hub.released();
+        result
+    }
+    fn perform(self, tabs: &mut Tabs, mut action: Value) -> io::Result<Value> {
         let input = action.as_object_mut().ok_or_else(invalid)?;
         if self.gesture.is_some() || !tabs.control {
             return Err(invalid());
