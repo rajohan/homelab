@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.16.0](https://github.com/rajohan/homelab/compare/v1.15.0...v1.16.0) (2026-12-11)
+
+
+### Features
+
+* **mira:** let Main hold several code workspaces and name who holds them ([#561](https://github.com/rajohan/homelab/issues/561)) ([92f4cab](https://github.com/rajohan/homelab/commit/92f4cab836ae31517a9f78e5a830a8ba802f1672))
+
+
+### Bug Fixes
+
+* **jobs:** remove the schedules of two retired jobs ([#574](https://github.com/rajohan/homelab/issues/574)) ([f2a681b](https://github.com/rajohan/homelab/commit/f2a681b3d435035bc0a031f0683c9ff44f81dada))
+* **mira:** name who works and writes, Mira's defaults in Chat settings, one fallback model and a tidier Files page ([#560](https://github.com/rajohan/homelab/issues/560)) ([f0a8ae3](https://github.com/rajohan/homelab/commit/f0a8ae3471ef10001fb35770b165e0908f75c541))
+* **mira:** show the attention slot whole, without a scroll of its own ([#558](https://github.com/rajohan/homelab/issues/558)) ([98c10e3](https://github.com/rajohan/homelab/commit/98c10e3b1c8df5b5d8a1177776cac59c5dbb847e))
+* **mira:** show the runs list's conversation titles only to runs that may read them ([#563](https://github.com/rajohan/homelab/issues/563)) ([4bdf4c6](https://github.com/rajohan/homelab/commit/4bdf4c6e2724ef1e588701f84565631c9945605c))
+* **updates:** follow code-server and refresh APT lists every four hours ([#565](https://github.com/rajohan/homelab/issues/565)) ([aadbeca](https://github.com/rajohan/homelab/commit/aadbecae8f1141899cd2277b59c87a69556096ed))
+* **updates:** install Debian revision bumps and Proxmox kernels without manual review ([#564](https://github.com/rajohan/homelab/issues/564)) ([37812de](https://github.com/rajohan/homelab/commit/37812de58110dc6655a1bb332dd56e613d06acce))
+* **updates:** keep Home Assistant's Alloy app in step with the repository ([#566](https://github.com/rajohan/homelab/issues/566)) ([3bf4a60](https://github.com/rajohan/homelab/commit/3bf4a60aef1a6cad32e37ba07366773b29d6344c))
+* **updates:** keep the PVE exporter's whole Python environment current ([#567](https://github.com/rajohan/homelab/issues/567)) ([98541da](https://github.com/rajohan/homelab/commit/98541dae2a7c1ee2711ea39ae8b3220e91060f00))
+* **updates:** let dated package releases update across a new year ([#576](https://github.com/rajohan/homelab/issues/576)) ([b04d502](https://github.com/rajohan/homelab/commit/b04d502756433570139f7ed3ca2deb59f7a00f63))
+* **updates:** offer Nextcloud's apps from its app store as updates ([#573](https://github.com/rajohan/homelab/issues/573)) ([bb8bf58](https://github.com/rajohan/homelab/commit/bb8bf58ae30a1f5f6e53e4eed376e12f60de3132))
+* **updates:** offer Sentinel's newer bootloader as an update ([#568](https://github.com/rajohan/homelab/issues/568)) ([1fb57b8](https://github.com/rajohan/homelab/commit/1fb57b8966c8be7fc8343bb13af3603392abdfd6))
+
+
+### Dependencies
+
+* **deps:** bump serde-saphyr ([#570](https://github.com/rajohan/homelab/issues/570)) ([2758f06](https://github.com/rajohan/homelab/commit/2758f065296572efdb8ec47521086748cf74b726))
+* **deps:** bump the application-minor-and-patch group across 1 directory with 9 updates ([#572](https://github.com/rajohan/homelab/issues/572)) ([ab14d94](https://github.com/rajohan/homelab/commit/ab14d94f8b70d01ca760e6d25460722ddeff614a))
+* **deps:** bump the rust-minor-and-patch group across 1 directory with 4 updates ([#571](https://github.com/rajohan/homelab/issues/571)) ([41a392b](https://github.com/rajohan/homelab/commit/41a392bc368f9055a39017d534457264c4d163f7))
+* **deps:** update Impeccable to 4.13.8 and Bun Canary (lint) to 1.4.5-canary.20261210.1 ([#559](https://github.com/rajohan/homelab/issues/559)) ([d07d020](https://github.com/rajohan/homelab/commit/d07d020812761b9a8247bef406edb356dec19295))
+
 ## [1.15.0](https://github.com/rajohan/homelab/compare/v1.14.0...v1.15.0) (2026-12-10)
 
 
