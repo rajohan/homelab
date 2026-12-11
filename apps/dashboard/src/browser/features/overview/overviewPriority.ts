@@ -238,7 +238,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (r.reports.length === 0 || r.missingSources)
         return [
             {
-                tone: "unknown",
+                // A source without a current report hides its updates, so it asks for attention.
+                tone: "warning",
                 title: "Update inventory is incomplete",
                 detail: "One or more software sources have no current report.",
                 to: "/updates",
