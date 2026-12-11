@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.16.1](https://github.com/rajohan/homelab/compare/v1.16.0...v1.16.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **database:** update the vector extension when its package is updated ([#584](https://github.com/rajohan/homelab/issues/584)) ([40f9563](https://github.com/rajohan/homelab/commit/40f9563f7f0c19d3a0221f2ef390a3aa531f2591))
+* **host:** stop Main's containers at shutdown and give Alloy five seconds to stop ([#580](https://github.com/rajohan/homelab/issues/580)) ([db28ee3](https://github.com/rajohan/homelab/commit/db28ee3a874bb5fb20db44d9a90aaf7d68a0e116))
+* **maintenance:** count containerd as restarted while its shims still run earlier files ([#578](https://github.com/rajohan/homelab/issues/578)) ([553c102](https://github.com/rajohan/homelab/commit/553c102a0aa568b644c6573d20bc210613ffd9c1))
+* **mira:** give Main code checks 10 GiB of temporary storage ([#582](https://github.com/rajohan/homelab/issues/582)) ([6033d8d](https://github.com/rajohan/homelab/commit/6033d8d383b2520ada98a65d734e90718cd99572))
+* **mira:** let agents share a conversation only in a channel's thread ([#587](https://github.com/rajohan/homelab/issues/587)) ([0644640](https://github.com/rajohan/homelab/commit/0644640ed538badf62c81a09e2d3492364ebd408))
+* **ui:** align header actions, keep code scrollbars in view and tidy Files ([#586](https://github.com/rajohan/homelab/issues/586)) ([6c24e22](https://github.com/rajohan/homelab/commit/6c24e220dc8e92da552fd698736deda840a5b3a4))
+* **updates:** accept Home Assistant's Alloy app, skip phased updates and leave installing to the dashboard ([#577](https://github.com/rajohan/homelab/issues/577)) ([db85c5e](https://github.com/rajohan/homelab/commit/db85c5e81587599c494a491119b048b0344c3e8a))
+* **updates:** keep a Docker upgrade on Main from restarting the worker that installs it ([#581](https://github.com/rajohan/homelab/issues/581)) ([90c7c12](https://github.com/rajohan/homelab/commit/90c7c12b3f279f3578801625492b748126d6f9b2))
+
 ## [1.16.0](https://github.com/rajohan/homelab/compare/v1.15.0...v1.16.0) (2026-12-11)
 
 
