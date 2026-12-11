@@ -27,6 +27,7 @@ COPY apps/dashboard/config/host-inventory.json apps/dashboard/config/maintenance
 COPY deploy/home-assistant/alloy-app/ deploy/home-assistant/alloy-app/
 COPY backend/ backend/
 COPY xtask/ xtask/
+COPY deploy/monitoring/pve-exporter/requirements.txt deploy/monitoring/pve-exporter/
 
 FROM rust-build AS native-build
 RUN cargo run --release --locked -p homelab-xtask --no-default-features -- linux /output

@@ -101,6 +101,24 @@ updates:
       commit-message:
           prefix: chore(deps)
 
+    - package-ecosystem: pip
+      directory: /deploy/monitoring/pve-exporter
+      schedule:
+          interval: weekly
+          day: monday
+          time: "07:20"
+          timezone: Europe/Oslo
+      open-pull-requests-limit: 1
+      labels:
+          - "type: dependencies"
+      commit-message:
+          prefix: chore(deps)
+      # One lock, so one pull request: the host tool installs the whole environment.
+      groups:
+          pve-exporter:
+              patterns:
+                  - "*"
+
     - package-ecosystem: docker
       directory: /deploy/home-assistant/alloy-app
       schedule:

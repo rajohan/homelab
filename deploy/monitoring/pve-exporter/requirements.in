@@ -1,0 +1,4 @@
+# The PVE exporter's Python environment on monitor. Dependabot keeps
+# requirements.txt, which pins every package with its hashes, up to date.
+prometheus-pve-exporter
+pip

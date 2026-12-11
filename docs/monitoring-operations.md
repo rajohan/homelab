@@ -118,8 +118,9 @@ Install the native binary from the reviewed release on each publisher host. Nati
 paths and fixed provider-owned version arguments, not arbitrary command arrays.
 Supported providers are AdGuard Home/Sync, Node/SMART/Blackbox exporters,
 Alertmanager, VictoriaMetrics (also vmalert/vmbackup using distinct `id` and `name`),
-Alloy, Loki, Traefik, Code Server and Codex CLI. `pgadmin` and `pve-exporter` read
-the installed Python distribution's `METADATA`; `nextcloud` reads `version.php`
+Alloy, Loki, Traefik, Code Server and Codex CLI. `pgadmin` reads
+the installed Python distribution's `METADATA`, and `pve-exporter` reads the `METADATA`
+of every package in its virtual environment; `nextcloud` reads `version.php`
 without executing PHP or loading credentials. A failed native observation retains
 an unknown row and marks the report incomplete; it does not hide the installation.
 APT observations already include PostgreSQL, PgBouncer, Valkey and other installed

@@ -1,4 +1,5 @@
 //! Shared package versions and release identities for dashboard and host verification.
+pub mod exporter;
 pub mod targets;
 
 use chrono::NaiveDate;
@@ -268,6 +269,12 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         }
         ("native-install", "host_files_not_applied") => {
             "The host tool was updated. Writing this host's scripts and units did not finish. The host retries every 15 minutes; if it keeps failing, check homelab-host-files.service on the host."
+        }
+        ("native-install", "python_lock_changed") => {
+            "The host tool on this host carries another PVE exporter lock than the one offered. Update the host tool, refresh the inventory and try again."
+        }
+        ("native-install", "invalid_python_environment" | "invalid_python_lock") => {
+            "The PVE exporter's Python environment or its lock could not be read. Check the virtual environment on the host before retrying."
         }
         ("native-install", "release_download_failed") => {
             "The official release could not be downloaded. Refresh the source before retrying."

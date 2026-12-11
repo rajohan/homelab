@@ -127,7 +127,7 @@
             },
             {
                 "provider": "pve-exporter",
-                "path": "/opt/homelab-monitoring/pve-exporter-venv/lib/python3.13/site-packages/prometheus_pve_exporter-3.10.0.dist-info/METADATA"
+                "path": "/opt/homelab-monitoring/pve-exporter-venv"
             },
             {
                 "provider": "victoriametrics",
