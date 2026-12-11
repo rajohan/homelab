@@ -351,6 +351,12 @@ export type Frame = (
             }[],
         ];
     } | null;
+    /**
+     * Console and loading problems the page reported since the last observation.
+     *
+     * @maxItems 21
+     */
+    diagnostics?: string[] | null;
     downloadLinks?:
         | {
               label: string;

@@ -271,6 +271,9 @@ impl Tabs {
         };
         // Page events carry a page's dialogs, which nothing else would answer.
         tab.call(&mut self.browser, "Page.enable", json!({}))?;
+        // Console and loading problems, which the model reads with its next observation.
+        tab.call(&mut self.browser, "Runtime.enable", json!({}))?;
+        tab.call(&mut self.browser, "Log.enable", json!({}))?;
         tab.call(
             &mut self.browser,
             "Page.setInterceptFileChooserDialog",
@@ -350,7 +353,7 @@ impl Tabs {
         let targets = self.survey(allow_empty)?;
         self.browser
             .hub()
-            .keep_dialog(|session| self.tabs.iter().any(|t| t.session == session));
+            .keep(|session| self.tabs.iter().any(|t| t.session == session));
         self.publish();
         Ok(targets)
     }

@@ -33,6 +33,8 @@ export interface BrowserStreamStatus {
     } | null;
     readonly dialog: BrowserStreamDialog | null;
     readonly menu: BrowserStreamMenu | null;
+    /** Page actions for the viewer that asked with this number. */
+    readonly context: { readonly id: number; readonly link: string | null } | null;
     readonly crashed: boolean;
 }
 export type BrowserStreamInput =
@@ -67,7 +69,13 @@ export type BrowserStreamInput =
       }
     | { readonly type: "text"; readonly text: string }
     | { readonly type: "dialog"; readonly accept: boolean; readonly text: string | null }
-    | { readonly type: "menu"; readonly id: number; readonly index: number | null };
+    | { readonly type: "menu"; readonly id: number; readonly index: number | null }
+    | {
+          readonly type: "context";
+          readonly id: number;
+          readonly x: number;
+          readonly y: number;
+      };
 
 export interface BrowserStreamPicture {
     readonly sequence: number;
@@ -128,6 +136,7 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
         return null;
     const agent = value.agent;
     const dialog = value.dialog;
+    const context = value.context;
     return {
         width: value.width,
         height: value.height,
@@ -144,6 +153,10 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
                 ? { kind: dialog.kind, message: dialog.message, value: dialog.value }
                 : null,
         menu: menu(value.menu),
+        context:
+            record(context) && count(context.id)
+                ? { id: context.id, link: text(context.link) ? context.link : null }
+                : null,
         crashed: value.crashed === true,
     };
 }

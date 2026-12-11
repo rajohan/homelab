@@ -1,3 +1,4 @@
+import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
 import { Button, IconButton } from "@homelab/ui";
 import { Keyboard, Unplug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import { createPortal } from "react-dom";
 
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
+import { BrowserPageActions, type PageNavigation } from "./BrowserPageActions";
 import { BrowserPageDialog } from "./BrowserPageDialog";
 import { BrowserSelectMenu } from "./BrowserSelectMenu";
 import {
@@ -39,10 +41,16 @@ export function BrowserInputLayer({
     epoch,
     overlay,
     status,
+    tabs,
+    navigate,
+    clipboard,
     onControlsChange,
 }: {
     readonly overlay: HTMLDivElement | null;
     readonly status: BrowserStreamStatus | null;
+    readonly tabs: MiraBrowserTabs | null;
+    readonly navigate: PageNavigation;
+    readonly clipboard: BrowserClipboardControls | null;
     readonly onControlsChange: (controls: BrowserClipboardControls | null) => void;
     readonly accessId: string;
     readonly epoch: string;
@@ -53,6 +61,13 @@ export function BrowserInputLayer({
     const [attempt, setAttempt] = useState(0);
     const claim = useRef(false);
     const retryDelay = useRef(1000);
+    // The secondary click whose page actions the browser was asked for.
+    const [asked, setAsked] = useState<{
+        id: number;
+        x: number;
+        y: number;
+        restoreFocus: () => void;
+    } | null>(null);
     const [state, setState] = useState<
         "connecting" | "claiming" | "connected" | "disconnected"
     >("connecting");
@@ -133,6 +148,8 @@ export function BrowserInputLayer({
             if (event.button < 0 || event.button > 4) return;
             event.preventDefault();
             element.focus({ preventScroll: true });
+            // The secondary button reaches the page as one click, with its menu.
+            if (event.button === 2) return;
             element.setPointerCapture(event.pointerId);
             flush();
             const repeated =
@@ -156,7 +173,7 @@ export function BrowserInputLayer({
             });
         };
         const lift = (event: PointerEvent) => {
-            if (event.button > 4) return;
+            if (event.button > 4 || event.button === 2) return;
             flush();
             input.input({
                 type: "pointer",
@@ -242,7 +259,29 @@ export function BrowserInputLayer({
             // Kept non-empty, so the keyboard still reports a backspace.
             field.value = " ";
         };
-        const menu = (event: Event) => event.preventDefault();
+        const menu = (event: MouseEvent) => {
+            event.preventDefault();
+            const box = element.getBoundingClientRect();
+            if (!box.width || !box.height) return;
+            // The menu key names no position: the middle of the page stands in.
+            const keyed = !event.clientX && !event.clientY;
+            const x = keyed ? box.left + box.width / 2 : event.clientX;
+            const y = keyed ? box.top + box.height / 2 : event.clientY;
+            const id = Math.floor(Math.random() * 2 ** 48) + 1;
+            flush();
+            input.input({
+                type: "context",
+                id,
+                x: Math.min(Math.max((x - box.left) / box.width, 0), 1),
+                y: Math.min(Math.max((y - box.top) / box.height, 0), 1),
+            });
+            setAsked({
+                id,
+                x,
+                y,
+                restoreFocus: () => element.focus({ preventScroll: true }),
+            });
+        };
         element.addEventListener("pointermove", move);
         element.addEventListener("pointerdown", press);
         element.addEventListener("pointerup", lift);
@@ -280,6 +319,10 @@ export function BrowserInputLayer({
     }, [accessId, epoch, attempt]);
     const menu = state === "connected" ? status?.menu : null;
     const dialog = state === "connected" ? status?.dialog : null;
+    const context =
+        state === "connected" && asked && status?.context?.id === asked.id
+            ? status.context
+            : null;
     return (
         <>
             <div className="relative col-start-1 row-start-1 overflow-hidden">
@@ -318,6 +361,18 @@ export function BrowserInputLayer({
                             stream.current?.input({ type: "menu", id: menu.id, index });
                             target.current?.focus({ preventScroll: true });
                         }}
+                    />
+                )}
+                {asked && context && (
+                    <BrowserPageActions
+                        key={asked.id}
+                        point={asked}
+                        link={context.link}
+                        tabId={tabs?.selectedId ?? null}
+                        tabs={tabs}
+                        navigate={navigate}
+                        clipboard={clipboard}
+                        inspect={null}
                     />
                 )}
                 {dialog && (

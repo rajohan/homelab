@@ -530,6 +530,8 @@ export function BrowserWorkspace({
                         accessId={access.id}
                         epoch={state.epoch}
                         control={control}
+                        tabs={busy ? null : (tabs ?? null)}
+                        navigate={(input) => send({ method: "tabs", input })}
                         onControlsChange={setViewControls}
                     />
                 )

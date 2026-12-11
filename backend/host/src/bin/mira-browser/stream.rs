@@ -8,6 +8,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
+    collections::{HashMap, VecDeque},
     fs::{self, File, Permissions},
     io::{self, Read, Write},
     net::Shutdown,
@@ -43,6 +44,8 @@ const UNDRAWN: u32 = 2;
 /// A viewer that confirms nothing still gets the newest picture this often.
 const RELEASE: Duration = Duration::from_secs(1);
 const CONNECTIONS: usize = 8;
+/// The newest console and loading problems kept for each tab until the model reads them.
+const PROBLEMS: usize = 20;
 
 pub(super) const HELLO: u8 = 1;
 const PICTURED: u8 = 2;
@@ -92,6 +95,19 @@ pub(super) struct Menu {
     pub(super) selected: i64,
     pub(super) options: Vec<Choice>,
 }
+/// The page actions a viewer asked for with a secondary click the page did not handle.
+#[derive(Clone, Serialize)]
+pub(super) struct Context {
+    /// The asking viewer's own number, so no other viewer opens the menu.
+    pub(super) id: u64,
+    pub(super) link: Option<String>,
+}
+/// What a page reported to its console since the model last looked.
+#[derive(Default)]
+struct Problems {
+    lines: VecDeque<String>,
+    dropped: usize,
+}
 #[derive(Clone, Serialize)]
 struct Pointer {
     x: f64,
@@ -107,6 +123,7 @@ struct Status {
     agent: Option<Pointer>,
     dialog: Option<Dialog>,
     menu: Option<Menu>,
+    context: Option<Context>,
     crashed: bool,
 }
 struct State {
@@ -128,6 +145,7 @@ pub(super) struct Hub {
     changed: Condvar,
     acks: Mutex<mpsc::Sender<(String, i64)>>,
     connections: AtomicU32,
+    problems: Mutex<HashMap<String, Problems>>,
     /// Viewers that receive pictures now.
     watching: Arc<AtomicU32>,
 }
@@ -188,6 +206,7 @@ impl Hub {
                     agent: None,
                     dialog: None,
                     menu: None,
+                    context: None,
                     crashed: false,
                 },
                 notice: 0,
@@ -198,6 +217,7 @@ impl Hub {
             changed: Condvar::new(),
             acks: Mutex::new(acks),
             connections: AtomicU32::new(0),
+            problems: Mutex::default(),
             watching: Arc::default(),
         });
         let (pacer, watching) = (hub.cdp.clone(), hub.watching.clone());
@@ -347,8 +367,127 @@ impl Hub {
                     self.notify(state);
                 }
             }
+            Some("Runtime.consoleAPICalled") => {
+                let kind = p["type"].as_str().unwrap_or("");
+                if !matches!(kind, "error" | "warning" | "assert") {
+                    return;
+                }
+                let text = p["args"]
+                    .as_array()
+                    .map(|args| {
+                        args.iter()
+                            .map(|a| match &a["value"] {
+                                Value::String(s) => s.clone(),
+                                Value::Null => a["description"]
+                                    .as_str()
+                                    .or(a["type"].as_str())
+                                    .unwrap_or("")
+                                    .to_owned(),
+                                other => other.to_string(),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .unwrap_or_default();
+                let at = &p["stackTrace"]["callFrames"][0];
+                self.problem(
+                    session,
+                    &format!("console {kind}"),
+                    &text,
+                    at["url"].as_str(),
+                    at["lineNumber"].as_u64(),
+                );
+            }
+            Some("Runtime.exceptionThrown") => {
+                let details = &p["exceptionDetails"];
+                let text = details["exception"]["description"]
+                    .as_str()
+                    .or(details["text"].as_str())
+                    .unwrap_or("");
+                // The first line names the error. The rest is its stack.
+                self.problem(
+                    session,
+                    "uncaught exception",
+                    text.lines().next().unwrap_or(""),
+                    details["url"].as_str(),
+                    details["lineNumber"].as_u64(),
+                );
+            }
+            Some("Log.entryAdded") => {
+                let entry = &p["entry"];
+                // Chromium asks for a site icon on its own. A site without one has no fault.
+                let icon = entry["url"]
+                    .as_str()
+                    .is_some_and(|u| u.ends_with("/favicon.ico"));
+                if entry["level"] == "error" && !icon {
+                    self.problem(
+                        session,
+                        &format!("{} error", entry["source"].as_str().unwrap_or("page")),
+                        entry["text"].as_str().unwrap_or(""),
+                        entry["url"].as_str(),
+                        None,
+                    );
+                }
+            }
             _ => (),
         }
+    }
+
+    /// Keeps one console or loading problem of a tab for the model's next observation.
+    fn problem(
+        &self,
+        session: &str,
+        kind: &str,
+        text: &str,
+        url: Option<&str>,
+        line: Option<u64>,
+    ) {
+        let mut entry = format!("{}: {}", bounded(kind, 32), bounded(text.trim(), 300));
+        // An address is named without its query, which can carry what the page keeps private.
+        if let Some(url) = url
+            .map(|u| u.split(['?', '#']).next().unwrap_or(""))
+            .filter(|u| !u.is_empty())
+        {
+            entry.push_str(&format!(" ({}", bounded(url, 150)));
+            if let Some(line) = line {
+                entry.push_str(&format!(":{}", line + 1));
+            }
+            entry.push(')');
+        }
+        let Ok(mut problems) = self.problems.lock() else {
+            return;
+        };
+        if problems.len() >= 16 && !problems.contains_key(session) {
+            return;
+        }
+        let kept = problems.entry(session.to_owned()).or_default();
+        if kept.lines.back() == Some(&entry) {
+            return;
+        }
+        if kept.lines.len() >= PROBLEMS {
+            kept.lines.pop_front();
+            kept.dropped += 1;
+        }
+        kept.lines.push_back(entry);
+    }
+    /// The problems a tab reported since this was last asked, oldest first.
+    pub(super) fn problems(&self, session: &str) -> Vec<String> {
+        let Some(kept) = self
+            .problems
+            .lock()
+            .ok()
+            .and_then(|mut problems| problems.remove(session))
+        else {
+            return Vec::new();
+        };
+        let mut lines = Vec::from(kept.lines);
+        if kept.dropped > 0 {
+            lines.insert(
+                0,
+                format!("{} earlier entries are not shown.", kept.dropped),
+            );
+        }
+        lines
     }
 
     /// Makes a JPEG from Chromium the latest picture.
@@ -437,6 +576,7 @@ impl Hub {
                 );
             }
             state.status.cursor = "default";
+            state.status.context = None;
             state.status.agent = None;
             state.status.crashed = false;
         }
@@ -456,8 +596,11 @@ impl Hub {
     pub(super) fn dialog(&self) -> Option<Dialog> {
         self.lock().status.dialog.clone()
     }
-    /// Forgets the dialog of a tab that is gone.
-    pub(super) fn keep_dialog(&self, open: impl Fn(&str) -> bool) {
+    /// Forgets the dialog and the problems of a tab that is gone.
+    pub(super) fn keep(&self, open: impl Fn(&str) -> bool) {
+        if let Ok(mut problems) = self.problems.lock() {
+            problems.retain(|session, _| open(session));
+        }
         let mut state = self.lock();
         if let Some(dialog) = state.status.dialog.as_ref()
             && !open(&dialog.session)
@@ -525,6 +668,11 @@ impl Hub {
                 json!({"objectId":old.object}),
             );
         }
+        self.notify(state);
+    }
+    pub(super) fn context(&self, context: Context) {
+        let mut state = self.lock();
+        state.status.context = Some(context);
         self.notify(state);
     }
     pub(super) fn take_menu(&self, id: u64) -> Option<Menu> {

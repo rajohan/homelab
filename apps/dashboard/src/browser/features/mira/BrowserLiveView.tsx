@@ -1,3 +1,4 @@
+import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
 import { serverBrowserScreen } from "@homelab/contracts/miraBrowserViewport";
 import { Button } from "@homelab/ui";
 import { RefreshCw } from "lucide-react";
@@ -6,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { BrowserAgentPointer } from "./BrowserAgentPointer";
 import type { BrowserClipboardControls } from "./BrowserClipboard";
 import { BrowserInputLayer } from "./BrowserInputLayer";
+import type { PageNavigation } from "./BrowserPageActions";
 import { BrowserPageDialog } from "./BrowserPageDialog";
 import {
     type BrowserStreamPicture,
@@ -24,11 +26,15 @@ export function BrowserLiveView({
     accessId,
     epoch,
     control,
+    tabs,
+    navigate,
     onControlsChange,
 }: {
     readonly accessId: string;
     readonly epoch: string;
     readonly control: boolean;
+    readonly tabs: MiraBrowserTabs | null;
+    readonly navigate: PageNavigation;
     readonly onControlsChange: (controls: BrowserViewControls | null) => void;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
@@ -210,6 +216,9 @@ export function BrowserLiveView({
                                 onControlsChange={setClipboard}
                                 overlay={overlay}
                                 status={status}
+                                tabs={tabs}
+                                navigate={navigate}
+                                clipboard={clipboard}
                                 accessId={accessId}
                                 epoch={epoch}
                             />

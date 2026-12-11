@@ -4,7 +4,7 @@
 //! observation. Both end as the same few `Input.*` calls.
 use super::{
     pipe::Browser,
-    stream::{Choice, Hub, Menu, Page},
+    stream::{Choice, Context, Hub, Menu, Page},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -103,6 +103,12 @@ enum Event {
     Menu {
         id: u64,
         index: Option<u32>,
+    },
+    /// A secondary click whose page actions the viewer draws, unless the page handles it.
+    Context {
+        id: u64,
+        x: f64,
+        y: f64,
     },
 }
 
@@ -211,6 +217,52 @@ impl Operator {
             options,
         })
     }
+    /// Gives the page its secondary click. A page that shows a menu of its own prevents the
+    /// browser's, and then the viewer draws none either.
+    fn context(&self, page: &Page, id: u64, x: f64, y: f64) -> io::Result<()> {
+        let frame = self.call(page, "Page.getFrameTree", json!({}))?;
+        let world = self.call(
+            page,
+            "Page.createIsolatedWorld",
+            json!({"frameId":frame["frameTree"]["frame"]["id"],"worldName":"mira-context"}),
+        )?;
+        let watch = self.call(page, "Runtime.evaluate", json!({"contextId":world["executionContextId"],
+            "expression":"(()=>{const s={};const seen=e=>{s.event=e;const a=e.composedPath().find(n=>n instanceof Element&&n.matches('a[href],area[href]'));s.link=a?a.href:null};addEventListener('contextmenu',seen,{capture:true,once:true});s.off=()=>removeEventListener('contextmenu',seen,{capture:true});return s})()"}))?;
+        let object = watch["result"]["objectId"].as_str().ok_or_else(invalid)?;
+        let click = |kind: &str, buttons: u8| {
+            self.call(
+                page,
+                "Input.dispatchMouseEvent",
+                json!({"type":kind,"x":x,"y":y,"button":"right","buttons":buttons,"clickCount":1}),
+            )
+        };
+        let pressed = click("mousePressed", 2);
+        let released = click("mouseReleased", 0);
+        let seen = self.call(page, "Runtime.callFunctionOn", json!({"objectId":object,"returnByValue":true,
+            "functionDeclaration":"function(){this.off();return {prevented:!!this.event&&this.event.defaultPrevented,link:typeof this.link==='string'?this.link:null}}"}));
+        self.hub.cdp().post(
+            Some(&page.session),
+            "Runtime.releaseObject",
+            json!({"objectId":object}),
+        );
+        pressed?;
+        released?;
+        let seen = seen?;
+        let seen = &seen["result"]["value"];
+        if seen["prevented"] != true {
+            self.hub.context(Context {
+                id,
+                link: seen["link"]
+                    .as_str()
+                    .filter(|l| {
+                        l.len() <= 2048
+                            && (l.starts_with("https://") || l.starts_with("http://"))
+                    })
+                    .map(str::to_owned),
+            });
+        }
+        Ok(())
+    }
     fn cursor(&mut self, page: &Page, x: f64, y: f64) {
         if self
             .probed
@@ -289,6 +341,15 @@ impl Operator {
                     "Runtime.releaseObject",
                     json!({"objectId":menu.object}),
                 );
+            }
+            Event::Context { id, x, y } => {
+                let (x, y) = Self::point(&page, x, y)?;
+                if id > 1 << 53 {
+                    return Err(invalid());
+                }
+                self.release();
+                // A page that opens a dialog or leaves gives no answer, and then no menu.
+                let _ = self.context(&page, id, x, y);
             }
             Event::Pointer {
                 phase,

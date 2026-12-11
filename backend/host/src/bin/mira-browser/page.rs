@@ -280,10 +280,17 @@ pub(super) fn observe(
             gesture: None,
         });
         let image = json!({"type":"image","mediaType":frame["mediaType"].take(),"data":frame["data"].take()});
-        return Ok((
-            json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}}),
-            state,
-        ));
+        let mut page = json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}});
+        // The operator's own observations leave them for the model.
+        let problems = if operator {
+            Vec::new()
+        } else {
+            tabs.browser.hub().problems(&tab.session)
+        };
+        if !problems.is_empty() {
+            page["diagnostics"] = json!(problems);
+        }
+        return Ok((page, state));
     }
     Err(invalid())
 }
