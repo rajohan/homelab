@@ -17,11 +17,13 @@ use tokio::process::Command;
 const ROOT: &str = "/var/lib/nextcloud-backup";
 const STATE: &str = "/var/lib/nextcloud-backup/state.json";
 const PENDING: &str = "/var/lib/nextcloud-backup/.nextcloud.dump.pending";
-const UNITS: [&str; 5] = [
+const UNITS: [&str; 7] = [
     "nextcloud-cron.timer",
     "nextcloud-shared-scan.timer",
+    "homelab-nextcloud-apps.timer",
     "nextcloud-cron.service",
     "nextcloud-shared-scan.service",
+    "homelab-nextcloud-apps.service",
     "php8.4-fpm.service",
 ];
 const FAILED: &str = "Nextcloud backup operation failed; inspect the named local service";

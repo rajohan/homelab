@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Nextcloud's apps for releases every hour
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+[Install]
+WantedBy=timers.target

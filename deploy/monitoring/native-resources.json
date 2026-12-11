@@ -21,7 +21,8 @@
                 "nginx.service": true,
                 "php8.4-fpm.service": true,
                 "nextcloud-cron.service": false,
-                "nextcloud-shared-scan.service": false
+                "nextcloud-shared-scan.service": false,
+                "homelab-nextcloud-apps.service": false
             }
         },
         {

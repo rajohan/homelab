@@ -18,7 +18,12 @@ pub(super) fn owns(target: &Target, item: &Value) -> bool {
         }
         Driver::Native { item: software, .. } => {
             matches!(item["kind"].as_str(), Some("runtime" | "application"))
-                && id == software
+                && match software.strip_suffix('*') {
+                    Some(prefix) => id.strip_prefix(prefix).is_some_and(|app| {
+                        regex!(r"^[a-z][a-z0-9_]{0,63}$").is_match(app)
+                    }),
+                    None => id == software,
+                }
         }
         Driver::HomeAssistant { item: s, .. } if s == "ha:addon:*" => {
             item["kind"] == "application"

@@ -204,6 +204,7 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
                         | "nextcloud"
                         | "code-server"
                         | "rpi-eeprom"
+                        | "nextcloud-app"
                 )
         {
             return Err("Invalid native application definition".into());
@@ -214,6 +215,39 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
             .unwrap_or_else(|| preset.map_or(e.provider.as_str(), |(label, _)| label));
         if name.is_empty() || name.encode_utf16().count() > 200 {
             return Err("Invalid native application name".into());
+        }
+        // Nextcloud's apps, each an update of its own. The app store's answer stands the
+        // way APT's does.
+        if e.provider == "nextcloud-app" {
+            match crate::native::nextcloud_apps(Path::new(&e.path)) {
+                Ok(apps) => {
+                    for crate::native::NextcloudApp {
+                        id: app,
+                        name,
+                        installed,
+                        available,
+                    } in apps
+                    {
+                        let mut row = unknown(
+                            format!("{}{app}", crate::native::NEXTCLOUD_APP),
+                            &name,
+                            "application",
+                            installed,
+                            &e.provider,
+                        );
+                        row["status"] = if available.is_some() {
+                            "available"
+                        } else {
+                            "current"
+                        }
+                        .into();
+                        row["available"] = available.into();
+                        rows.push(row);
+                    }
+                }
+                Err(_) => complete = false,
+            }
+            continue;
         }
         // The bootloader's candidate is an image its APT package ships, so the host
         // reports it the way it reports APT updates.

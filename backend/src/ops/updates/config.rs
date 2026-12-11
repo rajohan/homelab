@@ -131,7 +131,7 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
             user: account,
         } => {
             application == provider
-                && provider == "nextcloud"
+                && matches!(provider, "nextcloud" | "nextcloud-app")
                 && path(directory)
                 && path(php)
                 && user(account)
@@ -222,6 +222,10 @@ fn valid(t: &Target) -> bool {
             } => {
                 bound(item, 200)
                     && release(provider)
+                    // Only Nextcloud's apps share a target, one for every app.
+                    && (provider == "nextcloud-app")
+                        == (item == "application:nextcloud-app:*")
+                    && (provider == "nextcloud-app" || !item.contains('*'))
                     && command(health)
                     && match (recipe, inspect, install) {
                         (Some(r), None, None) => matches(r, provider),

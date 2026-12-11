@@ -1,0 +1,24 @@
+[Unit]
+Description=Check Nextcloud's apps for releases from its app store
+Wants=network-online.target
+Requires=homelab-secrets.service
+After=network-online.target valkey-server.service homelab-secrets.service
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+WorkingDirectory=/srv/workspaces/nextcloud
+ExecStart=/usr/local/libexec/homelab-host nextcloud-apps
+StateDirectory=homelab-nextcloud-apps
+StateDirectoryMode=0750
+TimeoutStartSec=15min
+Nice=10
+UMask=0027
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+# The Nextcloud console refuses to start where it cannot write its configuration, its
+# app store refuses to look for releases where it cannot write the apps, and it logs and
+# keeps the app store's answers in its data directory.
+ReadWritePaths=/srv/workspaces/nextcloud/config /srv/workspaces/nextcloud/apps /srv/appdata/nextcloud
