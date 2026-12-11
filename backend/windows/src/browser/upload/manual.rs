@@ -117,7 +117,7 @@ impl Menu {
                     return Err("File link changed".into());
                 }
             }
-            let label = super::super::readable::bounded(
+            let label = homelab_browser::page::bounded(
                 row["label"].as_str().ok_or("Invalid file label")?,
                 256,
             );

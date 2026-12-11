@@ -392,7 +392,7 @@ impl Session {
                 let url = p.source()?;
                 let allowed = runtime::website(&url);
                 let title = if allowed {
-                    super::readable::bounded(
+                    homelab_browser::page::bounded(
                         &string(|s| unsafe { p.view.core.DocumentTitle(s) })?,
                         2048,
                     )
@@ -570,35 +570,31 @@ impl Session {
         }
         let deadline = queued + Duration::from_secs(10);
         let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
-        let doc = page.document.get();
-        let current = || {
-            !self.stopped.get()
-                && page.document.get() == doc
-                && self.changes.load(std::sync::atomic::Ordering::Acquire) == version
-                && Instant::now() < deadline
-        };
-        if !current() || ready_desktop()? != self.desktop {
-            return Err(UNAVAILABLE.into());
-        }
-        let source = page.source()?;
+        let (id, doc, source) = (page.id, page.document.get(), page.source()?);
         let website = runtime::website(&source);
         if !page.loaded.get() || !website && source != "about:blank" {
             return Err(UNAVAILABLE.into());
         }
-        let mut result = super::readable::metadata(self.workspace()?, String::new())?;
-        if website {
-            result["outline"] = super::readable::read(
-                page,
-                &source,
-                deadline.min(Instant::now() + Duration::from_millis(1800)),
-                &current,
-            )?
-            .into();
+        let current = |session: &Self| {
+            !session.stopped.get()
+                && session.changes.load(std::sync::atomic::Ordering::Acquire) == version
+                && Instant::now() < deadline
+                && ready_desktop().ok() == Some(session.desktop)
+        };
+        if !current(self) {
+            return Err(UNAVAILABLE.into());
         }
-        let (width, height, image) = super::preview::Reader::observation(page, &current)?;
-        result["width"] = width.into();
-        result["height"] = height.into();
-        result["content"] = image;
+        let (mut result, _) = homelab_browser::page::observe::<(), _>(self, true)?;
+        let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
+        if page.id != id
+            || page.document.get() != doc
+            || page.source()? != source
+            || !current(self)
+            || self.auth_pending()
+        {
+            return Err(UNAVAILABLE.into());
+        }
+        let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
         if website && (self.uploads || self.downloads) {
             let epoch = self.epoch().or(self.operator_files).ok_or(UNAVAILABLE)?;
             self.files.human_menu(
@@ -608,13 +604,6 @@ impl Session {
                 self.uploads,
                 self.downloads,
             )?;
-        }
-        if page.source()? != source
-            || !current()
-            || ready_desktop()? != self.desktop
-            || self.auth_pending()
-        {
-            return Err(UNAVAILABLE.into());
         }
         Ok(result)
     }

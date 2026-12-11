@@ -12,7 +12,6 @@ mod operator;
 mod page;
 mod preview;
 mod problems;
-mod readable;
 mod runtime;
 mod session;
 mod shortcuts;

@@ -72,33 +72,6 @@ impl Reader {
     }
 
     /// Read the current renderer for an operator observation without arming input coordinates.
-    pub(super) fn observation(
-        page: &Page,
-        current: &impl Fn() -> bool,
-    ) -> Result<(u32, u32, Value)> {
-        let mut reader = Self::default();
-        let deadline = Instant::now() + Duration::from_millis(1800);
-        while current() && Instant::now() < deadline && super::pump() {
-            if let Some(picture) = reader.read(page)? {
-                let (width, height, bytes) = picture.jpeg(2 * 1024 * 1024)?;
-                if width > 8192
-                    || height > 8192
-                    || u64::from(width) * u64::from(height) > 16_777_216
-                    || !current()
-                {
-                    break;
-                }
-                return Ok((
-                    width,
-                    height,
-                    json!({"content":[{"type":"image","mediaType":"image/jpeg","data":STANDARD.encode(bytes)}]}),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(4));
-        }
-        Err("The observed document changed or its preview was unavailable.".into())
-    }
-
     pub fn read(&mut self, page: &Page) -> Result<Option<Picture>> {
         let doc = page.document.get();
         if !page.loaded.get() {
