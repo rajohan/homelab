@@ -13,11 +13,11 @@ import {
     MessageSquare,
     Pencil,
     Trash2,
-    UserRound,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { MIRA } from "./agentAppearance";
+import { AgentPicture } from "./AgentPicture";
 import { type Destination, isAt, placement } from "./conversationMove";
 import { conversationTime } from "./conversationTime";
 import { InlineName } from "./InlineName";
@@ -153,33 +153,45 @@ export function ConversationRow({
         id: string,
         section: string,
         label: string,
-        icon: LucideIcon,
+        look: { icon: LucideIcon } | { picture: ReactNode },
         destination: Destination
     ): DropdownMenuAction => ({
         id,
         section,
         label,
-        icon,
+        ...look,
         disabled: isAt(at, destination),
         onSelect: () => sidebar.move(chat, destination),
     });
     const destinations: DropdownMenuAction[] = [
         ...sidebar.channels.map((entry) =>
-            to(`channel:${entry.id}`, "Channels", `#${entry.name}`, Hash, {
-                to: "channel",
-                channel: entry.id,
-            })
+            to(
+                `channel:${entry.id}`,
+                "Channels",
+                `#${entry.name}`,
+                { icon: Hash },
+                {
+                    to: "channel",
+                    channel: entry.id,
+                }
+            )
         ),
-        to("mira", "Agents", `${MIRA.name} (${MIRA.title})`, MIRA.icon, {
-            to: "agent",
-            agent: null,
-        }),
+        to(
+            "mira",
+            "Agents",
+            `${MIRA.name} (${MIRA.title})`,
+            { picture: <AgentPicture agent="mira" size="xs" /> },
+            {
+                to: "agent",
+                agent: null,
+            }
+        ),
         ...sidebar.agents.map((entry) =>
             to(
                 `agent:${entry.id}`,
                 "Agents",
                 entry.title ? `${entry.name} (${entry.title})` : entry.name,
-                UserRound,
+                { picture: <AgentPicture agent={entry} size="xs" /> },
                 { to: "agent", agent: entry.id }
             )
         ),

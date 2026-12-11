@@ -2,22 +2,22 @@ import type { MiraAgentProfile } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     Button,
-    Checkbox,
     ErrorNotice,
     FormField,
     Input,
     Modal,
     Select,
+    Switch,
     Textarea,
 } from "@homelab/ui";
-import { Ban, Save } from "lucide-react";
+import { CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
-import { AgentTitleField } from "./AgentTitleField";
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
+import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
 import { useChatModels } from "./useChatModels";
 
 /**
@@ -94,7 +94,7 @@ export function AgentForm({
                         .catch(() => {});
                 }}
             >
-                <FormField label="Name" description="One word, such as Researcher.">
+                <FormField label="Name">
                     <Input
                         value={name}
                         onChange={(event) => setName(event.target.value)}
@@ -102,18 +102,22 @@ export function AgentForm({
                         maxLength={32}
                     />
                 </FormField>
-                <AgentTitleField
-                    value={title}
-                    disabled={save.isPending}
-                    onChange={setTitle}
-                />
+                <FormField label="Title">
+                    <Input
+                        value={title}
+                        onChange={(event) => setTitle(event.target.value)}
+                        maxLength={40}
+                    />
+                </FormField>
                 <AgentPictureField
                     agent={agent?.id}
+                    name={name}
+                    title={title}
                     value={picture}
                     disabled={save.isPending}
                     onChange={setPicture}
                 />
-                <FormField label="Role" description="One line on what the agent is for.">
+                <FormField label="Role">
                     <Input
                         value={role}
                         onChange={(event) => setRole(event.target.value)}
@@ -121,10 +125,7 @@ export function AgentForm({
                         maxLength={200}
                     />
                 </FormField>
-                <FormField
-                    label="Instructions"
-                    description="How the agent works. Added to Mira's own instructions; it cannot widen what Mira is permitted to do."
-                >
+                <FormField label="Instructions">
                     <Textarea
                         value={instructions}
                         onChange={(event) => setInstructions(event.target.value)}
@@ -165,20 +166,13 @@ export function AgentForm({
                                 value={effort ?? ""}
                                 disabled={!fresh || save.isPending}
                                 options={[
-                                    {
-                                        value: "",
-                                        label: selected.defaultReasoningEffort
-                                            ? `Default (${selected.defaultReasoningEffort})`
-                                            : "Default",
-                                    },
+                                    selected.defaultReasoningEffort
+                                        ? keptChoice(ownThinking(selected), "model's own")
+                                        : { value: "", label: ownThinking(selected) },
                                     ...selected.supportedReasoningEfforts.map(
                                         (entry) => ({
                                             value: entry.reasoningEffort,
-                                            label:
-                                                entry.reasoningEffort
-                                                    .charAt(0)
-                                                    .toUpperCase() +
-                                                entry.reasoningEffort.slice(1),
+                                            label: thinkingName(entry.reasoningEffort),
                                         })
                                     ),
                                 ]}
@@ -187,7 +181,7 @@ export function AgentForm({
                         </FormField>
                     )}
                 </div>
-                <FallbackModels
+                <FallbackModel
                     owner="agent"
                     value={fallbackModels}
                     onChange={setFallbackModels}
@@ -195,42 +189,24 @@ export function AgentForm({
                     fresh={fresh}
                     disabled={save.isPending}
                 />
-                <div className="flex items-start gap-3 text-sm">
-                    <Checkbox
+                <div className="space-y-3">
+                    <Switch
+                        label="Let delegated work change things"
                         checked={changes}
                         disabled={save.isPending}
                         onChange={setChanges}
-                        label="Let delegated work change things"
                     />
-                    <span>
-                        Let delegated work change things
-                        <span className="block text-primary-300">
-                            When Mira delegates to this agent it may create and update
-                            tasks, appointments and reports. Publishing, sending and
-                            approvals stay with Mira.
-                        </span>
-                    </span>
-                </div>
-                <div className="flex items-start gap-3 text-sm">
-                    <Checkbox
+                    <Switch
+                        label="Let delegated work edit code"
                         checked={code}
                         disabled={save.isPending}
                         onChange={setCode}
-                        label="Let delegated work edit code"
                     />
-                    <span>
-                        Let delegated work edit code
-                        <span className="block text-primary-300">
-                            When Mira delegates to this agent it may run commands and edit
-                            files in the code workspace Mira has open. Mira reviews and
-                            publishes the result.
-                        </span>
-                    </span>
                 </div>
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="secondary"
                         disabled={save.isPending}
                         onClick={onClose}

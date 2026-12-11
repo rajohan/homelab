@@ -9,7 +9,7 @@ import {
     Select,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, FileUp, Upload } from "lucide-react";
+import { CircleX, FileUp, Upload } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -206,7 +206,7 @@ export function BrowserUploadControls({
             )}
             {stage.error && <ErrorNotice error={stage.error} />}
             <ActionGroup>
-                <Button icon={Ban} variant="secondary" onClick={onClose}>
+                <Button icon={CircleX} variant="secondary" onClick={onClose}>
                     Cancel
                 </Button>
                 <Button

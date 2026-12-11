@@ -12,20 +12,23 @@ import {
     Search,
     ShieldCheck,
     Sparkles,
+    UserRound,
 } from "lucide-react";
 
 /** The colours of agent pictures, each dark enough to hold a white icon at WCAG AA. */
 export const AGENT_COLORS: Readonly<
     Record<MiraAgentColor, { readonly label: string; readonly className: string }>
 > = {
-    indigo: { label: "Indigo", className: "bg-indigo-600" },
-    sky: { label: "Sky", className: "bg-sky-700" },
-    teal: { label: "Teal", className: "bg-teal-700" },
-    green: { label: "Green", className: "bg-green-700" },
-    amber: { label: "Amber", className: "bg-amber-700" },
     red: { label: "Red", className: "bg-red-600" },
-    pink: { label: "Pink", className: "bg-pink-700" },
+    amber: { label: "Amber", className: "bg-amber-700" },
+    yellow: { label: "Yellow", className: "bg-yellow-700" },
+    lime: { label: "Lime", className: "bg-lime-700" },
+    green: { label: "Green", className: "bg-green-700" },
+    teal: { label: "Teal", className: "bg-teal-700" },
+    sky: { label: "Sky", className: "bg-sky-700" },
+    indigo: { label: "Indigo", className: "bg-indigo-600" },
     purple: { label: "Purple", className: "bg-purple-600" },
+    pink: { label: "Pink", className: "bg-pink-700" },
 };
 
 /** The symbols an agent picture can show. */
@@ -50,6 +53,15 @@ export const MIRA = {
     title: "Team lead",
     className: "bg-accent-600",
     icon: Crown,
+} as const;
+
+/** How the operator's own messages are signed: "You", the manager Mira's team works for,
+ * with a neutral picture. */
+export const OPERATOR = {
+    name: "You",
+    title: "Manager",
+    className: "bg-primary-600",
+    icon: UserRound,
 } as const;
 
 const colors = Object.keys(AGENT_COLORS) as MiraAgentColor[];
@@ -116,14 +128,3 @@ export function randomPicture(current: ReturnType<typeof agentPicture>): {
 } {
     return { color: another(colors, current.color), icon: another(icons, current.icon) };
 }
-
-/** The titles the agent form offers as one-click choices. */
-export const AGENT_TITLES = [
-    "Team lead",
-    "Builder",
-    "Researcher",
-    "Reviewer",
-    "Writer",
-    "Tester",
-    "Planner",
-] as const;

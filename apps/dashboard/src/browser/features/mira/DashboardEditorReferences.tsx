@@ -1,12 +1,7 @@
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
 
-import {
-    ADDRESS_WORDS,
-    addressedNames,
-    ChatAgentsContext,
-    ChatDraftContext,
-} from "./chatAgents";
+import { addressedNames, ChatAgentsContext, ChatDraftContext } from "./chatAgents";
 import { EditorReferencePreview } from "./EditorReferencePreview";
 import {
     editorAgentMentions,
@@ -62,14 +57,18 @@ export function DashboardEditorReferences() {
     );
     const ranges = mentions.map((r) => r.range);
     useHighlight("dashboard-reference", ranges);
-    const agents = useContext(ChatAgentsContext);
+    const addressees = useContext(ChatAgentsContext);
     // Only names the Markdown it sends addresses: formatting or code beside a name can
     // keep the server from reading it.
     const sent = addressedNames(useContext(ChatDraftContext));
     // Names are single words, so one string carries them and changes only with them.
     const known =
-        agents &&
-        [...ADDRESS_WORDS, ...agents.map((agent) => agent.name.toLowerCase())]
+        addressees &&
+        [
+            "all",
+            ...(addressees.mira ? ["mira"] : []),
+            ...addressees.agents.map((agent) => agent.name.toLowerCase()),
+        ]
             .filter((name) => sent.has(name))
             .join(" ");
     const [addressed, setAddressed] = useState<StaticRange[]>([]);

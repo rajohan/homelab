@@ -10,6 +10,8 @@ import { inputStyles } from "../Input/inputStyles";
 export interface SelectOption<T extends string> {
     readonly value: T;
     readonly label: ReactNode;
+    /** What the closed select shows while this option is chosen. The label by default. */
+    readonly selected?: ReactNode;
     readonly disabled?: boolean;
 }
 
@@ -41,6 +43,7 @@ export function Select<T extends string>({
     readonly disabled?: boolean;
 }) {
     const invalid = useContext(FormFieldInvalidContext);
+    const chosen = options.find((option) => option.value === value);
     const trigger = useRef<HTMLButtonElement>(null);
     const [generation, dismiss] = useReducer((value: number) => value + 1, 0);
     useEffect(() => {
@@ -85,7 +88,7 @@ export function Select<T extends string>({
                     />
                 )}
                 <span className="min-w-0 flex-1 truncate">
-                    {options.find((option) => option.value === value)?.label}
+                    {chosen?.selected ?? chosen?.label}
                 </span>
                 {Icon || disclosure ? (
                     <ChevronDown

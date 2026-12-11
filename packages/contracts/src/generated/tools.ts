@@ -143,21 +143,23 @@ export type ArrayOf_Agent = {
      * The colour of the agent's picture. None is the automatic one.
      */
     color:
-        | "indigo"
-        | "sky"
-        | "teal"
-        | "green"
-        | "amber"
         | "red"
-        | "pink"
+        | "amber"
+        | "yellow"
+        | "lime"
+        | "green"
+        | "teal"
+        | "sky"
+        | "indigo"
         | "purple"
+        | "pink"
         | null;
     effort: string | null;
     /**
-     * The models the agent's work falls back to. Empty uses the fallback models in
-     * Mira's settings.
+     * The model the agent's work falls back to, as a list of one. Empty uses the
+     * fallback model in Mira's settings.
      *
-     * @maxItems 3
+     * @maxItems 1
      */
     fallbackModels: string[];
     /**
@@ -187,10 +189,10 @@ export type ArrayOf_Agent = {
     version: number;
 }[];
 /**
- * The models the agent's work tries in order when its model cannot run it, at most
- * three. Leave out or empty to use the fallback models in Mira's settings.
+ * The model the agent's work moves to when its model cannot run it, as a list of one.
+ * Leave out or empty to use the fallback model in Mira's settings.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks = string[];
 export type Attached1 =
@@ -204,35 +206,35 @@ export type Attached1 =
           text: string;
       };
 /**
- * The models the automation tries in order when its model cannot run it, at most
- * three. Empty uses the agent's list, else the one in Mira's settings. Leave out to
- * keep the current list.
+ * The model the automation moves to when its model cannot run it, as a list of one.
+ * Empty uses the agent's, else the one in Mira's settings. Leave out to keep the
+ * current choice.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks1 = string[];
 /**
- * The models the conversation's turns try in order when their model cannot run them,
- * at most three. Leave out or empty to use the agent's list, else the one in Mira's
- * settings. An automation chooses its own beside its settings, not here.
+ * The model the conversation's turns move to when their model cannot run them, as a
+ * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+ * An automation chooses its own beside its settings, not here.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks2 = string[];
 /**
- * The models the automation tries in order when its model cannot run it, at most
- * three. Empty uses the agent's list, else the one in Mira's settings. Leave out to
- * keep the current list.
+ * The model the automation moves to when its model cannot run it, as a list of one.
+ * Empty uses the agent's, else the one in Mira's settings. Leave out to keep the
+ * current choice.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks3 = string[];
 /**
- * The models the conversation's turns try in order when their model cannot run them,
- * at most three. Leave out or empty to use the agent's list, else the one in Mira's
- * settings. An automation chooses its own beside its settings, not here.
+ * The model the conversation's turns move to when their model cannot run them, as a
+ * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+ * An automation chooses its own beside its settings, not here.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks4 = string[];
 export type Input = (
@@ -491,11 +493,11 @@ export type ArrayOf_Channel = {
     version: number;
 }[];
 /**
- * The models the conversation's turns try in order when their model cannot run them,
- * at most three. Leave out or empty to use the agent's list, else the one in Mira's
- * settings. An automation chooses its own beside its settings, not here.
+ * The model the conversation's turns move to when their model cannot run them, as a
+ * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+ * An automation chooses its own beside its settings, not here.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks5 = string[];
 export type Input4 =
@@ -894,19 +896,19 @@ export type Asked = {
     state: "awaiting_answer";
 };
 /**
- * The models work tries in order when its own model cannot run it: conversations,
- * automations, task turns, reminders and delegated assignments whose own list and
- * agent's list are empty. Leave out to keep the current list.
+ * The model work moves to when its own model cannot run it: conversations,
+ * automations, task turns, reminders and delegated assignments that choose none and
+ * whose agent chooses none. Leave out to keep the current choice.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks6 = string[];
 /**
- * The models the conversation's turns try in order when their model cannot run them,
- * at most three. Leave out or empty to use the agent's list, else the one in Mira's
- * settings. An automation chooses its own beside its settings, not here.
+ * The model the conversation's turns move to when their model cannot run them, as a
+ * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+ * An automation chooses its own beside its settings, not here.
  *
- * @maxItems 3
+ * @maxItems 1
  */
 export type Fallbacks7 = string[];
 export type Awaiting = {
@@ -3876,21 +3878,23 @@ export interface Profile {
      * The colour of an agent's picture.
      */
     color:
-        | "indigo"
-        | "sky"
-        | "teal"
-        | "green"
-        | "amber"
         | "red"
-        | "pink"
+        | "amber"
+        | "yellow"
+        | "lime"
+        | "green"
+        | "teal"
+        | "sky"
+        | "indigo"
         | "purple"
+        | "pink"
         | null;
     effort: string | null;
     /**
-     * The models the agent's work falls back to. Empty uses the fallback models in
-     * Mira's settings.
+     * The model the agent's work falls back to, as a list of one. Empty uses the
+     * fallback model in Mira's settings.
      *
-     * @maxItems 3
+     * @maxItems 1
      */
     fallbackModels: string[];
     /**
@@ -3931,7 +3935,18 @@ export interface AgentProfile {
      * The colour of the agent's picture. Leave out for the automatic one.
      */
     color?:
-        | ("indigo" | "sky" | "teal" | "green" | "amber" | "red" | "pink" | "purple")
+        | (
+              | "red"
+              | "amber"
+              | "yellow"
+              | "lime"
+              | "green"
+              | "teal"
+              | "sky"
+              | "indigo"
+              | "purple"
+              | "pink"
+          )
         | null;
     /**
      * The thinking level for that model.
@@ -4051,10 +4066,10 @@ export interface Page2 {
         budgetSeconds: number;
         delivery: "reports" | "changes" | "silent";
         /**
-         * The models the automation tries in order when its model cannot run it. Empty uses
-         * the agent's list, else the one in Mira's settings.
+         * The model the automation moves to when its model cannot run it, as a list of one.
+         * Empty uses the agent's, else the one in Mira's settings.
          *
-         * @maxItems 3
+         * @maxItems 1
          */
         fallbackModels: string[];
         id: string;
@@ -4098,11 +4113,11 @@ export interface Page2 {
             contextLimit?: 25 | 40 | 60 | 80;
             effort: string | null;
             /**
-             * The models the conversation's turns try in order when their model cannot run them,
-             * at most three. Leave out or empty to use the agent's list, else the one in Mira's
-             * settings. An automation chooses its own beside its settings, not here.
+             * The model the conversation's turns move to when their model cannot run them, as a
+             * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+             * An automation chooses its own beside its settings, not here.
              *
-             * @maxItems 3
+             * @maxItems 1
              */
             fallbackModels?: string[];
             model: string | null;
@@ -5182,6 +5197,16 @@ export interface Transcript {
         agentId: string | null;
         archivedAt: string | null;
         /**
+         * Who gave the assignment this conversation holds. Such a conversation takes no
+         * messages.
+         */
+        assignment?: {
+            /**
+             * The agent that run answers as, by name. None for Mira.
+             */
+            by: string | null;
+        } | null;
+        /**
          * The channel the conversation is a thread of.
          */
         channelId: string | null;
@@ -5203,11 +5228,11 @@ export interface Transcript {
             contextLimit?: 25 | 40 | 60 | 80;
             effort: string | null;
             /**
-             * The models the conversation's turns try in order when their model cannot run them,
-             * at most three. Leave out or empty to use the agent's list, else the one in Mira's
-             * settings. An automation chooses its own beside its settings, not here.
+             * The model the conversation's turns move to when their model cannot run them, as a
+             * list of one. Leave out or empty to use the agent's, else the one in Mira's settings.
+             * An automation chooses its own beside its settings, not here.
              *
-             * @maxItems 3
+             * @maxItems 1
              */
             fallbackModels?: string[];
             model: string | null;
@@ -5321,6 +5346,10 @@ export interface Transcript {
             thinkingOffset?: number;
             tool: string | null;
         } | null;
+        /**
+         * The name of the agent the run answers as. None for Mira.
+         */
+        agent: string | null;
         automationId: string | null;
         cancelRequested: boolean;
         conversationId: string;
@@ -7189,7 +7218,7 @@ export interface Catalog {
     /**
      * The models background work tries in order when its own model cannot run it.
      *
-     * @maxItems 3
+     * @maxItems 1
      */
     fallbackModels: string[];
     fresh: boolean;
@@ -9311,11 +9340,11 @@ export interface Create4 {
     description: string;
     dueAt?: string | null;
     /**
-     * The models the task's turns try in order when their model cannot run them, at most
-     * three. Empty uses the conversation's list, else the agent's, else Mira's. Leave out
-     * to keep the current list. Only the operator changes it, from the dashboard.
+     * The model the task's turns move to when their model cannot run them, as a list of
+     * one. Empty uses the conversation's, else the agent's, else Mira's. Leave out to keep
+     * the current choice. Only the operator changes it, from the dashboard.
      *
-     * @maxItems 3
+     * @maxItems 1
      */
     fallbackModels?: string[];
     /**
@@ -9364,10 +9393,10 @@ export interface Page19 {
         description: string;
         dueAt: string | null;
         /**
-         * The models the task's turns try in order when their model cannot run them. Empty
-         * uses the conversation's list, else the agent's, else Mira's.
+         * The model the task's turns move to when their model cannot run them, as a list of
+         * one. Empty uses the conversation's, else the agent's, else Mira's.
          *
-         * @maxItems 3
+         * @maxItems 1
          */
         fallbackModels: string[];
         id: string;
@@ -9411,10 +9440,10 @@ export interface Task {
     description: string;
     dueAt: string | null;
     /**
-     * The models the task's turns try in order when their model cannot run them. Empty
-     * uses the conversation's list, else the agent's, else Mira's.
+     * The model the task's turns move to when their model cannot run them, as a list of
+     * one. Empty uses the conversation's, else the agent's, else Mira's.
      *
-     * @maxItems 3
+     * @maxItems 1
      */
     fallbackModels: string[];
     id: string;
@@ -9446,11 +9475,11 @@ export interface Update3 {
     description: string;
     dueAt?: string | null;
     /**
-     * The models the task's turns try in order when their model cannot run them, at most
-     * three. Empty uses the conversation's list, else the agent's, else Mira's. Leave out
-     * to keep the current list. Only the operator changes it, from the dashboard.
+     * The model the task's turns move to when their model cannot run them, as a list of
+     * one. Empty uses the conversation's, else the agent's, else Mira's. Leave out to keep
+     * the current choice. Only the operator changes it, from the dashboard.
      *
-     * @maxItems 3
+     * @maxItems 1
      */
     fallbackModels?: string[];
     id: string;
@@ -9482,9 +9511,9 @@ export const taskFields = {
     dueAt: { format: "date-time", type: ["string", "null"] },
     fallbackModels: {
         description:
-            "The models the task's turns try in order when their model cannot run them, at most\nthree. Empty uses the conversation's list, else the agent's, else Mira's. Leave out\nto keep the current list. Only the operator changes it, from the dashboard.",
+            "The model the task's turns move to when their model cannot run them, as a list of\none. Empty uses the conversation's, else the agent's, else Mira's. Leave out to keep\nthe current choice. Only the operator changes it, from the dashboard.",
         items: { type: "string" },
-        maxItems: 3,
+        maxItems: 1,
         type: "array",
     },
     labels: {

@@ -22,18 +22,29 @@ const automaticTile =
     "border border-dashed border-primary-500 text-[0.65rem] font-semibold text-primary-200";
 
 /**
+ * The colour and icon rows share their columns: the automatic tile and ten choices on one
+ * line with a fine pointer and room for it, else two lines of larger tiles.
+ */
+const choiceGrid = "grid grid-cols-6 gap-1.5 sm:pointer-fine:grid-cols-11";
+
+/**
  * Choose an agent's picture: a colour and an icon, each automatic unless chosen, with a
  * random pick and a way back to the automatic picture.
- * @returns The preview and the colour and icon choices.
+ * @returns The preview with the agent's name and title, and the colour and icon choices.
  */
 export function AgentPictureField({
     agent,
+    name,
+    title,
     value,
     disabled = false,
     onChange,
 }: {
     /** The saved agent the automatic picture is drawn from; a new agent has none yet. */
     readonly agent: string | undefined;
+    /** The name and title as typed, which the preview shows beside the picture. */
+    readonly name: string;
+    readonly title: string;
     readonly value: PictureChoice;
     readonly disabled?: boolean;
     readonly onChange: (value: PictureChoice) => void;
@@ -42,17 +53,10 @@ export function AgentPictureField({
     const color = value.color ?? automatic?.color;
     const icon = value.icon ?? automatic?.icon ?? "bot";
     const Icon = AGENT_ICONS[icon].icon;
-    const name = useId();
+    const group = useId();
     return (
-        <Fieldset
-            legend="Picture"
-            disabled={disabled}
-            description={
-                agent
-                    ? "Automatic picks a colour and icon from the agent."
-                    : "Automatic picks a colour and icon from the agent once it is saved."
-            }
-        >
+        <Fieldset legend="Picture" disabled={disabled}>
+            {/* The preview starts where the tiles start and the actions end where they end. */}
             <div className="flex flex-wrap items-center gap-3">
                 <span
                     aria-hidden="true"
@@ -60,33 +64,42 @@ export function AgentPictureField({
                 >
                     <Icon size={28} strokeWidth={2.25} />
                 </span>
-                <Button
-                    icon={Dices}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                        onChange(randomPicture({ color: color ?? "indigo", icon }))
-                    }
-                >
-                    Generate new
-                </Button>
-                <Button
-                    icon={RotateCcw}
-                    variant="ghost"
-                    size="sm"
-                    disabled={value.color === null && value.icon === null}
-                    onClick={() => onChange({ color: null, icon: null })}
-                >
-                    Automatic
-                </Button>
+                <div aria-hidden="true" className="min-w-24 flex-1">
+                    <p className="truncate font-semibold text-primary-50">
+                        {name.trim() || "New agent"}
+                    </p>
+                    {title.trim() && (
+                        <p className="truncate text-xs text-primary-300">
+                            {title.trim()}
+                        </p>
+                    )}
+                </div>
+                {/* On a phone the actions take a line of their own, sharing it evenly. */}
+                <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1">
+                    <Button
+                        icon={Dices}
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                            onChange(randomPicture({ color: color ?? "indigo", icon }))
+                        }
+                    >
+                        Generate new
+                    </Button>
+                    <Button
+                        icon={RotateCcw}
+                        variant="secondary"
+                        size="sm"
+                        disabled={value.color === null && value.icon === null}
+                        onClick={() => onChange({ color: null, icon: null })}
+                    >
+                        Automatic
+                    </Button>
+                </div>
             </div>
-            <div
-                role="radiogroup"
-                aria-label="Colour"
-                className="mt-3 flex flex-wrap gap-2"
-            >
+            <div role="radiogroup" aria-label="Colour" className={`mt-3 ${choiceGrid}`}>
                 <PictureOption
-                    name={`${name}-color`}
+                    name={`${group}-color`}
                     label="Automatic colour"
                     checked={value.color === null}
                     disabled={disabled}
@@ -98,7 +111,7 @@ export function AgentPictureField({
                 {(Object.keys(AGENT_COLORS) as MiraAgentColor[]).map((entry) => (
                     <PictureOption
                         key={entry}
-                        name={`${name}-color`}
+                        name={`${group}-color`}
                         label={AGENT_COLORS[entry].label}
                         checked={value.color === entry}
                         disabled={disabled}
@@ -110,10 +123,10 @@ export function AgentPictureField({
             <div
                 role="radiogroup"
                 aria-label="Icon"
-                className="mt-3 flex flex-wrap gap-2"
+                className={`mt-3 sm:pointer-fine:mt-1.5 ${choiceGrid}`}
             >
                 <PictureOption
-                    name={`${name}-icon`}
+                    name={`${group}-icon`}
                     label="Automatic icon"
                     checked={value.icon === null}
                     disabled={disabled}
@@ -127,7 +140,7 @@ export function AgentPictureField({
                     return (
                         <PictureOption
                             key={entry}
-                            name={`${name}-icon`}
+                            name={`${group}-icon`}
                             label={AGENT_ICONS[entry].label}
                             checked={value.icon === entry}
                             disabled={disabled}

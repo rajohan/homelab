@@ -1,10 +1,11 @@
 import { httpOperations } from "@homelab/contracts/generated/http";
-import { Button } from "@homelab/ui";
+import { Button, IconButton } from "@homelab/ui";
 import { Download, Paperclip, Trash2, X } from "lucide-react";
 
 /**
  * Act on the files chosen in selection mode: download, delete or, in the composer's
- * picker, attach them.
+ * picker, attach them. The toolbar keeps one line: in a narrow library Download and
+ * Delete show their icons alone, and the count wraps before the actions do.
  * @returns A toolbar with the selection's size and its bulk actions.
  */
 export function FileLibrarySelection({
@@ -30,9 +31,9 @@ export function FileLibrarySelection({
         <div
             role="toolbar"
             aria-label="Selected files"
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 px-3 py-2"
+            className="flex items-center gap-2 rounded-lg border border-accent-400/40 bg-accent-900/30 px-3 py-2"
         >
-            <p className="mr-auto text-sm text-primary-100" aria-live="polite">
+            <p className="min-w-0 flex-1 text-sm text-primary-100" aria-live="polite">
                 {count === 1 ? "1 file selected" : `${count} files selected`}
                 {tooMany && (
                     <span className="block text-xs text-primary-400">
@@ -57,27 +58,53 @@ export function FileLibrarySelection({
                     Attach
                 </Button>
             )}
+            {/* A narrow library shows the shared icon buttons, a wider one names them. */}
+            <IconButton
+                icon={Download}
+                label="Download"
+                size="sm"
+                variant="secondary"
+                className="sm:size-9 @lg/library:hidden"
+                disabled={count === 0}
+                onClick={onDownload}
+            />
             <Button
                 icon={Download}
                 size="sm"
                 variant="secondary"
+                className="hidden @lg/library:inline-flex"
                 disabled={count === 0}
                 onClick={onDownload}
             >
                 Download
             </Button>
+            <IconButton
+                icon={Trash2}
+                label="Delete"
+                size="sm"
+                variant="danger"
+                className="sm:size-9 @lg/library:hidden"
+                disabled={count === 0 || count > maxItems}
+                onClick={onDelete}
+            />
             <Button
                 icon={Trash2}
                 size="sm"
                 variant="danger"
+                className="hidden @lg/library:inline-flex"
                 disabled={count === 0 || count > maxItems}
                 onClick={onDelete}
             >
                 Delete
             </Button>
-            <Button icon={X} size="sm" variant="ghost" onClick={onCancel}>
-                Done
-            </Button>
+            <IconButton
+                icon={X}
+                label="Stop selecting"
+                size="sm"
+                variant="ghost"
+                className="sm:size-9"
+                onClick={onCancel}
+            />
         </div>
     );
 }

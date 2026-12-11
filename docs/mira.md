@@ -92,8 +92,8 @@ isolated synthetic preview before production deployment.
   submission, and can be reopened after the browser closes. Markdown, GFM tables and
   bounded code highlighting use shared components and Prism's Okaidia theme.
   Conversations and messages have separate scroll areas; controls remain available
-  at small viewport sizes. Messages include their date and time. Chat settings use
-  the isolated runtime's model catalog, refreshed every 30 seconds, including
+  at small viewport sizes. Messages include their date and time. The header's model
+  settings use the isolated runtime's model catalog, refreshed every 30 seconds, including
   supported thinking levels and speeds. Preferences are stored per conversation and
   frozen per queued turn; unsupported combinations are rejected without silently
   switching models. Catalog availability is not proof of inference entitlement.
@@ -170,8 +170,8 @@ isolated synthetic preview before production deployment.
   runtime reports them for each turn. Nothing is shown before a turn has reported it.
   A thread built from the dashboard's record, which is every Claude run and a Codex
   thread that has to start over, restores the replies since the conversation's stored
-  summary, with message IDs and dates. **Compact context** in Chat settings or the
-  automation chooses when a conversation is compacted: at 25, 40, 60 or 80 percent of
+  summary, with message IDs and dates. **Compact context** in the header's model
+  settings or the automation chooses when a conversation is compacted: at 25, 40, 60 or 80 percent of
   the context window the owner's latest run on that model reported, and never under
   64,000 tokens, or by default at the provider's own threshold: Codex near the full
   window, Claude Code at its automatic window, near 400,000 tokens on a model with a
@@ -240,22 +240,27 @@ isolated synthetic preview before production deployment.
   The copy is also removed as soon as a review ends, so none outlives the review.
   Only a memory automation can use this trigger. New installations include this as the paused **Memory review** preset.
   An existing installation gets it by creating a Memory automation with that trigger.
-- Models in the conversation menu lists every model with whose subscription carries
-  it, whether it reads images, and its thinking levels and speeds. The operator
-  chooses a default model and a thinking level for it there. Tasks, reminders,
-  automations and conversations that chose no model run on the default, and those that
-  also chose no thinking level use the default's. A model pinned in the deployment
+- A conversation's model, thinking level, speed, compaction and fallback model are
+  chosen in the header's model settings, which a new chat also has before its first
+  message. Chat settings hold its agent and voice, Mira's defaults, and the switches for
+  its context and display. Mira's defaults hold a default model, a thinking level for it
+  and a default fallback model. Tasks, reminders, automations and conversations that chose no
+  model run on the default, and those that also chose no thinking level use the
+  default's. They are saved with the conversation's own settings. A model, thinking
+  level, speed or fallback model left open
+  shows what the work runs on and whose choice that is, such as the agent's model, Mira's
+  default or the model's own, instead of a bare default. A model pinned in the deployment
   configuration wins over the choice, and a chosen model the account no longer offers
   is passed over until it returns. The choice takes effect at the executor's next
   heartbeat, within seconds, and clearing it returns to the provider's own default.
-- Fallback models let work go on when its model cannot run it. Models in the
-  conversation menu holds an ordered list of up to three for chat turns, automations,
-  task turns, reminders and delegated assignments. Chat settings, the header's model
-  settings, and the automation, task and agent editors offer the same picker for a
-  list of their own; left empty, the agent's list applies, else the one in Models. A
-  run uses its automation's or task's own list, else its conversation's, else the list
-  of the agent it runs as, else the one in Models; an operator's chat turn so uses the
-  conversation's, the agent's, then Mira's. A run moves to the next model, on either
+- A fallback model lets work go on when its model cannot run it. Mira's defaults hold
+  one for chat turns, automations, task turns, reminders and delegated assignments.
+  The header's model settings and the automation, task and agent editors offer the
+  same picker for one of their own; left empty, it shows the fallback
+  model that applies instead. A run uses its automation's or task's own, else its
+  conversation's, else that of the agent it runs as, else Mira's; an operator's chat
+  turn so uses the conversation's, the agent's, then Mira's. The contracts keep it as
+  a list, `fallbackModels`, that holds one model or none. A run moves to it, on either
   provider, only when its model cannot run the work: the account that runs it is not
   connected, is signed out, has spent its allowance or is rate-limited, the provider no
   longer offers the model, the provider fails before the turn has done anything, or
@@ -278,15 +283,15 @@ isolated synthetic preview before production deployment.
   naming each model tried and why, which a chat shows under the turn. A run that
   returns to the queue tries its own model first again. An assignment it gives a
   helper, or an agent without a model of its own, runs on the model and thinking level
-  the run is on, a fallback model included. Changing a list needs Mira
-  connected and adds only models she offers; a list kept as it was saves while she is
-  disconnected. A conversation keeps its list in its settings as `fallbackModels`; an
+  the run is on, a fallback model included. Changing a fallback model needs Mira
+  connected and accepts only a model she offers; one kept as it was saves while she is
+  disconnected. A conversation keeps its own in its settings as `fallbackModels`; an
   automation keeps its own beside its settings. Mira's own tools cannot change a task's
-  fallback models.
+  fallback model.
 - Specialist agents are profiles the operator writes from the chat sidebar, with the
   add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
-  thinking level and fallback models, a title of at most 40 characters such as Team lead, and a picture.
-  The picture is a coloured tile with a white icon, one of eight colours and ten
+  thinking level and a fallback model, a title of at most 40 characters such as Team lead, and a picture.
+  The picture is a coloured tile with a white icon, one of ten colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
   sidebar, on its messages, in chat settings, the channel form, @ suggestions and its
@@ -299,7 +304,7 @@ isolated synthetic preview before production deployment.
   runs then carry the agent's instructions after Mira's own; they
   narrow how Mira works and never widen her permissions, tools or approvals. A run
   takes the agent's model and thinking level when the conversation chose neither, and
-  the agent's fallback models when the conversation chose none.
+  the agent's fallback model when the conversation chose none.
   The agent is read when a run starts, so an edit applies from the next run, and a
   conversation whose agent was deleted continues as Mira. Mira and automation clients
   that may read runs can list agents by name, title, role, picture, model and whether
@@ -322,7 +327,8 @@ isolated synthetic preview before production deployment.
   archived or deleted, and an addressee whose agent was deleted meanwhile is passed
   over. Every turn keeps the computer the message came from. A background check an
   addressee started brings it back to the result once the last of them has
-  answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, so one that
+  answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, and the
+  composer and the run's activity name the agent it runs as, so one that
   addresses an agent is refused until the reply is finished; a message sent between
   two addressees' turns waits for the next of them. In the chat composer, @ suggests
   `@all`, `@Mira` and the agents by picture, name and role besides the dates it offers
@@ -400,7 +406,7 @@ isolated synthetic preview before production deployment.
   the "Add reaction" button. Every message is a bubble: the operator's own in the card
   colour on the right, Mira's and an agent's tinted on the left. The bubble's first line
   names the writer, with their picture and their title (Mira's is Team lead) in the
-  picture's colour, and the message's time: the time of day, after the day and month
+  picture's colour, the operator as You with the title Manager, and the message's time: the time of day, after the day and month
   when the message is not from today, and the year when it is not from this year, with
   the full date and time in its tooltip. The button and a reply's copy and read-aloud
   actions sit at the end of that line as small icons that change colour on hover, with a
@@ -439,8 +445,14 @@ isolated synthetic preview before production deployment.
   unless the operator picks a member. Its conversations are its threads: a new thread
   belongs to the leader, who answers a message that names no one, and `@all` in it
   stands for the leader, Mira included when she leads, and the channel's members, so
-  it fits the eight turns a message can give. A run in a thread is told the
-  channel's name, purpose, members and leader.
+  it fits the eight turns a message can give. Only the leader and the members answer
+  in a thread: `@Name` names one of them, the name of an agent outside the channel is
+  ordinary text, `@Mira` names Mira only when she leads, and an agent can pass the
+  thread only to one of them. The composer's `@` menu offers them alone. A run in a
+  thread is told the channel's name, purpose, members and leader.
+- Chat opens on the conversation last active, the newest in the conversation list,
+  and on a new chat only when there is none. New chat and a group's add button ask for
+  a new one, which the address marks with `new`.
 - The chat sidebar has three sections. Channels lists each channel with its threads.
   Agents lists Mira first, as Team lead with her own picture, with the conversations
   in no channel and with no agent, a deleted agent's included; then each agent with
@@ -529,10 +541,11 @@ isolated synthetic preview before production deployment.
   work at the same time while Mira carries on. `mira_wait` waits for them: it returns
   when one finishes, with every answer that is ready, when the operator writes, or
   after the time Mira gives, at most ten minutes. Without assignments to wait for it
-  returns at once unless she gives a time, which makes it a pause. Each answer is
-  given once. An answer that is ready while the conversation has no turn under way
+  returns at once unless she gives a time, which makes it a pause. Its activity row
+  names what it waits for, such as "Wait for Claudetest" or "Pause · up to 4 min", and
+  its details say how it ended and who answered. Each answer is given once. An answer that is ready while the conversation has no turn under way
   becomes the next turn: a message from the agent, or Helper, to whoever asked.
-  A delegated run reads. When the operator ticked "Let delegated work change things"
+  A delegated run reads. When the operator turned on "Let delegated work change things"
   on the agent it may also create and update tasks, appointments and reports. A helper
   only reads. "Let delegated work edit code" is a
   consent of its own and lets the agent edit in the code workspace. For that
@@ -560,7 +573,8 @@ isolated synthetic preview before production deployment.
   capped at 32,000 characters. The Assignments pane of the asking conversation lists
   its delegated work, the work that work gave in turn, each assignment's state and
   answer, and a link to its conversation. An assignment's conversation takes no further
-  messages.
+  messages: it shows the request under the name of whoever gave it and says so in place
+  of the composer.
 - Interval, daily/cron, once and event automations share durable state. Each has its
   own pause reason and optional resumption, with a separate global pause. Dispatch
   rechecks current settings. Resuming does not replay every missed occurrence.

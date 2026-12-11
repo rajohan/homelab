@@ -37,16 +37,17 @@ export function FileLibraryRow({
                 onClick={onActivate}
                 className="grid min-w-0 flex-1 cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-inset @2xl/library:grid-cols-[auto_minmax(0,1fr)_7rem_5.5rem_11rem]"
             >
-                <span className="relative">
-                    <FileThumbnail file={file} frame="icon" />
+                {/* In selection mode the box stands before the icon, which it leaves whole. */}
+                <span className="flex items-center gap-2.5">
                     {selecting && (
                         <span
                             aria-hidden="true"
-                            className={`absolute -top-1 -left-1 grid size-5 place-items-center rounded border ${selected ? "border-accent-400 bg-accent-500 text-white" : "border-primary-400 bg-primary-950"}`}
+                            className={`grid size-5 shrink-0 place-items-center rounded border ${selected ? "border-accent-400 bg-accent-500 text-white" : "border-primary-400 bg-primary-950"}`}
                         >
                             {selected && <Check size={12} strokeWidth={3} />}
                         </span>
                     )}
+                    <FileThumbnail file={file} frame="icon" />
                 </span>
                 <span className="min-w-0">
                     <span className="block truncate text-sm font-medium text-primary-50">

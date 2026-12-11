@@ -21,7 +21,7 @@ import { createPortal } from "react-dom";
 
 import { api } from "../../api/client";
 import { AgentPicture } from "./AgentPicture";
-import { type AddressableAgent, ChatAgentsContext } from "./chatAgents";
+import { type ChatAddressees, ChatAgentsContext } from "./chatAgents";
 import { isReferenceProse } from "./editorReferences";
 import { referenceCardPosition } from "./referenceCardPosition";
 import { ReferenceSuggestionList } from "./ReferenceSuggestionList";
@@ -84,10 +84,10 @@ interface Suggestion {
 
 /** The agents an @ in the chat can name, by what follows it.
  * @param part - The text after the last white space, starting with @.
- * @param agents - The operator's agents.
+ * @param addressees - Who the conversation lets a message name.
  * @returns Everyone in the conversation, Mira and the matching agents.
  */
-function agentOptions(part: string, agents: readonly AddressableAgent[]): Suggestion[] {
+function agentOptions(part: string, addressees: ChatAddressees): Suggestion[] {
     const term = part.slice(1).toLowerCase();
     return [
         {
@@ -95,8 +95,16 @@ function agentOptions(part: string, agents: readonly AddressableAgent[]): Sugges
             title: "@all · everyone in the conversation",
             icon: <UsersRound aria-hidden size={16} />,
         },
-        { key: "@Mira", title: "@Mira", icon: <AgentPicture agent="mira" size="xs" /> },
-        ...agents.map((agent) => ({
+        ...(addressees.mira
+            ? [
+                  {
+                      key: "@Mira",
+                      title: "@Mira",
+                      icon: <AgentPicture agent="mira" size="xs" />,
+                  },
+              ]
+            : []),
+        ...addressees.agents.map((agent) => ({
             key: "@" + agent.name,
             title: "@" + agent.name + " · " + agent.role,
             icon: <AgentPicture agent={agent} size="xs" />,

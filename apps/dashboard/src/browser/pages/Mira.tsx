@@ -1,15 +1,16 @@
-import { IconButton, Modal } from "@homelab/ui";
-import { useParams, useSearch } from "@tanstack/react-router";
+import { IconButton, LoadingState, Modal } from "@homelab/ui";
+import { useQuery } from "@tanstack/react-query";
+import { Navigate, useParams, useSearch } from "@tanstack/react-router";
 import { History, PanelLeftOpen } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import * as v from "valibot";
 
+import { api } from "../api/client";
 import { ChatConnectionsMenu } from "../features/mira/ChatConnectionsMenu";
 import { ChatPanel } from "../features/mira/ChatPanel";
 import { ChatWelcome } from "../features/mira/ChatWelcome";
 import { ConversationList } from "../features/mira/ConversationList";
 import { MemoryLibrary } from "../features/mira/MemoryLibrary";
-import { ModelLibrary } from "../features/mira/ModelLibrary";
 import { useChatgptConnection } from "../features/mira/useChatgptConnection";
 
 /** Keep chat, its history and the live browser within the dashboard workspace.
@@ -28,7 +29,7 @@ export function Mira() {
             (rail ? hideHistory : showHistory).current?.focus({ preventScroll: true });
         }
     }, [rail]);
-    const [library, setLibrary] = useState<"memory" | "models">();
+    const [memory, setMemory] = useState(false);
     const auth = useChatgptConnection();
     const connectionControl = <ChatConnectionsMenu auth={auth} />;
     const parsed = v.safeParse(
@@ -53,6 +54,22 @@ export function Mira() {
     );
     const channel = start.success ? start.output.channel : undefined;
     const agent = start.success && !channel ? start.output.agent : undefined;
+    const fresh = v.safeParse(
+        v.object({ new: v.literal(true) }),
+        useSearch({ strict: false })
+    ).success;
+    // The chat opens on the conversation last active, and on a new chat only when there
+    // is none or one was asked for.
+    const resume = !conversationId && !channel && !agent && !fresh;
+    const latest = useQuery({
+        queryKey: ["operations", "mira", "latest-conversation"],
+        queryFn: ({ signal }) =>
+            api.mira.conversations.list.query({ archived: false }, { signal }),
+        enabled: resume,
+        select: (page) => page.rows[0]?.id ?? null,
+    });
+    // A refetch after a conversation was deleted must not open the deleted one.
+    const resuming = resume && (latest.isPending || latest.isFetching) && !latest.isError;
     const renderHistoryControl = (workspaceOpen = false) => (
         <>
             <IconButton
@@ -74,6 +91,47 @@ export function Mira() {
             )}
         </>
     );
+    // The chat pane: a conversation, the latest one while it is found, or a new chat.
+    let chat: ReactNode;
+    if (conversationId)
+        chat = (
+            <ChatPanel
+                key={conversationId}
+                id={conversationId}
+                initialBrowser={
+                    launched?.chat === conversationId ? launched.grant : undefined
+                }
+                onBrowserClose={() => setLaunched(undefined)}
+                renderHistoryControl={renderHistoryControl}
+                connectionControl={connectionControl}
+                auth={auth}
+                settingsOpen={settingsOpen}
+                focusMessage={focus.success ? focus.output.message : undefined}
+                onMemory={() => setMemory(true)}
+            />
+        );
+    else if (resuming) chat = <LoadingState label="Opening the latest chat…" />;
+    else if (resume && latest.data)
+        chat = (
+            <Navigate
+                to="/mira/$conversationId"
+                params={{ conversationId: latest.data }}
+                replace
+            />
+        );
+    else
+        chat = (
+            <ChatWelcome
+                key={channel ?? agent ?? "mira"}
+                channel={channel}
+                agent={agent}
+                renderHistoryControl={renderHistoryControl}
+                connectionControl={connectionControl}
+                auth={auth}
+                onMemory={() => setMemory(true)}
+                onBrowser={setLaunched}
+            />
+        );
     return (
         <div className="@container/chat-workspace flex min-h-0 flex-1">
             <div className="group/workspace flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-panel sm:rounded-xl sm:border sm:border-primary-700">
@@ -86,33 +144,7 @@ export function Mira() {
                         />
                     </aside>
                 )}
-                {conversationId ? (
-                    <ChatPanel
-                        key={conversationId}
-                        id={conversationId}
-                        initialBrowser={
-                            launched?.chat === conversationId ? launched.grant : undefined
-                        }
-                        onBrowserClose={() => setLaunched(undefined)}
-                        renderHistoryControl={renderHistoryControl}
-                        connectionControl={connectionControl}
-                        auth={auth}
-                        settingsOpen={settingsOpen}
-                        focusMessage={focus.success ? focus.output.message : undefined}
-                        onLibrary={setLibrary}
-                    />
-                ) : (
-                    <ChatWelcome
-                        key={channel ?? agent ?? "mira"}
-                        channel={channel}
-                        agent={agent}
-                        renderHistoryControl={renderHistoryControl}
-                        connectionControl={connectionControl}
-                        auth={auth}
-                        setLibrary={setLibrary}
-                        onBrowser={setLaunched}
-                    />
-                )}
+                {chat}
             </div>
             {choosingConversation && (
                 <Modal
@@ -126,12 +158,7 @@ export function Mira() {
                     />
                 </Modal>
             )}
-            {library === "models" && (
-                <ModelLibrary onClose={() => setLibrary(undefined)} />
-            )}
-            {library === "memory" && (
-                <MemoryLibrary onClose={() => setLibrary(undefined)} />
-            )}
+            {memory && <MemoryLibrary onClose={() => setMemory(false)} />}
         </div>
     );
 }

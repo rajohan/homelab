@@ -18,7 +18,7 @@ import {
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { Ban, CalendarCheck, CalendarDays, Save, Trash2 } from "lucide-react";
+import { CalendarCheck, CalendarDays, CircleX, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -282,7 +282,7 @@ export function CalendarEditor({
                             </Button>
                         ) : (
                             <Button
-                                icon={Ban}
+                                icon={CircleX}
                                 variant="secondary"
                                 disabled={pending}
                                 onClick={onClose}

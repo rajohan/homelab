@@ -13,8 +13,8 @@ import {
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
-    Ban,
     CheckCheck as CheckCheckIcon,
+    CircleX,
     Download,
     ExternalLink,
     GitPullRequest,
@@ -121,7 +121,7 @@ export function CodeReview({
                 <ActionGroup>
                     {["draft", "queued"].includes(draft.state) && (
                         <Button
-                            icon={Ban}
+                            icon={CircleX}
                             variant="danger"
                             busy={cancel.isPending}
                             disabled={approve.isPending}

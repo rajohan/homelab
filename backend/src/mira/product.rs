@@ -224,7 +224,7 @@ pub(super) async fn apply(
             }
             if input.get("fallbackModels").is_some() {
                 return Err(Error::bad(
-                    "Fallback models can only be changed in the dashboard.",
+                    "The fallback model can only be changed in the dashboard.",
                 ));
             }
             crate::tasks::write_in(tx, owner, op, input).await

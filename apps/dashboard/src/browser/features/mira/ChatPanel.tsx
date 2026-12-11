@@ -4,33 +4,18 @@ import {
     type MiraWorkspaceRequest,
     type MiraWorkspaceTab,
 } from "@homelab/contracts/mira";
-import {
-    Button,
-    Card,
-    ConfirmDialog,
-    DropdownMenu,
-    ErrorNotice,
-    FieldsForm,
-    LoadingState,
-    Modal,
-} from "@homelab/ui";
+import { Button, Card, DropdownMenu, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
     AlertCircle,
-    Archive,
     Brain,
-    Cpu,
-    Files,
     Globe,
-    Hash,
     Monitor,
     Network,
-    Pencil,
     RotateCcw,
     RotateCw,
     Settings2,
-    Trash2,
     X,
 } from "lucide-react";
 import {
@@ -46,8 +31,7 @@ import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
-import { AgentFaces } from "./AgentFaces";
-import { AgentPicture } from "./AgentPicture";
+import { AssignmentComposer } from "./AssignmentComposer";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
@@ -62,6 +46,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
 import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
+import { ChatSpeakers } from "./ChatSpeakers";
 import { ChatTranscript } from "./ChatTranscript";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComposerSurface } from "./ComposerSurface";
@@ -70,6 +55,7 @@ import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { canSendMessage, sendBlocked } from "./messageSend";
+import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -108,7 +94,7 @@ export function ChatPanel({
     initialBrowser,
     onBrowserClose,
     focusMessage,
-    onLibrary,
+    onMemory,
 }: {
     readonly id: string;
     readonly initialBrowser: string | undefined;
@@ -120,7 +106,8 @@ export function ChatPanel({
     readonly auth: ChatgptConnectionState;
     /** The message a link asked to show, revealed once it has loaded. */
     readonly focusMessage?: string | undefined;
-    readonly onLibrary: (library: "memory" | "models") => void;
+    /** Open the Memory library. */
+    readonly onMemory: () => void;
 }) {
     const client = useQueryClient();
     const { text, attachments, setText, setAttachments, addFile, clear } =
@@ -128,7 +115,7 @@ export function ChatPanel({
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
     const [selectingFile, setSelectingFile] = useState(false);
-    const [dialog, setDialog] = useState<"rename" | "delete" | "settings" | "computer">();
+    const [dialog, setDialog] = useState<"settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
     const navigate = useNavigate();
     const identity = useIdentityClient();
@@ -323,25 +310,6 @@ export function ChatPanel({
     const cancel = useOperation((runId: string) =>
         api.mira.runs.cancel.mutate({ id: runId })
     );
-    const conversationVersion = latest?.conversation.version;
-    const change = useOperation((action: "archive" | "restore" | "delete") => {
-        if (conversationVersion === undefined)
-            throw new Error("The conversation has not loaded yet.");
-        return api.mira.conversations.change.mutate({
-            id,
-            version: conversationVersion,
-            action,
-        });
-    });
-    const rename = useOperation((title: string) => {
-        if (conversationVersion === undefined)
-            throw new Error("The conversation has not loaded yet.");
-        return api.mira.conversations.rename.mutate({
-            id,
-            version: conversationVersion,
-            title,
-        });
-    });
     const active = ["queued", "running"].includes(latest?.run?.state ?? "");
 
     const paneOpen = Boolean(selectedTab && (selectedTab !== "browser" || !archived));
@@ -365,7 +333,7 @@ export function ChatPanel({
             ),
         () => setDialog("computer")
     );
-    const failed = cancel.error ?? change.error ?? rename.error ?? reactions.error;
+    const failed = cancel.error ?? reactions.error;
     const steerable = run?.manual === true && !run.automationId;
     // Try again sends the draft as Send would, so it waits for what Send waits for.
     const sendable = canSendMessage({
@@ -417,8 +385,6 @@ export function ChatPanel({
                     icon: X,
                     onClick: () => {
                         cancel.reset();
-                        change.reset();
-                        rename.reset();
                         reactions.reset();
                     },
                 },
@@ -439,6 +405,9 @@ export function ChatPanel({
             </Card>
         );
     const { conversation } = latest;
+    // An assignment's conversation shows its request under the name of whoever gave it,
+    // and takes no messages.
+    const asker = conversation.assignment && (conversation.assignment.by ?? MIRA.name);
     // Older pages are prepended; the live first page wins if page boundaries overlap.
     const messages = [
         ...new Map(
@@ -446,7 +415,12 @@ export function ChatPanel({
                 ...(history.data?.pages.toReversed().flatMap((page) => page.messages) ??
                     []),
                 ...latest.messages,
-            ].map((message) => [message.id, message])
+            ].map((message) => [
+                message.id,
+                asker && message.role === "user" && !message.sender
+                    ? { ...message, sender: asker }
+                    : message,
+            ])
         ).values(),
     ];
     // Only a finished reply that is still the last word suggests what to send next.
@@ -458,24 +432,9 @@ export function ChatPanel({
     const stored = conversation.settings ?? miraDefaultChatSettings;
     const agent = agents.data?.find((entry) => entry.id === stored.agent);
     const channel = channels.data?.find((entry) => entry.id === conversation.channelId);
-    // Who answers comes first: the agent, a thread's leader, or Mira; then a thread's other
-    // members.
-    const others = (channel?.members ?? []).flatMap((member) =>
-        member === agent?.id
-            ? []
-            : (agents.data?.find((entry) => entry.id === member) ?? [])
-    );
-    const speakers = [
-        agent?.name ?? MIRA.name,
-        ...others.map((entry) => entry.name),
-    ].join(", ");
-    // A run takes the agent's model and thinking level when the conversation chose neither.
-    // That is shown, never saved: the editors work on what the conversation itself chose.
-    const settings =
-        agent?.model && !stored.model && !stored.effort
-            ? { ...stored, model: agent.model, effort: agent.effort }
-            : stored;
-    const runSettings = active && run ? run : settings;
+    // A run takes the agent's model and thinking level, or the default model with Mira's
+    // default thinking level, when the conversation chose neither.
+    const runSettings = active && run ? run : shownChoice(stored, agent, catalog.data);
     const modelId =
         runSettings.model ??
         catalog.data?.defaultModel ??
@@ -526,33 +485,11 @@ export function ChatPanel({
                     historyControl={renderHistoryControl(paneOpen)}
                     details={
                         <>
-                            {channel && (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1 px-1.5 text-xs font-semibold text-primary-100">
-                                    <Hash
-                                        aria-hidden="true"
-                                        size={14}
-                                        className="shrink-0 text-primary-300"
-                                    />
-                                    <span className="sr-only">Channel</span>
-                                    <span className="truncate">{channel.name}</span>
-                                </span>
-                            )}
-                            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-1.5 text-xs font-semibold text-primary-100">
-                                {others.length > 0 ? (
-                                    <AgentFaces
-                                        agents={[agent ?? "mira", ...others]}
-                                        ring="ring-surface-panel"
-                                    />
-                                ) : (
-                                    <AgentPicture agent={agent ?? "mira"} size="xs" />
-                                )}
-                                <span className="sr-only">
-                                    {others.length > 0 ? "Agents" : "Agent"}
-                                </span>
-                                <span title={speakers} className="truncate">
-                                    {speakers}
-                                </span>
-                            </span>
+                            <ChatSpeakers
+                                agent={agent}
+                                channel={channel}
+                                agents={agents.data}
+                            />
                             {/* Model, context and quota measure the room left to them, so they
                                 drop their words before the row would wrap. */}
                             <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
@@ -575,9 +512,6 @@ export function ChatPanel({
                                             }}
                                             settings={stored}
                                             models={catalog.data?.models ?? []}
-                                            defaultModel={
-                                                catalog.data?.defaultModel ?? null
-                                            }
                                             fresh={fresh}
                                             onClose={close}
                                         />
@@ -597,7 +531,6 @@ export function ChatPanel({
                     <DropdownMenu
                         triggerRef={workspaceButton}
                         label="Conversation actions"
-                        disabled={change.isPending || rename.isPending}
                         actions={[
                             {
                                 id: "browser",
@@ -626,48 +559,10 @@ export function ChatPanel({
                                 onSelect: () => setDialog("computer"),
                             },
                             {
-                                id: "files",
-                                label: "Files",
-                                icon: Files,
-                                renderLink: (content) => (
-                                    <Link to="/files">{content}</Link>
-                                ),
-                            },
-                            {
                                 id: "memory",
                                 label: "Memory",
                                 icon: Brain,
-                                onSelect: () => onLibrary("memory"),
-                            },
-                            {
-                                id: "models",
-                                label: "Models",
-                                icon: Cpu,
-                                onSelect: () => onLibrary("models"),
-                            },
-                            {
-                                id: "rename",
-                                label: "Rename",
-                                icon: Pencil,
-                                onSelect: () => setDialog("rename"),
-                            },
-                            {
-                                id: "archive",
-                                label: conversation.archivedAt ? "Restore" : "Archive",
-                                icon: Archive,
-                                disabled: Boolean(active),
-                                onSelect: () =>
-                                    change.mutate(
-                                        conversation.archivedAt ? "restore" : "archive"
-                                    ),
-                            },
-                            {
-                                id: "delete",
-                                label: "Delete conversation",
-                                icon: Trash2,
-                                danger: true,
-                                disabled: Boolean(active),
-                                onSelect: () => setDialog("delete"),
+                                onSelect: onMemory,
                             },
                         ]}
                     />
@@ -729,16 +624,39 @@ export function ChatPanel({
                             <SourceTaskRefresh id={run.taskId} />
                         </div>
                     )}
-                    {conversation.archivedAt ? (
-                        waiting.length > 0 && (
-                            <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-4">
-                                <ComposerSurface attention={attention} />
-                            </div>
-                        )
+                    {conversation.archivedAt || asker ? (
+                        <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
+                            {asker && !conversation.archivedAt ? (
+                                <AssignmentComposer
+                                    asker={asker}
+                                    attention={waiting.length > 0 && attention}
+                                    stop={
+                                        active && run
+                                            ? {
+                                                  stopping: run.cancelRequested,
+                                                  pending: cancel.isPending,
+                                                  onStop: () => cancel.mutate(run.id),
+                                              }
+                                            : undefined
+                                    }
+                                />
+                            ) : (
+                                waiting.length > 0 && (
+                                    <ComposerSurface attention={attention} />
+                                )
+                            )}
+                        </div>
                     ) : (
                         <ChatComposer
                             to={agent?.name ?? MIRA.name}
+                            working={run?.agent ?? undefined}
                             channel={channel?.name}
+                            voices={
+                                channel && {
+                                    leader: agent?.id ?? null,
+                                    members: channel.members,
+                                }
+                            }
                             voice={voice}
                             transcript={
                                 voiceState.microphone && !voiceState.paused
@@ -788,7 +706,6 @@ export function ChatPanel({
                         destination={{ id, version: conversation.version }}
                         settings={stored}
                         models={catalog.data?.models ?? []}
-                        defaultModel={catalog.data?.defaultModel ?? null}
                         fresh={fresh}
                         display={display}
                         onDisplayChange={(next) => {
@@ -805,41 +722,6 @@ export function ChatPanel({
                                     resetScroll: false,
                                     replace: true,
                                 });
-                        }}
-                    />
-                )}
-                {dialog === "rename" && (
-                    <Modal
-                        title="Rename conversation"
-                        onClose={() => setDialog(undefined)}
-                    >
-                        <FieldsForm
-                            fields={[
-                                {
-                                    name: "title",
-                                    label: "Title",
-                                    initial: conversation.title,
-                                    maximum: 160,
-                                },
-                            ]}
-                            submitLabel="Save"
-                            onCancel={() => setDialog(undefined)}
-                            onSubmit={async (values) => {
-                                await rename.mutateAsync(values.title ?? "");
-                                setDialog(undefined);
-                            }}
-                        />
-                    </Modal>
-                )}
-                {dialog === "delete" && (
-                    <ConfirmDialog
-                        title="Delete conversation"
-                        description="Remove this conversation and its messages. Execution audit records are retained."
-                        confirmLabel="Delete conversation"
-                        onClose={() => setDialog(undefined)}
-                        onConfirm={async () => {
-                            await change.mutateAsync("delete");
-                            await navigate({ to: "/mira" });
                         }}
                     />
                 )}

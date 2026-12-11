@@ -32,6 +32,18 @@ pub(super) struct Details {
     settings: Settings,
     /// The newest message the operator has read. Messages after it are unread.
     read_through: Option<Uuid>,
+    /// Who gave the assignment this conversation holds. Such a conversation takes no
+    /// messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assignment: Option<Assignment>,
+}
+
+/// The run that gave a conversation its assignment.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Assignment {
+    /// The agent that run answers as, by name. None for Mira.
+    by: Option<String>,
 }
 
 /// The unread messages in one group of conversations.
@@ -254,6 +266,8 @@ pub(super) struct Run {
     conversation_id: Uuid,
     automation_id: Option<Uuid>,
     task_id: Option<Uuid>,
+    /// The name of the agent the run answers as. None for Mira.
+    agent: Option<String>,
     activity: Option<RunActivity>,
     state: RunState,
     cancel_requested: bool,

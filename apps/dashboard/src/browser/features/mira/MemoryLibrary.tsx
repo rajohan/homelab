@@ -48,7 +48,7 @@ export function MemoryLibrary({ onClose }: { readonly onClose: () => void }) {
         api.mira.memory.restore.mutate({ id: memory.id, version: memory.version })
     );
     return (
-        <Modal title="Mira memory" onClose={onClose} size="wide">
+        <Modal title="Memory" onClose={onClose} size="wide">
             <div className="space-y-4">
                 <SectionHeader
                     title="Remembered context"

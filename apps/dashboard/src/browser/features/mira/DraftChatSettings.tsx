@@ -35,7 +35,6 @@ export function DraftChatSettings({
             destination={{ saveDraft: onSave }}
             settings={settings}
             models={catalog.data?.models ?? []}
-            defaultModel={catalog.data?.defaultModel ?? null}
             fresh={!catalog.isError && !!catalog.data?.fresh}
             display={display}
             onDisplayChange={(next) => {

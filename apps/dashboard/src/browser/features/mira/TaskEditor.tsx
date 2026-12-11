@@ -15,12 +15,13 @@ import {
     Select,
     Switch,
 } from "@homelab/ui";
-import { Ban, Save } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
 import { useChatModels } from "./useChatModels";
 
 /**
@@ -66,6 +67,18 @@ export function TaskEditor({
               }
     );
     const models = useChatModels();
+    // A task works in its linked conversation, whose fallback model and agent come
+    // before Mira's when the task chooses none.
+    const linked = useQuery({
+        queryKey: ["operations", "mira", "conversation-settings", value.conversationId],
+        queryFn: ({ signal }) =>
+            api.mira.conversations.read.query(
+                { id: value.conversationId ?? "" },
+                { signal }
+            ),
+        enabled: !!value.conversationId,
+        select: (transcript) => transcript.conversation.settings,
+    });
     const [labels, setLabels] = useState(task?.labels.join(", ") ?? "");
     const [hasDue, setHasDue] = useState(Boolean(task?.dueAt));
     const [due, setDue] = useState(() =>
@@ -182,7 +195,9 @@ export function TaskEditor({
                         }
                     />
                 </FormField>
-                <FallbackModels
+                <FallbackModel
+                    agent={linked.data?.agent}
+                    conversation={linked.data?.fallbackModels}
                     value={value.fallbackModels ?? []}
                     onChange={(fallbackModels) => setValue({ ...value, fallbackModels })}
                     models={models.data?.models ?? []}
@@ -213,7 +228,7 @@ export function TaskEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="secondary"
                         onClick={onClose}
                         disabled={save.isPending}

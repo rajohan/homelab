@@ -352,7 +352,11 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
             agent_of!(),
             r#" AS "agentId",c.archived_at::text AS "archivedAt",
                 c.created_at::text AS "createdAt",c.updated_at::text AS "updatedAt",
-                c.read_through AS "readThrough","#,
+                c.read_through AS "readThrough",
+                CASE WHEN c.parent_run_id IS NOT NULL THEN jsonb_build_object('by',
+                    (SELECT a.name FROM mira_runs p JOIN mira_agents a
+                        ON a.owner=p.owner AND a.id::text=p.settings->>'agent'
+                     WHERE p.id=c.parent_run_id)) END AS assignment,"#,
             unread_count!(),
             r#" AS unread
             FROM mira_conversations c WHERE c.owner=$1 AND c.id=$2 AND c.deleted_at IS NULL
@@ -394,7 +398,8 @@ async fn read(pool: &PgPool, owner: &str, q: Read) -> Result<Value, Error> {
             SELECT id,manual,workspace_request AS "workspaceRequest",coalesce(k.chosen->>'model',settings->>'model') AS model,
                 k.chosen->>'effort' AS effort,k.chosen->>'serviceTier' AS "serviceTier",
                 effective_settings IS NOT NULL AS "settingsResolved",conversation_id AS "conversationId",automation_id AS "automationId",
-                task_id AS "taskId",activity,state,cancel_requested AS "cancelRequested",message,created_at::text AS "createdAt",
+                task_id AS "taskId",(SELECT a.name FROM mira_agents a
+                    WHERE a.owner=mira_runs.owner AND a.id::text=mira_runs.settings->>'agent') AS agent,activity,state,cancel_requested AS "cancelRequested",message,created_at::text AS "createdAt",
                 started_at::text AS "startedAt",finished_at::text AS "finishedAt"
             FROM mira_runs CROSS JOIN LATERAL (SELECT CASE
                 WHEN jsonb_array_length(coalesce(effective_settings->'unavailable','[]'::jsonb))>0 THEN settings

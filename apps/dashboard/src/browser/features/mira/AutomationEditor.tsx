@@ -19,12 +19,12 @@ import {
     Select,
     TimePicker,
 } from "@homelab/ui";
-import { Ban, CalendarClock, Save } from "lucide-react";
+import { CalendarClock, CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { FallbackModels } from "./FallbackModels";
+import { FallbackModel } from "./FallbackModel";
 import { ModelSettings } from "./ModelSettings";
 import { RecallSettings } from "./RecallSettings";
 import { useChatModels } from "./useChatModels";
@@ -136,12 +136,12 @@ export function AutomationEditor({
                         draft={settings}
                         setDraft={setSettings}
                         models={models.data?.models ?? []}
-                        defaultModel={models.data?.defaultModel ?? null}
                         fresh={models.data?.fresh === true}
                         disabled={save.isPending}
                         label="Automation model"
                     />
-                    <FallbackModels
+                    <FallbackModel
+                        agent={settings.agent}
                         value={fallbackModels}
                         onChange={setFallbackModels}
                         models={models.data?.models ?? []}
@@ -285,7 +285,7 @@ export function AutomationEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="secondary"
                         onClick={onClose}
                         disabled={save.isPending}

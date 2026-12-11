@@ -1,6 +1,6 @@
 import { Fieldset } from "@headlessui/react";
 import { useForm } from "@tanstack/react-form";
-import { Ban, Check } from "lucide-react";
+import { Check, CircleX } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { ErrorNotice } from "../Alert/ErrorNotice";
@@ -151,7 +151,7 @@ export function FieldsForm({
                     <ActionGroup>
                         {onCancel && (
                             <Button
-                                icon={Ban}
+                                icon={CircleX}
                                 variant="secondary"
                                 disabled={submitting}
                                 onClick={onCancel}

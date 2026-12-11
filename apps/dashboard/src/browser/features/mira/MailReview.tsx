@@ -8,7 +8,7 @@ import {
     Modal,
     SectionHeader,
 } from "@homelab/ui";
-import { Ban, Mail, Paperclip, Send } from "lucide-react";
+import { CircleX, Mail, Paperclip, Send } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -149,7 +149,7 @@ export function MailReview({
                         "queued_verification",
                     ].includes(draft.state) && (
                         <Button
-                            icon={Ban}
+                            icon={CircleX}
                             variant="danger"
                             busy={cancel.isPending}
                             disabled={approve.isPending}

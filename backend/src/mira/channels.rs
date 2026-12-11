@@ -107,7 +107,9 @@ pub(in crate::mira) async fn brief(
             .map(|(name, role)| format!("@{name} ({role})"))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("Its members are {list}; @all names them and the leader.")
+        format!(
+            "Its members are {list}; @all names them and the leader. Only they and the leader answer in it."
+        )
     };
     let purpose = match purpose.trim() {
         "" => String::new(),

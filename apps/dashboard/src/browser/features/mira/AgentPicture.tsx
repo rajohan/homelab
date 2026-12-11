@@ -1,8 +1,11 @@
+import type { LucideIcon } from "lucide-react";
+
 import {
     AGENT_COLORS,
     AGENT_ICONS,
     agentPicture,
     MIRA,
+    OPERATOR,
     type PicturedAgent,
 } from "./agentAppearance";
 
@@ -14,23 +17,27 @@ const sizes = {
 } as const;
 
 /**
- * An agent's picture, or Mira's: a coloured rounded tile with a white icon. It
- * accompanies the name, so it is hidden from assistive technology.
- * @returns The tile in the agent's chosen or automatic colour and icon, or Mira's own.
+ * An agent's picture, Mira's or the operator's: a coloured rounded tile with a white
+ * icon. It accompanies the name, so it is hidden from assistive technology.
+ * @returns The tile in the agent's chosen or automatic colour and icon, or Mira's or the
+ * operator's own.
  */
 export function AgentPicture({
     agent,
     size = "sm",
     className,
 }: {
-    /** The agent, or `mira` for Mira. */
-    readonly agent: PicturedAgent | "mira";
+    /** The agent, `mira` for Mira, or `operator` for the operator. */
+    readonly agent: PicturedAgent | "mira" | "operator";
     readonly size?: keyof typeof sizes;
     readonly className?: string;
 }) {
     let color: string = MIRA.className;
-    let Icon = MIRA.icon;
-    if (agent !== "mira") {
+    let Icon: LucideIcon = MIRA.icon;
+    if (agent === "operator") {
+        color = OPERATOR.className;
+        Icon = OPERATOR.icon;
+    } else if (agent !== "mira") {
         const picture = agentPicture(agent);
         color = AGENT_COLORS[picture.color].className;
         Icon = AGENT_ICONS[picture.icon].icon;

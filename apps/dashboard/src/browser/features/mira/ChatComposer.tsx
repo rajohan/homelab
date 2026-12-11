@@ -1,6 +1,6 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
-import { Button, IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
-import { SlidersHorizontal, Square } from "lucide-react";
+import { IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
+import { SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { AttachmentPicker } from "./AttachmentPicker";
@@ -10,10 +10,9 @@ import { ComposerSurface } from "./ComposerSurface";
 import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { MiraVoice } from "./MiraVoice";
 import { SendMessageButton } from "./SendMessageButton";
+import { StopRunButton } from "./StopRunButton";
 import { useAgents } from "./useAgents";
 import type { MiraVoiceConnection } from "./voiceConnection";
-
-const NO_AGENTS: readonly never[] = [];
 
 /**
  * Keep drafting, attachments and send/stop actions together at the foot of the chat workspace.
@@ -38,7 +37,9 @@ export function ChatComposer({
     onSend,
     onBrowse,
     to = "Mira",
+    working,
     channel,
+    voices,
     suggestion,
     attention,
 }: {
@@ -62,8 +63,17 @@ export function ChatComposer({
     readonly onBrowse: () => void;
     /** Who answers the message: an agent, or Mira. */
     readonly to?: string;
+    /** The agent the active run answers as, which in a channel may be another than `to`. */
+    readonly working?: string | undefined;
     /** The channel's name in a thread, which the message goes to. */
     readonly channel?: string | undefined;
+    /**
+     * In a channel's thread, who answers in it: the thread's leader, none for Mira, and
+     * the channel's members. A message names only them.
+     */
+    readonly voices?:
+        | { readonly leader: string | null; readonly members: readonly string[] }
+        | undefined;
     /** What the latest reply suggests sending next, and that reply's id. */
     readonly suggestion?: { readonly id: string; readonly text: string } | undefined;
     /** What needs the operator, docked on the composer's top edge. */
@@ -81,7 +91,7 @@ export function ChatComposer({
     const agents = useAgents();
     const recipient = channel ? `#${channel}` : to;
     const placeholder = active
-        ? `Add guidance while ${to} works…`
+        ? `Add guidance while ${working ?? to} works…`
         : `Message ${recipient}…`;
     // Cancellation remains part of a terminal run's history, not a composer lock.
     const blocked = sendBlocked({ active, steerable, stopping, stopPending });
@@ -147,21 +157,27 @@ export function ChatComposer({
                         actions={
                             <>
                                 {active && (
-                                    <Button
-                                        variant="secondary"
-                                        busy={stopPending}
-                                        disabled={stopping}
-                                        onClick={onStop}
-                                    >
-                                        <Square size={16} aria-hidden="true" />
-                                        {stopping ? "Stopping" : "Stop"}
-                                    </Button>
+                                    <StopRunButton
+                                        stopping={stopping}
+                                        pending={stopPending}
+                                        onStop={onStop}
+                                    />
                                 )}
                                 <SendMessageButton busy={sending} disabled={!canSend} />
                             </>
                         }
                     >
-                        <ChatAgentsContext value={agents.data ?? NO_AGENTS}>
+                        <ChatAgentsContext
+                            value={{
+                                agents: (agents.data ?? []).filter(
+                                    (agent) =>
+                                        !voices ||
+                                        agent.id === voices.leader ||
+                                        voices.members.includes(agent.id)
+                                ),
+                                mira: !voices || voices.leader === null,
+                            }}
+                        >
                             <ChatDraftContext value={text}>
                                 <MarkdownField
                                     label={`Message ${recipient}`}

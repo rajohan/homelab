@@ -9,7 +9,7 @@ import {
     Modal,
     SectionHeader,
 } from "@homelab/ui";
-import { Ban, ExternalLink, Globe, Upload } from "lucide-react";
+import { CircleX, ExternalLink, Globe, Upload } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -100,7 +100,7 @@ export function PublicationReview({
                         "queued_verification",
                     ].includes(draft.state) && (
                         <Button
-                            icon={Ban}
+                            icon={CircleX}
                             variant="danger"
                             busy={cancel.isPending}
                             disabled={approve.isPending}

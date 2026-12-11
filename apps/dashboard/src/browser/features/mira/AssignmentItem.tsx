@@ -5,6 +5,7 @@ import { Bot, ChevronDown, UsersRound } from "lucide-react";
 
 import type { api } from "../../api/client";
 import { miraStatusTone } from "./statusTone";
+import { useChatModels } from "./useChatModels";
 
 /** One assignment as the Assignments pane lists it. */
 export type AssignmentRow = Awaited<
@@ -25,6 +26,8 @@ export function AssignmentItem({
 }) {
     const given = nested.get(row.conversationId) ?? [];
     const Icon = row.helper ? Bot : UsersRound;
+    // The model by the name the model pickers give it.
+    const model = useChatModels().data?.models.find((entry) => entry.model === row.model);
     return (
         <Disclosure as="li">
             <DisclosureButton className="group flex w-full cursor-pointer items-center gap-2.5 p-3 text-left hover:bg-primary-800 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300">
@@ -34,7 +37,9 @@ export function AssignmentItem({
                         {row.agent}
                     </span>
                     {row.model && (
-                        <span className="ml-2 text-xs text-primary-400">{row.model}</span>
+                        <span className="ml-2 text-xs text-primary-400">
+                            {model?.displayName || row.model}
+                        </span>
                     )}
                     {given.length > 0 && (
                         <span className="ml-2 text-xs text-primary-400">

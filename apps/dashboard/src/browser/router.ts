@@ -70,8 +70,12 @@ export function createDashboardRouter(history?: RouterHistory) {
             createRoute({
                 getParentRoute: () => root,
                 path: "/mira",
-                // A new thread can start in a channel or with an agent.
-                validateSearch: (raw): { channel?: string; agent?: string } => ({
+                // The page opens the latest chat unless a new one is asked for, which can
+                // start in a channel or with an agent.
+                validateSearch: (
+                    raw
+                ): { new?: true; channel?: string; agent?: string } => ({
+                    ...(raw.new === true ? { new: true as const } : {}),
                     ...(typeof raw.channel === "string" ? { channel: raw.channel } : {}),
                     ...(typeof raw.agent === "string" ? { agent: raw.agent } : {}),
                 }),
