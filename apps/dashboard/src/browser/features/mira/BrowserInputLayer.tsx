@@ -137,7 +137,31 @@ export function BrowserInputLayer({
             });
             moved = null;
         };
+        // A finger scrolls the page when it moves and taps it when it does not.
+        let touch: {
+            id: number;
+            at: { x: number; y: number };
+            x: number;
+            y: number;
+            scrolling: boolean;
+        } | null = null;
+        const swipe = (event: PointerEvent) => {
+            if (touch?.id !== event.pointerId) return false;
+            const far = Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 6;
+            if (!touch.scrolling && !far) return true;
+            if (touch.scrolling)
+                input.input({
+                    type: "wheel",
+                    ...touch.at,
+                    deltaX: touch.x - event.clientX,
+                    deltaY: touch.y - event.clientY,
+                    modifiers: 0,
+                });
+            touch = { ...touch, x: event.clientX, y: event.clientY, scrolling: true };
+            return true;
+        };
         const move = (event: PointerEvent) => {
+            if (swipe(event)) return;
             // One position a frame is all the page can show.
             moved = event;
             frame ||= requestAnimationFrame(flush);
@@ -155,6 +179,16 @@ export function BrowserInputLayer({
             // The secondary button reaches the page as one click, with its menu.
             if (event.button === 2) return;
             element.setPointerCapture(event.pointerId);
+            if (event.pointerType === "touch") {
+                touch = {
+                    id: event.pointerId,
+                    at: place(event),
+                    x: event.clientX,
+                    y: event.clientY,
+                    scrolling: false,
+                };
+                return;
+            }
             flush();
             const repeated =
                 event.timeStamp - pressed.at < 500 &&
@@ -177,6 +211,23 @@ export function BrowserInputLayer({
             });
         };
         const lift = (event: PointerEvent) => {
+            if (touch?.id === event.pointerId) {
+                const tapped = !touch.scrolling && event.type === "pointerup";
+                touch = null;
+                if (!tapped) return;
+                // A finger that did not move is one press of the main button.
+                for (const phase of ["down", "up"] as const)
+                    input.input({
+                        type: "pointer",
+                        phase,
+                        ...place(event),
+                        button: 0,
+                        buttons: phase === "down" ? 1 : 0,
+                        count: 1,
+                        modifiers: 0,
+                    });
+                return;
+            }
             if (event.button > 4 || event.button === 2) return;
             flush();
             input.input({
