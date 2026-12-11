@@ -31,9 +31,7 @@ pub(super) async fn attach(
             .try_get::<Option<Value>, _>("policy")?
             .is_some_and(|p| p["origins"].as_array().is_some_and(|s| s.len() == 1));
     if !valid {
-        return Err(Error::precondition(
-            "Take control of the browser before adding a file.",
-        ));
+        return Err(Error::precondition("Pause Mira before adding a file."));
     }
     let console: Option<Uuid> = sqlx::query_scalar("SELECT access_id FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND controller='human' FOR SHARE")
         .bind(input.id).bind(input.epoch).fetch_optional(&mut *tx).await?;

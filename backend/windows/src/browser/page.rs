@@ -49,8 +49,40 @@ pub struct Page {
     pub shield: Cell<bool>,
     /// The size of the page in its own units when Mira last saw it.
     pub seen_size: Cell<(f64, f64)>,
+    /// The count of the operator's keys and presses in the document when last read.
+    pub inputs: Cell<Option<u64>>,
+    /// The view has the keyboard of the PC.
+    pub focused: Rc<Cell<bool>>,
 }
+/// Counts the keys and presses a document receives, out of the page's reach.
+pub const INPUTS: &str = "(()=>{let n=0;for(const k of ['keydown','pointerdown','wheel'])addEventListener(k,e=>{if(e.isTrusted)n++},{capture:true,passive:true});Object.defineProperty(globalThis,'miraInputs',{get:()=>n})})()";
+/// Reads that count, and whether the focus sits in a frame of the page.
+const READ_INPUTS: &str = "[globalThis.miraInputs|0,['IFRAME','FRAME'].includes(document.activeElement?.tagName)]";
 impl Page {
+    /// The keys and presses this document has received, and whether a frame has the focus.
+    pub fn received(&self) -> Option<(u64, bool)> {
+        let core = &self.view.core;
+        let tree = devtools(core, "Page.getFrameTree", serde_json::json!({})).ok()?;
+        let world = devtools(
+            core,
+            "Page.createIsolatedWorld",
+            serde_json::json!({"frameId":tree["frameTree"]["frame"]["id"],"worldName":"mira-input"}),
+        )
+        .ok()?;
+        let read = devtools(
+            core,
+            "Runtime.evaluate",
+            serde_json::json!({"expression":READ_INPUTS,"returnByValue":true,"contextId":world["executionContextId"]}),
+        )
+        .ok()?;
+        let value = &read["result"]["value"];
+        Some((value[0].as_u64()?, value[1].as_bool()?))
+    }
+    /// The operator changed this tab: what Mira saw of it no longer holds.
+    pub fn touch(&self) {
+        self.generation.set(self.generation.get() + 1);
+        self.human.set(true);
+    }
     pub fn new(
         view: Surface,
         failed: Rc<Cell<bool>>,
@@ -72,8 +104,20 @@ impl Page {
         let doc = Rc::new(Cell::new(Uuid::new_v4()));
         let loaded = Rc::new(Cell::new(true));
         let navigation = Rc::new(Cell::new(0u64));
+        let focused = Rc::new(Cell::new(false));
         let mut t = 0;
         unsafe {
+            for (held, gained) in [(focused.clone(), true), (focused.clone(), false)] {
+                let handler = FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    held.set(gained);
+                    Ok(())
+                }));
+                if gained {
+                    view.controller.add_GotFocus(&handler, &mut t)?;
+                } else {
+                    view.controller.add_LostFocus(&handler, &mut t)?;
+                }
+            }
             let s = core.Settings()?;
             s.SetIsWebMessageEnabled(false)?;
             s.SetAreHostObjectsAllowed(false)?;
@@ -296,6 +340,8 @@ impl Page {
             human: Cell::new(false),
             shield: Cell::new(false),
             seen_size: Cell::new((1., 1.)),
+            inputs: Cell::new(None),
+            focused,
         })
     }
     // A preview includes scrollbars. CSS visualViewport.clientWidth excludes

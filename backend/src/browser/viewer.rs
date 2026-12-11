@@ -74,7 +74,7 @@ async fn viewer_inner(
     }
     let r = live::route(pool, &who.owner, &q).await?;
     let epoch = q.epoch.ok_or_else(spec::invalid)?;
-    if r.desktop.is_none() || (req["kind"] != "preview" && !r.control) {
+    if r.desktop.is_none() || (req["kind"] != "preview" && !r.input) {
         return Err(Error::forbidden("The Windows browser is unavailable."));
     }
     if req["kind"] == "foreground" {
@@ -104,7 +104,7 @@ async fn viewer_inner(
     if live::route(pool, &who.owner, &q).await? != r {
         return Err(Error::conflict("Browser control changed."));
     }
-    response(&req, &reply, r.control)
+    response(&req, &reply, r.input)
 }
 fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
     let invalid = spec::invalid;

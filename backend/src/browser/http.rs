@@ -118,7 +118,9 @@ async fn clipboard(
         }
         let r = live::route(&pool, &who.owner, &q).await?;
         if !r.input {
-            return Err(Error::forbidden("Take control to use the clipboard."));
+            return Err(Error::forbidden(
+                "The clipboard needs a browser session you can control.",
+            ));
         }
         let value = r
             .request("clipboard", json!(cmd), 64 * 1024, Duration::from_secs(15))

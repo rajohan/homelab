@@ -79,6 +79,9 @@ pub struct Session {
     seen: Option<homelab_browser::page::Observation>,
     /// The page the last protocol call went to, for calls that name a frame of it.
     called: Option<Uuid>,
+    /// When the operator last gave input, and when a view of the browser was last asked for.
+    touched: Option<Instant>,
+    watched: Option<Instant>,
     keys: (mpsc::Sender<KeyEvent>, mpsc::Receiver<KeyEvent>),
     inspector: super::inspector::Inspector,
     popups: (mpsc::Sender<Popup>, mpsc::Receiver<Popup>),
@@ -129,6 +132,8 @@ impl Session {
             model: None,
             seen: None,
             called: None,
+            touched: None,
+            watched: None,
             keys: mpsc::channel(),
             inspector: Default::default(),
             popups: mpsc::channel(),
@@ -142,8 +147,17 @@ impl Session {
             .get(self.selected)
             .ok_or_else(|| UNAVAILABLE.into())
     }
+    /// The operator holds the browser alone: Mira is paused.
+    fn held(&self) -> Result<()> {
+        if self.human {
+            self.granted()
+        } else {
+            Err(UNAVAILABLE.into())
+        }
+    }
+    /// The operator may use the browser, with Mira or alone.
     fn granted(&self) -> Result<()> {
-        if self.human
+        if self.operator_epoch.is_some()
             && self.writable
             && self.verification.is_none()
             && ready_desktop()? == self.desktop
@@ -204,6 +218,11 @@ impl Session {
             "Page.setInterceptFileChooserDialog",
             json!({"enabled":true}),
         )?;
+        page::devtools(
+            &page.view.core,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":page::INPUTS,"worldName":"mira-input"}),
+        )?;
         super::shortcuts::listen(&page.view, Some(page.id), self.keys.0.clone())?;
         self.menu.listen(&page, self.window.pages)?;
         self.saves.listen(&page)?;
@@ -244,11 +263,57 @@ impl Session {
         self.selected = n;
         self.layout = None;
         self.preview = Preview::default();
+        let model = self.pages.get(self.model_index()).map(|p| p.id);
         for (i, p) in self.pages.iter().enumerate() {
-            unsafe { p.view.controller.SetIsVisible(i == n) }?;
+            unsafe {
+                p.view
+                    .controller
+                    .SetIsVisible(i == n || Some(p.id) == model)
+            }?;
         }
         self.resize()?;
         Ok(())
+    }
+    /// Keeps Mira's tab drawn at the size of the one on show, without showing it.
+    fn stage_model(&self) -> Result<()> {
+        let (Some(page), Some(shown)) = (
+            self.pages.get(self.model_index()),
+            self.pages.get(self.selected),
+        ) else {
+            return Ok(());
+        };
+        if page.id != shown.id {
+            let mut bounds = Default::default();
+            unsafe {
+                shown.view.controller.Bounds(&mut bounds)?;
+                page.view.controller.SetBounds(bounds)?;
+                page.view.controller.SetIsVisible(true)?;
+            }
+        }
+        Ok(())
+    }
+    /// Mira takes a tab as hers. The view follows only when nobody watches, or when it
+    /// was on her tab and the operator has left the browser alone for ten seconds.
+    fn work(&mut self, id: Uuid) -> Result<()> {
+        let index = self
+            .pages
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or(UNAVAILABLE)?;
+        let followed = self.model_index() == self.selected;
+        let recent = |at: Option<Instant>, time| {
+            at.is_some_and(|at: Instant| at.elapsed() < Duration::from_secs(time))
+        };
+        let watching = self.epoch().is_some() || recent(self.watched, 5);
+        self.model = Some(id);
+        if self.window.stage.is_none()
+            || !watching
+            || followed && !recent(self.touched, 10)
+        {
+            self.select(index)
+        } else {
+            self.stage_model()
+        }
     }
     fn initialize(&mut self, data: &Value) -> Result<Value> {
         if self.environment.is_some() || data["origins"] != json!(["connected-web"]) {
@@ -371,7 +436,8 @@ impl Session {
             detached || embedded,
             self.window.stage.as_ref(),
             &mut self.layout,
-        )
+        )?;
+        self.stage_model()
     }
     fn workspace(&self) -> Result<Value> {
         Ok(json!(self.workspace_tabs(self.selected)?))
@@ -479,6 +545,10 @@ impl Session {
         }
         let cmd = self.checked_command(cmd)?;
         self.operator.cancel()?;
+        self.touched = Some(Instant::now());
+        if !matches!(cmd["action"].as_str(), Some("open" | "select" | "close")) {
+            self.selected()?.touch();
+        }
         match cmd["action"].as_str().ok_or(UNAVAILABLE)? {
             "open" => self.add(cmd["url"].as_str().unwrap_or("about:blank")),
             "select" | "close" => {
@@ -536,7 +606,7 @@ impl Session {
         self.resize()
     }
     fn verify(&mut self, id: Uuid) -> Result<()> {
-        if self.foreground.is_none() || !self.human || !self.writable {
+        if self.foreground.is_none() || self.operator_epoch.is_none() || !self.writable {
             return Err(UNAVAILABLE.into());
         }
         if self.verification.as_ref().is_some_and(|v| v.id == id) {
@@ -640,9 +710,11 @@ impl Session {
     }
     /// Mira's tab, or the one on show while she has none of her own.
     fn model_index(&self) -> usize {
+        // Without a composition surface a tab cannot be drawn out of sight.
         self.pages
             .iter()
             .position(|p| Some(p.id) == self.model)
+            .filter(|_| self.window.stage.is_some())
             .unwrap_or(self.selected)
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
@@ -719,17 +791,18 @@ impl Session {
             let target = self.model_address(&input["url"])?;
             self.model_control(queued, version)?;
             page.go_to(&target)?;
-            self.model = Some(page.id);
+            let id = page.id;
             self.pages.push(page);
-            self.select(self.pages.len() - 1)?;
+            self.work(id)?;
         } else if matches!(action, "select" | "close")
             && input == &json!({"action":action,"tabId":input["tabId"]})
         {
             let id = guid(&input["tabId"])?;
             if action == "select" {
-                self.model = Some(id);
+                self.work(id)?;
+            } else {
+                self.select_or_close(id, true)?;
             }
-            self.select_or_close(id, action == "close")?;
         } else {
             return Err(UNAVAILABLE.into());
         }
@@ -784,8 +857,16 @@ impl Session {
                 self.saves.present(page.id, None);
                 self.remote_files_blocked =
                     Some(Instant::now() + Duration::from_millis(1800));
+                let id = page.id;
                 match self.seen.take() {
-                    Some(seen) => Ok(seen.act(self, data.clone())?),
+                    Some(seen) => {
+                        let done = seen.act(self, data.clone())?;
+                        // Her own keys and presses are not the operator's.
+                        if let Some(page) = self.pages.iter().find(|p| p.id == id) {
+                            page.inputs.set(page.received().map(|r| r.0));
+                        }
+                        Ok(done)
+                    }
                     // The operator's own work replaced it: the model observes again.
                     None => Ok(json!({"effect":"stale"})),
                 }
@@ -797,24 +878,23 @@ impl Session {
                 if next && !self.writable {
                     return Err(UNAVAILABLE.into());
                 }
-                let next_epoch = data.get("epoch").map(guid).transpose()?;
-                if !next && next_epoch.is_some() {
-                    return Err(UNAVAILABLE.into());
-                }
+                // The operator's grant holds whether Mira works beside them or is paused.
+                let next_epoch = data
+                    .get("epoch")
+                    .map(guid)
+                    .transpose()?
+                    .filter(|_| self.writable);
                 let reply = json!({"ok":true});
                 if self.human != next || self.operator_epoch != next_epoch {
                     self.operator.cancel()?;
                     self.files.reset();
                     self.operator_files = next.then(Uuid::new_v4);
                 }
+                if self.human != next {
+                    self.seen = None;
+                }
                 self.human = next;
                 self.operator_epoch = next_epoch;
-                if !next {
-                    // Mira carries on in the tab the operator hands back.
-                    self.model = None;
-                    self.seen = None;
-                    self.reset_local()?;
-                }
                 Ok(reply)
             }
             "fileGesture" => {
@@ -825,7 +905,7 @@ impl Session {
                     return Ok(Value::Null);
                 }
                 if !(self.uploads || self.downloads)
-                    || self.granted().is_err()
+                    || self.held().is_err()
                     || self.auth_pending()
                 {
                     return Ok(Value::Null);
@@ -874,7 +954,7 @@ impl Session {
                     {
                         return Err(UNAVAILABLE.into());
                     }
-                    self.granted()?;
+                    self.held()?;
                     None
                 };
                 if (if method.starts_with("download") {
@@ -933,6 +1013,7 @@ impl Session {
                 if ready_desktop()? != self.desktop {
                     return Err(UNAVAILABLE.into());
                 }
+                self.watched = Some(Instant::now());
                 let prompting = self.human && self.auth_pending();
                 let mut frame =
                     self.preview
@@ -1063,6 +1144,8 @@ impl Session {
                 }
                 let idx = self.selected;
                 let page = &self.pages[idx];
+                page.touch();
+                self.touched = Some(Instant::now());
                 let size = self.preview.size(page)?;
                 let display = page.presentation.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
@@ -1314,7 +1397,7 @@ impl Session {
         }
         let requested = self.window.take_claim() && self.foreground.is_some();
         if requested
-            && self.human
+            && self.operator_epoch.is_some()
             && !self.native
             && !self.files.busy()
             && self.verification.is_none()
@@ -1343,7 +1426,7 @@ impl Session {
             );
         }
         if self.embed.is_some() {
-            let can = self.human
+            let can = self.operator_epoch.is_some()
                 && self.writable
                 && self.verification.is_none()
                 && !self.auth_pending();
@@ -1412,10 +1495,10 @@ impl Session {
                 .arm(&self.pages[self.selected], epoch, self.uploads);
         }
         let _ = self.saves.choose(self.selected()?, || {
-            self.granted().is_ok() && self.epoch().is_some()
+            self.held().is_ok() && self.epoch().is_some()
         });
         let active = self.epoch().filter(|_| {
-            self.human
+            self.operator_epoch.is_some()
                 && self.writable
                 && self.verification.is_none()
                 && !self.files.busy()
@@ -1688,6 +1771,17 @@ impl homelab_browser::page::Workspace for Session {
         false
     }
     fn generation(&mut self, session: &str) -> u64 {
+        let Ok(page) = self.page_of(session) else {
+            return 0;
+        };
+        // Keys and presses in the window on the PC reach the page without passing here.
+        if let Some((count, framed)) = page.received() {
+            let known = page.inputs.replace(Some(count));
+            if known.is_some_and(|known| count > known) || framed && page.focused.get() {
+                page.touch();
+                self.touched = Some(Instant::now());
+            }
+        }
         self.page_of(session).map_or(0, |p| p.generation.get())
     }
     fn human(&mut self, session: &str) -> bool {

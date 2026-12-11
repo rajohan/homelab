@@ -167,13 +167,12 @@ impl ClipboardRequest {
                     return Ok(());
                 }
             };
-        let local = matches!(channel, Channel::Local(_));
         let authorized = || async {
             let mut tx = pool.begin().await?;
             let row = lease.authority(&mut tx).await?;
-            // On the server the operator uses the browser beside Mira, clipboard included.
-            let permitted = (row.try_get::<String, _>("controller")? == "human" || local)
-                && row.try_get::<Option<Uuid>, _>("epoch")? == Some(self.viewer.epoch)
+            // The operator uses the browser beside Mira, clipboard included.
+            let permitted = row.try_get::<Option<Uuid>, _>("epoch")?
+                == Some(self.viewer.epoch)
                 && lease.mode == "control";
             tx.commit().await?;
             Ok::<bool, Error>(permitted && control.current() == Some(self.viewer))

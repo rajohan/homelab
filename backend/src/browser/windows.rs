@@ -63,7 +63,7 @@ impl Binding {
             JOIN mira_browser_consoles k ON k.access_id=p.access_id
             WHERE c.owner=$1 AND p.id=$2 AND p.access_id=$3 AND p.desktop_connection_id=$4 AND p.host_id=$5
             AND p.state='active' AND p.phase='created' AND p.lease_expires_at>clock_timestamp()
-            AND k.epoch=$6 AND k.controller='human' AND c.state='paired' AND c.expires_at>clock_timestamp() AND c.connection_expires_at>clock_timestamp()
+            AND k.epoch=$6 AND c.state='paired' AND c.expires_at>clock_timestamp() AND c.connection_expires_at>clock_timestamp()
             FOR SHARE OF p,c,k").bind(&self.opener.owner).bind(self.process).bind(self.id).bind(self.pc).bind(self.host).bind(self.epoch).fetch_optional(db).await?;
         if available.is_none() || self.opener.expired() {
             return Err(ended());
@@ -79,7 +79,7 @@ impl Binding {
             &QueryParams::new(self.id, Some(self.epoch)),
         )
         .await?;
-        if !r.control
+        if !r.input
             || r.process != self.process
             || r.host != self.host
             || r.desktop != Some(self.pc)
@@ -256,7 +256,7 @@ pub(super) async fn foreground(
     r: &live::Route,
     req: Value,
 ) -> Result<Value, Error> {
-    let pc = r.desktop.filter(|_| r.control).ok_or_else(ended)?;
+    let pc = r.desktop.filter(|_| r.input).ok_or_else(ended)?;
     let slot = slot(id, true).expect("requested slot");
     let mut entry = slot.window.lock().await;
     let same = entry.as_ref().is_some_and(|w| {

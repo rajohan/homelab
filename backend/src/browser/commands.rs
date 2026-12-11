@@ -224,9 +224,8 @@ async fn enqueue_to(
 ) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
     let access = console::current(&mut tx, owner, req.id).await?;
-    // On the server the operator's tab commands run beside Mira's work, without a handover.
+    // The operator's tab commands run beside Mira's work, without a handover.
     let shared = matches!(req.operation, Operation::Tabs { .. })
-        && access.try_get::<Option<&str>, _>("placement")? == Some("server")
         && access.try_get::<&str, _>("controller")? == "mira";
     let row = sqlx::query("SELECT CASE WHEN frame_at>clock_timestamp()-interval '60 seconds' THEN frame END AS frame
         FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND state='idle' AND (controller='human' OR $3) FOR UPDATE")

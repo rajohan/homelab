@@ -196,7 +196,8 @@ pub(super) enum Channel {
         link: super::desktop::Link,
         pool: sqlx::PgPool,
         lease: Box<super::lease::Lease>,
-        operator_epoch: Option<uuid::Uuid>,
+        /// What the app was last told: whether Mira is paused, and the operator's grant.
+        operator_epoch: Option<(bool, uuid::Uuid)>,
     },
 }
 impl Channel {
@@ -324,12 +325,9 @@ impl Channel {
                 // time for the matching poll to reach us after a cold window or capture.
                 let limit =
                     Duration::from_secs(if method == "initialize" { 30 } else { 15 });
-                let next_operator = current.then_some(epoch);
+                let next_operator = Some((current, epoch));
                 if method != "initialize" && *operator_epoch != next_operator {
-                    let mut control = json!({"human":current});
-                    if let Some(epoch) = next_operator {
-                        control["epoch"] = json!(epoch);
-                    }
+                    let control = json!({"human":current,"epoch":epoch});
                     let reply = link
                         .send("control", control, limit)
                         .await?

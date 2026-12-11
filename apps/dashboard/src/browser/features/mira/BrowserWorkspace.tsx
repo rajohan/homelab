@@ -191,13 +191,11 @@ export function BrowserWorkspace({
         access.mode === "control" &&
         !transfer.isPending &&
         !stop.isPending;
-    // On the server the operator uses the browser while Mira works. A Windows session
-    // still changes hands.
+    // The operator uses the browser while Mira works, on the server and on the PC.
     const interactive =
         control ||
         (displayAvailable &&
             !human &&
-            state?.placement !== "windows" &&
             Boolean(fresh) &&
             access.mode === "control" &&
             !transfer.isPending &&
@@ -276,15 +274,17 @@ export function BrowserWorkspace({
     };
     const windows = state?.placement === "windows";
     useEffect(() => {
-        if (!windows || !control) return;
+        if (!windows || !interactive) return;
         return onNativeBrowserEvent("focusAddress", () => {
             address.current?.focus({ preventScroll: true });
             address.current?.select();
         });
-    }, [control, windows]);
+    }, [interactive, windows]);
     // Developer tools need a window, which only the browser on the PC has.
     const devtools =
-        windows && control && !busy && tabs ? (viewControls?.devtools ?? null) : null;
+        windows && interactive && !blocked && tabs
+            ? (viewControls?.devtools ?? null)
+            : null;
     const navigateWithKeys = (event: KeyboardEvent<HTMLElement>) => {
         if (!tabs || event.defaultPrevented || event.nativeEvent.isComposing) return;
         const key = event.key.toLowerCase();
@@ -359,8 +359,6 @@ export function BrowserWorkspace({
         : "Mira has control";
     const ownerLabel = human ? "Mira is paused. You have control." : sharedLabel;
     const controllerLabel = fresh ? ownerLabel : "Checking connection";
-    const takeover = access.mode === "view" || !windows ? "Pause Mira" : "Take control";
-    const resume = windows ? "Return to Mira" : "Resume Mira";
     const HostIcon = windows ? Monitor : Server;
     const hostLabel = state?.placement && (
         <span
@@ -372,18 +370,18 @@ export function BrowserWorkspace({
             <HostIcon size={14} aria-hidden="true" />
             <span className="sr-only">Browser host: </span>
             {windows ? "Windows PC" : "Server"} ·{" "}
-            {windows && control && direct ? "Direct" : "Stream"}
+            {windows && interactive && direct ? "Direct" : "Stream"}
         </span>
     );
     const windowControls = (
         <>
-            {windows && human && (
+            {windows && interactive && (
                 <Button
                     size="sm"
                     variant="secondary"
                     className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
                     title="This browser runs on your paired PC. Open all tabs in a separate window."
-                    disabled={!control || Boolean(busy) || !viewControls?.openOnPc}
+                    disabled={blocked || !viewControls?.openOnPc}
                     onClick={() => viewControls?.openOnPc?.()}
                 >
                     <ExternalLink size={14} aria-hidden="true" />
@@ -407,7 +405,7 @@ export function BrowserWorkspace({
                         })
                     }
                 >
-                    {human ? resume : takeover}
+                    {human ? "Resume Mira" : "Pause Mira"}
                 </Button>
             )}
             <IconButton
@@ -437,7 +435,9 @@ export function BrowserWorkspace({
             }
             windows={windows}
             responsive={
-                tabs?.viewport && control ? () => setResponsive((value) => !value) : null
+                tabs?.viewport && interactive
+                    ? () => setResponsive((value) => !value)
+                    : null
             }
             devtools={devtools}
             stop={() => stop.mutate(access.id)}
@@ -496,8 +496,8 @@ export function BrowserWorkspace({
                 <BrowserViewportControls
                     key={`viewport:${state.epoch}`}
                     active={responsive}
-                    control={control}
-                    disabled={Boolean(busy)}
+                    control={interactive}
+                    disabled={blocked}
                     current={tabs.viewport}
                     tabId={tabs.selectedId}
                     accessId={access.id}
@@ -537,11 +537,11 @@ export function BrowserWorkspace({
                         key={access.id + state.epoch}
                         accessId={access.id}
                         epoch={state.epoch}
-                        control={control}
+                        control={interactive}
                         onControlsChange={setViewControls}
                         onPresentationChange={setDirect}
                         resizeViewport={resizeWindows}
-                        tabs={busy ? null : (tabs ?? null)}
+                        tabs={blocked ? null : (tabs ?? null)}
                         navigate={(input) => send({ method: "tabs", input })}
                     />
                 ) : (

@@ -142,9 +142,7 @@ pub(super) async fn uploads(
         && a.try_get::<Option<Value>, _>("policy")?
             .is_some_and(|p| p["origins"].as_array().is_some_and(|v| v.len() == 1));
     if !valid {
-        return Err(Error::precondition(
-            "Take control of the browser before selecting a file.",
-        ));
+        return Err(Error::precondition("Pause Mira before selecting a file."));
     }
     let files = choices(&mut tx, owner, a.try_get("conversation_id")?).await?;
     tx.commit().await?;

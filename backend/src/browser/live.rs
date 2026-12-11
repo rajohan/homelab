@@ -147,7 +147,7 @@ pub(crate) async fn route(
     let writable = q.epoch.is_some() && a.try_get::<String, _>("mode")? == "control";
     let control = writable && human;
     let (host,process,desktop):(Uuid,Uuid,Option<Uuid>)=sqlx::query_as("SELECT host_id,id,desktop_connection_id FROM mira_browser_processes WHERE access_id=$1 AND state='active' AND phase='created' AND lease_expires_at>clock_timestamp() AND (container_id IS NOT NULL OR desktop_connection_id IS NOT NULL)").bind(q.id).fetch_optional(&mut *tx).await?.ok_or_else(unreachable)?;
-    let input = writable && (human || desktop.is_none());
+    let input = writable;
     if q.input() && !input {
         return Err(Error::precondition(
             "Browser input requires operator control.",
