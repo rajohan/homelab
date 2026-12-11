@@ -493,7 +493,10 @@ impl Session {
             can_go_back: Some(back.as_bool()),
             can_go_forward: Some(forward.as_bool()),
             items,
-            warning: None,
+            // Told where the server's view shows its notice: Mira found the tab closed to her.
+            warning: page.shield.get().then(|| {
+                "Mira cannot see this tab while you enter a password or code.".into()
+            }),
         })
     }
     fn checked_command(&self, cmd: &Value) -> Result<Value> {
