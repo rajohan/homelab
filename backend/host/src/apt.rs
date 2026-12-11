@@ -37,6 +37,8 @@ struct Policy {
     /// Whether a security archive offers that version.
     repository_security: bool,
     security: bool,
+    /// Whether any source besides dpkg's own status file lists the package.
+    archived: bool,
 }
 
 fn platform(name: &str) -> bool {
@@ -129,13 +131,15 @@ fn read_policies(
             repository_sources = policy.repository.as_deref() == Some(version);
             continue;
         }
-        if (candidate_sources || repository_sources)
-            && let Some((priority, location)) = line.split_once(char::is_whitespace)
+        if let Some((priority, location)) = line.split_once(char::is_whitespace)
             && priority.parse::<i32>().is_ok()
-            && security.contains(location.trim())
         {
-            policy.security |= candidate_sources;
-            policy.repository_security |= repository_sources;
+            let location = location.trim();
+            policy.archived |= location != "/var/lib/dpkg/status";
+            if (candidate_sources || repository_sources) && security.contains(location) {
+                policy.security |= candidate_sources;
+                policy.repository_security |= repository_sources;
+            }
         }
     }
     if let Some(policy) = current {
@@ -220,6 +224,12 @@ pub async fn observe() -> Result<Observation> {
                 .ok_or("APT omitted an installed package")?;
             if policy.installed.as_ref() != Some(installed) {
                 return Err("Package changed during observation".into());
+            }
+            // A package installed from a file that no APT source lists is one APT never
+            // updates, so it would show as current forever. Such a program is followed
+            // as a native application instead, as code-server is on Main.
+            if !policy.archived {
+                continue;
             }
             let status = match &policy.candidate {
                 None => "unknown",

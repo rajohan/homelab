@@ -97,7 +97,6 @@ fn provider(p: &str) -> Option<(&'static str, &'static [&'static str])> {
         "alloy" => ("Grafana Alloy", &["--version"]),
         "loki" => ("Grafana Loki", &["-version"]),
         "traefik" => ("Traefik", &["version"]),
-        "code-server" => ("Code Server", &["--version"]),
         "nut" => ("Network UPS Tools", &["-V"]),
         _ => return None,
     })
@@ -158,6 +157,16 @@ async fn native_version(entry: &Native) -> Result<String> {
             re!(r#"\$OC_VersionString\s*=\s*['"]([0-9]+\.[0-9]+\.[0-9]+)['"]"#)
                 .captures(&text)
                 .map(|m| m[1].to_owned())
+        }
+        // Running code-server writes a default configuration into the caller's home,
+        // so its version comes from the package file it ships.
+        "code-server" => {
+            let package: Value = serde_json::from_str(&text)?;
+            (package["name"] == "code-server")
+                .then(|| package["version"].as_str())
+                .flatten()
+                .filter(|v| re!(r"^[0-9]+\.[0-9]+\.[0-9]+$").is_match(v))
+                .map(str::to_owned)
         }
         "pgadmin" | "pve-exporter" => {
             let name = if entry.provider == "pgadmin" {
@@ -224,7 +233,7 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
             || preset.is_none()
                 && !matches!(
                     e.provider.as_str(),
-                    "pgadmin" | "pve-exporter" | "nextcloud"
+                    "pgadmin" | "pve-exporter" | "nextcloud" | "code-server"
                 )
         {
             return Err("Invalid native application definition".into());

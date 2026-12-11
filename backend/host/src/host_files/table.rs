@@ -1903,6 +1903,50 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/apt/apt.conf.d/52homelab-package-lists",
+        mode: 0o644,
+        group: "root",
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/all/etc/apt/apt.conf.d/52homelab-package-lists"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/apt-daily.timer.d/20-homelab-refresh.conf",
+        mode: 0o644,
+        group: "root",
+        hosts: &[
+            "adguard",
+            "db",
+            "edge",
+            "main",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/apt-daily.timer.d/20-homelab-refresh.conf"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/apt/preferences.d/homelab-nut-local",
         mode: 0o644,
         group: "root",

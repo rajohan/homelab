@@ -136,6 +136,16 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
                 && path(php)
                 && user(account)
         }
+        Recipe::Package {
+            application,
+            package,
+            service: unit,
+        } => {
+            application == provider
+                && provider == "code-server"
+                && package == "code-server"
+                && service(unit)
+        }
     }
 }
 fn valid(t: &Target) -> bool {

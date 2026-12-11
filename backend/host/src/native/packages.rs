@@ -115,6 +115,77 @@ pub(super) async fn exporter(
     Ok(was)
 }
 
+/// A program its vendor ships as a Debian package on GitHub and in no APT repository,
+/// so APT never offers a newer one. The package is checked against the digest GitHub
+/// records for the release asset and against its own control fields before APT
+/// installs it.
+pub(super) async fn package(
+    r: &Value,
+    old: &str,
+    new: &str,
+    fetch: &Fetch<'_>,
+) -> Result<Active> {
+    let name = text(r, "package")?;
+    let unit = text(r, "service")?;
+    let repo = match name {
+        "code-server" => "coder/code-server",
+        _ => return Err("unsupported_native_provider".into()),
+    };
+    let query = ["--show", "--showformat=${Version}", name];
+    let version = || software::run("/usr/bin/dpkg-query", &query, 30);
+    if version().await? != old {
+        return Err("native_version_changed".into());
+    }
+    let was = active(Some(unit)).await?;
+    let arch = architecture().await?;
+    let file = format!("{name}_{new}_{arch}.deb");
+    let (url, digest) = fetch.github(repo, &format!("v{new}"), &file, None).await?;
+    let tmp = tempfile::Builder::new()
+        .prefix(".homelab-package-")
+        .tempdir()?;
+    let path = tmp.path().join(&file);
+    let mut output = File::create_new(&path)?;
+    if fetch.copy(&url, 512 << 20, &mut output).await? != digest {
+        return Err("release_integrity_failed".into());
+    }
+    output.flush()?;
+    drop(output);
+    let deb = path.to_str().ok_or("invalid_native_directory")?;
+    let fields = software::run(
+        "/usr/bin/dpkg-deb",
+        &["--field", deb, "Package", "Version", "Architecture"],
+        30,
+    )
+    .await?;
+    if fields != format!("Package: {name}\nVersion: {new}\nArchitecture: {arch}") {
+        return Err("release_metadata_changed".into());
+    }
+    software::run(
+        "/usr/bin/apt-get",
+        &[
+            "--yes",
+            "--no-remove",
+            "--no-install-recommends",
+            "-o",
+            "DPkg::Lock::Timeout=60",
+            "install",
+            deb,
+        ],
+        1200,
+    )
+    .await?;
+    if version().await? != new {
+        return Err("native_activation_failed".into());
+    }
+    if was == Active::Running {
+        software::run("/usr/bin/systemctl", &["restart", unit], 120).await?;
+    }
+    if active(Some(unit)).await? != was {
+        return Err("native_activation_failed".into());
+    }
+    Ok(was)
+}
+
 pub(super) async fn nextcloud(
     r: &Value,
     old: &str,

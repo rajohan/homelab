@@ -65,6 +65,11 @@
             {
                 "provider": "alloy",
                 "path": "/usr/local/libexec/homelab-logging/alloy"
+            },
+            {
+                "provider": "code-server",
+                "name": "Code Server",
+                "path": "/usr/lib/code-server/package.json"
             }
         ]
     },

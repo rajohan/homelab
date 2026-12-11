@@ -264,6 +264,7 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         Some(r) => match req.release.as_str() {
             "nextcloud" => packages::nextcloud(r, old, new, &fetch).await?,
             "pve-exporter" => packages::exporter(r, old, new, &fetch).await?,
+            "code-server" => packages::package(r, old, new, &fetch).await?,
             "bun" | "node" | "github-cli" => {
                 runtime::install(r, &req.release, old, new, &fetch, &driver.health)
                     .await?
