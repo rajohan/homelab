@@ -28,7 +28,7 @@ enum Operation {
     Observe(Observe),
     Tabs(TabAction),
     Act(Value),
-    Clipboard(super::input::Clipboard),
+    Clipboard(homelab_browser::wire::viewer::Clipboard),
     FileGesture(Epoch),
     UploadBegin(super::files::Header),
     UploadPart(super::files::Part),
@@ -193,7 +193,7 @@ impl State {
                 }
                 let tab = tabs.selected_tab()?;
                 tabs.browser.hub().touch(&tab.session);
-                Ok(super::input::clipboard(
+                Ok(homelab_browser::page::clipboard(
                     &mut tabs.browser,
                     &tab.session,
                     command,

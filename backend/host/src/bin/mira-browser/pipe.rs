@@ -398,3 +398,39 @@ impl Drop for Browser {
         }
     }
 }
+
+/// The pipe as the shared page code uses it, with the worker's usual patience.
+impl homelab_browser::page::Engine for &Cdp {
+    fn call(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> io::Result<Value> {
+        Cdp::call(self, session, method, params, TIMEOUT)
+    }
+    fn post(&mut self, session: Option<&str>, method: &str, params: Value) {
+        Cdp::post(self, session, method, params);
+    }
+}
+impl homelab_browser::page::Engine for Browser {
+    fn call(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> io::Result<Value> {
+        Browser::call(self, session, method, params)
+    }
+    fn post(&mut self, session: Option<&str>, method: &str, params: Value) {
+        self.cdp.post(session, method, params);
+    }
+}
+impl homelab_browser::page::Scene for Browser {
+    fn pointed(&mut self, session: &str, x: f64, y: f64) {
+        self.hub.agent(session, x, y);
+    }
+    fn dialog(&mut self, session: &str) -> Option<String> {
+        self.hub.dialog_of(session).map(|dialog| dialog.session)
+    }
+}

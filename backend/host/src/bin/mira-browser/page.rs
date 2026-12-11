@@ -64,10 +64,6 @@ pub(super) struct Observation {
     pub(super) generation: u64,
 }
 
-/// The focus of a tab is in a field for a password or a one-time code. A frame of another
-/// site cannot be looked into, so focus inside one counts as such a field.
-const SECRET: &str = "(()=>{let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return true;d=e.contentDocument;continue}catch(_){return true}}const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)}return true})()";
-
 /// Whether Mira is kept out of a tab: the operator typed there last and the focus is in a
 /// field for a secret.
 fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
@@ -85,7 +81,7 @@ fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
                 tab.call(
                     &mut tabs.browser,
                     "Runtime.evaluate",
-                    json!({"expression":SECRET,"returnByValue":true,"contextId":world["executionContextId"]}),
+                    json!({"expression":homelab_browser::page::SECRET,"returnByValue":true,"contextId":world["executionContextId"]}),
                 )
             })
             // A page that cannot say where its focus is keeps Mira out.
@@ -280,7 +276,7 @@ pub(super) fn observe(
         if !hidden
             && dialog.is_none()
             && let Some(list) =
-                super::input::focused_choices(&mut tabs.browser, &tab.session)
+                homelab_browser::page::focused_choices(&mut tabs.browser, &tab.session)
             && outline.text.encode_utf16().count() + list.encode_utf16().count() < 48000
         {
             if !outline.text.is_empty() {
@@ -445,7 +441,7 @@ impl Observation {
                 }
             }
         } else {
-            match super::input::gesture(
+            match homelab_browser::page::gesture(
                 &mut tabs.browser,
                 &tab.session,
                 action,
