@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.16.2](https://github.com/rajohan/homelab/compare/v1.16.1...v1.16.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** show the empty Unread view as the other empty states ([#592](https://github.com/rajohan/homelab/issues/592)) ([eff71d8](https://github.com/rajohan/homelab/commit/eff71d811fe94852eca23f2ee365fd3d75f537e4))
+* **database:** let the extension unit become postgres ([#588](https://github.com/rajohan/homelab/issues/588)) ([726f162](https://github.com/rajohan/homelab/commit/726f162c5a5d89ad5e46a2432bfe5c35e7068a71))
+* **updates:** hold Home Assistant updates while their host's tool is updated ([#589](https://github.com/rajohan/homelab/issues/589)) ([6225225](https://github.com/rajohan/homelab/commit/6225225cae3d061aa8e1583e6af7dac18d0acf3f))
+* **updates:** let Home Assistant's Alloy app have an automatic policy ([#590](https://github.com/rajohan/homelab/issues/590)) ([aae9e7b](https://github.com/rajohan/homelab/commit/aae9e7bf386ad8d4c524461726a2bf6175eea353))
+
 ## [1.16.1](https://github.com/rajohan/homelab/compare/v1.16.0...v1.16.1) (2026-12-11)
 
 
