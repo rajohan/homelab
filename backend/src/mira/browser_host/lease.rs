@@ -64,8 +64,7 @@ impl Lease {
         let scope = scopes[0].as_str().ok_or_else(lost)?;
         let initial = policy["initialUrl"].as_str().ok_or_else(lost)?;
         let connected = scope == "connected-web";
-        // A session that was asked to stay on the server is never placed on the PC.
-        let windows = connected && grants::connected(&owner) && policy["server"] != true;
+        let windows = connected && grants::connected(&owner);
         let mut desktop = if windows {
             devices.reserve(&owner, access)
         } else {
