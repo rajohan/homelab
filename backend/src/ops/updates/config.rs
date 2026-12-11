@@ -167,6 +167,7 @@ fn valid(t: &Target) -> bool {
                             | "ha:card:bubble-card"
                             | "ha:program:certificate-receive"
                             | "ha:program:core-restart"
+                            | "ha:app:homelab-alloy"
                     )
                     && tls_server_name.as_ref().is_none_or(|s| {
                         s.len() <= 253

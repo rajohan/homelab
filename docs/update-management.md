@@ -51,6 +51,30 @@ from a release the hypervisor has not seen shows as `build` and the start of its
 checksum and needs a manual installation. The automatic policy covers minor and patch
 releases. Install each program by hand once; a missing file shows as unknown.
 
+**Homelab Alloy Logs** is the Home Assistant app that sends selected HAOS journal logs
+to Loki. Its files are in `deploy/home-assistant/alloy-app`, and Dependabot updates the
+pinned `grafana/alloy` image in its Dockerfile. The host tool on the hypervisor:
+
+- adds `version`, the Alloy release the Dockerfile names, to `config.yaml`;
+- writes a `build.yaml` that passes the SHA-256 of the files to the image as the
+  `homelab.revision` label.
+
+The app's entry under Home Assistant is current when the running container carries this
+release's revision. Otherwise it offers this release's Alloy version, followed by the
+start of the revision. Installing it:
+
+1. writes the files into `/mnt/data/supervisor/apps/local/homelab_alloy`, each checked
+   against its SHA-256 in a staging directory first;
+2. reloads the app store;
+3. has Supervisor update the app when the Alloy release changes, or rebuild it when
+   only the files do;
+4. waits for a new container with that revision in the app's earlier state.
+
+A local app is left out of the add-on list, because Supervisor never offers one a
+newer version. The ingestion password stays in the app's options and is not part of
+these files. The automatic policy covers minor and patch releases. The first update
+from the hand-made `1.19.2-1` needs a manual start.
+
 Install an OS update from its individual software entry and confirm **Update and
 restart VM**. The worker verifies the active OS boot slot and checks Supervisor
 and Core after the VM returns. Group updates and automation do not authorize

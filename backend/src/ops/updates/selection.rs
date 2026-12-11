@@ -62,7 +62,7 @@ pub(super) fn control(target: &Target, report: &Value, item: &Value) -> Value {
         || item["available"].as_str().is_none_or(str::is_empty)
     {
         Some("No verified update is available.")
-    } else if matches!(&target.driver,Driver::HomeAssistant{item:s,..} if s.starts_with("ha:card:") || s.starts_with("ha:program:"))
+    } else if matches!(&target.driver,Driver::HomeAssistant{item:s,..} if s.starts_with("ha:card:") || s.starts_with("ha:program:") || s.starts_with("ha:app:"))
         && item["availableChecksum"].is_null()
     {
         Some("Refresh Home Assistant to verify the published checksum.")

@@ -1,0 +1,26 @@
+# The host tool adds `version`, the Alloy release the Dockerfile names, when it writes
+# this app into Home Assistant.
+name: Homelab Alloy Logs
+slug: homelab_alloy
+description: Selected HAOS journal logs to the private homelab Loki endpoint
+arch:
+    - amd64
+startup: services
+boot: auto
+init: true
+apparmor: true
+journald: true
+host_network: false
+host_pid: false
+docker_api: false
+hassio_api: false
+homeassistant_api: false
+full_access: false
+tmpfs: true
+timeout: 30
+watchdog: "http://[HOST]:12345/-/ready"
+ports:
+    12345/tcp: null
+options: {}
+schema:
+    ingest_password: password
