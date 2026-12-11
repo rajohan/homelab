@@ -760,21 +760,22 @@ pub(super) fn snapshot(
         }
         Ok(json!({"width":size.width,"height":size.height,"mediaType":mime,"data":data}))
     };
+    // A page that waits in a dialog cannot be captured. Its last picture still shows it,
+    // and a page that never drew one is shown as a single blank dot: the model can still
+    // answer the dialog either way.
+    let held = |browser: &super::pipe::Browser| match browser.hub().still(session) {
+        Some(picture) => {
+            frame(&picture.jpeg, "image/jpeg", STANDARD.encode(&picture.jpeg))
+        }
+        None => {
+            let blank = STANDARD
+                .decode(BLANK)
+                .map_err(|_| io::Error::other("Invalid browser image."))?;
+            frame(&blank, "image/png", BLANK.to_owned())
+        }
+    };
     if browser.hub().waits(session) {
-        // A page that waits in a dialog cannot be captured. Its last picture still shows it,
-        // and a page that never drew one is shown as a single blank dot: the observation
-        // names the dialog either way, so the model can still answer it.
-        return match browser.hub().still(session) {
-            Some(picture) => {
-                frame(&picture.jpeg, "image/jpeg", STANDARD.encode(&picture.jpeg))
-            }
-            None => {
-                let blank = STANDARD
-                    .decode(BLANK)
-                    .map_err(|_| io::Error::other("Invalid browser image."))?;
-                frame(&blank, "image/png", BLANK.to_owned())
-            }
-        };
+        return held(browser);
     }
     for (format, quality, mime) in [
         ("png", None, "image/png"),
@@ -785,7 +786,13 @@ pub(super) fn snapshot(
         if let Some(quality) = quality {
             params["quality"] = json!(quality);
         }
-        let mut result = browser.call(Some(session), "Page.captureScreenshot", params)?;
+        let mut result =
+            match browser.call(Some(session), "Page.captureScreenshot", params) {
+                Ok(result) => result,
+                // The dialog opened while the picture was being taken.
+                Err(error) if super::pipe::waits(&error) => return held(browser),
+                Err(error) => return Err(error),
+            };
         let Value::String(data) = result["data"].take() else {
             return Err(io::Error::other("Browser capture failed."));
         };

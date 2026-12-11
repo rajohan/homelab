@@ -211,12 +211,13 @@ export function BrowserInputLayer({
             if (event.key === "Escape") event.stopPropagation();
             event.preventDefault();
             const down = event.type === "keydown";
+            // AltGr reports Ctrl and Alt on some keyboards, yet it types a character.
+            const graph = event.getModifierState("AltGraph");
             const typed =
                 (event.key.length === 1 ||
                     (event.key.length === 2 &&
                         (event.key.codePointAt(0) ?? 0) > 0xff_ff)) &&
-                !event.ctrlKey &&
-                !event.metaKey
+                (graph || (!event.ctrlKey && !event.metaKey))
                     ? event.key
                     : null;
             input.input({
@@ -227,13 +228,21 @@ export function BrowserInputLayer({
                 // The page still reads this number, and only this field has it.
                 keyCode: event.keyCode,
                 text: event.key === "Enter" ? "\r" : typed,
-                modifiers: modifiers(event),
+                // Sent as Ctrl and Alt, the character would be taken for a shortcut.
+                modifiers: graph && typed ? modifiers(event) & 8 : modifiers(event),
                 repeat: event.repeat,
                 location: event.location,
             });
         };
+        // Some browsers report the composed text once more as input. It is sent once.
+        let committed = "";
         const composed = (event: CompositionEvent) => {
-            if (event.data) input.input({ type: "text", text: event.data });
+            if (!event.data) return;
+            input.input({ type: "text", text: event.data });
+            committed = event.data;
+            setTimeout(() => {
+                committed = "";
+            }, 0);
         };
         const tap = (name: string, code: number, text: string | null) => {
             for (const down of [true, false])
@@ -252,6 +261,14 @@ export function BrowserInputLayer({
         // What an on-screen keyboard or a dictation writes into the hidden field.
         const written = (event: Event) => {
             if (!(event instanceof InputEvent) || event.isComposing) return;
+            if (
+                event.inputType.includes("Composition") ||
+                (committed && event.data === committed)
+            ) {
+                committed = "";
+                field.value = " ";
+                return;
+            }
             if (event.inputType === "deleteContentBackward") tap("Backspace", 8, null);
             else if (event.inputType === "insertLineBreak") tap("Enter", 13, "\r");
             else if (event.inputType.startsWith("insert") && event.data)
