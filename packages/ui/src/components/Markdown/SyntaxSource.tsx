@@ -12,7 +12,9 @@ export function SyntaxSource({
     readonly language: string;
 }) {
     return (
-        <pre className="markdown-code-lines m-0">
+        // The box around it scrolls both ways, so its horizontal scrollbar stays in view
+        // however long the source is. One on these lines would sit below the last of them.
+        <pre className="markdown-code-lines m-0 w-max min-w-full overflow-visible">
             <code>
                 <SyntaxTokens
                     language={language}

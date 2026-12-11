@@ -98,7 +98,7 @@ export function ChatCommandOutput({
                 ) : (
                     <div
                         aria-label="Command"
-                        className="overflow-hidden rounded-lg border border-primary-700 bg-surface-card"
+                        className="overflow-x-auto rounded-lg border border-primary-700 bg-surface-card"
                     >
                         <SyntaxSource language="shell" source={command.text} />
                     </div>

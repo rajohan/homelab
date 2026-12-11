@@ -456,7 +456,7 @@ export function ConversationList({
                         className={`space-y-0.5 p-0.5 ${embedded ? "" : "-mr-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-3.5"}`}
                     >
                         {unreadOnly && !searching && totals?.total === 0 && !kept && (
-                            <p className="px-2.5 py-1 text-xs text-primary-400">
+                            <p className="grid min-h-16 place-items-center rounded-lg border border-dashed border-primary-600 px-3 text-center text-sm text-primary-400">
                                 No unread conversations.
                             </p>
                         )}

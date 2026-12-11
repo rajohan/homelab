@@ -25,9 +25,10 @@ export function SectionHeader({
     readonly compactActions?: boolean;
     readonly centerWhenStacked?: boolean;
 }) {
+    // Actions start at the title's line, also when the description wraps below it.
     const layout = compactActions
-        ? "flex-row flex-wrap items-center justify-between"
-        : "flex-col @min-[34rem]/section-header:flex-row @min-[34rem]/section-header:items-center @min-[34rem]/section-header:justify-between";
+        ? "flex-row flex-wrap items-start justify-between"
+        : "flex-col @min-[34rem]/section-header:flex-row @min-[34rem]/section-header:items-start @min-[34rem]/section-header:justify-between";
     // A compact header fits a 10rem title, a 20rem action group and the gap on one row.
     const actionGroupLayout = compactActions
         ? "has-[[data-ui=action-group]]:w-full @min-[31rem]/section-header:has-[[data-ui=action-group]]:w-80 @max-[31rem]/section-header:[&_[data-ui=action-group]]:grid @max-[31rem]/section-header:[&_[data-ui=action-group]]:grid-cols-1"

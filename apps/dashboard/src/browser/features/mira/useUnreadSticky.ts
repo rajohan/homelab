@@ -61,8 +61,9 @@ function iso(value: string): string {
 /**
  * Keep the conversation the operator opens from the Unread view in it, shown as read,
  * so it does not leave the list while they read it. It is the conversation they opened
- * last from the view, or the one open when the view was chosen or selected since. It
- * goes when they choose All, open another conversation or reload the page.
+ * last from the view or selected since the view was chosen, not the one that was open
+ * when they chose it. It goes when they choose All, open another conversation or reload
+ * the page.
  * @param options - What the list shows.
  * @param options.active - Whether the list shows only unread conversations.
  * @param options.selected - The open conversation.
@@ -82,9 +83,10 @@ export function useUnreadSticky({
     if (seen.active !== active || seen.selected !== selected) {
         setSeen({ active, selected });
         if (!active) setHeld(undefined);
-        // Choosing the view keeps the open conversation; opening one by other means,
-        // such as a link or a new chat, keeps that one instead.
-        else if (seen.active !== active) setHeld(selected ? { id: selected } : undefined);
+        // Choosing the view keeps nothing: the open conversation is already read, and
+        // listing it there reads as an unread one that will not go away. Opening one by
+        // other means, such as a link or a new chat, keeps that one.
+        else if (seen.active !== active) setHeld(undefined);
         else if (selected && selected !== held?.id) setHeld({ id: selected });
     }
     // Watch the cached copies without a query of its own, which would replace the chat's
