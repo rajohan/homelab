@@ -90,10 +90,12 @@ export function DesktopBrowserLiveView({
     const wakePreview = useRef<(() => void) | null>(null);
     const allowForeground = useRef<(() => Promise<void>) | null>(null);
     const display = useRef<ReturnType<typeof watchDesktopBrowserPreview> | null>(null);
+    const picture = useRef<(() => Promise<ImageBitmap>) | null>(null);
     const { scale, changeZoom } = useBrowserViewControls(
         !!observed,
         control ? clipboard : null,
         onControlsChange,
+        picture,
         control ? openWindow : null,
         wakePreview,
         allowForeground
@@ -131,6 +133,30 @@ export function DesktopBrowserLiveView({
             else await display.current?.afterResize();
         },
         [control, frame, native, url]
+    );
+    useImperativeHandle(
+        picture,
+        () => async () => {
+            if (!native) {
+                if (!canvas.current || !streamFrame)
+                    throw new Error("The browser shows no picture.");
+                return createImageBitmap(canvas.current);
+            }
+            // The page shown in its own window is not drawn here, so one preview of it
+            // is asked for. A capture that has only begun is collected a moment later.
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const response = await viewerRequest(url, {
+                    kind: "preview",
+                    previousFrame: null,
+                });
+                if (response.status === 200)
+                    return createImageBitmap(await response.blob());
+                if (response.status !== 202) break;
+                await new Promise((resolve) => setTimeout(resolve, 150));
+            }
+            throw new Error("The browser shows no picture.");
+        },
+        [native, streamFrame, url]
     );
     const [windowError, setWindowError] = useState<{
         documentId: string;

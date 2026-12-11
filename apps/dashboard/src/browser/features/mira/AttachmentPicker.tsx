@@ -8,13 +8,18 @@ import {
     LoadingState,
 } from "@homelab/ui";
 import { Paperclip, RotateCw, Trash2 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from "react";
 
 import { useOperation } from "../operations/useOperation";
 import { AttachmentDialog } from "./AttachmentDialog";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { AttachmentRow } from "./AttachmentRow";
 import { chatAttachmentAccept, uploadChatAttachment } from "./uploadChatAttachment";
+
+export interface AttachmentPickerHandle {
+    /** Upload files as dropped ones are. False when the picker takes none now. */
+    readonly add: (files: File[]) => boolean;
+}
 
 /**
  * Upload selected files independently, preserving accepted attachments if another upload fails.
@@ -30,7 +35,10 @@ export function AttachmentPicker({
     actions,
     controls,
     children,
+    handle,
 }: {
+    /** Lets another part of the chat hand files to this picker. */
+    readonly handle?: Ref<AttachmentPickerHandle> | undefined;
     readonly value: MiraAttachment[];
     readonly onChange: (files: MiraAttachment[]) => void;
     readonly disabled?: boolean;
@@ -69,10 +77,12 @@ export function AttachmentPicker({
     const blocked =
         disabled || upload.isPending || remaining.length > 0 || value.length >= 8;
     const addFiles = (files: File[]) => {
-        if (blocked || uploading.current || files.length === 0) return;
+        if (blocked || uploading.current || files.length === 0) return false;
         uploading.current = true;
         upload.mutate(files.map((file) => ({ file, id: crypto.randomUUID() })));
+        return true;
     };
+    useImperativeHandle(handle, () => ({ add: addFiles }));
     const files = (
         <>
             {value.length > 0 && (

@@ -33,6 +33,7 @@ import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
 import { AssignmentComposer } from "./AssignmentComposer";
 import { AssignmentPanel } from "./AssignmentPanel";
+import type { AttachmentPickerHandle } from "./AttachmentPicker";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
@@ -54,7 +55,7 @@ import { ComputerAccessDialog } from "./ComputerAccessDialog";
 import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
-import { canSendMessage, sendBlocked } from "./messageSend";
+import { canSendMessage, MESSAGE_LIMIT, sendBlocked } from "./messageSend";
 import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
@@ -114,6 +115,7 @@ export function ChatPanel({
         useChatDraft(id);
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
+    const composerFiles = useRef<AttachmentPickerHandle>(null);
     const [selectingFile, setSelectingFile] = useState(false);
     const [dialog, setDialog] = useState<"settings" | "computer">();
     const request = useRef<{ text: string; id: string } | null>(null);
@@ -454,6 +456,18 @@ export function ChatPanel({
                 focusOnOpen={!presented}
                 access={openBrowser}
                 onClose={hideTabs}
+                addToChat={
+                    conversation.archivedAt || asker
+                        ? null
+                        : (file, note) => {
+                              // The picture goes the way a dropped file does. Its words
+                              // join the draft, which the operator sends when ready.
+                              if (!composerFiles.current?.add([file])) return false;
+                              const draft = text ? `${text}\n\n${note}` : note;
+                              if (draft.length <= MESSAGE_LIMIT) setText(draft);
+                              return true;
+                          }
+                }
             />
         );
     } else if (browserError || (launch.isSuccess && !viewingBrowser)) {
@@ -667,6 +681,7 @@ export function ChatPanel({
                             onText={setText}
                             attachments={attachments}
                             onAttachments={setAttachments}
+                            files={composerFiles}
                             uploading={uploading}
                             onUploading={setUploading}
                             sending={send.isPending}

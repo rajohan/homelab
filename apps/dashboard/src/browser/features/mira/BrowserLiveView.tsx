@@ -2,7 +2,7 @@ import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
 import { serverBrowserScreen } from "@homelab/contracts/miraBrowserViewport";
 import { Button } from "@homelab/ui";
 import { RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { BrowserAgentPointer } from "./BrowserAgentPointer";
 import type { BrowserClipboardControls } from "./BrowserClipboard";
@@ -50,10 +50,21 @@ export function BrowserLiveView({
     const [frame, setFrame] = useState<{ width: number; height: number }>(
         serverBrowserScreen
     );
+    const picture = useRef<(() => Promise<ImageBitmap>) | null>(null);
+    // The last picture of the stream stays on the canvas, which is copied as it is.
+    useImperativeHandle(
+        picture,
+        () => async () => {
+            if (!canvas.current) throw new Error("The browser shows no picture.");
+            return createImageBitmap(canvas.current);
+        },
+        []
+    );
     const { scale, changeZoom } = useBrowserViewControls(
         state === "connected",
         interactive ? clipboard : null,
-        onControlsChange
+        onControlsChange,
+        picture
     );
     useEffect(() => {
         failures.current = 0;

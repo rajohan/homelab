@@ -5,19 +5,21 @@ import type {
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     ExternalLink,
     Globe,
     Monitor,
     MousePointer2,
     PanelRightClose,
+    PenLine,
     Server,
 } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, dashboardErrorStatus } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { BrowserAnnotator } from "./BrowserAnnotator";
 import { BrowserDeviceDownload } from "./BrowserDeviceDownload";
 import { BrowserDownloadAccess } from "./BrowserDownloadAccess";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
@@ -43,10 +45,13 @@ export function BrowserWorkspace({
     onClose,
     fitOnResize,
     focusOnOpen = true,
+    addToChat,
 }: {
     readonly access: MiraBrowserAccessSummary;
     readonly onClose: () => void;
     readonly focusOnOpen?: boolean;
+    /** Hands a picture and its words to this chat's composer, where the chat has one. */
+    readonly addToChat: ((file: File, note: string) => boolean) | null;
     readonly fitOnResize: RefObject<((finished: boolean) => void) | null>;
 }) {
     const queries = useQueryClient();
@@ -163,7 +168,27 @@ export function BrowserWorkspace({
         () => controlVerification.current?.signal
     );
     const state = query.data;
-    const actionError = [transfer.error, command.error, stop.error].find(
+    const annotateButton = useRef<HTMLButtonElement>(null);
+    // The picture is frozen with the page it shows, before the drawing covers the view.
+    const freeze = useMutation({
+        mutationFn: async () => {
+            const shown = state?.tabs?.items.find(
+                (tab) => tab.id === state.tabs?.selectedId
+            );
+            if (!viewControls) throw new Error("The browser shows no picture.");
+            return {
+                picture: await viewControls.picture(),
+                page: { url: shown?.url ?? null, title: shown?.title ?? "" },
+            };
+        },
+    });
+    const annotation = addToChat ? freeze.data : undefined;
+    const closeAnnotation = () => {
+        annotation?.picture.close();
+        freeze.reset();
+        annotateButton.current?.focus({ preventScroll: true });
+    };
+    const actionError = [transfer.error, command.error, stop.error, freeze.error].find(
         (error) =>
             error && !(error instanceof IdentityError && error.code === "CANCELLED")
     );
@@ -286,7 +311,14 @@ export function BrowserWorkspace({
             ? (viewControls?.devtools ?? null)
             : null;
     const navigateWithKeys = (event: KeyboardEvent<HTMLElement>) => {
-        if (!tabs || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        // While the operator draws, no key is a command for the page.
+        if (
+            !tabs ||
+            annotation ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing
+        )
+            return;
         const key = event.key.toLowerCase();
         const modifier = event.ctrlKey || event.metaKey;
         if (
@@ -386,6 +418,25 @@ export function BrowserWorkspace({
                 >
                     <ExternalLink size={14} aria-hidden="true" />
                     Open on PC
+                </Button>
+            )}
+            {interactive && addToChat && (
+                <Button
+                    ref={annotateButton}
+                    icon={PenLine}
+                    size="sm"
+                    variant="secondary"
+                    className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
+                    title="Draw on the page as it is shown and add the picture to the chat"
+                    aria-pressed={Boolean(annotation)}
+                    disabled={!viewControls}
+                    busy={freeze.isPending}
+                    onClick={() => {
+                        if (annotation) closeAnnotation();
+                        else freeze.mutate();
+                    }}
+                >
+                    Annotate
                 </Button>
             )}
             {access.state !== "held" && (
@@ -532,29 +583,45 @@ export function BrowserWorkspace({
             )}
             {actionError && <ErrorNotice error={actionError} />}
             {state && displayAvailable && (windows || state.placement === "server") ? (
-                windows ? (
-                    <DesktopBrowserLiveView
-                        key={access.id + state.epoch}
-                        accessId={access.id}
-                        epoch={state.epoch}
-                        control={interactive}
-                        onControlsChange={setViewControls}
-                        onPresentationChange={setDirect}
-                        resizeViewport={resizeWindows}
-                        tabs={blocked ? null : (tabs ?? null)}
-                        navigate={(input) => send({ method: "tabs", input })}
-                    />
-                ) : (
-                    <BrowserLiveView
-                        key={access.id}
-                        accessId={access.id}
-                        epoch={state.epoch}
-                        interactive={interactive}
-                        tabs={blocked ? null : (tabs ?? null)}
-                        navigate={(input) => send({ method: "tabs", input })}
-                        onControlsChange={setViewControls}
-                    />
-                )
+                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                    {/* Under the drawing the view takes no input, so none reaches the page. */}
+                    <div
+                        inert={Boolean(annotation)}
+                        className="flex min-h-0 min-w-0 flex-1 flex-col"
+                    >
+                        {windows ? (
+                            <DesktopBrowserLiveView
+                                key={access.id + state.epoch}
+                                accessId={access.id}
+                                epoch={state.epoch}
+                                control={interactive}
+                                onControlsChange={setViewControls}
+                                onPresentationChange={setDirect}
+                                resizeViewport={resizeWindows}
+                                tabs={blocked ? null : (tabs ?? null)}
+                                navigate={(input) => send({ method: "tabs", input })}
+                            />
+                        ) : (
+                            <BrowserLiveView
+                                key={access.id}
+                                accessId={access.id}
+                                epoch={state.epoch}
+                                interactive={interactive}
+                                tabs={blocked ? null : (tabs ?? null)}
+                                navigate={(input) => send({ method: "tabs", input })}
+                                onControlsChange={setViewControls}
+                            />
+                        )}
+                    </div>
+                    {annotation && addToChat && (
+                        <BrowserAnnotator
+                            picture={annotation.picture}
+                            page={annotation.page}
+                            addToChat={addToChat}
+                            onClose={closeAnnotation}
+                        />
+                    )}
+                </div>
             ) : (
                 !query.error && <LoadingState label="Connecting to browser…" />
             )}
