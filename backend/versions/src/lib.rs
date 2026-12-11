@@ -245,6 +245,12 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ) => {
             "The dashboard card release or its installed checksum could not be verified. Refresh Home Assistant before retrying."
         }
+        ("ha-install", "ha_app_candidate_changed" | "ha_app_missing") => {
+            "The Home Assistant app or its files changed since the last check. Refresh Home Assistant and review the available version."
+        }
+        ("ha-install", "ha_app_unverified") => {
+            "Home Assistant has the app's new files, but the rebuilt app could not be verified. Check the app's log in Home Assistant before retrying."
+        }
         ("ha-install", "ha_candidate_changed") => {
             "The Home Assistant guest, component or candidate changed. Refresh the source and review the available version."
         }

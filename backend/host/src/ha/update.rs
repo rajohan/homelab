@@ -156,7 +156,7 @@ enum Observation {
 }
 
 /// A missing acknowledgement can mean the guest is already applying the update.
-async fn start_once(session: &Session, args: &[&str]) -> Result<Option<u64>> {
+pub(super) async fn start_once(session: &Session, args: &[&str]) -> Result<Option<u64>> {
     session.verify_guest().await?;
     let mut argv = vec![
         "guest",
@@ -177,7 +177,7 @@ async fn start_once(session: &Session, args: &[&str]) -> Result<Option<u64>> {
         .and_then(|v| v["pid"].as_u64())
         .filter(|p| *p > 0))
 }
-async fn rejected(session: &Session, pid: u64) -> Result<bool> {
+pub(super) async fn rejected(session: &Session, pid: u64) -> Result<bool> {
     session.verify_guest().await?;
     let status: Value = serde_json::from_str(
         &session
@@ -225,6 +225,19 @@ pub async fn apply(req: Request) -> Result<Value> {
             &req.installed,
             &req.available,
             req.checksum.as_deref().ok_or("missing_card_checksum")?,
+            req.mode == Mode::Automatic,
+        )
+        .await;
+    }
+    if req.item == super::app::ID {
+        if req.mode == Mode::Latest {
+            return Err("ha_candidate_changed".into());
+        }
+        return super::app::install(
+            req.guest,
+            &req.installed,
+            &req.available,
+            req.checksum.as_deref().ok_or("missing_app_checksum")?,
             req.mode == Mode::Automatic,
         )
         .await;

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{collections::HashSet, time::Duration};
 use tokio::time::Instant;
 
+mod app;
 mod card;
 pub mod maintenance;
 mod programs;
@@ -190,7 +191,7 @@ async fn inventory(session: &Session) -> Result<Value> {
     data["items"]
         .as_array_mut()
         .expect("inventory array")
-        .extend(programs);
+        .extend(programs.into_iter().chain(app::observe(session).await));
     Ok(data)
 }
 
@@ -215,7 +216,7 @@ async fn supervisor_inventory(session: &Session) -> Result<Value> {
         )?,
     ];
     let mut slugs = HashSet::new();
-    for addon in addons {
+    for addon in addons.iter().filter(|a| !app::local(a)) {
         let slug = addon["slug"]
             .as_str()
             .filter(|s| valid_slug(s))

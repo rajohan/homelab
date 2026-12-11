@@ -100,6 +100,24 @@
         }
     },
     {
+        "id": "ha-alloy-app",
+        "label": "Homelab Alloy Logs",
+        "source": "ha",
+        "host": "10.77.10.10",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/pve",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "home-assistant",
+            "guest": "homeassistant",
+            "tlsServerName": "ha.home.rajohan.no",
+            "vmid": 105,
+            "item": "ha:app:homelab-alloy"
+        }
+    },
+    {
         "id": "ha-supervisor",
         "label": "Home Assistant Supervisor",
         "source": "ha",
