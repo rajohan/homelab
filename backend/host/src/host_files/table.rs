@@ -1006,6 +1006,16 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/homelab-container-shutdown.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["main"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-container-shutdown.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/homelab-tools.service",
         mode: 0o644,
         group: "root",

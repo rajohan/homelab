@@ -1,0 +1,21 @@
+[Unit]
+Description=Stop Homelab containers before the host shuts down
+Documentation=https://github.com/rajohan/homelab/blob/main/docs/maintenance.md
+# Docker keeps containers running when it stops, and systemd does not stop their scopes.
+# Without this they meet the last SIGTERM of the shutdown, and the host waits 90 seconds
+# for those that ignore it. Stopping this unit comes before Docker's stop.
+Requires=docker.service
+After=docker.service containerd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/local/libexec/homelab-host stack containers stop-for-shutdown
+TimeoutStopSec=75
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

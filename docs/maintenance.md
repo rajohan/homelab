@@ -222,6 +222,19 @@ Success requires a new boot identity and the configured health check. Cancelling
 after the OS accepts a reboot cannot undo that reboot. Failure, cancellation or
 worker loss can leave an unknown external outcome requiring inspection.
 
+## Host shutdown time
+
+Docker on Main keeps containers running when it stops, and systemd does not stop their
+scopes during a shutdown. They would meet the last SIGTERM of the shutdown, and the VM
+would wait 90 seconds for those that ignore it. `homelab-container-shutdown.service`
+stops every container before Docker stops, each with its own grace period and all at
+once. Its stop does this only while the host is shutting down; at any other time it
+stops nothing.
+
+Alloy has five seconds to stop. It sends what it holds within a second when Loki
+answers. In a shutdown of the whole node Loki is already down, and Alloy would wait 15
+seconds on every guest before dropping the same lines.
+
 ## Restart navigation
 
 Overview links to Restarts when a host or service needs attention. Restart targets can be searched by host and service, with independent requirement
