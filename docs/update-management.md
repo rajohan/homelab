@@ -439,9 +439,9 @@ depends on that exact image and the image it named before is installed. Ubuntu's
 generic metapackages can pull the image, modules and headers of the next ABI of
 the same upstream version when each replaces the installed package of the previous
 ABI. Both must come from the distribution's own trusted indexes. The planner and
-installer both exclude optional recommendations. Date-based package releases
-within a year and numeric packaging revisions of a stable release can update
-automatically. A change of calendar year or distribution series requires review.
+installer both exclude optional recommendations. Later date-based package releases,
+also across a new year, and numeric packaging revisions of a stable release can update
+automatically. A change of distribution series requires review.
 An automatic APT plan that discovers an unapproved dependency before installation
 is cancelled with a manual-review reason. Software inventory marks that candidate
 for review, and remaining candidates can proceed. The same candidate is not retried

@@ -121,12 +121,12 @@ fn native(s: &str) -> Option<(&str, Vec<&str>)> {
     Some((c.get(1)?.as_str(), c.get(2)?.as_str().split('.').collect()))
 }
 fn packaging(before: &str, after: &str) -> &'static str {
-    use chrono::Datelike;
     match (calendar(before), calendar(after)) {
+        // A date names when a release was made, not how large it is, so a later one is a
+        // patch like any other packaging change, also across a new year.
         (Some((a, series, old)), Some((b, next, new))) if series == next => {
             return match b.cmp(&a) {
-                Ordering::Greater if a.year() == b.year() => "patch",
-                Ordering::Greater => "major",
+                Ordering::Greater => "patch",
                 Ordering::Equal if compare(old, new) == Ordering::Less => "patch",
                 _ => "unknown",
             };
