@@ -51,6 +51,10 @@ pub struct Page {
     pub seen_size: Cell<(f64, f64)>,
     /// The count of the operator's keys and presses in the document when last read.
     pub inputs: Cell<Option<u64>>,
+    /// The focus was in a frame of the page when last read.
+    pub framed: Cell<bool>,
+    /// The document whose secrets cannot be looked for, once the focus was in such a place.
+    pub sealed: std::cell::RefCell<Option<String>>,
     /// The view has the keyboard of the PC.
     pub focused: Rc<Cell<bool>>,
 }
@@ -341,6 +345,8 @@ impl Page {
             shield: Cell::new(false),
             seen_size: Cell::new((1., 1.)),
             inputs: Cell::new(None),
+            framed: Cell::new(false),
+            sealed: std::cell::RefCell::new(None),
             focused,
         })
     }

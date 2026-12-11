@@ -1870,9 +1870,15 @@ impl homelab_browser::page::Workspace for Session {
             // A count that differs is input since the last look. A new document starts at
             // zero, and a tab that was never looked at has no earlier count to compare.
             let known = page.inputs.replace(Some(count));
-            if count > 0 && known != Some(count) || framed && page.focused.get() {
+            // Keys in a frame are not counted. Focus that enters one is a change; while
+            // it stays there the tab is the operator's, but it is not a change each time.
+            let framed = framed && page.focused.get();
+            let entered = framed && !page.framed.replace(framed);
+            if count > 0 && known != Some(count) || entered {
                 page.touch();
                 self.touched = Some(Instant::now());
+            } else if framed {
+                page.human.set(true);
             }
         }
         self.page_of(session).map_or(0, |p| p.generation.get())
@@ -1894,6 +1900,14 @@ impl homelab_browser::page::Workspace for Session {
     }
     /// Every command of this browser runs on one thread, so nothing waits for her.
     fn released(&mut self) {}
+    fn sealed(&mut self, session: &str) -> Option<String> {
+        self.page_of(session).ok()?.sealed.borrow().clone()
+    }
+    fn seal(&mut self, session: &str, document: &str) {
+        if let Ok(page) = self.page_of(session) {
+            page.sealed.replace(Some(document.to_owned()));
+        }
+    }
     fn shield(&mut self, session: &str, on: bool) {
         if let Ok(page) = self.page_of(session) {
             page.shield.set(on);
