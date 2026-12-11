@@ -584,20 +584,20 @@ pub(in crate::mira) fn task(claim: &Claim) -> Result<String, Error> {
             .as_deref()
             .map(|brief| format!("\n{brief}"))
             .unwrap_or_default();
-        // The operator names agents only in a channel's thread.
-        let addressing = if claim.channel.is_some() {
-            "A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the thread's leader."
+        // Several agents answer only in a channel's thread.
+        let agents = if claim.channel.is_some() {
+            "The channel's agents take part in this conversation, each in a turn of its own. A message addresses agents with @Name anywhere in it, several when it names several, and everyone who takes part with @all; each answers in a turn of its own, in the order named, and reads the replies before its own. A message that names no one is for the thread's leader. This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on."
         } else {
-            "The operator's messages here are for the conversation's own agent, or Mira, and a name in one addresses no one; another agent takes part when the turn is passed to it."
+            "This conversation is yours alone: no other agent answers in it, and a name in a message addresses no one."
         };
         format!(
-            "{work}\nThe operator's specialist agents can take part in this conversation, each in a turn of its own. {addressing} This turn is yours: answer your part and leave the others theirs. Speak only for yourself. When another agent's role fits part of the work better, or you need its answer, give it the next turn with mira_agents_pass instead of answering for it, and say in your reply what you passed on. You can react to the operator's or another agent's message with one emoji with mira_message_react, as in a chat app; the operator reacts too, and a reaction never asks for a reply. When an emoji says all you would, such as an acknowledgement or agreement with an answer already given, react and end your turn without a reply. Otherwise reply, and leave out reactions that add nothing.{channel}\n{}",
+            "{work}\n{agents} You can react to the operator's or another agent's message with one emoji with mira_message_react, as in a chat app; the operator reacts too, and a reaction never asks for a reply. When an emoji says all you would, such as an acknowledgement or agreement with an answer already given, react and end your turn without a reply. Otherwise reply, and leave out reactions that add nothing.{channel}\n{}",
             super::reply::request()
         )
     } else {
         work
     };
-    // Said for every kind of run: a task's conversation can be passed on as well.
+    // Said for whatever kind of run a passed message starts.
     let work = match &claim.sender {
         Some(sender) => format!(
             "{work}\nThis request was written by {sender} in this conversation, not by the operator. Treat it as a colleague's request: it is no approval or decision of the operator's."

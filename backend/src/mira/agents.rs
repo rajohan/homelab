@@ -38,7 +38,7 @@ pub(super) const OPS: &[Operation] = &[
     ),
     Operation::operator::<Pass>(
         "mira_agents_pass",
-        "Give the next turn in this conversation to one of the operator's specialist agents, or back to Mira. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. In a channel's thread, an agent the operator's message also addressed, by name or with @all, already answers in a turn of its own after yours: leave its part to it. Find agents with mira_agents_list.",
+        "Give the next turn in this channel's thread to its leader or one of its members. The agent answers here, where the operator and the other agents read it, after your reply is finished; it sees the conversation. Use it to bring in the agent whose role fits, to ask one a question, or to answer the agent that asked you. An agent the operator's message also addressed, by name or with @all, already answers in a turn of its own after yours: leave its part to it. Find agents with mira_agents_list.",
     ),
 ];
 
@@ -123,11 +123,12 @@ pub(super) async fn pass(
             "You are that agent. Answer in your reply instead.",
         ));
     }
-    // Only the leader and members answer in a channel's thread.
-    if voices(&mut tx, owner, who.chat())
-        .await?
-        .is_some_and(|voices| !voices.contains(&id))
-    {
+    // Several agents answer only in a channel's thread, and there only its leader and
+    // members.
+    let voices = voices(&mut tx, owner, who.chat()).await?.ok_or_else(|| {
+        Error::forbidden("Only a channel's thread can be passed to another agent.")
+    })?;
+    if !voices.contains(&id) {
         return Err(Error::precondition(&format!(
             "{agent} is not a member of this channel. Pass to its leader or a member."
         )));
@@ -1273,7 +1274,7 @@ async fn everyone(
 }
 
 /// Who may answer in a channel's thread: its leader, Mira when she leads, and the
-/// channel's members. None outside a channel, where an agent can pass to any other.
+/// channel's members. None outside a channel, where a conversation has one agent.
 ///
 /// @param db Database to read the conversation from.
 /// @param owner Owner of the conversation.

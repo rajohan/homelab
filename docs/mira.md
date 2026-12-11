@@ -326,8 +326,8 @@ isolated synthetic preview before production deployment.
   has each answer the same message in the order named, one turn after the other, so
   each reads the replies before its own. `@Mira` names Mira herself, and `@all`
   stands for the thread's leader and the channel's members. Outside a channel a
-  conversation belongs to one agent, and a name in a message there is ordinary text;
-  the agent itself can still pass the turn to another.
+  conversation belongs to one agent: a name in a message there is ordinary text, and
+  no agent can pass the turn to another.
   One message has at most eight addressees. The conversation and its history are
   shared, and each reply is labelled with the agent that wrote it. A name that
   matches no agent is ordinary text, and no agent can be named Mira, All or Helper. The
@@ -380,8 +380,8 @@ isolated synthetic preview before production deployment.
   the worst state: red while Mira is offline, amber while an account needs the operator.
   A browser verification stays a dialog: closing it declines the action, and the
   desktop's verification window shares it.
-- Agents and Mira can give each other the turn in that conversation with
-  `mira_agents_pass`: a named agent, or Mira, and what is asked of it. The message is
+- In a channel's thread its leader and members can give each other the turn with
+  `mira_agents_pass`, which no run outside a thread has: a named agent, or Mira, and what is asked of it. The message is
   shown in the conversation under its writer's name, with external images held back
   as in any reply a model wrote, and waits until the current reply
   is finished; the addressed agent then answers in a turn of its own, as it would a

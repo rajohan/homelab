@@ -37,9 +37,10 @@ pub(crate) struct RunPrincipal {
     /// operator lets edit in the code workspace. A run an assignment's answer started never
     /// is: it would open a checkout the operator's turn did not.
     coding: bool,
-    /// The run answers the operator, not a task the scheduler started or resumed. Only
-    /// such a turn passes the conversation on, since the next turn runs as the
-    /// operator's and pausing autonomy or automatic starts would not hold it back.
+    /// The run answers the operator in a channel's thread, not a task the scheduler
+    /// started or resumed. Only such a turn passes the conversation on: several agents
+    /// answer only in a thread, and the next turn runs as the operator's, so pausing
+    /// autonomy or automatic starts would not hold it back.
     passes: bool,
     /// The run is a turn in the operator's own conversation, Mira's or an agent's, so the
     /// operator and the agents read along: not an automation's, a reminder's, a task's or a
@@ -339,7 +340,8 @@ impl RunPrincipal {
             (c.parent_run_id IS NOT NULL AND r.ceiling_conversation_id IS NULL AND NOT EXISTS(SELECT 1 FROM limits WHERE limits.parent_run_id IS NOT NULL
                 AND NOT EXISTS(SELECT 1 FROM mira_agents g WHERE g.owner=limits.owner AND g.id::text=limits.settings->>'agent' AND g.may_edit_code))) AS coding,
             (r.task_resumed OR r.task_auto_started) AS scheduled,
-            (r.task_id IS NULL AND c.parent_run_id IS NULL) AS conversing
+            (r.task_id IS NULL AND c.parent_run_id IS NULL) AS conversing,
+            c.channel_id IS NOT NULL AS threaded
             FROM mira_runs r JOIN mira_conversations c ON c.id=r.conversation_id AND c.owner=r.owner
             WHERE r.id=$1 AND r.lease_token=$2 AND r.state='running' AND NOT r.cancel_requested AND r.lease_expires_at>clock_timestamp() AND c.deleted_at IS NULL AND c.archived_at IS NULL
             AND (r.manual OR r.automation_id IS NOT NULL OR EXISTS(
@@ -420,6 +422,7 @@ impl RunPrincipal {
             working: row.get("working"),
             coding: row.get("coding"),
             passes: manual
+                && row.get::<bool, _>("threaded")
                 && !row.get::<bool, _>("scheduled")
                 && !row.get::<bool, _>("bounded"),
             reacts: manual && row.get::<bool, _>("conversing"),
