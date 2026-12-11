@@ -22,12 +22,15 @@ export interface BrowserClipboardControls {
  */
 export function BrowserClipboard({
     target,
+    scope,
     accessId,
     epoch,
     displayedPage,
     onControlsChange,
 }: {
     readonly target: RefObject<HTMLElement | null>;
+    /** What holds every element that takes the operator's keys, when that is more than the target. */
+    readonly scope?: RefObject<HTMLElement | null>;
     readonly accessId: string;
     readonly epoch: string;
     readonly displayedPage?: { tabId: string; documentId: string };
@@ -45,6 +48,7 @@ export function BrowserClipboard({
     useEffect(() => {
         const element = target.current;
         if (!element) return;
+        const keys = scope?.current ?? element;
         const lifetime = new AbortController();
         let awaitingPaste: ReturnType<typeof setTimeout> | undefined;
         let busy = false;
@@ -172,7 +176,7 @@ export function BrowserClipboard({
                 // this specific paste gesture never produced clipboard text.
                 clearTimeout(awaitingPaste);
                 awaitingPaste = setTimeout(() => {
-                    if (!busy && element.contains(document.activeElement)) offerPaste();
+                    if (!busy && keys.contains(document.activeElement)) offerPaste();
                 }, 1000);
             }
         };
@@ -185,8 +189,8 @@ export function BrowserClipboard({
             if (value) void perform(() => send(value));
             else offerPaste();
         };
-        element.addEventListener("keydown", key, true);
-        element.addEventListener("paste", pasted, true);
+        keys.addEventListener("keydown", key, true);
+        keys.addEventListener("paste", pasted, true);
         sendText.current = (value) => void perform(() => send(value));
         onControlsChange({
             copy: () => void perform(() => copy("read")),
@@ -199,10 +203,10 @@ export function BrowserClipboard({
             sendText.current = null;
             lifetime.abort();
             onControlsChange(null);
-            element.removeEventListener("keydown", key, true);
-            element.removeEventListener("paste", pasted, true);
+            keys.removeEventListener("keydown", key, true);
+            keys.removeEventListener("paste", pasted, true);
         };
-    }, [target, accessId, epoch, displayedPage, onControlsChange]);
+    }, [target, scope, accessId, epoch, displayedPage, onControlsChange]);
     if (!fallback) return <output className="sr-only">{message}</output>;
     const close = () => {
         setFallback(null);

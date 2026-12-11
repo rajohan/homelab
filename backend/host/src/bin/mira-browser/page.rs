@@ -407,7 +407,9 @@ impl Observation {
         {
             return Ok(stale());
         }
-        tabs.browser.hub().typed(&tab.session, false);
+        if !tabs.browser.hub().taken(&tab.session, self.generation) {
+            return Ok(stale());
+        }
         if let Some(reference) = action.get("ref") {
             let handle = self
                 .handles

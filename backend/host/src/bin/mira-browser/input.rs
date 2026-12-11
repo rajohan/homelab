@@ -128,6 +128,8 @@ fn button(number: u8) -> io::Result<&'static str> {
 pub(super) struct Operator {
     hub: Arc<Hub>,
     held: Option<(Page, &'static str, f64, f64)>,
+    /// The keys that are down in a page, each with what lets it go.
+    keys: Vec<(String, String, Value)>,
     probed: Option<Instant>,
 }
 impl Operator {
@@ -135,6 +137,7 @@ impl Operator {
         Self {
             hub,
             held: None,
+            keys: Vec::new(),
             probed: None,
         }
     }
@@ -313,7 +316,16 @@ impl Operator {
                 .unwrap_or("default"),
         );
     }
+    /// Lets go of every key that is down, so no page keeps one held after its operator left.
+    fn lift(&mut self) {
+        for (session, _, params) in self.keys.drain(..) {
+            self.hub
+                .cdp()
+                .post(Some(&session), "Input.dispatchKeyEvent", params);
+        }
+    }
     fn release(&mut self) {
+        self.lift();
         if let Some((page, name, x, y)) = self.held.take() {
             self.hub.cdp().post(
                 Some(&page.session),
@@ -338,13 +350,16 @@ impl Operator {
                 ..
             }
         ) {
-            self.hub.touch(&page.session);
-            if matches!(
-                event,
-                Event::Pointer { .. } | Event::Key { .. } | Event::Text { .. }
-            ) {
-                self.hub.typed(&page.session, true);
-            }
+            self.hub.touched(
+                &page.session,
+                matches!(
+                    event,
+                    Event::Pointer { .. } | Event::Key { .. } | Event::Text { .. }
+                ),
+            );
+        }
+        if self.keys.iter().any(|held| held.0 != page.session) {
+            self.lift();
         }
         let dialog = self.hub.dialog();
         match event {
@@ -498,6 +513,15 @@ impl Operator {
                 if let Some(text) = text {
                     params["text"] = json!(text);
                     params["unmodifiedText"] = json!(text);
+                }
+                self.keys.retain(|held| held.1 != code);
+                if down && self.keys.len() < 16 {
+                    self.keys.push((
+                        page.session.clone(),
+                        code.clone(),
+                        json!({"type":"keyUp","key":key,"code":code,"windowsVirtualKeyCode":key_code,
+                            "nativeVirtualKeyCode":key_code,"modifiers":0,"location":location,"isKeypad":location==3}),
+                    ));
                 }
                 self.hub.cdp().post(
                     Some(&page.session),
