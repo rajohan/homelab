@@ -780,10 +780,12 @@ pub trait Workspace: Scene {
     fn generation(&mut self, session: &str) -> u64;
     /// The operator typed in this tab after Mira last acted there.
     fn human(&mut self, session: &str) -> bool;
-    /// Records who typed in this tab last.
     /// Mira takes the tab as she saw it. The mark of the operator's typing goes only when
     /// nothing has reached the tab since; otherwise this is false and the mark stays.
+    /// From here until `released` the operator's input for the tab waits.
     fn taken(&mut self, session: &str, generation: u64) -> bool;
+    /// Mira's action is over: the operator's input goes on.
+    fn released(&mut self);
     /// Tells the viewers whether Mira is kept out of this tab.
     fn shield(&mut self, session: &str, on: bool);
     /// The kind and message of the dialog this page waits in.
@@ -1189,6 +1191,16 @@ impl Observation {
     /// Does what Mira asked of the page she observed. `held` is the tab in which the
     /// operator has a file choice under way.
     pub fn act<W: Workspace + ?Sized>(
+        self,
+        tabs: &mut W,
+        action: Value,
+        held: Option<Uuid>,
+    ) -> io::Result<Value> {
+        let result = self.perform(tabs, action, held);
+        tabs.released();
+        result
+    }
+    fn perform<W: Workspace + ?Sized>(
         self,
         tabs: &mut W,
         mut action: Value,

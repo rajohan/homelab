@@ -1863,6 +1863,8 @@ impl homelab_browser::page::Workspace for Session {
             _ => false,
         }
     }
+    /// Every command of this browser runs on one thread, so nothing waits for her.
+    fn released(&mut self) {}
     fn shield(&mut self, session: &str, on: bool) {
         if let Ok(page) = self.page_of(session) {
             page.shield.set(on);

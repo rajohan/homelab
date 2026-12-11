@@ -69,6 +69,9 @@ impl Workspace for Tabs {
     fn taken(&mut self, session: &str, generation: u64) -> bool {
         self.browser.hub().taken(session, generation)
     }
+    fn released(&mut self) {
+        self.browser.hub().released();
+    }
     fn shield(&mut self, session: &str, on: bool) {
         self.browser.hub().shield(session, on);
     }

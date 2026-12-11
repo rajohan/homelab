@@ -34,7 +34,9 @@ export function BrowserPageDialog({
             if (
                 !current.answer ||
                 event.isComposing ||
-                (event.key !== "Escape" && event.key !== "Enter")
+                (event.key !== "Escape" && event.key !== "Enter") ||
+                // Enter on a button presses that button, also when it is Cancel.
+                (event.key === "Enter" && event.target instanceof HTMLButtonElement)
             )
                 return;
             event.stopPropagation();
