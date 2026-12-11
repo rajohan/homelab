@@ -378,7 +378,7 @@ export function BrowserInputLayer({
                 )}
                 {dialog && (
                     <BrowserPageDialog
-                        key={dialog.kind + dialog.message}
+                        key={dialog.origin + dialog.kind + dialog.message}
                         dialog={dialog}
                         answer={(accept, text) => {
                             stream.current?.input({ type: "dialog", accept, text });

@@ -17,6 +17,8 @@ export interface BrowserStreamMenu {
     }[];
 }
 export interface BrowserStreamDialog {
+    /** The site that asks. */
+    readonly origin: string;
     readonly kind: string;
     readonly message: string;
     readonly value: string;
@@ -154,7 +156,12 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
             text(dialog.kind) &&
             text(dialog.message) &&
             text(dialog.value)
-                ? { kind: dialog.kind, message: dialog.message, value: dialog.value }
+                ? {
+                      origin: text(dialog.origin) ? dialog.origin : "",
+                      kind: dialog.kind,
+                      message: dialog.message,
+                      value: dialog.value,
+                  }
                 : null,
         menu: menu(value.menu),
         context:

@@ -44,6 +44,8 @@ const UNDRAWN: u32 = 2;
 /// A viewer that confirms nothing still gets the newest picture this often.
 const RELEASE: Duration = Duration::from_secs(1);
 const CONNECTIONS: usize = 8;
+/// One white pixel as PNG.
+const BLANK: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 pub(super) const HELLO: u8 = 1;
 const PICTURED: u8 = 2;
@@ -71,6 +73,8 @@ pub(super) struct Page {
 pub(super) struct Dialog {
     #[serde(skip)]
     pub(super) session: String,
+    /// The site that asks, so an answer is never given to another than the one shown.
+    pub(super) origin: String,
     pub(super) kind: String,
     pub(super) message: String,
     pub(super) value: String,
@@ -124,6 +128,10 @@ struct State {
     casting: Option<Page>,
     cast_at: Instant,
     picture: Option<Arc<Picture>>,
+    /// The last picture of each tab, for a tab that waits in a dialog and draws no new one.
+    stills: HashMap<String, Arc<Picture>>,
+    /// The dialog each tab waits in. Only the selected tab's is shown and answered.
+    dialogs: HashMap<String, Dialog>,
     sequence: u32,
     status: Status,
     notice: u64,
@@ -162,7 +170,11 @@ impl State {
         if let Some(old) = self.casting.take() {
             cdp.post(Some(&old.session), "Page.stopScreencast", json!({}));
         }
-        self.picture = None;
+        // A tab that waits in a dialog draws nothing new: its last picture stands in.
+        self.picture = wanted
+            .as_ref()
+            .filter(|page| self.dialogs.contains_key(&page.session))
+            .and_then(|page| self.stills.get(&page.session).cloned());
         if let Some(page) = wanted {
             cdp.post(
                 Some(&page.session),
@@ -172,6 +184,16 @@ impl State {
             self.casting = Some(page);
             self.cast_at = Instant::now();
         }
+    }
+}
+
+impl State {
+    /// Shows the dialog of the selected tab, and no other tab's.
+    fn show_dialog(&mut self) {
+        self.status.dialog = self
+            .selected
+            .as_ref()
+            .and_then(|page| self.dialogs.get(&page.session).cloned());
     }
 }
 
@@ -192,6 +214,8 @@ impl Hub {
                 casting: None,
                 cast_at: Instant::now(),
                 picture: None,
+                stills: HashMap::new(),
+                dialogs: HashMap::new(),
                 sequence: 0,
                 status: Status {
                     width: 1280,
@@ -314,25 +338,30 @@ impl Hub {
                     return;
                 }
                 cdp.block(session);
+                let origin = p["url"]
+                    .as_str()
+                    .and_then(|u| url::Url::parse(u).ok())
+                    .map(|u| u.origin().ascii_serialization())
+                    .unwrap_or_default();
                 let mut state = self.lock();
-                state.status.dialog = Some(Dialog {
-                    session: session.to_owned(),
-                    kind: bounded(kind, 16),
-                    message: bounded(p["message"].as_str().unwrap_or(""), 2000),
-                    value: bounded(p["defaultPrompt"].as_str().unwrap_or(""), 2000),
-                });
+                state.dialogs.insert(
+                    session.to_owned(),
+                    Dialog {
+                        session: session.to_owned(),
+                        origin: bounded(&origin, 300),
+                        kind: bounded(kind, 16),
+                        message: bounded(p["message"].as_str().unwrap_or(""), 2000),
+                        value: bounded(p["defaultPrompt"].as_str().unwrap_or(""), 2000),
+                    },
+                );
+                state.show_dialog();
                 self.notify(state);
             }
             Some("Page.javascriptDialogClosed") => {
                 cdp.unblock(session);
                 let mut state = self.lock();
-                if state
-                    .status
-                    .dialog
-                    .as_ref()
-                    .is_some_and(|d| d.session == session)
-                {
-                    state.status.dialog = None;
+                if state.dialogs.remove(session).is_some() {
+                    state.show_dialog();
                     self.notify(state);
                 }
             }
@@ -340,14 +369,9 @@ impl Hub {
                 // Its dialog went with the page.
                 cdp.unblock(session);
                 let mut state = self.lock();
-                if state
-                    .status
-                    .dialog
-                    .as_ref()
-                    .is_some_and(|d| d.session == session)
-                {
-                    state.status.dialog = None;
-                }
+                state.dialogs.remove(session);
+                state.stills.remove(session);
+                state.show_dialog();
                 if !state.crashed.iter().any(|s| s == session) && state.crashed.len() < 16
                 {
                     state.crashed.push(session.to_owned());
@@ -407,12 +431,16 @@ impl Hub {
             return;
         }
         state.sequence = state.sequence.wrapping_add(1);
-        state.picture = Some(Arc::new(Picture {
+        let picture = Arc::new(Picture {
             sequence: state.sequence,
             width,
             height,
             jpeg,
-        }));
+        });
+        if let Some(session) = state.casting.as_ref().map(|c| c.session.clone()) {
+            state.stills.insert(session, picture.clone());
+        }
+        state.picture = Some(picture);
         drop(state);
         self.changed.notify_all();
     }
@@ -479,6 +507,7 @@ impl Hub {
         state.status.width = page.width;
         state.status.height = page.height;
         state.selected = Some(page);
+        state.show_dialog();
         state.cast(&self.cdp);
         self.notify(state);
     }
@@ -489,8 +518,16 @@ impl Hub {
     pub(super) fn crashed(&self) -> Vec<String> {
         std::mem::take(&mut self.lock().crashed)
     }
+    /// The dialog the selected tab waits in.
     pub(super) fn dialog(&self) -> Option<Dialog> {
         self.lock().status.dialog.clone()
+    }
+    fn waits(&self, session: &str) -> bool {
+        self.lock().dialogs.contains_key(session)
+    }
+    /// The last picture of a tab, which still shows a page that waits in a dialog.
+    fn still(&self, session: &str) -> Option<Arc<Picture>> {
+        self.lock().stills.get(session).cloned()
     }
     /// Forgets the dialog and the problems of a tab that is gone.
     pub(super) fn keep(&self, open: impl Fn(&str) -> bool) {
@@ -498,17 +535,23 @@ impl Hub {
             problems.retain(|session, _| open(session));
         }
         let mut state = self.lock();
-        if let Some(dialog) = state.status.dialog.as_ref()
-            && !open(&dialog.session)
-        {
-            self.cdp.unblock(&dialog.session);
-            state.status.dialog = None;
+        state.stills.retain(|session, _| open(session));
+        let before = state.dialogs.len();
+        state.dialogs.retain(|session, _| {
+            let kept = open(session);
+            if !kept {
+                self.cdp.unblock(session);
+            }
+            kept
+        });
+        if state.dialogs.len() != before {
+            state.show_dialog();
             self.notify(state);
         }
     }
     /// Dismisses the dialog a tab waits in, as leaving its page would.
     pub(super) fn dismiss(&self, session: &str) {
-        if self.dialog().is_none_or(|d| d.session != session) {
+        if !self.waits(session) {
             return;
         }
         self.cdp.post(
@@ -518,22 +561,13 @@ impl Hub {
         );
         let until = Instant::now() + Duration::from_secs(2);
         let mut state = self.lock();
-        while state
-            .status
-            .dialog
-            .as_ref()
-            .is_some_and(|d| d.session == session)
-            && Instant::now() < until
-        {
+        while state.dialogs.contains_key(session) && Instant::now() < until {
             state = self
                 .changed
                 .wait_timeout(state, Duration::from_millis(50))
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
         }
-    }
-    pub(super) fn picture(&self) -> Option<Arc<Picture>> {
-        self.lock().picture.clone()
     }
     /// Where the model's pointer is, in CSS pixels of the selected tab.
     pub(super) fn agent(&self, x: f64, y: f64) {
@@ -726,13 +760,21 @@ pub(super) fn snapshot(
         }
         Ok(json!({"width":size.width,"height":size.height,"mediaType":mime,"data":data}))
     };
-    if browser.hub().dialog().is_some_and(|d| d.session == session) {
-        // A page that waits in a dialog cannot be captured. Its last picture still shows it.
-        let picture = browser
-            .hub()
-            .picture()
-            .ok_or_else(|| io::Error::other("The page is waiting in a dialog."))?;
-        return frame(&picture.jpeg, "image/jpeg", STANDARD.encode(&picture.jpeg));
+    if browser.hub().waits(session) {
+        // A page that waits in a dialog cannot be captured. Its last picture still shows it,
+        // and a page that never drew one is shown as a single blank dot: the observation
+        // names the dialog either way, so the model can still answer it.
+        return match browser.hub().still(session) {
+            Some(picture) => {
+                frame(&picture.jpeg, "image/jpeg", STANDARD.encode(&picture.jpeg))
+            }
+            None => {
+                let blank = STANDARD
+                    .decode(BLANK)
+                    .map_err(|_| io::Error::other("Invalid browser image."))?;
+                frame(&blank, "image/png", BLANK.to_owned())
+            }
+        };
     }
     for (format, quality, mime) in [
         ("png", None, "image/png"),
