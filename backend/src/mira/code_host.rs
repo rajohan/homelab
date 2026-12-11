@@ -339,12 +339,17 @@ pub(crate) async fn serve(
         };
         let work = async {
             loop {
-                if *stopped.borrow() {
-                    return Ok(());
-                }
-                if let Ok(_slot) = slot.try_acquire() {
+                // Checks and workspace bootstraps queue for the network slot in turn, so
+                // neither waits behind the other for long.
+                let network = tokio::select! {
+                    biased;
+                    _ = stopped.wait_for(|s| *s) => return Ok(()),
+                    network = slot.acquire() => network,
+                };
+                if network.is_ok() {
                     cycle(pool, &engine, &target, &mut stopped).await?;
                 }
+                drop(network);
                 if once {
                     return Ok(());
                 }

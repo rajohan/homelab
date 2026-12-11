@@ -20,7 +20,7 @@ async fn request(queue: Queue, headers: HeaderMap, action: Action) -> ResultRepl
     queue
         .try_send(Request { key, action, reply })
         .map_err(|_| UNAVAILABLE)?;
-    receiver.await.unwrap_or(Err(UNAVAILABLE))
+    receiver.await.unwrap_or(Err(UNAVAILABLE.into()))
 }
 impl IntoResponse for Reply {
     fn into_response(self) -> Response {
@@ -39,6 +39,17 @@ impl IntoResponse for Reply {
         }
     }
 }
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Status(status) => status.into_response(),
+            Self::Busy(busy) => match serde_json::to_vec(&busy) {
+                Ok(bytes) => Reply::Json(BUSY, bytes).into_response(),
+                Err(_) => UNAVAILABLE.into_response(),
+            },
+        }
+    }
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Capture {
@@ -50,7 +61,7 @@ async fn snapshot(
     Json(body): Json<Capture>,
 ) -> ResultReply {
     if !commit_id(&body.commit) {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::BAD_REQUEST.into());
     }
     request(queue, headers, Action::Snapshot(body.commit)).await
 }
@@ -66,10 +77,10 @@ async fn tool(
     // The request is one line, and the helper's input stays open while the call runs. The
     // helper ends the command, and everything it started, once its input closes.
     if body.contains(&b'\n') {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::BAD_REQUEST.into());
     }
     let Reply::Channel(channel) = request(queue, headers, Action::Tool).await? else {
-        return Err(UNAVAILABLE);
+        return Err(UNAVAILABLE.into());
     };
     let Channel {
         stream,
@@ -97,7 +108,7 @@ async fn tool(
             {
                 Ok(Reply::Json(StatusCode::OK, reply))
             } else {
-                Err(UNAVAILABLE)
+                Err(UNAVAILABLE.into())
             }
         }
         // A call given up, or one that failed, ends in the guest: the helper sees its input
@@ -110,9 +121,9 @@ async fn tool(
             )
             .await;
             Err(if given_up.is_none() {
-                StatusCode::FORBIDDEN
+                StatusCode::FORBIDDEN.into()
             } else {
-                UNAVAILABLE
+                UNAVAILABLE.into()
             })
         }
     };
@@ -137,7 +148,8 @@ impl Broker {
         let (listener, file) = listen(Path::new(BROKER)).await?;
         let store = Store::open(Path::new(DIRECTORY))?;
         store.sweep()?;
-        engine.recover_workspace(target.host_id).await?;
+        // No workspace survives a restart: their guests ended with the broker's process.
+        engine.recover_workspaces(target.host_id).await?;
         let ctx = Context {
             pool,
             target,
@@ -149,18 +161,15 @@ impl Broker {
         Ok(Self {
             listener,
             _file: file,
-            actor: HostState {
-                ctx,
-                live: None,
-                last_close: None,
-            },
+            actor: HostState::new(ctx),
         })
     }
     pub(in crate::mira::code_host) async fn serve(
         self,
         mut stop: watch::Receiver<bool>,
     ) -> io::Result<()> {
-        let (tx, rx) = mpsc::channel(16);
+        // Requests for every workspace, and their delegated agents' calls, pass through here.
+        let (tx, rx) = mpsc::channel(64);
         let app = Router::new()
             .route(
                 "/prepare",

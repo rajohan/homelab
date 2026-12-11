@@ -256,16 +256,26 @@ impl RunPrincipal {
         pool: &PgPool,
         operation: &str,
     ) -> Result<Self, Error> {
-        let mut now = Self::current(pool, self.id, self.lease, false).await?;
         // The runs list names other conversations only under the dashboard's grant to
         // read them.
-        if (super::dashboard::operation(operation)
+        let dashboard = super::dashboard::operation(operation)
             || matches!(
                 operation,
                 super::operations::PUBLISH
                     | super::operations::PROPOSE
                     | "mira_runs_list"
-            ))
+            );
+        self.refresh(pool, dashboard).await
+    }
+    /// The run's authority as it stands now, with its dashboard account's grants read
+    /// again when `dashboard`; otherwise the refreshed run holds no dashboard grants.
+    pub(crate) async fn refresh(
+        &self,
+        pool: &PgPool,
+        dashboard: bool,
+    ) -> Result<Self, Error> {
+        let mut now = Self::current(pool, self.id, self.lease, false).await?;
+        if dashboard
             && (now.manual || now.report)
             && now.owner == self.owner
             && let Some(account) = &self.dashboard

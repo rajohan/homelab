@@ -7,11 +7,29 @@ use crate::{
 use rmcp::model::Tool;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex, PoisonError},
+};
 use uuid::Uuid;
 
 /// The most tool calls one run may make.
 const CALLS: usize = 16_384;
+
+tokio::task_local! {
+    /// What the activity row says if the tool call in this scope fails, when the
+    /// operator may read more than the model.
+    static OPERATOR_NOTE: Arc<Mutex<Option<String>>>;
+}
+
+/// Show `text` on the activity row in place of the error the model reads, should the
+/// current tool call fail.
+#[cfg(unix)]
+pub(in crate::mira) fn note_for_operator(text: String) {
+    let _ = OPERATOR_NOTE.try_with(|note| {
+        *note.lock().unwrap_or_else(PoisonError::into_inner) = Some(text);
+    });
+}
 
 /// One piece of a tool result, in no provider's wire format.
 pub(in crate::mira) enum Content {
@@ -192,24 +210,29 @@ pub(in crate::mira) async fn call(
              WHERE a.id=$1 AND a.actor='mira:scheduler' AND a.action='run.recovery_queued'
                  AND NOT old.read_only AND old.state IN ('unknown','running','awaiting_approval'))"
     ).bind(claim.id).bind(rid).fetch_one(pool).await?;
+    let note = Arc::new(Mutex::new(None));
     let result = if replay {
         Err(Error::conflict(
             "This action was already requested and its outcome is unresolved. Inspect the existing action or destination before continuing.",
         ))
     } else {
-        crate::mira::RECEIPT
+        OPERATOR_NOTE
             .scope(
-                rid,
-                crate::dispatch_run(pool, principal, tool, input.clone()),
+                note.clone(),
+                crate::mira::RECEIPT.scope(
+                    rid,
+                    crate::dispatch_run(pool, principal, tool, input.clone()),
+                ),
             )
             .await
     };
+    let note = note.lock().unwrap_or_else(PoisonError::into_inner).take();
     if !transactional || result.is_err() {
         let current = principal.refresh_for(pool, operation).await?;
         let allowed = current.allows(operation);
         let (state, message) = match &result {
             Ok(_) => ("succeeded", None),
-            Err(e) => ("failed", Some(e.1.as_str())),
+            Err(e) => ("failed", Some(note.as_deref().unwrap_or(e.1.as_str()))),
         };
         let detail = (allowed && current.manual_activity()).then(|| {
             let failed = json!({"state":state});
