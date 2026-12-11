@@ -317,16 +317,17 @@ isolated synthetic preview before production deployment.
   that may read runs can list agents by name, title, role, picture, model and whether
   delegated work may change things or edit code. Only the operator can
   read an agent's instructions back, or create, change or delete one.
-- A message addresses agents with `@Name` anywhere in its text as GitHub-flavoured
+- In a channel's thread a message addresses agents with `@Name` anywhere in its text as GitHub-flavoured
   Markdown reads it, so not in inline code, a fenced or indented code block, HTML or a
   link's address, where the name opens the text or follows white space, an opening
   bracket or an emphasis marker such as `**`. The named agent answers in a
-  turn of its own, whatever agent the conversation has: the run carries that agent's
+  turn of its own, whatever agent leads the thread: the run carries that agent's
   instructions and runs on its model when it has one. A message that names several
   has each answer the same message in the order named, one turn after the other, so
   each reads the replies before its own. `@Mira` names Mira herself, and `@all`
-  stands for the conversation's own agent, or Mira, and every agent that has answered
-  in it, Mira included.
+  stands for the thread's leader and the channel's members. Outside a channel a
+  conversation belongs to one agent, and a name in a message there is ordinary text;
+  the agent itself can still pass the turn to another.
   One message has at most eight addressees. The conversation and its history are
   shared, and each reply is labelled with the agent that wrote it. A name that
   matches no agent is ordinary text, and no agent can be named Mira, All or Helper. The
@@ -337,7 +338,7 @@ isolated synthetic preview before production deployment.
   answered, with the guidance and action outcomes of its own turn. A message sent while a run is active guides that run, and the
   composer and the run's activity name the agent it runs as, so one that
   addresses an agent is refused until the reply is finished; a message sent between
-  two addressees' turns waits for the next of them. In the chat composer, @ suggests
+  two addressees' turns waits for the next of them. In a thread's composer, @ suggests
   `@all`, `@Mira` and the agents by picture, name and role besides the dates it offers
   everywhere, and the names that address someone are marked while typing, read
   from the Markdown the message sends.

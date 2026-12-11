@@ -167,16 +167,20 @@ export function ChatComposer({
                             </>
                         }
                     >
+                        {/* A message names agents only in a channel's thread. */}
                         <ChatAgentsContext
-                            value={{
-                                agents: (agents.data ?? []).filter(
-                                    (agent) =>
-                                        !voices ||
-                                        agent.id === voices.leader ||
-                                        voices.members.includes(agent.id)
-                                ),
-                                mira: !voices || voices.leader === null,
-                            }}
+                            value={
+                                voices
+                                    ? {
+                                          agents: (agents.data ?? []).filter(
+                                              (agent) =>
+                                                  agent.id === voices.leader ||
+                                                  voices.members.includes(agent.id)
+                                          ),
+                                          mira: voices.leader === null,
+                                      }
+                                    : null
+                            }
                         >
                             <ChatDraftContext value={text}>
                                 <MarkdownField
