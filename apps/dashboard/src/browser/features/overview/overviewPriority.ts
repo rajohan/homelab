@@ -201,7 +201,8 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 action: "View infrastructure",
             },
         ];
-    // Incomplete observations can hide a problem, so they ask for attention as a warning.
+    // Incomplete or unavailable observations can hide a problem, so they ask for attention
+    // as a warning.
     if (
         !r.inventory ||
         r.hosts.length === 0 ||
@@ -219,7 +220,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (!r.alerts)
         return [
             {
-                tone: "unknown",
+                tone: "warning",
                 title: "Incident status is unavailable",
                 detail: "Current monitoring coverage could not be confirmed.",
                 to: "/alerts",
@@ -284,7 +285,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (!r.queue)
         return [
             {
-                tone: "unknown",
+                tone: "warning",
                 title: "Worker status is unavailable",
                 detail: "Current queue activity could not be confirmed.",
                 to: "/jobs",
