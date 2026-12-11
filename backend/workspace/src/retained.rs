@@ -2,10 +2,12 @@
 use crate::commit_id;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime},
 };
 use tempfile::NamedTempFile;
@@ -19,6 +21,27 @@ const HEADER: u64 = 41;
 
 pub struct Store {
     root: PathBuf,
+    /// The archives open workspaces will save, with how many hold each. Capacity counts
+    /// them as taken and a sweep leaves them alone until the workspaces close, so archives
+    /// and reservations together never exceed `CAPACITY`.
+    reserved: Mutex<BTreeMap<String, usize>>,
+}
+
+/// Room kept in the store for the archive one open workspace saves when it closes.
+pub struct Reservation {
+    store: Arc<Store>,
+    key: String,
+}
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        let mut reserved = self.store.reserved();
+        if let Some(count) = reserved.get_mut(&self.key) {
+            *count -= 1;
+            if *count == 0 {
+                reserved.remove(&self.key);
+            }
+        }
+    }
 }
 
 pub struct Checkpoint {
@@ -69,7 +92,38 @@ impl Store {
         {
             return Err(invalid());
         }
-        Ok(Self { root: root.into() })
+        Ok(Self {
+            root: root.into(),
+            reserved: Mutex::default(),
+        })
+    }
+
+    fn reserved(&self) -> MutexGuard<'_, BTreeMap<String, usize>> {
+        self.reserved.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keep room for the archive `key` until the reservation ends, so the workspace that
+    /// saves it there can, however many others save first. Fails when archives and the
+    /// other open workspaces already take every place.
+    pub fn reserve(self: &Arc<Self>, key: &str) -> io::Result<Reservation> {
+        let path = self.archive(key)?;
+        let _lock = self.lock()?;
+        let archived = self.sweep_locked()?;
+        let mut reserved = self.reserved();
+        let saved = |key: &str| {
+            self.archive(key)
+                .is_ok_and(|path| fs::symlink_metadata(path).is_ok())
+        };
+        let pending = reserved.keys().filter(|key| !saved(key)).count();
+        let held = reserved.contains_key(key) || fs::symlink_metadata(&path).is_ok();
+        if !held && archived + pending >= CAPACITY {
+            return Err(io::Error::other("Retained workspaces are at capacity."));
+        }
+        *reserved.entry(key.to_owned()).or_default() += 1;
+        Ok(Reservation {
+            store: Arc::clone(self),
+            key: key.to_owned(),
+        })
     }
 
     fn lock(&self) -> io::Result<File> {
@@ -87,6 +141,7 @@ impl Store {
 
     fn sweep_locked(&self) -> io::Result<usize> {
         let now = SystemTime::now();
+        let reserved = self.reserved().keys().cloned().collect::<BTreeSet<_>>();
         let mut retained = 0;
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
@@ -111,7 +166,9 @@ impl Store {
                 result => result?,
             };
             let age = now.duration_since(meta.modified()?).unwrap_or_default();
-            if age > if archive { WEEK } else { HOUR } {
+            // An open workspace's archive stays until the workspace has saved over it.
+            let kept = archive && reserved.contains(key);
+            if !kept && age > if archive { WEEK } else { HOUR } {
                 match fs::remove_file(entry.path()) {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                     result => result?,

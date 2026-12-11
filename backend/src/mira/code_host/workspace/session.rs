@@ -21,6 +21,9 @@ pub(super) struct Live {
     /// snapshot never reads the checkout while a call, or what it left, can change it.
     calls: Arc<RwLock<()>>,
     monitor: JoinSet<()>,
+    /// Room in the store for the archive this workspace saves when it closes, so another
+    /// workspace saving first cannot leave it without a place.
+    _room: retained::Reservation,
 }
 
 /// What a tool call leaves to check in the guest once it ends. Its helper ends everything
@@ -53,10 +56,14 @@ impl Live {
     ) -> Result<Self, StatusCode> {
         let chat_key =
             retained::key(&ctx.target.owner, &permission.conversation.to_string());
-        let checkpoint = if permission.preparation.is_some() {
-            None
+        let (room, checkpoint) = if permission.preparation.is_some() {
+            (None, None)
         } else {
-            ctx.store.load(&chat_key).map_err(|_| UNAVAILABLE)?
+            let room = ctx.store.reserve(&chat_key).map_err(|_| UNAVAILABLE)?;
+            (
+                Some(room),
+                ctx.store.load(&chat_key).map_err(|_| UNAVAILABLE)?,
+            )
         };
         let revision = checkpoint
             .as_ref()
@@ -84,6 +91,11 @@ impl Live {
                 .map_err(|_| UNAVAILABLE)?,
             None => (chat_key, checkpoint),
         };
+        // A preparation saves under a key that names the commit it bootstrapped.
+        let room = match room {
+            Some(room) => room,
+            None => ctx.store.reserve(&storage_key).map_err(|_| UNAVAILABLE)?,
+        };
         if let Some(checkpoint) = checkpoint {
             let mut reader = tokio::fs::File::from_std(checkpoint.archive);
             guest.restore(&mut reader).await.map_err(|_| UNAVAILABLE)?;
@@ -110,6 +122,7 @@ impl Live {
             tainted: Arc::new(AtomicBool::new(false)),
             calls: Arc::new(RwLock::new(())),
             monitor,
+            _room: room,
         })
     }
     pub fn cancelled(&self) -> watch::Receiver<bool> {
