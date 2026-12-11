@@ -8,6 +8,10 @@ updates:
           day: monday
           time: "06:15"
           timezone: Europe/Oslo
+      # Without these Dependabot sets its own "dependencies" and "rust".
+      labels:
+          - "type: dependencies"
+          - "area: backend"
       commit-message:
           prefix: chore(deps)
       groups:
