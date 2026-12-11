@@ -77,11 +77,17 @@ fn calendar(s: &str) -> Option<(NaiveDate, &str, &str)> {
 }
 /// Split a Debian version before the number that ends its Debian revision, so two
 /// versions that differ only in that number compare as a packaging revision. The upstream
-/// part may be any Debian upstream version, such as `2.11.0+samba4.22.11+dfsg`: what
-/// matters is that it is the same in both.
+/// part may be any stable Debian upstream version, such as `2.11.0+samba4.22.11+dfsg`:
+/// what matters is that it is the same in both. A prerelease, which Debian marks with `~`
+/// (`2.0~rc1`) and some upstreams name outright (`2.0rc1`, `2.0-beta1`), stays under
+/// review even when only its packaging changes.
 fn revision(s: &str) -> Option<(&str, &str)> {
     let (base, rev) = s.rsplit_once('-')?;
-    if !regex!(r"^(?:[0-9]+:)?[0-9][A-Za-z0-9.+~-]*$").is_match(base)
+    if !regex!(r"^(?:[0-9]+:)?[0-9][A-Za-z0-9.+-]*$").is_match(base)
+        || regex!(
+            r"(?i)(?:^|[0-9.+:-])(?:alpha|beta|rc|pre|preview|dev)[0-9]*(?:$|[.+-])"
+        )
+        .is_match(base)
         || !rev.starts_with(|c: char| c.is_ascii_digit())
         || !regex!(r"^(?:[A-Za-z0-9.+]|~bpo)+$").is_match(rev)
     {
