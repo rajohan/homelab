@@ -17,6 +17,8 @@ export interface BrowserStreamMenu {
     }[];
 }
 export interface BrowserStreamDialog {
+    /** Names this dialog in the answer to it. */
+    readonly id: number;
     /** The site that asks. */
     readonly origin: string;
     readonly kind: string;
@@ -76,7 +78,12 @@ export type BrowserStreamInput =
           readonly location: number;
       }
     | { readonly type: "text"; readonly text: string }
-    | { readonly type: "dialog"; readonly accept: boolean; readonly text: string | null }
+    | {
+          readonly type: "dialog";
+          readonly id: number;
+          readonly accept: boolean;
+          readonly text: string | null;
+      }
     | { readonly type: "menu"; readonly id: number; readonly index: number | null }
     | {
           readonly type: "context";
@@ -155,10 +162,12 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
                 : null,
         dialog:
             record(dialog) &&
+            count(dialog.id) &&
             text(dialog.kind) &&
             text(dialog.message) &&
             text(dialog.value)
                 ? {
+                      id: dialog.id,
                       origin: text(dialog.origin) ? dialog.origin : "",
                       kind: dialog.kind,
                       message: dialog.message,

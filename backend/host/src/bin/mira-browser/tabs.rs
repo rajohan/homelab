@@ -378,6 +378,7 @@ impl Tabs {
             .ok_or_else(invalid)
     }
     fn sync(&mut self, allow_empty: bool) -> io::Result<Vec<Value>> {
+        self.viewport.settle(&mut self.browser, &self.tabs);
         for session in self.browser.hub().crashed() {
             self.revive(&session)?;
         }
@@ -419,11 +420,13 @@ impl Tabs {
             self.add(None, false, true)?;
             targets = self.targets()?;
         }
-        if !self.tabs.iter().any(|t| Some(t.id) == self.model) {
-            self.model = None;
-        }
         if !self.tabs.iter().any(|t| Some(t.id) == self.selected) {
             self.selected = self.tabs.first().map(|t| t.id);
+        }
+        // Mira has a tab of her own from the start, and takes the one on show when hers
+        // is gone. The operator selecting another tab then leaves her where she was.
+        if !self.tabs.iter().any(|t| Some(t.id) == self.model) {
+            self.model = self.selected;
         }
         Ok(targets)
     }

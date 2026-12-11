@@ -372,6 +372,8 @@ impl Session {
             self.add(url)?;
         }
         self.select(selected)?;
+        // Mira has a tab of her own from the start.
+        self.model = self.pages.get(selected).map(|p| p.id);
         Ok(json!({"version":1,"driver":"chromium-live-3"}))
     }
     fn resize(&mut self) -> Result<()> {
@@ -531,6 +533,10 @@ impl Session {
                 .iter()
                 .position(|p| p.id == previous)
                 .unwrap_or(self.pages.len() - 1);
+            // Mira takes the tab on show when hers is gone.
+            if !self.pages.iter().any(|p| Some(p.id) == self.model) {
+                self.model = self.pages.get(next).map(|p| p.id);
+            }
             self.select(next)?;
         }
         Ok(())
@@ -1205,6 +1211,8 @@ impl Session {
                 if !current() {
                     return Ok(json!({"ok":false}));
                 }
+                // A pasted code is the operator's typing: it arms the shield for secrets.
+                page.touch();
                 let response = super::clipboard::command(page, command, current)?;
                 if !current() {
                     return Err(UNAVAILABLE.into());

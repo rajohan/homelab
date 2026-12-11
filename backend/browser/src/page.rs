@@ -715,20 +715,49 @@ pub struct Observation<G = ()> {
 
 /// Whether Mira is kept out of a tab: the operator typed there last and the focus is in a
 /// field for a secret.
+/// The element that has the focus, as deep as the page's own script can follow it.
+const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(e&&(e.tagName==='IFRAME'||e.tagName==='FRAME')){try{if(e.contentDocument){d=e.contentDocument;continue}}catch(_){}}break}return e})()";
+
 fn shielded<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> bool {
-    let on = tabs.human(&tab.session)
-        && tabs.dialog(&tab.session).is_none()
-        && frame(tabs, &tab.session)
-            .and_then(|frame| {
-                let world = tabs.call(Some(&tab.session), "Page.createIsolatedWorld",
-                    json!({"frameId":frame["id"],"worldName":"mira-input"}),
+    let on =
+        tabs.human(&tab.session)
+            && tabs.dialog(&tab.session).is_none()
+            && frame(tabs, &tab.session)
+                .and_then(|frame| {
+                    let world = tabs.call(
+                        Some(&tab.session),
+                        "Page.createIsolatedWorld",
+                        json!({"frameId":frame["id"],"worldName":"mira-input"}),
+                    )?;
+                    let context = &world["executionContextId"];
+                    let found = tabs.call(Some(&tab.session), "Runtime.evaluate",
+                    json!({"expression":SECRET,"returnByValue":true,"contextId":context}),
                 )?;
-                tabs.call(Some(&tab.session), "Runtime.evaluate",
-                    json!({"expression":SECRET,"returnByValue":true,"contextId":world["executionContextId"]}),
-                )
-            })
-            // A page that cannot say where its focus is keeps Mira out.
-            .map_or(true, |found| found["result"]["value"] != false);
+                    if found["result"]["value"] != false {
+                        return Ok(found);
+                    }
+                    // A closed shadow root hides its focus from the page's own script.
+                    let focused = tabs.call(
+                        Some(&tab.session),
+                        "Runtime.evaluate",
+                        json!({"expression":FOCUSED,"contextId":context}),
+                    )?;
+                    let Some(object) = focused["result"]["objectId"].as_str() else {
+                        return Ok(found);
+                    };
+                    let node = tabs.call(
+                        Some(&tab.session),
+                        "DOM.describeNode",
+                        json!({"objectId":object,"depth":0}),
+                    )?;
+                    let closed =
+                        node["node"]["shadowRoots"].as_array().is_some_and(|roots| {
+                            roots.iter().any(|r| r["shadowRootType"] == "closed")
+                        });
+                    Ok(json!({"result":{"value":closed}}))
+                })
+                // A page that cannot say where its focus is keeps Mira out.
+                .map_or(true, |found| found["result"]["value"] != false);
     tabs.shield(&tab.session, on);
     on
 }
