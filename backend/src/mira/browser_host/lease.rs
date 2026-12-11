@@ -23,7 +23,7 @@ pub(super) struct Lease {
     pub mode: String,
 }
 pub(super) async fn pending(pool: &PgPool) -> Result<Vec<(Uuid, String)>, Error> {
-    Ok(sqlx::query_as("SELECT g.id,g.owner FROM mira_browser_access g LEFT JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.state='pending' AND ((g.retained AND g.run_id IS NULL) OR (r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp())) ORDER BY g.created_at,g.id LIMIT 2").fetch_all(pool).await?)
+    Ok(sqlx::query_as("SELECT g.id,g.owner FROM mira_browser_access g LEFT JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.state='pending' AND ((g.retained AND g.run_id IS NULL) OR (r.state='running' AND NOT r.cancel_requested AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp())) ORDER BY g.created_at,g.id LIMIT 4").fetch_all(pool).await?)
 }
 impl Lease {
     pub async fn reserve(
@@ -53,7 +53,7 @@ impl Lease {
         )
         .fetch_one(&mut *tx)
         .await?;
-        if used >= 2 {
+        if used >= homelab_browser::SESSIONS {
             return Ok(None);
         }
         let policy: Value = g.try_get("policy")?;

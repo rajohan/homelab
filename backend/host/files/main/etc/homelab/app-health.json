@@ -47,6 +47,8 @@
                 "mira-browser-host",
                 "mira-browser-proxy-a",
                 "mira-browser-proxy-b",
+                "mira-crowser-proxy-c",
+                "mira-drowser-proxy-d",
                 "mira-code-proxy",
                 "terminal-host"
             ]

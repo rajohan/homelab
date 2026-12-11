@@ -4,8 +4,13 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
-use std::{collections::HashMap, sync::LazyLock};
+use std::{collections::HashMap, sync::LazyLock, time::Duration};
 use uuid::Uuid;
+
+/// How long a browser nobody watches or uses stays before it sleeps.
+const UNWATCHED: Duration = Duration::from_secs(30);
+/// The same while its run is still working: long enough for Mira to think between actions.
+const UNUSED: Duration = Duration::from_secs(600);
 
 static PRIVATE_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("(?i:auth|login|logout|callback|verify|invite|token|reset|session|secret|password|sign[-_]?in|magic[-_]?link)").expect("constant regex")
@@ -101,8 +106,12 @@ impl Tabs {
         pool: &PgPool,
         l: &Lease,
         strip: Option<&Value>,
-        idle: bool,
+        quiet: Duration,
     ) -> Result<bool, Error> {
+        // An unwatched browser sleeps soon. While the run that uses it is still working it
+        // stays far longer, so a page Mira is in the middle of survives her thinking.
+        let idle = quiet >= UNWATCHED;
+        let abandoned = quiet >= UNUSED;
         let mut tx = pool.begin().await?;
         let row = l.authority(&mut tx).await?;
         if let (Some(binding), Some(input)) = (&self.binding, strip)
@@ -149,8 +158,8 @@ impl Tabs {
                 .bind(l.chat).bind(binding).bind(saved).execute(&mut *tx).await?;
         }
         let epoch = row.try_get("epoch")?;
-        let sleep=idle && self.epoch==epoch && sqlx::query("UPDATE mira_browser_access g SET state='stopping',policy=NULL,slept=(retained OR $2) WHERE id=$1 AND state='active' AND NOT EXISTS(SELECT FROM mira_browser_commands b JOIN mira_tool_receipts t ON t.id=b.id WHERE b.access_id=g.id AND (b.state IN ('queued','claimed','completed') OR (b.state='consumed' AND t.state='running'))) AND EXISTS(SELECT FROM mira_browser_consoles k WHERE k.access_id=g.id AND k.state='idle')")
-            .bind(l.access).bind(row.try_get::<String,_>("controller")?=="mira").execute(&mut *tx).await?.rows_affected()==1;
+        let sleep=idle && self.epoch==epoch && sqlx::query("UPDATE mira_browser_access g SET state='stopping',policy=NULL,slept=(retained OR $2) WHERE id=$1 AND state='active' AND NOT EXISTS(SELECT FROM mira_browser_commands b JOIN mira_tool_receipts t ON t.id=b.id WHERE b.access_id=g.id AND (b.state IN ('queued','claimed','completed') OR (b.state='consumed' AND t.state='running'))) AND EXISTS(SELECT FROM mira_browser_consoles k WHERE k.access_id=g.id AND k.state='idle') AND ($3 OR NOT EXISTS(SELECT FROM mira_runs r WHERE r.id=g.run_id AND r.owner=g.owner AND r.state='running' AND r.lease_token=g.run_lease AND r.lease_expires_at>clock_timestamp()))")
+            .bind(l.access).bind(row.try_get::<String,_>("controller")?=="mira").bind(abandoned).execute(&mut *tx).await?.rows_affected()==1;
         self.epoch = epoch;
         tx.commit().await?;
         Ok(sleep)

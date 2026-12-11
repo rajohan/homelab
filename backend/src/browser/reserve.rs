@@ -155,11 +155,11 @@ pub(super) async fn open(
         }
         id
     } else {
-        let (busy,recent):(bool,i64)=sqlx::query_as("SELECT coalesce(bool_or(state<>'closed'),false),count(*) FILTER(WHERE created_at>clock_timestamp()-interval '1 hour')
+        let (open,recent):(i64,i64)=sqlx::query_as("SELECT count(*) FILTER(WHERE state<>'closed'),count(*) FILTER(WHERE created_at>clock_timestamp()-interval '1 hour')
              FROM mira_browser_access WHERE owner=$1 AND (state<>'closed' OR created_at>clock_timestamp()-interval '1 hour')").bind(owner).fetch_one(&mut *tx).await?;
-        if busy || recent >= 20 {
+        if open >= homelab_browser::SESSIONS || recent >= 20 {
             return Err(Error::precondition(
-                "Finish the other browser session or wait for the browser request limit.",
+                "Finish another browser session or wait for the browser request limit.",
             ));
         }
         // A new temporary public task uses the isolated server guest even for a Windows owner.
@@ -180,8 +180,13 @@ pub(super) async fn open(
             policy["connected"] = json!(true);
             policy["networkVersion"] = json!(2);
         }
+        // The saved profile holds one browser at a time. A further session of the account
+        // starts with temporary storage instead of waiting for it.
         let profile = if saved {
-            Some(profiles::reserve(&mut tx, owner, &origins, connected).await?)
+            let id = profiles::reserve(&mut tx, owner, &origins, connected).await?;
+            let taken:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_browser_access WHERE owner=$1 AND profile_id=$2 AND state<>'closed')")
+                .bind(owner).bind(id).fetch_one(&mut *tx).await?;
+            (!taken).then_some(id)
         } else {
             None
         };

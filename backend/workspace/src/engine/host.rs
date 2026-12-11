@@ -50,7 +50,7 @@ impl Host {
         if let Some(slots) = &host.networks {
             let mut networks = BTreeSet::new();
             let mut proxies = BTreeSet::new();
-            if !(1..=2).contains(&slots.len())
+            if !(1..=4).contains(&slots.len())
                 || slots.iter().any(|s| {
                     !s.egress().valid()
                         || !networks.insert(&s.network_id)

@@ -1284,6 +1284,36 @@
         "workerIndependent": true
     },
     {
+        "id": "main-mira-browser-proxy-c",
+        "connection": "main-apt",
+        "label": "Mira browser network C",
+        "impact": "Network requests for browser slot C disconnect briefly. The browser session may need to retry the interrupted request.",
+        "kind": "service",
+        "service": "homelab-mira-browser-proxy-c.service",
+        "health": [
+            "/usr/bin/docker",
+            "exec",
+            "homelab-dashboard-mira-browser-proxy-c-1",
+            "/usr/local/bin/mira-egress-health"
+        ],
+        "workerIndependent": true
+    },
+    {
+        "id": "main-mira-browser-proxy-d",
+        "connection": "main-apt",
+        "label": "Mira browser network D",
+        "impact": "Network requests for browser slot D disconnect briefly. The browser session may need to retry the interrupted request.",
+        "kind": "service",
+        "service": "homelab-mira-browser-proxy-d.service",
+        "health": [
+            "/usr/bin/docker",
+            "exec",
+            "homelab-dashboard-mira-browser-proxy-d-1",
+            "/usr/local/bin/mira-egress-health"
+        ],
+        "workerIndependent": true
+    },
+    {
         "id": "main-mira-mail-tunnel",
         "connection": "main-apt",
         "label": "Mira mail tunnel",
