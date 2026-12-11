@@ -20,9 +20,11 @@ export function BrowserSelectMenu({
     useEffect(() => {
         const element = list.current;
         if (!element) return;
-        element
-            .querySelector<HTMLElement>("[data-current]")
-            ?.focus({ preventScroll: true });
+        // A selected choice that is disabled takes no focus: the first enabled one does.
+        (
+            element.querySelector<HTMLElement>("button[data-current]:enabled") ??
+            element.querySelector<HTMLElement>("button:enabled")
+        )?.focus({ preventScroll: true });
         const key = (event: KeyboardEvent) => {
             if (event.key === "Escape") {
                 event.stopPropagation();
