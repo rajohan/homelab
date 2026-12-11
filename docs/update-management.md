@@ -553,6 +553,25 @@ bulk and opt-in automatic queues, permissions, version fences and receipts.
   host preparation, not an installer action: preserve ownership, permissions and
   contents, verify unchanged effective configuration and health, and do not bypass
   the vendor's checks or automatically chmod configuration files.
+- **Nextcloud apps:** one target, item `application:nextcloud-app:*` with release
+  `nextcloud-app`, covers every enabled app that Nextcloud does not ship, such as Notes,
+  Nextcloud Office and OpenID Connect. Its `recipe` is Nextcloud's, with
+  `application: "nextcloud-app"`. Nextcloud's app store offers each app the release
+  that suits this installation, and Nextcloud checks the app's signature when it
+  installs one. The Nextcloud console cannot run as `www-data` inside the software
+  inventory's sandbox, so `homelab-nextcloud-apps.timer` runs
+  `homelab-host nextcloud-apps` as `www-data` every hour. That check runs
+  `occ app:list --shipped=false` and `occ app:update --showonly` and writes the answer to
+  `/var/lib/homelab-nextcloud-apps/apps.json`. The inventory reports each app from that
+  file as an item of its own, `application:nextcloud-app:<app>`, named as the app names
+  itself. An answer older than three hours is not reported, and the inventory counts as
+  incomplete. The app store's offer stands the way APT's candidate does, so the worker
+  does not look the release up elsewhere. Installing checks that the app still has the
+  approved installed version and that the app store still offers exactly the approved
+  release, runs `occ app:update <app>` as the recipe's `user`, verifies the new version
+  and runs the hourly check again. Automatic updates stay within the app's major
+  version. The Nextcloud backup stops the timer while it runs, as it does Nextcloud's
+  own background jobs.
 
 For stopped services, successful installation means the on-disk version was verified;
 online health is checked only for running services. A failed restart or health check

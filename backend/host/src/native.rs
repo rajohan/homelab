@@ -4,6 +4,11 @@ mod bootloader;
 pub(crate) use bootloader::{Observed as Bootloader, observe as bootloader};
 mod download;
 mod links;
+mod nextcloud_apps;
+pub(crate) use nextcloud_apps::{
+    App as NextcloudApp, PREFIX as NEXTCLOUD_APP, check as nextcloud_apps_check,
+    observe as nextcloud_apps,
+};
 mod packages;
 pub(crate) use packages::exporter_environment;
 mod runtime;
@@ -217,7 +222,13 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         found => found?,
     };
     let payload = driver.recipe.as_ref();
-    if driver.item != req.item
+    let item = match driver.item.strip_suffix('*') {
+        // One target updates every app Nextcloud installed from its app store.
+        Some(nextcloud_apps::PREFIX) => req.item.starts_with(nextcloud_apps::PREFIX),
+        Some(_) => false,
+        None => driver.item == req.item,
+    };
+    if !item
         || driver.release != req.release
         || payload.is_some_and(|r| r["application"] != req.release)
     {
@@ -248,6 +259,10 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                 .map_err(|_| "native_version_requires_review")
         };
         if req.automatic || day(new)? <= day(old)? {
+            return Err("native_version_requires_review".into());
+        }
+    } else if req.release == "nextcloud-app" {
+        if !nextcloud_apps::reviewed(old, new, req.automatic) {
             return Err("native_version_requires_review".into());
         }
     } else {
@@ -302,6 +317,7 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             }
             "code-server" => packages::package(r, old, new, &fetch).await?,
             "rpi-eeprom" => bootloader::install(r, old, new).await?,
+            "nextcloud-app" => nextcloud_apps::install(r, &req.item, old, new).await?,
             "bun" | "node" | "github-cli" => {
                 runtime::install(r, &req.release, old, new, &fetch, &driver.health)
                     .await?

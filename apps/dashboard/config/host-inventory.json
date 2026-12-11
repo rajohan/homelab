@@ -183,6 +183,11 @@
                 "provider": "nextcloud",
                 "name": "Nextcloud",
                 "path": "/srv/workspaces/nextcloud/version.php"
+            },
+            {
+                "provider": "nextcloud-app",
+                "name": "Nextcloud apps",
+                "path": "/var/lib/homelab-nextcloud-apps/apps.json"
             }
         ]
     },

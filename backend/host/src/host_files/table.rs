@@ -2557,6 +2557,26 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/homelab-nextcloud-apps.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-nextcloud-apps.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
+        path: "/etc/systemd/system/homelab-nextcloud-apps.timer",
+        mode: 0o644,
+        group: "root",
+        hosts: &["nextcloud"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-nextcloud-apps.timer"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/nextcloud-cron.timer",
         mode: 0o644,
         group: "root",

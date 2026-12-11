@@ -1997,6 +1997,29 @@
         }
     },
     {
+        "id": "nextcloud-apps",
+        "label": "Nextcloud apps",
+        "source": "nextcloud",
+        "host": "10.77.20.4",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/nextcloud",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:nextcloud-app:*",
+            "release": "nextcloud-app",
+            "recipe": {
+                "application": "nextcloud-app",
+                "directory": "/srv/workspaces/nextcloud",
+                "php": "/usr/bin/php8.4",
+                "user": "www-data"
+            },
+            "health": ["/usr/local/libexec/homelab-host", "nextcloud-ready"]
+        }
+    },
+    {
         "id": "main-node-exporter",
         "label": "Node Exporter on main",
         "source": "main",

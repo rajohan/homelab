@@ -110,6 +110,7 @@ pub enum Recipe {
         directory: String,
         service: String,
     },
+    /// Nextcloud, or with `nextcloud-app` the apps it installed from its app store.
     Nextcloud {
         application: String,
         directory: String,
