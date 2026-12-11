@@ -82,7 +82,8 @@ fn release() -> Result<Release> {
 struct Installed {
     version: String,
     state: String,
-    /// The running image and the revision it was built from, when it has one.
+    /// The image Supervisor built for this version, and the revision of the files it was
+    /// built from. A stopped app keeps its image but may have no container.
     image: Option<String>,
     revision: Option<String>,
 }
@@ -104,26 +105,58 @@ async fn installed(session: &Session) -> Result<Option<Installed>> {
         return Err("ha_app_changed".into());
     }
     let state = info["state"].as_str().ok_or("ha_app_changed")?.to_owned();
-    let (image, revision) = match session
+    // Supervisor tags a local app's image `local/<arch>-addon-<name>:<version>`.
+    let reference = format!("reference=local/*-addon-{}:{version}", &SLUG[6..]);
+    let images = session
         .guest(&[
             "/usr/bin/docker",
-            "inspect",
+            "image",
+            "ls",
+            "--no-trunc",
+            "--filter",
+            &reference,
             "--format",
-            "{{.Image}} {{index .Config.Labels \"homelab.revision\"}}",
-            CONTAINER,
+            "{{.ID}}",
         ])
-        .await
-    {
-        Ok(out) => {
-            let (image, revision) =
-                out.trim().split_once(' ').unwrap_or((out.trim(), ""));
+        .await?;
+    let (image, revision) = match images.split_whitespace().collect::<Vec<_>>()[..] {
+        [] => (None, None),
+        [id] if id.starts_with("sha256:") => {
+            let label = session
+                .guest(&[
+                    "/usr/bin/docker",
+                    "image",
+                    "inspect",
+                    "--format",
+                    "{{index .Config.Labels \"homelab.revision\"}}",
+                    id,
+                ])
+                .await?;
+            let label = label.trim();
             (
-                Some(image.to_owned()).filter(|i| !i.is_empty()),
-                Some(revision.to_owned()).filter(|r| super::card::digest(r)),
+                Some(id.to_owned()),
+                super::card::digest(label).then(|| label.to_owned()),
             )
         }
-        // A stopped app may have no container yet.
-        Err(_) => (None, None),
+        _ => return Err("ha_app_changed".into()),
+    };
+    // A running app counts as built from these files only when its container runs that
+    // image.
+    let revision = if state == "started" {
+        let container = session
+            .guest(&[
+                "/usr/bin/docker",
+                "inspect",
+                "--format",
+                "{{.Image}}",
+                CONTAINER,
+            ])
+            .await
+            .ok()
+            .map(|out| out.trim().to_owned());
+        revision.filter(|_| container.is_some() && container == image)
+    } else {
+        revision
     };
     Ok(Some(Installed {
         version: version.to_owned(),
