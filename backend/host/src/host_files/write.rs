@@ -20,6 +20,9 @@ const DAEMON: &str = "/var/lib/homelab-host-files/daemon-reload";
 const UNFINISHED: &str = "/var/lib/homelab-host-files/apply-pending";
 /// Retries `--apply` for as long as `UNFINISHED` exists.
 const RETRY: &str = "homelab-host-files.timer";
+/// The service the timer starts. Once nothing is unfinished its condition keeps it from
+/// starting, so a failure of its last run would stay on the host.
+const RETRY_SERVICE: &str = "homelab-host-files.service";
 /// The retry service and timer.
 const RETRY_UNITS: &str = "/etc/systemd/system/homelab-host-files.";
 
@@ -400,6 +403,7 @@ pub(super) async fn sync(apply: bool, lenient: bool) -> Result<Value> {
     let accounts = units::retired_accounts(&host)?;
     if apply && waiting.is_empty() && idle.is_empty() {
         remove(Path::new(UNFINISHED))?;
+        units::forgive(RETRY_SERVICE).await?;
     }
     // The guarded files `--restore` has something to put back for.
     let mut restorable = Vec::new();
