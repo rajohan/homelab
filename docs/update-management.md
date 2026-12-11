@@ -390,6 +390,14 @@ Sentinel's inventory shows when networkupstools/nut publishes a newer release. T
 entry has no install action; a new release is built and installed by hand. A newer
 Debian revision of the same release, which the pin hides from APT, is listed per
 package as a "manual rebuild" entry without an install action.
+A package that only dpkg knows, installed from a file that no APT source lists, is left
+out of the APT list: APT never offers it a newer version, so it would show as current
+forever. Such a program is followed as a native application instead, as Code Server is
+on Main.
+Each APT host refreshes its package lists on every run of `apt-daily.timer`, which runs
+every four hours: the host tool installs `/etc/apt/apt.conf.d/52homelab-package-lists`
+and a drop-in for the timer. The hourly check therefore sees a published package within
+about four hours instead of up to a day later.
 Automatic plans require review for new dependencies, unknown version changes and
 major upgrades. An installed Proxmox kernel series can pull its next signed image
 from the same trusted Proxmox repository when the metapackage depends on that
@@ -563,6 +571,16 @@ PVE Exporter uses its existing virtual environment and an exact digest-verified 
 wheel. An offline dry-run must prove that existing dependencies suffice before
 installation; dependency migrations require separate qualification. The recipe does
 not change application credentials or identity.
+
+Code Server on Main comes from its vendor's Debian package, which no APT repository
+publishes. Its inventory entry reads the version from
+`/usr/lib/code-server/package.json`, because running `code-server --version` writes a
+default configuration into the caller's home. The recipe (`application` and `package`
+`code-server`, `service: "code-server.service"`) downloads
+`code-server_VERSION_ARCH.deb` from coder/code-server's GitHub release, checks it
+against the SHA-256 GitHub records for that asset and against its own package, version
+and architecture fields, and installs it with APT, which removes nothing. Only a
+running service is restarted, and the update then waits for `/healthz`.
 
 ### Separate toolchains
 

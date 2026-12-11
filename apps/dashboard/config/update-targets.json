@@ -2071,6 +2071,43 @@
         }
     },
     {
+        "id": "main-code-server",
+        "label": "Code Server on main",
+        "source": "main",
+        "host": "10.77.20.2",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/main",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:code-server",
+            "release": "code-server",
+            "recipe": {
+                "application": "code-server",
+                "package": "code-server",
+                "service": "code-server.service"
+            },
+            "health": [
+                "/usr/bin/curl",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--max-time",
+                "10",
+                "--retry",
+                "5",
+                "--retry-all-errors",
+                "--retry-delay",
+                "2",
+                "--output",
+                "/dev/null",
+                "http://127.0.0.1:8080/healthz"
+            ]
+        }
+    },
+    {
         "id": "pve-node-exporter",
         "label": "Node Exporter on pve",
         "source": "pve",

@@ -1,0 +1,4 @@
+// Every run of apt-daily.timer refreshes the package lists, not only the first one of
+// a day. The timer runs every four hours, so the update checker, which reads the lists
+// every hour, sees a new package a few hours after its archive publishes it.
+APT::Periodic::Update-Package-Lists "always";

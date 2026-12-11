@@ -116,6 +116,12 @@ pub enum Recipe {
         php: String,
         user: String,
     },
+    /// A program its vendor ships as a Debian package outside any APT repository.
+    Package {
+        application: String,
+        package: String,
+        service: String,
+    },
 }
 impl Target {
     pub fn revision(&self) -> String {
