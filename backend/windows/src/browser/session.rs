@@ -81,6 +81,8 @@ pub struct Session {
     native: bool,
     toolbar: bool,
     preview: Preview,
+    /// The tab and point of the model's last action, with a number that tells two apart.
+    pointed: Option<(Uuid, f64, f64, u64)>,
     keys: (mpsc::Sender<KeyEvent>, mpsc::Receiver<KeyEvent>),
     inspector: super::inspector::Inspector,
     popups: (mpsc::Sender<Popup>, mpsc::Receiver<Popup>),
@@ -135,6 +137,7 @@ impl Session {
             native: false,
             toolbar: false,
             preview: Preview::default(),
+            pointed: None,
             keys: mpsc::channel(),
             inspector: Default::default(),
             popups: mpsc::channel(),
@@ -214,6 +217,7 @@ impl Session {
         self.menu.listen(&page, self.window.pages)?;
         self.saves.listen(&page)?;
         self.files.listen(&page)?;
+        super::problems::listen(&page)?;
         if self.prompt.is_none() {
             let mut pid = 0;
             unsafe { page.view.core.BrowserProcessId(&mut pid) }?;
@@ -622,6 +626,7 @@ impl Session {
         }
         let deadline = queued + Duration::from_secs(10);
         let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
+        let reported = page.problems.clone();
         let doc = page.document.get();
         let current = || {
             !self.stopped.get()
@@ -745,6 +750,13 @@ impl Session {
         self.page_scroll = page_scroll;
         self.form_fields = next_fields;
         self.page_links = page_links;
+        // The operator's own readings and a tab listing leave them for the model.
+        if !listing && !by_operator {
+            let problems = reported.borrow_mut().take();
+            if !problems.is_empty() {
+                result["diagnostics"] = json!(problems);
+            }
+        }
         Ok(result)
     }
     fn model_input(
@@ -782,7 +794,11 @@ impl Session {
                 && data["action"] != "key"
                 && !(data["action"] == "scroll" && data.get("direction").is_some())
             {
-                let effect = control.apply(page, data, version, &current)?;
+                let tab = page.id;
+                let (effect, aimed) = control.apply(page, data, version, &current)?;
+                if let Some((x, y)) = aimed {
+                    self.pointed = Some((tab, x, y, self.pointed.map_or(1, |p| p.3 + 1)));
+                }
                 if let super::controls::Applied::Follow { target, new_tab } = effect {
                     self.model_control(queued, version)?;
                     if new_tab {
@@ -1139,9 +1155,14 @@ impl Session {
                     return Err(UNAVAILABLE.into());
                 }
                 let prompting = self.human && self.auth_pending();
-                let frame =
+                let mut frame =
                     self.preview
                         .poll(&self.pages[self.selected], data, prompting)?;
+                if let Some((tab, x, y, serial)) = self.pointed
+                    && tab == self.pages[self.selected].id
+                {
+                    frame["agent"] = json!({"x":x,"y":y,"serial":serial});
+                }
                 if self.changes.load(std::sync::atomic::Ordering::Acquire) != version
                     || ready_desktop()? != self.desktop
                 {

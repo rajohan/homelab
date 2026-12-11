@@ -1,4 +1,4 @@
-//! Read the hyperlink or cursor at the signed-in operator's point in the displayed renderer.
+//! Read the hyperlink, image or cursor at the signed-in operator's point in the displayed renderer.
 use super::{
     page::{Page, Result, devtools},
     runtime,
@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 enum Property {
     Link,
+    Image,
     Cursor,
 }
 const HREF: &str = r#"function(){
@@ -17,6 +18,11 @@ const HREF: &str = r#"function(){
                 if(link){try{return new URL(link.getAttribute('href'),link.baseURI).href}catch{return null}}
                 el=el.getRootNode().host;
             }return null;
+        }"#;
+const IMAGE: &str = r#"function(){
+            const el=this.nodeType===1?this:this.parentElement;
+            const image=el?.closest('img');
+            return image?.currentSrc||null;
         }"#;
 // CSS auto depends on the glyph under the pointer, not just the element's box.
 const CURSOR: &str = r#"function(x,y) {
@@ -59,8 +65,13 @@ pub fn link(page: &Page, data: &Value, frame: (u32, u32)) -> Result<Value> {
     };
     let (x, y) = (point("x", frame.0)?, point("y", frame.1)?);
     let (rx, ry) = page.frame_ratios(frame)?;
-    let href = at_point(page, (x as f64 * rx, y as f64 * ry), Property::Link)?;
-    Ok(json!({"link":href.filter(|url| runtime::website(url))}))
+    let css = (x as f64 * rx, y as f64 * ry);
+    let href = at_point(page, css, Property::Link)?;
+    let image = at_point(page, css, Property::Image)?;
+    Ok(json!({
+        "link":href.filter(|url| runtime::website(url)),
+        "image":image.filter(|url| url.len() <= 2048 && runtime::website(url)),
+    }))
 }
 
 pub fn cursor(page: &Page, css: (f64, f64)) -> String {
@@ -101,6 +112,7 @@ fn at_point(
             .ok_or("Page target changed")?;
         let read = match property {
             Property::Link => HREF,
+            Property::Image => IMAGE,
             Property::Cursor => CURSOR,
         };
         let result = devtools(

@@ -229,7 +229,7 @@ impl Controls {
         req: &Value,
         version: u64,
         current: &impl Fn() -> bool,
-    ) -> Result<Applied> {
+    ) -> Result<(Applied, Option<(f64, f64)>)> {
         self.check(page, req, version, current)?;
         let mut input = req.clone();
         let obj = input.as_object_mut().ok_or(LOST)?;
@@ -289,6 +289,16 @@ impl Controls {
                 obj.insert((*y).into(), json!(py as f64 / f64::from(self.height)));
             }
         }
+        // Where the action lands, as fractions of the page. An element names its own point.
+        let aim = |x: &str, y: &str, from: &Value| {
+            Some((from[x].as_f64()?, from[y].as_f64()?))
+                .filter(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
+        };
+        let aimed = match op {
+            "ref" => None,
+            "drag" => aim("toX", "toY", &input),
+            _ => aim("x", "y", &input),
+        };
         let result = if op == "drag" {
             self.drag(page, input, current)?
         } else {
@@ -299,12 +309,18 @@ impl Controls {
             if !self.live(page, current) {
                 return Err(LOST.into());
             }
-            Ok(Applied::Follow {
-                target,
-                new_tab: result["newTab"].as_bool().ok_or(LOST)?,
-            })
-        } else if result == true {
-            Ok(Applied::Input)
+            Ok((
+                Applied::Follow {
+                    target,
+                    new_tab: result["newTab"].as_bool().ok_or(LOST)?,
+                },
+                aimed.or_else(|| aim("x", "y", &result["at"])),
+            ))
+        } else if result == true || result["at"].is_object() {
+            Ok((
+                Applied::Input,
+                aimed.or_else(|| aim("x", "y", &result["at"])),
+            ))
         } else {
             Err(LOST.into())
         }

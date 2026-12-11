@@ -9,6 +9,7 @@ import {
     ClipboardPaste,
     Code,
     Copy,
+    Image,
     Link,
     RotateCw,
     SquareArrowOutUpRight,
@@ -24,6 +25,7 @@ export type PageNavigation = (command: MiraBrowserWorkspaceCommand) => void;
 export function BrowserPageActions({
     point,
     link,
+    image,
     tabId,
     tabs,
     navigate,
@@ -32,6 +34,7 @@ export function BrowserPageActions({
 }: {
     readonly point: { x: number; y: number; restoreFocus: () => void };
     readonly link: string | null;
+    readonly image: string | null;
     readonly tabId: string | null;
     readonly tabs: MiraBrowserTabs | null;
     readonly navigate: PageNavigation;
@@ -56,6 +59,17 @@ export function BrowserPageActions({
                       icon: Link,
                       disabled: !clipboard,
                       onSelect: () => clipboard?.copyLink(link),
+                  },
+              ]
+            : []),
+        ...(image
+            ? [
+                  {
+                      id: "copy-image",
+                      label: "Copy image address",
+                      icon: Image,
+                      disabled: !clipboard,
+                      onSelect: () => clipboard?.copyLink(image),
                   },
               ]
             : []),

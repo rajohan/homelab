@@ -89,7 +89,7 @@ pub(crate) fn transports() -> Vec<Value> {
                 json!(["image/jpeg", "application/json"])
             };
             op["responseStatus"] = json!([200, 202, 204]);
-            op["frameHeaders"] = json!({"document":super::viewer::DOCUMENT,"tab":super::viewer::TAB,"frame":super::viewer::FRAME,"security":super::viewer::SECURITY});
+            op["frameHeaders"] = json!({"document":super::viewer::DOCUMENT,"tab":super::viewer::TAB,"frame":super::viewer::FRAME,"security":super::viewer::SECURITY,"agent":super::viewer::AGENT});
         }
         if kind == "input" {
             op["keys"] = input::<viewer::Key>()["enum"].clone();

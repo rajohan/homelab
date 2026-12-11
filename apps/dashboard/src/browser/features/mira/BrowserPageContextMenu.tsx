@@ -31,7 +31,10 @@ export function BrowserPageContextMenu({
         y: number;
         restoreFocus: () => void;
     } | null>(null);
-    const [link, setLink] = useState<string | null>(null);
+    const [hit, setHit] = useState<{ link: string | null; image: string | null }>({
+        link: null,
+        image: null,
+    });
     useEffect(() => {
         const element = canvas.current;
         if (!element) return;
@@ -45,7 +48,7 @@ export function BrowserPageContextMenu({
             const keyboard = !event.clientX && !event.clientY;
             const x = keyboard ? rect.left + rect.width / 2 : event.clientX;
             const y = keyboard ? rect.top + rect.height / 2 : event.clientY;
-            setLink(null);
+            setHit({ link: null, image: null });
             setPoint({
                 x,
                 y,
@@ -79,7 +82,8 @@ export function BrowserPageContextMenu({
                     const hit: unknown = await response.json();
                     if (!checkBrowserViewerContextOutput(hit))
                         throw new Error("Invalid browser context.");
-                    if (!signal.aborted) setLink(hit.link);
+                    if (!signal.aborted)
+                        setHit({ link: hit.link, image: hit.image ?? null });
                     return;
                 })
                 .catch(() => {});
@@ -94,7 +98,8 @@ export function BrowserPageContextMenu({
     return (
         <BrowserPageActions
             point={point}
-            link={link}
+            link={hit.link}
+            image={hit.image}
             tabId={frame.tabId}
             tabs={tabs}
             navigate={navigate}

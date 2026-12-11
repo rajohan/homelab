@@ -1,3 +1,4 @@
+pub mod diagnostics;
 pub mod wire;
 
 use url::Url;

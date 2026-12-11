@@ -43,6 +43,8 @@ pub struct Page {
     // Compositor scale and touch mode used to map the remote frame into this page.
     pub presentation: Cell<(f64, bool)>,
     pub emulated_size: Cell<Option<(i32, i32)>>,
+    /// What the page reported to its console since the model last looked.
+    pub problems: Rc<RefCell<homelab_browser::diagnostics::Problems>>,
     link: Rc<RefCell<Option<LinkNavigation>>>,
 }
 struct LinkNavigation {
@@ -336,6 +338,7 @@ impl Page {
             loaded,
             presentation: Cell::new((1., false)),
             emulated_size: Cell::new(None),
+            problems: Rc::default(),
             link,
         })
     }
