@@ -31,6 +31,9 @@ use std::{
 const SOCKET: &str = "/tmp/mira-browser.sock";
 /// A picture larger than this is skipped. The next one replaces it.
 const PICTURE: usize = 2 << 20;
+/// The JPEG quality and the divisor of the size a tab is drawn with. A picture beyond
+/// the limit moves the tab one step down, so a busy page at a large size still shows.
+const DETAIL: [(u8, u32); 4] = [(80, 1), (55, 1), (35, 1), (35, 2)];
 /// Chromium gets its next frame no sooner than this after the last, about 30 a second.
 const PACE: Duration = Duration::from_millis(33);
 /// With nobody watching, one picture a second keeps the latest at hand: for the next
@@ -129,6 +132,8 @@ struct State {
     selected: Option<Page>,
     casting: Option<Page>,
     cast_at: Instant,
+    /// The step of `DETAIL` the tab on show is drawn with.
+    detail: usize,
     picture: Option<Arc<Picture>>,
     /// The last picture of each tab, for a tab that waits in a dialog and draws no new one.
     stills: HashMap<String, Arc<Picture>>,
@@ -177,14 +182,31 @@ impl State {
             .as_ref()
             .filter(|page| self.dialogs.contains_key(&page.session))
             .and_then(|page| self.stills.get(&page.session).cloned());
+        self.detail = 0;
         if let Some(page) = wanted {
-            cdp.post(
-                Some(&page.session),
-                "Page.startScreencast",
-                json!({"format":"jpeg","quality":80,"maxWidth":page.width,"maxHeight":page.height,"everyNthFrame":1}),
-            );
-            self.casting = Some(page);
-            self.cast_at = Instant::now();
+            self.start(cdp, page);
+        }
+    }
+    fn start(&mut self, cdp: &Cdp, page: Page) {
+        let (quality, divisor) = DETAIL[self.detail];
+        cdp.post(
+            Some(&page.session),
+            "Page.startScreencast",
+            json!({"format":"jpeg","quality":quality,"maxWidth":page.width / divisor,"maxHeight":page.height / divisor,"everyNthFrame":1}),
+        );
+        self.casting = Some(page);
+        self.cast_at = Instant::now();
+    }
+    /// A picture was too large to show. The tab is drawn with less detail from here on,
+    /// and the picture from before is not kept in its place.
+    fn coarsen(&mut self, cdp: &Cdp) {
+        self.picture = None;
+        if self.detail + 1 < DETAIL.len()
+            && let Some(page) = self.casting.take()
+        {
+            self.detail += 1;
+            cdp.post(Some(&page.session), "Page.stopScreencast", json!({}));
+            self.start(cdp, page);
         }
     }
 }
@@ -215,6 +237,7 @@ impl Hub {
                 selected: None,
                 casting: None,
                 cast_at: Instant::now(),
+                detail: 0,
                 picture: None,
                 stills: HashMap::new(),
                 dialogs: HashMap::new(),
@@ -417,11 +440,14 @@ impl Hub {
 
     /// Makes a JPEG from Chromium the latest picture.
     fn show(&self, mut state: MutexGuard<'_, State>, data: &Value) {
-        let Some(jpeg) = data
-            .as_str()
-            .filter(|d| d.len() <= PICTURE.div_ceil(3) * 4)
-            .and_then(|d| STANDARD.decode(d).ok())
-        else {
+        let Some(data) = data.as_str() else {
+            return;
+        };
+        if data.len() > PICTURE.div_ceil(3) * 4 {
+            state.coarsen(&self.cdp);
+            return;
+        }
+        let Ok(jpeg) = STANDARD.decode(data) else {
             return;
         };
         let Ok(size) = imagesize::blob_size(&jpeg) else {
@@ -473,10 +499,11 @@ impl Hub {
                         .0;
                 }
             };
+            let quality = DETAIL[self.lock().detail].0;
             let Ok(taken) = self.cdp.call(
                 Some(&page.session),
                 "Page.captureScreenshot",
-                json!({"format":"jpeg","quality":80,"captureBeyondViewport":false}),
+                json!({"format":"jpeg","quality":quality,"captureBeyondViewport":false}),
                 Duration::from_secs(5),
             ) else {
                 continue;
