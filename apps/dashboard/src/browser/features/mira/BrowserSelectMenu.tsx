@@ -24,9 +24,27 @@ export function BrowserSelectMenu({
             .querySelector<HTMLElement>("[data-current]")
             ?.focus({ preventScroll: true });
         const key = (event: KeyboardEvent) => {
-            if (event.key !== "Escape") return;
+            if (event.key === "Escape") {
+                event.stopPropagation();
+                close.current(null);
+                return;
+            }
+            // The arrow keys walk the choices as in a list of the browser's own.
+            const choices = [
+                ...element.querySelectorAll<HTMLButtonElement>("button:enabled"),
+            ];
+            const at = choices.indexOf(document.activeElement as HTMLButtonElement);
+            const steps: Record<string, number> = {
+                ArrowDown: Math.min(at + 1, choices.length - 1),
+                ArrowUp: Math.max(at - 1, 0),
+                Home: 0,
+                End: choices.length - 1,
+            };
+            const next = choices[steps[event.key] ?? -1];
+            if (!next) return;
+            event.preventDefault();
             event.stopPropagation();
-            close.current(null);
+            next.focus();
         };
         element.addEventListener("keydown", key);
         return () => element.removeEventListener("keydown", key);

@@ -147,7 +147,11 @@ export function BrowserInputLayer({
         const press = (event: PointerEvent) => {
             if (event.button < 0 || event.button > 4) return;
             event.preventDefault();
-            element.focus({ preventScroll: true });
+            // An input method composes in the hidden field. A touch stays on the
+            // surface, where focusing the field would raise the on-screen keyboard.
+            (event.pointerType === "mouse" ? field : element).focus({
+                preventScroll: true,
+            });
             // The secondary button reaches the page as one click, with its menu.
             if (event.button === 2) return;
             element.setPointerCapture(event.pointerId);
@@ -394,10 +398,15 @@ export function BrowserInputLayer({
                 )}
                 {dialog && (
                     <BrowserPageDialog
-                        key={dialog.origin + dialog.kind + dialog.message}
+                        key={dialog.id}
                         dialog={dialog}
                         answer={(accept, text) => {
-                            stream.current?.input({ type: "dialog", accept, text });
+                            stream.current?.input({
+                                type: "dialog",
+                                id: dialog.id,
+                                accept,
+                                text,
+                            });
                             target.current?.focus({ preventScroll: true });
                         }}
                     />
