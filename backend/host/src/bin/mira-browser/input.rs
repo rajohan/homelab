@@ -342,11 +342,13 @@ impl Operator {
         if self.held.as_ref().is_some_and(|held| held.0 != page) {
             self.release();
         }
-        // A pointer that only moves changes nothing Mira saw. Anything else may.
+        // A pointer that only moves changes nothing Mira saw. Anything else may, also a
+        // move with a button down, which drags.
         if !matches!(
             event,
             Event::Pointer {
                 phase: Phase::Move,
+                buttons: 0,
                 ..
             }
         ) {
@@ -360,6 +362,13 @@ impl Operator {
         }
         if self.keys.iter().any(|held| held.0 != page.session) {
             self.lift();
+        }
+        // The view just moved to another tab for Mira. What was typed at the old picture
+        // is not given to the new page.
+        if matches!(event, Event::Key { down: true, .. } | Event::Text { .. })
+            && self.hub.moved()
+        {
+            return Ok(());
         }
         let dialog = self.hub.dialog();
         match event {

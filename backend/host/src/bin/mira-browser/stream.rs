@@ -149,6 +149,8 @@ struct State {
     human: HashSet<String>,
     /// When the operator last gave input.
     input_at: Option<Instant>,
+    /// When the view last moved to another tab for Mira.
+    moved_at: Option<Instant>,
 }
 pub(super) struct Hub {
     cdp: Arc<Cdp>,
@@ -246,6 +248,7 @@ impl Hub {
                 touched: HashMap::new(),
                 human: HashSet::new(),
                 input_at: None,
+                moved_at: None,
             }),
             changed: Condvar::new(),
             acks: Mutex::new(acks),
@@ -550,6 +553,20 @@ impl Hub {
         self.watching.load(Ordering::Acquire)
     }
     /// Whether the operator has given no input for this long.
+    /// The operator used the tab strip, which counts as presence but changes no page.
+    pub(super) fn present(&self) {
+        self.lock().input_at = Some(Instant::now());
+    }
+    /// The view moves to another tab without the operator having asked for it.
+    pub(super) fn moving(&self) {
+        self.lock().moved_at = Some(Instant::now());
+    }
+    /// Whether that happened so recently that a key may still be meant for the old tab.
+    pub(super) fn moved(&self) -> bool {
+        self.lock()
+            .moved_at
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
+    }
     pub(super) fn quiet(&self, time: Duration) -> bool {
         self.lock().input_at.is_none_or(|at| at.elapsed() >= time)
     }
