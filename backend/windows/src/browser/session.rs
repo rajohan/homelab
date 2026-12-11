@@ -1031,6 +1031,13 @@ impl Session {
                     self.files.reset();
                     self.operator_files = next.then(Uuid::new_v4);
                 }
+                // What a page reported while its operator typed may hold what they typed.
+                // None of it is kept for the model.
+                if self.human && !next {
+                    for page in &self.pages {
+                        page.problems.borrow_mut().take();
+                    }
+                }
                 self.human = next;
                 self.operator_epoch = next_epoch;
                 if !next {
