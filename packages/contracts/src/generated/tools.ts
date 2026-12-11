@@ -8895,6 +8895,7 @@ export interface Plan {
                 | "pgadmin"
                 | "prometheus"
                 | "pve-exporter"
+                | "rpi-eeprom"
                 | "smartctl-exporter"
                 | "traefik"
                 | "victoriametrics";
@@ -9036,6 +9037,7 @@ export interface Updates {
             | "pgadmin"
             | "prometheus"
             | "pve-exporter"
+            | "rpi-eeprom"
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";
@@ -9130,6 +9132,7 @@ export interface UpdatePlan {
             | "pgadmin"
             | "prometheus"
             | "pve-exporter"
+            | "rpi-eeprom"
             | "smartctl-exporter"
             | "traefik"
             | "victoriametrics";

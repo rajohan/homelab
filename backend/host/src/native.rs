@@ -1,5 +1,7 @@
 mod archive;
 mod binary;
+mod bootloader;
+pub(crate) use bootloader::{Observed as Bootloader, observe as bootloader};
 mod download;
 mod links;
 mod packages;
@@ -238,24 +240,38 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         (None, old, new)
     };
     let relocked = labels.is_some_and(|(_, _, changed)| changed);
-    let (base, preview) = old
-        .split_once('-')
-        .map_or((old, None), |(n, p)| (n, Some(p)));
-    if preview.is_some_and(|p| {
-        payload.is_some()
-            || req.automatic
-            || p.is_empty()
-            || !p
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-    }) {
-        return Err("native_version_requires_review".into());
-    }
-    let a = stable(base)?;
-    let b = stable(new)?;
-    if b < a || b == a && preview.is_none() && !relocked || req.automatic && a[0] != b[0]
-    {
-        return Err("native_version_requires_review".into());
+    // A bootloader release is named by the day it was built, and it flashes at the next
+    // restart, so it is installed only by hand.
+    if req.release == "rpi-eeprom" {
+        let day = |s: &str| {
+            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .map_err(|_| "native_version_requires_review")
+        };
+        if req.automatic || day(new)? <= day(old)? {
+            return Err("native_version_requires_review".into());
+        }
+    } else {
+        let (base, preview) = old
+            .split_once('-')
+            .map_or((old, None), |(n, p)| (n, Some(p)));
+        if preview.is_some_and(|p| {
+            payload.is_some()
+                || req.automatic
+                || p.is_empty()
+                || !p
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+        }) {
+            return Err("native_version_requires_review".into());
+        }
+        let a = stable(base)?;
+        let b = stable(new)?;
+        if b < a
+            || b == a && preview.is_none() && !relocked
+            || req.automatic && a[0] != b[0]
+        {
+            return Err("native_version_requires_review".into());
+        }
     }
     let before = report::service_snapshot().await;
     let fetch = Fetch::new(req.github_token.as_deref())?;
@@ -285,6 +301,7 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
                 packages::exporter(r, old, new).await?
             }
             "code-server" => packages::package(r, old, new, &fetch).await?,
+            "rpi-eeprom" => bootloader::install(r, old, new).await?,
             "bun" | "node" | "github-cli" => {
                 runtime::install(r, &req.release, old, new, &fetch, &driver.health)
                     .await?

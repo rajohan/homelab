@@ -621,6 +621,22 @@ against the SHA-256 GitHub records for that asset and against its own package, v
 and architecture fields, and installs it with APT, which removes nothing. Only a
 running service is restarted, and the update then waits for `/healthz`.
 
+Sentinel, a Raspberry Pi 4, keeps its bootloader in an EEPROM on the board. The
+`rpi-eeprom` APT package ships newer images. Its boot-time service runs
+`rpi-eeprom-update -s -a`, which skips the default release's images, so the bootloader
+has its own entry, **Bootloader EEPROM**, named by the day each image was built:
+
+- The host reads the installed and newest images from `rpi-eeprom-update -j`. The newest
+  image comes from the host's APT package, so the worker takes the host's candidate the
+  way it takes APT updates.
+- Installing runs `rpi-eeprom-update -A bootloader`, which stages the image in the boot
+  partition. The recipe checks that the staged image is the offered one, then requests a
+  restart through `/var/run/reboot-required`. The board flashes the image at that
+  restart.
+- The entry counts a staged image as installed while the restart is pending, the way APT
+  counts a new kernel. After the restart it reads the flashed bootloader again.
+- The entry is installed only by hand, since it needs a restart of Sentinel.
+
 ### Separate toolchains
 
 Bun, Node.js and GitHub CLI appear under the host selector's **Host · Toolchains**

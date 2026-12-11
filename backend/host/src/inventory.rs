@@ -199,7 +199,11 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
             || preset.is_none()
                 && !matches!(
                     e.provider.as_str(),
-                    "pgadmin" | "pve-exporter" | "nextcloud" | "code-server"
+                    "pgadmin"
+                        | "pve-exporter"
+                        | "nextcloud"
+                        | "code-server"
+                        | "rpi-eeprom"
                 )
         {
             return Err("Invalid native application definition".into());
@@ -211,7 +215,16 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
         if name.is_empty() || name.encode_utf16().count() > 200 {
             return Err("Invalid native application name".into());
         }
-        let version = native_version(e).await;
+        // The bootloader's candidate is an image its APT package ships, so the host
+        // reports it the way it reports APT updates.
+        let (version, bootloader) = if e.provider == "rpi-eeprom" {
+            match crate::native::bootloader(Path::new(&e.path)).await {
+                Ok(found) => (Ok(found.installed.clone()), Some(found)),
+                Err(err) => (Err(err), None),
+            }
+        } else {
+            (native_version(e).await, None)
+        };
         let mut row = unknown(
             format!("application:{id}"),
             name,
@@ -229,6 +242,13 @@ async fn native(entries: &[Native]) -> Result<(Vec<Value>, bool)> {
                 crate::native::nextcloud_offer(Path::new(&e.path), installed).await
         {
             row["offered"] = json!(offered);
+        }
+        if let Some(crate::native::Bootloader {
+            available, current, ..
+        }) = bootloader
+        {
+            row["available"] = available.into();
+            row["status"] = if current { "current" } else { "available" }.into();
         }
         rows.push(row);
     }

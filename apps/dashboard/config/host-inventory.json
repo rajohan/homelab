@@ -234,6 +234,11 @@
             {
                 "provider": "nut",
                 "path": "/usr/sbin/upsd"
+            },
+            {
+                "provider": "rpi-eeprom",
+                "name": "Bootloader EEPROM",
+                "path": "/usr/bin/rpi-eeprom-update"
             }
         ]
     }

@@ -270,6 +270,9 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "host_files_not_applied") => {
             "The host tool was updated. Writing this host's scripts and units did not finish. The host retries every 15 minutes; if it keeps failing, check homelab-host-files.service on the host."
         }
+        ("native-install", "bootloader_not_staged" | "invalid_bootloader_status") => {
+            "The bootloader update could not be staged or its status could not be read. Run rpi-eeprom-update on the host to see why before retrying."
+        }
         ("native-install", "python_lock_changed") => {
             "The host tool on this host carries another PVE exporter lock than the one offered. Update the host tool, refresh the inventory and try again."
         }
