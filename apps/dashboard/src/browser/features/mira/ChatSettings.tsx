@@ -68,10 +68,14 @@ export function ChatSettings({
         effort: catalog?.chosenEffort ?? null,
         fallbackModels: catalog?.fallbackModels ?? [],
     };
+    // The runtime resolves the default model, a model pinned in the deployment winning
+    // over Mira's choice, so only a pending change to her choice is worked out here.
+    const providerDefault = models.find((model) => model.isDefault)?.model ?? null;
     const defaults = {
         models,
-        defaultModel:
-            chosen.model ?? models.find((model) => model.isDefault)?.model ?? null,
+        defaultModel: defaultsDraft
+            ? (defaultsDraft.model ?? providerDefault)
+            : (catalog?.defaultModel ?? providerDefault),
         chosenModel: chosen.model,
         chosenEffort: chosen.effort,
     };
