@@ -171,8 +171,14 @@ impl Target {
         }
         keys
     }
+    /// Whether the target can have an automatic policy. In Home Assistant that is Core
+    /// and what Homelab itself publishes with a checksum: its cards, programs and app.
+    /// Supervisor picks the release of the others when it installs.
     pub fn policy(&self) -> bool {
-        !matches!(&self.driver,Driver::HomeAssistant{item,..} if item!="ha:core"&&!item.starts_with("ha:card:")&&!item.starts_with("ha:program:"))
+        !matches!(&self.driver, Driver::HomeAssistant { item, .. } if item != "ha:core"
+            && !item.starts_with("ha:card:")
+            && !item.starts_with("ha:program:")
+            && !item.starts_with("ha:app:"))
     }
     pub fn digest_policy(&self) -> bool {
         matches!(&self.driver,Driver::Docker{tracking_tag,..} if tracking_tag.as_deref().unwrap_or("latest")=="latest")
