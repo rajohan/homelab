@@ -25,6 +25,7 @@ pub(in crate::ops) enum Upstream {
     Pgadmin,
     Prometheus,
     PveExporter,
+    RpiEeprom,
     SmartctlExporter,
     Traefik,
     Victoriametrics,
@@ -41,8 +42,9 @@ pub(super) fn known(provider: &str) -> bool {
 }
 fn source(provider: &str) -> Option<&'static str> {
     Some(match upstream_of(provider)? {
-        // The exporter's environment follows the lock in the repository.
-        Upstream::PveExporter => return None,
+        // The exporter's environment follows the lock in the repository, and the
+        // bootloader's images ship in the host's APT package.
+        Upstream::PveExporter | Upstream::RpiEeprom => return None,
         Upstream::Bun => "https://api.github.com/repos/oven-sh/bun/releases/latest",
         Upstream::Node => "https://nodejs.org/dist/index.json",
         Upstream::GithubCli => "https://api.github.com/repos/cli/cli/releases/latest",

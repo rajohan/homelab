@@ -113,6 +113,14 @@ async fn resolve(mut report: Value, lookups: &mut Lookups) -> Result<Value, Erro
         .collect::<Vec<_>>();
     let resolved = stream::iter(work)
         .map(|(mut item, cell)| async move {
+            // The bootloader's candidate is an image its APT package ships on the host,
+            // so the host's report stands the way its APT updates do.
+            if item["release"] == "rpi-eeprom" {
+                item["candidateVerified"] = (item["status"] == "available"
+                    && item["available"].as_str().is_some())
+                .into();
+                return item;
+            }
             item["candidateVerified"] = false.into();
             if item["release"].is_null() && item["image"].is_null() {
                 return item;

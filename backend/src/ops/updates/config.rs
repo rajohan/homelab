@@ -146,6 +146,14 @@ fn matches(recipe: &Recipe, provider: &str) -> bool {
                 && package == "code-server"
                 && service(unit)
         }
+        Recipe::Bootloader {
+            application,
+            updater,
+        } => {
+            application == provider
+                && provider == "rpi-eeprom"
+                && updater == "/usr/bin/rpi-eeprom-update"
+        }
     }
 }
 fn valid(t: &Target) -> bool {

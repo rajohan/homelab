@@ -122,6 +122,12 @@ pub enum Recipe {
         package: String,
         service: String,
     },
+    /// A Raspberry Pi's bootloader, which `updater` stages from the images in its APT
+    /// package.
+    Bootloader {
+        application: String,
+        updater: String,
+    },
 }
 impl Target {
     pub fn revision(&self) -> String {

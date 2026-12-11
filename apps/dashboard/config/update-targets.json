@@ -2182,6 +2182,27 @@
         }
     },
     {
+        "id": "sentinel-bootloader",
+        "label": "Bootloader EEPROM on sentinel",
+        "source": "sentinel",
+        "host": "10.77.10.12",
+        "user": "homelab-updater",
+        "port": 22,
+        "identityFile": "/run/secrets/updates/sentinel",
+        "knownHostsFile": "/run/secrets/update-known-hosts",
+        "sudo": true,
+        "driver": {
+            "kind": "native",
+            "item": "application:rpi-eeprom",
+            "release": "rpi-eeprom",
+            "recipe": {
+                "application": "rpi-eeprom",
+                "updater": "/usr/bin/rpi-eeprom-update"
+            },
+            "health": ["/usr/bin/rpi-eeprom-update", "-b"]
+        }
+    },
+    {
         "id": "sentinel-node-exporter",
         "label": "Node Exporter on sentinel",
         "source": "sentinel",
