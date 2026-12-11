@@ -57,6 +57,7 @@ export function BrowserInputLayer({
 }) {
     const target = useRef<HTMLCanvasElement>(null);
     const keyboard = useRef<HTMLTextAreaElement>(null);
+    const surface = useRef<HTMLDivElement>(null);
     const stream = useRef<BrowserStream | null>(null);
     const [attempt, setAttempt] = useState(0);
     const claim = useRef(false);
@@ -202,6 +203,24 @@ export function BrowserInputLayer({
                 modifiers: modifiers(event),
             });
         };
+        // The keys that are down, so each is let go when the focus leaves with it held.
+        const held = new Map<string, [string, number, number]>();
+        const left = (event: FocusEvent) => {
+            if (event.relatedTarget === element || event.relatedTarget === field) return;
+            for (const [code, [name, keyCode, location]] of held)
+                input.input({
+                    type: "key",
+                    down: false,
+                    key: name,
+                    code,
+                    keyCode,
+                    text: null,
+                    modifiers: 0,
+                    repeat: false,
+                    location,
+                });
+            held.clear();
+        };
         const key = (event: KeyboardEvent) => {
             // Text from an input method arrives whole when it is composed.
             // An on-screen keyboard names no key: its text arrives as input instead.
@@ -215,6 +234,8 @@ export function BrowserInputLayer({
             if (event.key === "Escape") event.stopPropagation();
             event.preventDefault();
             const down = event.type === "keydown";
+            if (down) held.set(event.code, [event.key, event.keyCode, event.location]);
+            else held.delete(event.code);
             // AltGr reports Ctrl and Alt on some keyboards, yet it types a character.
             const graph = event.getModifierState("AltGraph");
             const typed =
@@ -311,6 +332,8 @@ export function BrowserInputLayer({
         element.addEventListener("keydown", key);
         element.addEventListener("keyup", key);
         element.addEventListener("contextmenu", menu);
+        element.addEventListener("blur", left);
+        field.addEventListener("blur", left);
         field.value = " ";
         field.addEventListener("keydown", key);
         field.addEventListener("keyup", key);
@@ -331,6 +354,8 @@ export function BrowserInputLayer({
             element.removeEventListener("keydown", key);
             element.removeEventListener("keyup", key);
             element.removeEventListener("contextmenu", menu);
+            element.removeEventListener("blur", left);
+            field.removeEventListener("blur", left);
             field.removeEventListener("keydown", key);
             field.removeEventListener("keyup", key);
             field.removeEventListener("compositionend", composed);
@@ -346,7 +371,10 @@ export function BrowserInputLayer({
             : null;
     return (
         <>
-            <div className="relative col-start-1 row-start-1 overflow-hidden">
+            <div
+                ref={surface}
+                className="relative col-start-1 row-start-1 overflow-hidden"
+            >
                 {/* Never drawn on: a canvas is the element that takes focus and raw input. */}
                 <canvas
                     aria-label="Control remote Chromium"
@@ -435,6 +463,7 @@ export function BrowserInputLayer({
                                 accessId={accessId}
                                 epoch={epoch}
                                 target={target}
+                                scope={surface}
                                 onControlsChange={onControlsChange}
                             />
                         )}
