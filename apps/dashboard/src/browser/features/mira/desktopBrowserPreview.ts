@@ -62,7 +62,7 @@ export interface DesktopPageFrame extends DesktopPage {
  * @param canvas - Canvas owned by the current viewer and control generation.
  * @param request - Fetch a checked frame, or a receipt if the canvas is current.
  * @param report - Set the displayed page identity and local security prompt state.
- * @param pointed - Set where Mira last acted, as fractions of the page.
+ * @param pointed - Set where Mira last acted, as fractions of the page, or null when the tab shown has no such point.
  * @param signal - Abort when the viewer leaves this browser session.
  * @returns On-demand refresh and an input path that paints the result of the same host operation.
  */
@@ -75,7 +75,7 @@ export function watchDesktopBrowserPreview(
         prompt: boolean,
         disconnected: boolean
     ) => void,
-    pointed: (agent: { x: number; y: number; serial: number }) => void,
+    pointed: (agent: { x: number; y: number; serial: number } | null) => void,
     signal: AbortSignal
 ) {
     const context = canvas.getContext("2d", { alpha: false });
@@ -157,13 +157,15 @@ export function watchDesktopBrowserPreview(
             y: Number(parts[1]),
             serial: Number(parts[2]),
         };
-        if (
+        const known =
             parts.length === 3 &&
             Number.isFinite(agent.x) &&
             Number.isFinite(agent.y) &&
-            Number.isFinite(agent.serial)
-        )
-            pointed(agent);
+            Number.isFinite(agent.serial);
+        // A picture without the point belongs to a tab Mira did not just act in. A reply
+        // that only asks to wait says nothing about it.
+        if (known) pointed(agent);
+        else if (response.status !== 202) pointed(null);
         if (response.status !== 202 || pendingCaptures >= 3) settleResize();
         report(
             response.status === 202 && !token && frame ? null : { tabId, documentId },

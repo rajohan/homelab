@@ -247,7 +247,8 @@ export function DesktopBrowserLiveView({
                 setSecurityPrompt(prompt);
                 setDisconnected(disconnected);
             },
-            (next) => setAgent((prior) => (prior?.serial === next.serial ? prior : next)),
+            (next) =>
+                setAgent((prior) => (prior?.serial === next?.serial ? prior : next)),
             lifetime.signal
         );
         wakePreview.current = display.current.wake;
