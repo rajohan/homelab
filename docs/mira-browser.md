@@ -161,7 +161,7 @@ The release workflow builds Main once and publishes it as `dashboard`. The logic
 
 ## One page logic for both hosts
 
-The server's headless Chromium and the WebView2 of the Windows app speak the same DevTools protocol. What is done to a page and read out of one is therefore written once, in `backend/browser/src/page.rs`, and each host supplies the connection plus what only it can know: where Mira's pointer is drawn and which page waits in a dialog. The module holds what Mira is shown of a tab (picture, outline and element references), when that has gone stale, when a tab is hidden from her, her actions with their key table, the handling of closed drop-downs and copying the selection out of the focused document. A host implements three small interfaces for it: the connection, the scene (pointer and dialogs) and the workspace (tabs, pictures and who changed a tab last). The server worker uses it for all of these. The Windows browser still has its own code for them and moves over piece by piece.
+The server's headless Chromium and the WebView2 of the Windows app speak the same DevTools protocol. What is done to a page and read out of one is therefore written once, in `backend/browser/src/page.rs`, and each host supplies the connection plus what only it can know: where Mira's pointer is drawn and which page waits in a dialog. The module holds what Mira is shown of a tab (picture, outline and element references), when that has gone stale, when a tab is hidden from her, her actions with their key table, the handling of closed drop-downs and copying the selection out of the focused document. A host implements three small interfaces for it: the connection, the scene (pointer and dialogs) and the workspace (tabs, pictures and who changed a tab last). Both hosts use it for all of these, so Mira is shown the same kind of observation and has the same actions in the Windows browser as on the server. The Windows browser keeps its own code only for what belongs to its window: drawing the tabs, the operator's native mouse and keyboard, and the file controls.
 
 ## Using the browser together
 
@@ -211,9 +211,7 @@ the network healthy; a healthy container alone does not verify external routing.
 
 For work on a new public site, Mira can open a temporary profile on the server, navigate, fill a form and interact with the page without an operator handover. Opening another profile does not replace an active browser window in the chat.
 
-To work on a signed-in page in the paired Windows browser, open the site and use **Return to Mira** when you have control. Mira can then activate visible page controls, edit fields, submit ordinary forms, drag a card between drop zones and scroll the pane under the pointer. Each action uses a fresh observation of the selected tab. Takeover invalidates that observation immediately.
-
-The handover covers the current HTTPS site in this chat run. Another site needs its own handover for these controls. Update the Windows app as well as the dashboard to use them. An earlier client can provide filtered text when supported. New sign-in prompts, security keys and the dashboard's own approval screens stay with the operator.
+In the paired Windows browser Mira works the same way: she sees a picture of her tab with its outline and references, and can click, type, press keys, drag and scroll in any tab of the session. New sign-in prompts, security keys and the dashboard's own approval screens stay with the operator.
 
 ### Model control on the server
 

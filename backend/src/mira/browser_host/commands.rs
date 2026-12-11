@@ -257,8 +257,6 @@ pub(super) async fn step(
                     } else {
                         json!({"operator":c.human})
                     };
-                let mut interactive = false;
-                let mut page_origin = None;
                 let site = if windows_model && method == "observe" && l.mode == "control"
                 {
                     channel.request("synchronize", json!({})).await?;
@@ -272,17 +270,6 @@ pub(super) async fn step(
                     receipt(&mut tx, l, c.id, method).await?;
                     let grant = files::permitted_site(&mut tx, l).await?;
                     tx.commit().await?;
-                    interactive = access.try_get("manual_chat")?;
-                    if interactive {
-                        params["formFill"] = json!(true);
-                        params["pageLinks"] = json!(true);
-                        params["pageScroll"] = json!(true);
-                        page_origin = channel.page_origin(c.epoch).map(str::to_owned);
-                        if let Some(origin) = &page_origin {
-                            params["pageOrigin"] = json!(origin);
-                            params["pageInput"] = json!(true);
-                        }
-                    }
                     grant
                 } else {
                     None
@@ -300,20 +287,11 @@ pub(super) async fn step(
                 } else {
                     None
                 };
-                let (result, frame) = observation::validate(
-                    result,
-                    &l.scope,
-                    windows_model,
-                    site.as_ref(),
-                    interactive,
-                    page_origin.as_deref(),
-                )?;
+                let (result, frame) =
+                    observation::validate(result, &l.scope, site.as_ref())?;
                 tabs.checkpoint(pool, l, result.get("tabs"), Duration::ZERO)
                     .await?;
-                if let Some(frame) = frame {
-                    preview =
-                        Some(files.preview(c.epoch, c.human, frame, pending, started)?);
-                }
+                preview = Some(files.preview(c.epoch, c.human, frame, pending, started)?);
                 result
             }
             "navigate" if !c.human => {
@@ -333,7 +311,7 @@ pub(super) async fn step(
             "act" if !c.human => {
                 // Spend the observation before dispatch, including when the host loses its reply.
                 let mut tx = pool.begin().await?;
-                let access = l.authority(&mut tx).await?;
+                l.authority(&mut tx).await?;
                 receipt(&mut tx, l, c.id, method).await?;
                 let frame: Option<Value> = sqlx::query_scalar(
                     "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL
@@ -350,33 +328,16 @@ pub(super) async fn step(
                 let Some(frame) = frame else {
                     // The observation is spent or too old. Nothing is done, and the
                     // model observes again.
-                    if windows_model {
-                        return Err(lost());
-                    }
                     tx.commit().await?;
                     c.settle(pool, l, json!(output::InputOutcome::Stale), None, None)
                         .await?;
                     return Ok(true);
                 };
-                if windows_model
-                    && frame["representation"] != "text"
-                    && channel
-                        .page_origin(c.epoch)
-                        .is_none_or(|bound| frame["pageOrigin"] != bound)
-                {
-                    return Err(lost());
-                }
-                crate::browser::model::confirm_input(
-                    &frame,
-                    input,
-                    access.try_get("manual_chat")?,
-                )?;
+                crate::browser::model::confirm_input(&frame, input)?;
                 tx.commit().await?;
-                let result = channel
-                    .apply(input.clone(), c.epoch, frame["pageOrigin"].as_str())
-                    .await?;
+                let result = channel.apply(input.clone(), c.epoch).await?;
                 if result != json!(output::InputOutcome::Unverified)
-                    && (windows_model || result != json!(output::InputOutcome::Stale))
+                    && result != json!(output::InputOutcome::Stale)
                 {
                     return Err(lost());
                 }

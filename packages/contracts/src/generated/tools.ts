@@ -272,27 +272,18 @@ export type Input = (
           y: number;
           [k: string]: unknown;
       }
-    | ((
-          | {
-                direction: "up" | "down";
-                [k: string]: unknown;
-            }
-          | {
-                deltaX: number;
-                deltaY: number;
-                x: number;
-                y: number;
-                [k: string]: unknown;
-            }
-      ) & {
+    | {
           action: "scroll";
+          deltaX: number;
+          deltaY: number;
+          x: number;
+          y: number;
           [k: string]: unknown;
-      })
+      }
     | {
           action: "key";
           key: string;
           modifiers?: string[] | null;
-          ref?: string | null;
           [k: string]: unknown;
       }
     | {
@@ -311,94 +302,6 @@ export type InputOutcome =
     | {
           effect: "stale";
       };
-export type Frame = (
-    | {
-          content: {
-              [k: string]: unknown;
-          };
-          height: number;
-          representation?: never;
-          width: number;
-          [k: string]: unknown;
-      }
-    | {
-          complete?: false;
-          content?: never;
-          height?: never;
-          refs?: {
-              [k: string]: unknown;
-          };
-          representation: "text";
-          tabs: {
-              [k: string]: unknown;
-          };
-          width?: never;
-          [k: string]: unknown;
-      }
-) & {
-    complete: boolean;
-    content?: {
-        /**
-         * @minItems 1
-         * @maxItems 1
-         */
-        content: [
-            {
-                data: string;
-                mediaType: "image/png" | "image/jpeg";
-                type: "image";
-            },
-            ...{
-                data: string;
-                mediaType: "image/png" | "image/jpeg";
-                type: "image";
-            }[],
-        ];
-    } | null;
-    /**
-     * Console and loading problems the page reported since the last observation.
-     *
-     * @maxItems 21
-     */
-    diagnostics?: string[] | null;
-    downloadLinks?:
-        | {
-              label: string;
-              ref: string;
-          }[]
-        | null;
-    fillFields?:
-        | {
-              label: string;
-              ref: string;
-          }[]
-        | null;
-    height?: number | null;
-    observationId: string;
-    outline: string;
-    pageLinks?:
-        | {
-              label: string;
-              url: string;
-          }[]
-        | null;
-    pageScroll?: (["up"] | ["down"] | ["up", "down"]) | null;
-    refs: {
-        /**
-         * @minItems 1
-         * @maxItems 3
-         */
-        actions: ["click" | "type" | "upload", ...("click" | "type" | "upload")[]];
-        label: string;
-        ref: string;
-        role: string;
-    }[];
-    representation?: string | null;
-    tabs?: Nullable_Tabs;
-    title: string;
-    url?: string | null;
-    width?: number | null;
-};
 export type Nullable_Tabs = {
     canGoBack?: boolean;
     canGoForward?: boolean;
@@ -4222,6 +4125,56 @@ export interface Navigate {
 }
 export interface Location {
     url: string;
+}
+export interface Frame {
+    complete: boolean;
+    content?: {
+        /**
+         * @minItems 1
+         * @maxItems 1
+         */
+        content: [
+            {
+                data: string;
+                mediaType: "image/png" | "image/jpeg";
+                type: "image";
+            },
+            ...{
+                data: string;
+                mediaType: "image/png" | "image/jpeg";
+                type: "image";
+            }[],
+        ];
+    } | null;
+    /**
+     * Console and loading problems the page reported since the last observation.
+     *
+     * @maxItems 21
+     */
+    diagnostics?: string[] | null;
+    downloadLinks?:
+        | {
+              label: string;
+              ref: string;
+          }[]
+        | null;
+    height?: number | null;
+    observationId: string;
+    outline: string;
+    refs: {
+        /**
+         * @minItems 1
+         * @maxItems 3
+         */
+        actions: ["click" | "type" | "upload", ...("click" | "type" | "upload")[]];
+        label: string;
+        ref: string;
+        role: string;
+    }[];
+    tabs?: Nullable_Tabs;
+    title: string;
+    url?: string | null;
+    width?: number | null;
 }
 export interface Wait {
     waitSeconds?: number | null;
