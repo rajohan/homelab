@@ -136,10 +136,11 @@ impl Engine {
         {
             return Err(invalid());
         }
-        // The checkout, dependencies and build output fill most of the 6 GiB of temporary
-        // storage, so the check gets 8 GiB for its compilers and tools on top of that.
+        // The checkout, dependencies and build output took 5.3 GiB of temporary storage on
+        // 10 December and no longer fitted in 6 GiB a day later. The check gets 8 GiB for
+        // its compilers and tools on top of the storage.
         let spec = json!({"Image":image,"User":"65534:65534","WorkingDir":"/tmp","Entrypoint":["/usr/bin/timeout"],"Cmd":["--signal=KILL","660s","/opt/homelab/check","--stdio"],"Labels":{"io.homelab.mira.code-owner":job},"OpenStdin":true,"StdinOnce":true,"Tty":false,"AttachStdin":true,"AttachStdout":true,"AttachStderr":false,"NetworkDisabled":false,"Env":["HOMELAB_MIRA_LOCAL_EGRESS=public","HOMELAB_MIRA_SANDBOX_PROFILE=homelab-check-v3"],
-        "HostConfig":Self::isolated_config(slot, 6, 14)});
+        "HostConfig":Self::isolated_config(slot, 10, 18)});
         self.create(&format!("mira-code-{job}"), spec).await
     }
     async fn create(&self, name: &str, spec: Value) -> io::Result<Creation> {
