@@ -167,8 +167,8 @@ pub(super) async fn open(
             ));
         }
         // The operator's own chats reach the home network and the internet alike. A new
-        // temporary public task still runs in the server guest, also for a Windows owner.
-        let connected = entitled;
+        // temporary public task runs in the isolated server guest, without the home network.
+        let connected = entitled && !public_temporary;
         let scope = if connected {
             "connected-web"
         } else {
@@ -184,9 +184,6 @@ pub(super) async fn open(
         if connected {
             policy["connected"] = json!(true);
             policy["networkVersion"] = json!(2);
-            if public_temporary {
-                policy["server"] = json!(true);
-            }
         }
         // The saved profile holds one browser at a time. A further session of the account
         // starts with temporary storage instead of waiting for it.
