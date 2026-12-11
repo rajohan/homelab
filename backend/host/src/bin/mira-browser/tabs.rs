@@ -82,6 +82,8 @@ pub(super) struct Tab {
     pub(super) target: String,
     pub(super) session: String,
 }
+/// How long the operator must have left the browser alone before the view follows Mira.
+const FOLLOW: Duration = Duration::from_secs(10);
 pub(super) struct Tabs {
     pub(super) browser: Browser,
     pub(super) scope: String,
@@ -90,6 +92,9 @@ pub(super) struct Tabs {
     pub(super) downloads: bool,
     tabs: Vec<Tab>,
     selected: Option<Uuid>,
+    /// The tab Mira works in. It need not be the one on show: she works on while the
+    /// operator looks at, or uses, another tab.
+    model: Option<Uuid>,
     viewport: super::viewport::Setting,
 }
 
@@ -179,11 +184,12 @@ impl Tabs {
             downloads: grant.downloads == Some(true),
             tabs: Vec::new(),
             selected: None,
+            model: None,
             viewport: Default::default(),
         };
         let initial = this.targets()?;
         for url in urls {
-            this.add(url.as_deref(), !restoring)?;
+            this.add(url.as_deref(), !restoring, true)?;
         }
         for page in initial {
             this.browser.call(
@@ -293,7 +299,28 @@ impl Tabs {
         self.publish();
         Ok(())
     }
-    fn add(&mut self, url: Option<&str>, wait: bool) -> io::Result<Tab> {
+    /// Makes a tab the one Mira works in. The view follows her only when that takes
+    /// nothing from a person: nobody watches, or the tab on show was hers and the
+    /// operator has left it alone for a while.
+    fn work(&mut self, tab: &Tab) -> io::Result<()> {
+        let hub = self.browser.hub().clone();
+        let followed = self.model.is_none_or(|id| Some(id) == self.selected);
+        self.model = Some(tab.id);
+        if hub.watching() == 0 || (followed && hub.quiet(FOLLOW)) {
+            self.activate(tab)?;
+        }
+        Ok(())
+    }
+    /// The tab an operation acts on: the one on show for the operator, Mira's own for her.
+    pub(super) fn held(&self, operator: bool) -> io::Result<Tab> {
+        if !operator
+            && let Some(tab) = self.tabs.iter().find(|t| Some(t.id) == self.model)
+        {
+            return Ok(tab.clone());
+        }
+        self.current()
+    }
+    fn add(&mut self, url: Option<&str>, wait: bool, operator: bool) -> io::Result<Tab> {
         let allowed = url
             .map(|s| homelab_browser::website(s, &self.scope).ok_or_else(invalid))
             .transpose()?;
@@ -303,7 +330,11 @@ impl Tabs {
             json!({"url":"about:blank"}),
         )?;
         let tab = self.attach(text(&result, "targetId")?)?;
-        self.activate(&tab)?;
+        if operator {
+            self.activate(&tab)?;
+        } else {
+            self.work(&tab)?;
+        }
         if let Some(url) = allowed {
             self.navigate(&tab, url.as_str(), wait)?;
         }
@@ -364,14 +395,32 @@ impl Tabs {
         for page in &targets {
             let target = text(page, "targetId")?;
             if !self.tabs.iter().any(|tab| tab.target == target) {
-                // A tab the page opened comes to the front, as it would in a window.
+                // A tab the page opened comes to the front, as it would in a window. One
+                // that Mira's own tab opened behind the view becomes hers and stays there.
+                let opener = page["openerId"].as_str();
+                let hers = self
+                    .held(false)
+                    .ok()
+                    .filter(|tab| Some(tab.target.as_str()) == opener);
                 let tab = self.attach(target)?;
-                self.activate(&tab)?;
+                match hers {
+                    Some(mine) if Some(mine.id) != self.selected => {
+                        self.model = Some(tab.id)
+                    }
+                    Some(_) => {
+                        self.model = Some(tab.id);
+                        self.activate(&tab)?;
+                    }
+                    None => self.activate(&tab)?,
+                }
             }
         }
         if self.tabs.is_empty() && !allow_empty {
-            self.add(None, false)?;
+            self.add(None, false, true)?;
             targets = self.targets()?;
+        }
+        if !self.tabs.iter().any(|t| Some(t.id) == self.model) {
+            self.model = None;
         }
         if !self.tabs.iter().any(|t| Some(t.id) == self.selected) {
             self.selected = self.tabs.first().map(|t| t.id);
@@ -408,7 +457,7 @@ impl Tabs {
                 if self.tabs.len() >= 8 {
                     return Ok(Some("Close a tab before opening another one."));
                 }
-                self.add(url.as_deref(), !operator)?;
+                self.add(url.as_deref(), !operator, operator)?;
             }
             Select { tab_id } | Close { tab_id } => {
                 let Some(index) = self.tabs.iter().position(|t| t.id == tab_id) else {
@@ -416,7 +465,11 @@ impl Tabs {
                 };
                 let tab = self.tabs[index].clone();
                 if matches!(cmd, Select { .. }) {
-                    self.activate(&tab)?;
+                    if operator {
+                        self.activate(&tab)?;
+                    } else {
+                        self.work(&tab)?;
+                    }
                 } else {
                     if self.tabs.len() == 1 {
                         return Ok(Some("Keep one browser tab open."));
@@ -427,6 +480,9 @@ impl Tabs {
                         json!({"targetId":tab.target}),
                     )?;
                     self.tabs.remove(index);
+                    if self.model == Some(tab.id) {
+                        self.model = None;
+                    }
                     if self.selected == Some(tab.id) {
                         let next = self.tabs[0].clone();
                         self.activate(&next)?;
@@ -449,6 +505,14 @@ impl Tabs {
                 }
                 // Leaving or changing a page dismisses the dialog it waits in.
                 self.browser.hub().dismiss(&tab.session);
+                // What Mira saw of this tab no longer holds.
+                if matches!(cmd, Viewport { .. }) {
+                    for other in &self.tabs {
+                        self.browser.hub().touch(&other.session);
+                    }
+                } else {
+                    self.browser.hub().touch(&tab.session);
+                }
                 match cmd {
                     Navigate { url, .. } => {
                         let url = homelab_browser::website(&url, &self.scope)
@@ -502,8 +566,18 @@ impl Tabs {
         Ok(None)
     }
     pub(super) fn selected_tab(&mut self) -> io::Result<Tab> {
+        self.tab_for(true)
+    }
+    pub(super) fn tab_for(&mut self, operator: bool) -> io::Result<Tab> {
         self.sync(false)?;
-        self.current()
+        self.held(operator)
+    }
+    /// The tabs as the model is told of them: her own tab is the selected one.
+    pub(super) fn listing(&mut self, operator: bool) -> io::Result<Value> {
+        if operator {
+            return self.workspace(None);
+        }
+        self.strip(None, false)
     }
     pub(super) fn tab_command(
         &mut self,
@@ -534,7 +608,7 @@ impl Tabs {
         };
         // A site may close or replace a tab between enumeration and inspection.
         // The live panel polls again on an empty observation.
-        self.strip(warning).or_else(|error| {
+        self.strip(warning, true).or_else(|error| {
             super::owner::check()?;
             if self.browser.running()? {
                 Ok(Value::Null)
@@ -543,9 +617,9 @@ impl Tabs {
             }
         })
     }
-    fn strip(&mut self, warning: Option<&str>) -> io::Result<Value> {
+    fn strip(&mut self, warning: Option<&str>, operator: bool) -> io::Result<Value> {
         let pages = self.sync(false)?;
-        let selected = self.current()?;
+        let selected = self.held(operator)?;
         let h =
             selected.call(&mut self.browser, "Page.getNavigationHistory", json!({}))?;
         let mut visible = self.tabs.iter().take(8).collect::<Vec<_>>();
@@ -580,7 +654,7 @@ impl Tabs {
     pub(super) fn navigate_current(&mut self, input: &str) -> io::Result<Value> {
         let url = homelab_browser::website(input, &self.scope).ok_or_else(invalid)?;
         self.sync(false)?;
-        let tab = self.current()?;
+        let tab = self.held(false)?;
         self.browser.hub().dismiss(&tab.session);
         self.navigate(&tab, url.as_str(), true)?;
         let frame = tab.frame(&mut self.browser)?;

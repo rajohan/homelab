@@ -358,6 +358,22 @@ impl Operator {
         if self.held.as_ref().is_some_and(|held| held.0 != page) {
             self.release();
         }
+        // A pointer that only moves changes nothing Mira saw. Anything else may.
+        if !matches!(
+            event,
+            Event::Pointer {
+                phase: Phase::Move,
+                ..
+            }
+        ) {
+            self.hub.touch(&page.session);
+            if matches!(
+                event,
+                Event::Pointer { .. } | Event::Key { .. } | Event::Text { .. }
+            ) {
+                self.hub.typed(&page.session, true);
+            }
+        }
         let dialog = self.hub.dialog();
         match event {
             Event::Dialog { accept, text } => {
@@ -661,7 +677,7 @@ pub(super) fn gesture(
         Ok((f64::from(x), f64::from(y)))
     };
     let hub = browser.hub().clone();
-    if let Some(dialog) = hub.dialog() {
+    if let Some(dialog) = hub.dialog_of(session) {
         // Only an answer reaches a page that waits in a dialog.
         let accept = match &action {
             Action::Key { key, modifiers } if modifiers.is_empty() => {
@@ -690,7 +706,7 @@ pub(super) fn gesture(
     match action {
         Action::Move { x, y } => {
             let (x, y) = point(x, y)?;
-            hub.agent(x, y);
+            hub.agent(session, x, y);
             mouse(browser, "mouseMoved", x, y, json!({}))?;
         }
         Action::ClickAt {
@@ -708,7 +724,7 @@ pub(super) fn gesture(
                 Button::Right => ("right", 2),
                 Button::Middle => ("middle", 4),
             };
-            hub.agent(x, y);
+            hub.agent(session, x, y);
             mouse(browser, "mouseMoved", x, y, json!({}))?;
             for click in 1..=count {
                 if click > 1 {
@@ -740,7 +756,7 @@ pub(super) fn gesture(
             if delta_x.unsigned_abs() > 2400 || delta_y.unsigned_abs() > 2400 {
                 return Err(invalid());
             }
-            hub.agent(x, y);
+            hub.agent(session, x, y);
             mouse(
                 browser,
                 "mouseWheel",
@@ -751,7 +767,7 @@ pub(super) fn gesture(
         }
         Action::Drag { x, y, to_x, to_y } => {
             let (from, to) = (point(x, y)?, point(to_x, to_y)?);
-            hub.agent(from.0, from.1);
+            hub.agent(session, from.0, from.1);
             mouse(browser, "mouseMoved", from.0, from.1, json!({}))?;
             mouse(
                 browser,
@@ -767,7 +783,7 @@ pub(super) fn gesture(
                         from.0 + (to.0 - from.0) * part,
                         from.1 + (to.1 - from.1) * part,
                     );
-                    hub.agent(at.0, at.1);
+                    hub.agent(session, at.0, at.1);
                     mouse(
                         browser,
                         "mouseMoved",

@@ -151,8 +151,9 @@ impl State {
                 Ok(json!({"version":1,"driver":"chromium-live-3"}))
             }
             Operation::Workspace(p) => {
+                // What Mira saw of her own tab stays: a change to it is counted per tab.
                 if p.input.is_some() {
-                    self.observation = None;
+                    self.observation.take_if(|seen| seen.operator);
                 }
                 self.browser
                     .as_mut()
@@ -168,25 +169,30 @@ impl State {
             }
             Operation::Observe(Observe { operator }) => self.observe(operator),
             Operation::Tabs(p) => {
-                self.observation = None;
+                if p.operator {
+                    self.observation.take_if(|seen| seen.operator);
+                } else {
+                    self.observation = None;
+                }
                 self.browser
                     .as_mut()
                     .ok_or_else(invalid)?
                     .tab_command(p.input, p.operator)?;
                 self.observe(p.operator)
             }
-            Operation::Act(p) => self
-                .observation
-                .take()
-                .ok_or_else(invalid)?
-                .act(self.browser.as_mut().ok_or_else(invalid)?, p),
+            Operation::Act(p) => match self.observation.take() {
+                Some(seen) => seen.act(self.browser.as_mut().ok_or_else(invalid)?, p),
+                // The operator's own work replaced it: the model observes again.
+                None => Ok(json!({"effect":"stale"})),
+            },
             Operation::Clipboard(command) => {
-                self.observation = None;
+                self.observation.take_if(|seen| seen.operator);
                 let tabs = self.browser.as_mut().ok_or_else(invalid)?;
                 if !tabs.control {
                     return Err(invalid());
                 }
                 let tab = tabs.selected_tab()?;
+                tabs.browser.hub().touch(&tab.session);
                 Ok(super::input::clipboard(
                     &mut tabs.browser,
                     &tab.session,
