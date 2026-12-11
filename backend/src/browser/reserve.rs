@@ -122,8 +122,12 @@ pub(super) async fn open(
         if initial != "about:blank" {
             checked_url(initial, scope)?;
         }
+        // A session that asked for the saved profile while another one held it runs on
+        // temporary storage, and is still the saved choice when it is asked for again.
         if request.profile.is_some()
-            && a.try_get::<Option<Uuid>, _>("profile_id")?.is_some() != saved
+            && (a.try_get::<Option<Uuid>, _>("profile_id")?.is_some()
+                || policy["savedRequested"] == true)
+                != saved
         {
             return Err(Error::conflict(
                 "This chat already has a browser using another profile.",
@@ -186,6 +190,9 @@ pub(super) async fn open(
             let id = profiles::reserve(&mut tx, owner, &origins, connected).await?;
             let taken:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM mira_browser_access WHERE owner=$1 AND profile_id=$2 AND state<>'closed')")
                 .bind(owner).bind(id).fetch_one(&mut *tx).await?;
+            if taken {
+                policy["savedRequested"] = json!(true);
+            }
             (!taken).then_some(id)
         } else {
             None
