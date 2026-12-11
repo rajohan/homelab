@@ -2885,4 +2885,21 @@ pub(super) const RETIRED: &[(&str, &[&str])] = &[
     ),
     // `homelab-host secrets pgadmin` writes pgAdmin's password file.
     ("/usr/local/lib/homelab-pgadmin/doppler_reader.py", &["db"]),
+    // Set up by hand before the host files existed. It sorts after
+    // `52homelab-package-lists` and put the daily refresh of the package lists back.
+    (
+        "/etc/apt/apt.conf.d/90homelab-update-observation",
+        &[
+            "adguard",
+            "db",
+            "edge",
+            "mesh",
+            "monitor",
+            "nas",
+            "nextcloud",
+            "pbs",
+            "pve",
+            "sentinel",
+        ],
+    ),
 ];

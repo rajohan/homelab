@@ -63,7 +63,7 @@ pub(super) fn package_id(name: &str) -> Result<(&str, &str)> {
     }
     Ok((n, a))
 }
-fn changes_from_upgrade(data: &str) -> Result<BTreeSet<(&str, &str, &str)>> {
+pub(super) fn changes_from_upgrade(data: &str) -> Result<BTreeSet<(&str, &str, &str)>> {
     data.lines()
         .filter(|l| l.starts_with("Inst "))
         .map(|line| {

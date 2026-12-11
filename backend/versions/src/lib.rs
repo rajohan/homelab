@@ -319,11 +319,11 @@ pub fn update_failure(operation: &str, code: &str) -> Option<&'static str> {
         ("native-install", "native_recipe_changed") => {
             "The host tool registers this application differently from the dashboard. Nothing was changed. Update the host tool to the dashboard's release first."
         }
-        (
-            "apt-install",
-            "apt_candidate_changed" | "apt_held" | "apt_candidate_deferred",
-        ) => {
+        ("apt-install", "apt_candidate_changed" | "apt_held") => {
             "The installed package, hold or repository candidate changed. Refresh this host's software report and review the current version."
+        }
+        ("apt-install", "apt_candidate_deferred") => {
+            "The archive rolls this version out in phases and does not offer it to this host yet. Nothing was changed. It becomes an update again when the rollout reaches the host."
         }
         ("apt-install", "apt_local_build") => {
             "This update would replace a locally built package and drop its patch. Build a patched version of the new release instead."

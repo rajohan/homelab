@@ -149,13 +149,10 @@ async fn admit(
         return Ok(Decision::Skip("already attempted"));
     }
     let action = format!("updates.install.{}", t.id);
-    // The host tool plans and installs APT packages, so a package waits while a new tool
-    // is being installed on its host and is planned by that tool afterwards.
-    let tool: &[String] = if matches!(t.driver, Driver::Apt) {
-        c.tool
-    } else {
-        &[]
-    };
+    // The host tool plans and installs everything on its host, so an update waits while a
+    // new tool is being installed there. That tool then reads the versions again, in its
+    // own form, and installs the update in a later pass.
+    let tool = c.tool;
     let active=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM job_runs WHERE state IN('queued','running') AND (action=$1 OR action=ANY($4) OR ($2 AND (starts_with(action,'updates.install.') OR starts_with(action,'updates.batch.')) AND $3=ANY(resource_keys))))")
         .bind(&action).bind(matches!(t.driver,Driver::HomeAssistant{..})).bind(format!("updates:{}",t.source)).bind(tool).fetch_one(&mut **tx).await?;
     if active {
