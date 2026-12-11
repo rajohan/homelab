@@ -30,7 +30,12 @@ export function BrowserPageDialog({
         });
         const key = (event: KeyboardEvent) => {
             const current = reply.current;
-            if (!current.answer || (event.key !== "Escape" && event.key !== "Enter"))
+            // A key that belongs to an input method's composition answers nothing.
+            if (
+                !current.answer ||
+                event.isComposing ||
+                (event.key !== "Escape" && event.key !== "Enter")
+            )
                 return;
             event.stopPropagation();
             event.preventDefault();

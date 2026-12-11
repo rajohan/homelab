@@ -57,7 +57,6 @@ export function BrowserInputLayer({
 }) {
     const target = useRef<HTMLCanvasElement>(null);
     const keyboard = useRef<HTMLTextAreaElement>(null);
-    const surface = useRef<HTMLDivElement>(null);
     const stream = useRef<BrowserStream | null>(null);
     const [attempt, setAttempt] = useState(0);
     const claim = useRef(false);
@@ -371,10 +370,7 @@ export function BrowserInputLayer({
             : null;
     return (
         <>
-            <div
-                ref={surface}
-                className="relative col-start-1 row-start-1 overflow-hidden"
-            >
+            <div className="relative col-start-1 row-start-1 overflow-hidden">
                 {/* Never drawn on: a canvas is the element that takes focus and raw input. */}
                 <canvas
                     aria-label="Control remote Chromium"
@@ -463,7 +459,7 @@ export function BrowserInputLayer({
                                 accessId={accessId}
                                 epoch={epoch}
                                 target={target}
-                                scope={surface}
+                                keyboard={keyboard}
                                 onControlsChange={onControlsChange}
                             />
                         )}
