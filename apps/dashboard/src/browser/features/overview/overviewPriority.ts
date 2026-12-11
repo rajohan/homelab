@@ -201,6 +201,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
                 action: "View infrastructure",
             },
         ];
+    // Incomplete observations can hide a problem, so they ask for attention as a warning.
     if (
         !r.inventory ||
         r.hosts.length === 0 ||
@@ -208,7 +209,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     )
         return [
             {
-                tone: "unknown",
+                tone: "warning",
                 title: "Infrastructure visibility is incomplete",
                 detail: "Some resources have no current health reading.",
                 to: "/infrastructure",
@@ -228,7 +229,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (r.backupRows.length === 0 || r.backupRows.some((b) => b.state === "unknown"))
         return [
             {
-                tone: "unknown",
+                tone: "warning",
                 title: "Backup coverage is incomplete",
                 detail: "Current protection could not be confirmed for all backup tasks.",
                 to: "/backups",
@@ -238,7 +239,6 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (r.reports.length === 0 || r.missingSources)
         return [
             {
-                // A source without a current report hides its updates, so it asks for attention.
                 tone: "warning",
                 title: "Update inventory is incomplete",
                 detail: "One or more software sources have no current report.",
@@ -257,7 +257,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     )
         return [
             {
-                tone: "unknown",
+                tone: "warning",
                 title: "Restart status is incomplete",
                 detail:
                     work.incompleteHosts.length > 0
@@ -271,7 +271,7 @@ export function overviewPriorities(r: OverviewReadings): Priority[] {
     if (!r.hostConfiguration || unverified.length > 0)
         return [
             {
-                tone: "unknown",
+                tone: "warning",
                 title: "Configuration status is incomplete",
                 detail: r.hostConfiguration
                     ? `${unverified.join(" · ")}.`
