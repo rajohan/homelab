@@ -31,6 +31,7 @@ import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
+import { AssignmentComposer } from "./AssignmentComposer";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
@@ -58,7 +59,6 @@ import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
-import { StopRunButton } from "./StopRunButton";
 import { useAgents } from "./useAgents";
 import { useBrowserAccess, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
@@ -626,24 +626,24 @@ export function ChatPanel({
                     )}
                     {conversation.archivedAt || asker ? (
                         <div className="chat-column min-h-0 overflow-y-auto pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden sm:pb-4">
-                            {asker && !conversation.archivedAt && (
-                                // The assignment takes no messages, but its run can still
-                                // be stopped from here.
-                                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pb-1">
-                                    <p className="text-center text-xs text-primary-400">
-                                        {`This conversation holds ${asker}'s assignment and takes no messages.`}
-                                    </p>
-                                    {active && run && (
-                                        <StopRunButton
-                                            stopping={run.cancelRequested}
-                                            pending={cancel.isPending}
-                                            onStop={() => cancel.mutate(run.id)}
-                                        />
-                                    )}
-                                </div>
-                            )}
-                            {waiting.length > 0 && (
-                                <ComposerSurface attention={attention} />
+                            {asker && !conversation.archivedAt ? (
+                                <AssignmentComposer
+                                    asker={asker}
+                                    attention={waiting.length > 0 && attention}
+                                    stop={
+                                        active && run
+                                            ? {
+                                                  stopping: run.cancelRequested,
+                                                  pending: cancel.isPending,
+                                                  onStop: () => cancel.mutate(run.id),
+                                              }
+                                            : undefined
+                                    }
+                                />
+                            ) : (
+                                waiting.length > 0 && (
+                                    <ComposerSurface attention={attention} />
+                                )
                             )}
                         </div>
                     ) : (
