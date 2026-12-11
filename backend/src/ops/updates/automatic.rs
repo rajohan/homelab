@@ -218,19 +218,38 @@ pub(in crate::ops) async fn run(pool: &PgPool, claim: &Claim) -> Result<(), Erro
     };
     let (mut queued, mut waiting, mut available) = (0, 0, 0);
     let mut examples = Vec::new();
-    for source in &config.sources {
+    let is_tool = |t: &Target| matches!(&t.driver, Driver::Native { release, .. } if release == "homelab-host");
+    // A source with a host tool of its own comes first, so that tool's update is queued
+    // before a source another host's tool serves is read.
+    let mut sources = config.sources.iter().collect::<Vec<_>>();
+    sources.sort_by_key(|source| {
+        !config
+            .targets
+            .iter()
+            .any(|t| t.source == source.id && is_tool(t))
+    });
+    for source in sources {
         if parent.as_ref().is_some_and(|(_, _, s)| s != &source.id) {
             continue;
         }
         let Some(data) = report::read(pool, &source.id).await? else {
             continue;
         };
+        // Home Assistant is reached through the host tool of the host it runs on, which
+        // is another source's: its updates wait for that tool as a host's own do.
+        let through = config
+            .targets
+            .iter()
+            .filter(|t| {
+                t.source == source.id && matches!(t.driver, Driver::HomeAssistant { .. })
+            })
+            .map(|t| &t.host)
+            .collect::<Vec<_>>();
         let tools = config
             .targets
             .iter()
             .filter(|t| {
-                t.source == source.id
-                    && matches!(&t.driver, Driver::Native { release, .. } if release == "homelab-host")
+                is_tool(t) && (t.source == source.id || through.contains(&&t.host))
             })
             .collect::<Vec<_>>();
         let tool = tools
