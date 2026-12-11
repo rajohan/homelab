@@ -442,6 +442,9 @@ ABI. Both must come from the distribution's own trusted indexes. The planner and
 installer both exclude optional recommendations. Date-based package releases
 within a year and numeric packaging revisions of a stable release can update
 automatically. A change of calendar year or distribution series requires review.
+That includes a snapshot that carries its day beside the version number:
+`1.0+git20250101-1` to `1.0+git20250601-1` is a patch, while `1.0+git20251231-1` to
+`1.0+git20260105-1` counts as a major upgrade.
 An automatic APT plan that discovers an unapproved dependency before installation
 is cancelled with a manual-review reason. Software inventory marks that candidate
 for review, and remaining candidates can proceed. The same candidate is not retried

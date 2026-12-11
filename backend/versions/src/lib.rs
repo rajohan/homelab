@@ -2,7 +2,7 @@
 pub mod exporter;
 pub mod targets;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 use std::cmp::Ordering;
 macro_rules! regex {
@@ -76,6 +76,13 @@ fn calendar(s: &str) -> Option<(NaiveDate, &str, &str)> {
     )?;
     Some((d, c.get(4)?.as_str(), c.get(5)?.as_str()))
 }
+/// The day a Debian version carries beside its version number, such as the snapshot in
+/// `1.0+git20250101-1`. Eight digits that touch other digits are not a day.
+fn day(s: &str) -> Option<NaiveDate> {
+    let c = regex!(r"(?:^|[^0-9])((?:19|20)[0-9]{2})([0-9]{2})([0-9]{2})(?:$|[^0-9])")
+        .captures(epoch(s).1)?;
+    NaiveDate::from_ymd_opt(c[1].parse().ok()?, c[2].parse().ok()?, c[3].parse().ok()?)
+}
 /// Split a Debian version before the number that ends its Debian revision, so two
 /// versions that differ only in that number compare as a packaging revision. The upstream
 /// part may be any stable Debian upstream version, such as `2.11.0+samba4.22.11+dfsg`:
@@ -121,7 +128,6 @@ fn native(s: &str) -> Option<(&str, Vec<&str>)> {
     Some((c.get(1)?.as_str(), c.get(2)?.as_str().split('.').collect()))
 }
 fn packaging(before: &str, after: &str) -> &'static str {
-    use chrono::Datelike;
     match (calendar(before), calendar(after)) {
         (Some((a, series, old)), Some((b, next, new))) if series == next => {
             return match b.cmp(&a) {
@@ -207,6 +213,14 @@ pub fn change(item: &Value) -> &'static str {
         (old, new)
     };
     if let Some((left, right)) = stable(a, apt).zip(stable(b, apt)) {
+        // A snapshot such as `1.0+git20250101-1` is released by its day, so one from
+        // another calendar year needs review like a version that is only a date.
+        if apt
+            && let Some((x, y)) = day(a).zip(day(b))
+            && x.year() != y.year()
+        {
+            return if x < y { "major" } else { "unknown" };
+        }
         if let Some(change) = numeric(&left, &right) {
             return change;
         }
