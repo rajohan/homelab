@@ -213,6 +213,16 @@ pub(super) async fn stop(unit: &str) -> Result<()> {
     Ok(())
 }
 
+/// Clears the failed state an earlier run left on a unit that now has nothing to do.
+/// systemd keeps that state until the unit starts again, and a start it skips for an
+/// unmet condition does not count.
+pub(super) async fn forgive(unit: &str) -> Result<()> {
+    if activity(unit).await? == "failed" {
+        software::run(SYSTEMCTL, &["reset-failed", unit], 30).await?;
+    }
+    Ok(())
+}
+
 /// Tells one run of a unit from the next: the id systemd gives each invocation,
 /// which a unit that is still starting has too and which nothing but a new start changes.
 async fn started(unit: &str) -> Result<String> {
