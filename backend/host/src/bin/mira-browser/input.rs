@@ -121,14 +121,14 @@ fn button(number: u8) -> io::Result<&'static str> {
 pub(super) struct Operator {
     hub: Arc<Hub>,
     held: Option<(Page, &'static str, f64, f64)>,
-    probed: Instant,
+    probed: Option<Instant>,
 }
 impl Operator {
     pub(super) fn new(hub: Arc<Hub>) -> Self {
         Self {
             hub,
             held: None,
-            probed: Instant::now(),
+            probed: None,
         }
     }
     fn point(page: &Page, x: f64, y: f64) -> io::Result<(f64, f64)> {
@@ -212,10 +212,13 @@ impl Operator {
         })
     }
     fn cursor(&mut self, page: &Page, x: f64, y: f64) {
-        if self.probed.elapsed() < Duration::from_millis(100) {
+        if self
+            .probed
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(100))
+        {
             return;
         }
-        self.probed = Instant::now();
+        self.probed = Some(Instant::now());
         let expression = format!(
             "(()=>{{const e=document.elementFromPoint({},{});return e?getComputedStyle(e).cursor:''}})()",
             x as i64, y as i64

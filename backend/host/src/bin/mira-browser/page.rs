@@ -28,7 +28,11 @@ pub(super) struct Document {
     pub(super) url: String,
 }
 pub(super) fn document(tabs: &mut Tabs, tab: &Tab) -> io::Result<Option<Document>> {
-    let f = tab.frame(&mut tabs.browser)?;
+    let f = match tab.frame(&mut tabs.browser) {
+        // A page that waits in a dialog names no document until it is answered.
+        Err(error) if super::pipe::waits(&error) => return Ok(None),
+        frame => frame?,
+    };
     let url = f["url"].as_str().ok_or_else(invalid)?.to_owned()
         + f["urlFragment"].as_str().unwrap_or("");
     let Some(url) = homelab_browser::website(&url, &tabs.scope) else {
@@ -242,9 +246,11 @@ pub(super) fn observe(
             .as_array()
             .and_then(|l| l.iter().find(|p| p["id"] == json!(active.id)))
             .ok_or_else(invalid)?;
+        // A page that waits in a dialog stays as it is until the dialog is answered.
         let stable = tab.id == active.id
-            && doc == end
-            && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str());
+            && (dialog.is_some()
+                || (doc == end
+                    && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str())));
         if !stable && attempt == 0 {
             continue;
         }
@@ -349,17 +355,27 @@ impl Observation {
                 "Runtime.releaseObject",
                 json!({"objectId":id}),
             );
-            if result?["result"]["value"] != true {
-                return Err(invalid());
+            match result {
+                // The action opened a dialog, and the page answers after it.
+                Err(error) if super::pipe::waits(&error) => (),
+                result => {
+                    if result?["result"]["value"] != true {
+                        return Err(invalid());
+                    }
+                }
             }
         } else {
-            super::input::gesture(
+            match super::input::gesture(
                 &mut tabs.browser,
                 &tab.session,
                 action,
                 self.width,
                 self.height,
-            )?;
+            ) {
+                // The input opened a dialog, and the page takes the rest after it.
+                Err(error) if super::pipe::waits(&error) => (),
+                result => result?,
+            }
         }
         Ok(json!({"effect":"unverified"}))
     }

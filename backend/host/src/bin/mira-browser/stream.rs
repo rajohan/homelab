@@ -32,6 +32,12 @@ const SOCKET: &str = "/tmp/mira-browser.sock";
 const PICTURE: usize = 2 << 20;
 /// Chromium gets its next frame no sooner than this after the last, about 30 a second.
 const PACE: Duration = Duration::from_millis(33);
+/// With nobody watching, one picture a second keeps the latest at hand: for the next
+/// viewer, and for a page that stops answering because it waits in a dialog.
+const IDLE: Duration = Duration::from_secs(1);
+/// Chromium sends no first frame for a still page it has drawn before. After this long
+/// without one, the worker takes a picture itself.
+const FIRST: Duration = Duration::from_millis(300);
 /// Pictures a viewer may have received without confirming that it drew them.
 const UNDRAWN: u32 = 2;
 /// A viewer that confirms nothing still gets the newest picture this often.
@@ -106,7 +112,7 @@ struct Status {
 struct State {
     selected: Option<Page>,
     casting: Option<Page>,
-    viewers: u32,
+    cast_at: Instant,
     picture: Option<Arc<Picture>>,
     sequence: u32,
     status: Status,
@@ -122,6 +128,8 @@ pub(super) struct Hub {
     changed: Condvar,
     acks: Mutex<mpsc::Sender<(String, i64)>>,
     connections: AtomicU32,
+    /// Viewers that receive pictures now.
+    watching: Arc<AtomicU32>,
 }
 
 fn bounded(text: &str, max: usize) -> String {
@@ -129,12 +137,12 @@ fn bounded(text: &str, max: usize) -> String {
 }
 
 impl State {
-    /// Keeps Chromium's screencast on the selected tab for as long as someone watches.
+    /// Keeps Chromium's screencast on the selected tab.
     fn cast(&mut self, cdp: &Cdp) {
-        let wanted = if self.viewers > 0 && !self.closed {
-            self.selected.clone()
-        } else {
+        let wanted = if self.closed {
             None
+        } else {
+            self.selected.clone()
         };
         if self.casting == wanted {
             return;
@@ -150,6 +158,7 @@ impl State {
                 json!({"format":"jpeg","quality":80,"maxWidth":page.width,"maxHeight":page.height,"everyNthFrame":1}),
             );
             self.casting = Some(page);
+            self.cast_at = Instant::now();
         }
     }
 }
@@ -169,7 +178,7 @@ impl Hub {
             state: Mutex::new(State {
                 selected: None,
                 casting: None,
-                viewers: 0,
+                cast_at: Instant::now(),
                 picture: None,
                 sequence: 0,
                 status: Status {
@@ -189,12 +198,25 @@ impl Hub {
             changed: Condvar::new(),
             acks: Mutex::new(acks),
             connections: AtomicU32::new(0),
+            watching: Arc::default(),
         });
-        let pacer = hub.cdp.clone();
+        let (pacer, watching) = (hub.cdp.clone(), hub.watching.clone());
         thread::spawn(move || {
             let mut last = Instant::now() - PACE;
             while let Ok((session, frame)) = due.recv() {
-                thread::sleep(PACE.saturating_sub(last.elapsed()));
+                // In short steps, so a viewer that joins is not kept at the idle pace.
+                loop {
+                    let pace = if watching.load(Ordering::Acquire) > 0 {
+                        PACE
+                    } else {
+                        IDLE
+                    };
+                    let left = pace.saturating_sub(last.elapsed());
+                    if left.is_zero() {
+                        break;
+                    }
+                    thread::sleep(left.min(PACE));
+                }
                 last = Instant::now();
                 pacer.post(
                     Some(&session),
@@ -203,6 +225,8 @@ impl Hub {
                 );
             }
         });
+        let first = hub.clone();
+        thread::spawn(move || first.first());
         let accepting = hub.clone();
         thread::spawn(move || {
             for socket in listener.incoming() {
@@ -258,37 +282,11 @@ impl Hub {
                 {
                     let _ = acks.send((session.to_owned(), frame));
                 }
-                let mut state = self.lock();
+                let state = self.lock();
                 if state.casting.as_ref().map(|c| c.session.as_str()) != Some(session) {
                     return;
                 }
-                let Some(jpeg) = p["data"]
-                    .as_str()
-                    .filter(|d| d.len() <= PICTURE.div_ceil(3) * 4)
-                    .and_then(|d| STANDARD.decode(d).ok())
-                else {
-                    return;
-                };
-                let Ok(size) = imagesize::blob_size(&jpeg) else {
-                    return;
-                };
-                let (Ok(width), Ok(height)) =
-                    (u16::try_from(size.width), u16::try_from(size.height))
-                else {
-                    return;
-                };
-                if width == 0 || height == 0 {
-                    return;
-                }
-                state.sequence = state.sequence.wrapping_add(1);
-                state.picture = Some(Arc::new(Picture {
-                    sequence: state.sequence,
-                    width,
-                    height,
-                    jpeg,
-                }));
-                drop(state);
-                self.changed.notify_all();
+                self.show(state, &p["data"]);
             }
             Some("Page.javascriptDialogOpening") => {
                 let kind = p["type"].as_str().unwrap_or("alert");
@@ -301,6 +299,7 @@ impl Hub {
                     );
                     return;
                 }
+                cdp.block(session);
                 let mut state = self.lock();
                 state.status.dialog = Some(Dialog {
                     session: session.to_owned(),
@@ -311,6 +310,7 @@ impl Hub {
                 self.notify(state);
             }
             Some("Page.javascriptDialogClosed") => {
+                cdp.unblock(session);
                 let mut state = self.lock();
                 if state
                     .status
@@ -323,7 +323,17 @@ impl Hub {
                 }
             }
             Some("Inspector.targetCrashed") => {
+                // Its dialog went with the page.
+                cdp.unblock(session);
                 let mut state = self.lock();
+                if state
+                    .status
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|d| d.session == session)
+                {
+                    state.status.dialog = None;
+                }
                 if !state.crashed.iter().any(|s| s == session) && state.crashed.len() < 16
                 {
                     state.crashed.push(session.to_owned());
@@ -338,6 +348,75 @@ impl Hub {
                 }
             }
             _ => (),
+        }
+    }
+
+    /// Makes a JPEG from Chromium the latest picture.
+    fn show(&self, mut state: MutexGuard<'_, State>, data: &Value) {
+        let Some(jpeg) = data
+            .as_str()
+            .filter(|d| d.len() <= PICTURE.div_ceil(3) * 4)
+            .and_then(|d| STANDARD.decode(d).ok())
+        else {
+            return;
+        };
+        let Ok(size) = imagesize::blob_size(&jpeg) else {
+            return;
+        };
+        let (Ok(width), Ok(height)) =
+            (u16::try_from(size.width), u16::try_from(size.height))
+        else {
+            return;
+        };
+        if width == 0 || height == 0 {
+            return;
+        }
+        state.sequence = state.sequence.wrapping_add(1);
+        state.picture = Some(Arc::new(Picture {
+            sequence: state.sequence,
+            width,
+            height,
+            jpeg,
+        }));
+        drop(state);
+        self.changed.notify_all();
+    }
+    /// Takes the first picture of a tab when its screencast sends none.
+    fn first(&self) {
+        loop {
+            let page = {
+                let mut state = self.lock();
+                loop {
+                    if state.closed {
+                        return;
+                    }
+                    if state.picture.is_none()
+                        && state.cast_at.elapsed() >= FIRST
+                        && let Some(page) = state.casting.clone()
+                    {
+                        // The next attempt, if this one gives nothing.
+                        state.cast_at = Instant::now() + IDLE;
+                        break page;
+                    }
+                    state = self
+                        .changed
+                        .wait_timeout(state, Duration::from_millis(100))
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0;
+                }
+            };
+            let Ok(taken) = self.cdp.call(
+                Some(&page.session),
+                "Page.captureScreenshot",
+                json!({"format":"jpeg","quality":80,"captureBeyondViewport":false}),
+                Duration::from_secs(5),
+            ) else {
+                continue;
+            };
+            let state = self.lock();
+            if state.picture.is_none() && state.casting.as_ref() == Some(&page) {
+                self.show(state, &taken["data"]);
+            }
         }
     }
 
@@ -376,6 +455,43 @@ impl Hub {
     }
     pub(super) fn dialog(&self) -> Option<Dialog> {
         self.lock().status.dialog.clone()
+    }
+    /// Forgets the dialog of a tab that is gone.
+    pub(super) fn keep_dialog(&self, open: impl Fn(&str) -> bool) {
+        let mut state = self.lock();
+        if let Some(dialog) = state.status.dialog.as_ref()
+            && !open(&dialog.session)
+        {
+            self.cdp.unblock(&dialog.session);
+            state.status.dialog = None;
+            self.notify(state);
+        }
+    }
+    /// Dismisses the dialog a tab waits in, as leaving its page would.
+    pub(super) fn dismiss(&self, session: &str) {
+        if self.dialog().is_none_or(|d| d.session != session) {
+            return;
+        }
+        self.cdp.post(
+            Some(session),
+            "Page.handleJavaScriptDialog",
+            json!({"accept":false}),
+        );
+        let until = Instant::now() + Duration::from_secs(2);
+        let mut state = self.lock();
+        while state
+            .status
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.session == session)
+            && Instant::now() < until
+        {
+            state = self
+                .changed
+                .wait_timeout(state, Duration::from_millis(50))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
     }
     pub(super) fn picture(&self) -> Option<Arc<Picture>> {
         self.lock().picture.clone()
@@ -489,11 +605,7 @@ impl Hub {
         drawn: &AtomicU32,
         gone: &AtomicBool,
     ) -> io::Result<()> {
-        {
-            let mut state = self.lock();
-            state.viewers += 1;
-            state.cast(&self.cdp);
-        }
+        self.watching.fetch_add(1, Ordering::AcqRel);
         let result = (|| -> io::Result<()> {
             let (mut sent, mut last, mut notice) = (0u32, None, None);
             let mut at = Instant::now();
@@ -541,9 +653,7 @@ impl Hub {
                 }
             }
         })();
-        let mut state = self.lock();
-        state.viewers -= 1;
-        state.cast(&self.cdp);
+        self.watching.fetch_sub(1, Ordering::AcqRel);
         result
     }
 }
@@ -572,7 +682,7 @@ pub(super) fn snapshot(
         }
         Ok(json!({"width":size.width,"height":size.height,"mediaType":mime,"data":data}))
     };
-    if browser.hub().dialog().is_some() {
+    if browser.hub().dialog().is_some_and(|d| d.session == session) {
         // A page that waits in a dialog cannot be captured. Its last picture still shows it.
         let picture = browser
             .hub()

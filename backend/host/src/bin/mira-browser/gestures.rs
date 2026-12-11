@@ -76,6 +76,15 @@ impl Gestures {
             return Ok(Value::Null);
         }
         let tab = tabs.selected_tab()?;
+        if tabs
+            .browser
+            .hub()
+            .dialog()
+            .is_some_and(|d| d.session == tab.session)
+        {
+            // A page that waits in a dialog offers no file control.
+            return Ok(Value::Null);
+        }
         let doc = document(tabs, &tab)?;
         let mut cleared = Value::Null;
         if let Some(old) = self.published

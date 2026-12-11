@@ -121,8 +121,12 @@ impl Tab {
             "Page.createIsolatedWorld",
             json!({"frameId":frame["id"],"worldName":"mira-browser-state"}),
         )?;
-        let state=self.call(browser,"Runtime.evaluate",json!({"contextId":world["executionContextId"],"returnByValue":true,
-            "expression":"({focus:document.hasFocus(),visible:document.visibilityState==='visible',ready:document.readyState})"}))?;
+        let state = self.call(
+            browser,
+            "Runtime.evaluate",
+            json!({"contextId":world["executionContextId"],"returnByValue":true,
+            "expression":"({ready:document.readyState})"}),
+        )?;
         Ok(state["result"]["value"].clone())
     }
 }
@@ -344,6 +348,9 @@ impl Tabs {
             self.revive(&session)?;
         }
         let targets = self.survey(allow_empty)?;
+        self.browser
+            .hub()
+            .keep_dialog(|session| self.tabs.iter().any(|t| t.session == session));
         self.publish();
         Ok(targets)
     }
@@ -354,40 +361,14 @@ impl Tabs {
         for page in &targets {
             let target = text(page, "targetId")?;
             if !self.tabs.iter().any(|tab| tab.target == target) {
-                self.attach(target)?;
+                // A tab the page opened comes to the front, as it would in a window.
+                let tab = self.attach(target)?;
+                self.activate(&tab)?;
             }
         }
         if self.tabs.is_empty() && !allow_empty {
             self.add(None, false)?;
             targets = self.targets()?;
-        }
-        if let [tab] = self.tabs.as_slice() {
-            self.selected = Some(tab.id);
-            return Ok(targets);
-        }
-        // A page that waits in a dialog answers no question, and it is the one in front.
-        if let Some(dialog) = self.browser.hub().dialog()
-            && let Some(tab) = self.tabs.iter().find(|t| t.session == dialog.session)
-        {
-            self.selected = Some(tab.id);
-            return Ok(targets);
-        }
-        let mut visible = Vec::new();
-        for tab in &self.tabs {
-            if let Ok(frame) = tab.frame(&mut self.browser)
-                && let Ok(state) = tab.document_state(&mut self.browser, &frame)
-            {
-                if state["focus"] == true {
-                    self.selected = Some(tab.id);
-                    return Ok(targets);
-                }
-                if state["visible"] == true {
-                    visible.push(tab.id);
-                }
-            }
-        }
-        if !visible.is_empty() && !self.selected.is_some_and(|id| visible.contains(&id)) {
-            self.selected = visible.last().copied();
         }
         if !self.tabs.iter().any(|t| Some(t.id) == self.selected) {
             self.selected = self.tabs.first().map(|t| t.id);
@@ -463,6 +444,8 @@ impl Tabs {
                 if expected != tab.id {
                     return Ok(Some(CHANGED));
                 }
+                // Leaving or changing a page dismisses the dialog it waits in.
+                self.browser.hub().dismiss(&tab.session);
                 match cmd {
                     Navigate { url, .. } => {
                         let url = homelab_browser::website(&url, &self.scope)
@@ -595,6 +578,7 @@ impl Tabs {
         let url = homelab_browser::website(input, &self.scope).ok_or_else(invalid)?;
         self.sync(false)?;
         let tab = self.current()?;
+        self.browser.hub().dismiss(&tab.session);
         self.navigate(&tab, url.as_str(), true)?;
         let frame = tab.frame(&mut self.browser)?;
         let url = text(&frame, "url")? + frame["urlFragment"].as_str().unwrap_or("");

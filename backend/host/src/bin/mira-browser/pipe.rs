@@ -6,7 +6,7 @@
 use super::stream::Hub;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::Permissions,
     io::{self, BufRead, BufReader, Write},
     os::{
@@ -30,6 +30,21 @@ const MESSAGE: usize = (25usize << 20).div_ceil(3) * 4 + (1 << 20);
 /// Events the sequential worker reads between its own calls.
 const KEPT: usize = 64;
 
+/// What still reaches a page that waits in a dialog: its answer, and what Chromium does
+/// without asking the page.
+const UNBLOCKED: [&str; 5] = [
+    "Page.handleJavaScriptDialog",
+    "Page.getNavigationHistory",
+    "Page.startScreencast",
+    "Page.stopScreencast",
+    "Page.screencastFrameAck",
+];
+
+/// Whether a call ended because its page waits in a dialog, and not because it failed.
+pub(super) fn waits(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::WouldBlock
+}
+
 fn gone() -> io::Error {
     io::Error::other("Browser pipe is unavailable.")
 }
@@ -43,11 +58,17 @@ fn inherited(stream: UnixStream) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
+/// A call that waits for its reply, with the session a dialog there would end it for.
+type Waiter = (Option<String>, mpsc::SyncSender<Value>);
+
 /// The pipe as every thread of the worker shares it.
 pub(super) struct Cdp {
     input: Mutex<UnixStream>,
     next: AtomicU64,
-    waiting: Mutex<HashMap<u64, mpsc::SyncSender<Value>>>,
+    waiting: Mutex<HashMap<u64, Waiter>>,
+    /// Sessions whose page waits in a dialog. Such a page answers nothing until the dialog
+    /// is answered, so a call to it ends at once instead of at its timeout.
+    blocked: Mutex<HashSet<String>>,
     kept: Mutex<Vec<Value>>,
     closed: AtomicBool,
 }
@@ -73,6 +94,27 @@ impl Cdp {
     pub(super) fn post(&self, session: Option<&str>, method: &str, params: Value) {
         let _ = self.write(session, method, params);
     }
+    fn blocks(&self, session: Option<&str>) -> bool {
+        session.is_some_and(|session| {
+            self.blocked
+                .lock()
+                .is_ok_and(|blocked| blocked.contains(session))
+        })
+    }
+    /// A dialog opened in this session: end the calls that wait for its page.
+    pub(super) fn block(&self, session: &str) {
+        if let Ok(mut blocked) = self.blocked.lock() {
+            blocked.insert(session.to_owned());
+        }
+        if let Ok(mut waiting) = self.waiting.lock() {
+            waiting.retain(|_, (owner, _)| owner.as_deref() != Some(session));
+        }
+    }
+    pub(super) fn unblock(&self, session: &str) {
+        if let Ok(mut blocked) = self.blocked.lock() {
+            blocked.remove(session);
+        }
+    }
     pub(super) fn call(
         &self,
         session: Option<&str>,
@@ -84,13 +126,18 @@ impl Cdp {
         if self.closed.load(Ordering::Acquire) {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
+        let exempt = UNBLOCKED.contains(&method);
+        if !exempt && self.blocks(session) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         let (reply, result) = mpsc::sync_channel(1);
         let id = {
             // Registered under the same lock as the write, so the reader cannot meet the
             // reply before its waiter exists.
             let mut waiting = self.waiting.lock().map_err(|_| gone())?;
             let id = self.write(session, method, params)?;
-            waiting.insert(id, reply);
+            // An exempt call is not ended by a dialog, so it is not listed under its session.
+            waiting.insert(id, (session.filter(|_| !exempt).map(str::to_owned), reply));
             id
         };
         let until = Instant::now() + timeout;
@@ -99,7 +146,12 @@ impl Cdp {
             match result.recv_timeout(left.min(Duration::from_millis(200))) {
                 Ok(response) => break response,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(io::ErrorKind::UnexpectedEof.into());
+                    return Err(if self.blocks(session) {
+                        io::ErrorKind::WouldBlock
+                    } else {
+                        io::ErrorKind::UnexpectedEof
+                    }
+                    .into());
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let revoked = super::owner::check();
@@ -150,7 +202,7 @@ impl Cdp {
             let message: Value = serde_json::from_slice(&frame)?;
             if let Some(id) = message["id"].as_u64() {
                 let waiter = self.waiting.lock().map_err(|_| gone())?.remove(&id);
-                if let Some(waiter) = waiter {
+                if let Some((_, waiter)) = waiter {
                     let _ = waiter.try_send(message);
                 }
                 continue;
@@ -231,6 +283,7 @@ impl Browser {
             next: AtomicU64::new(0),
             waiting: Mutex::default(),
             kept: Mutex::default(),
+            blocked: Mutex::default(),
             closed: AtomicBool::new(false),
         });
         let hub = Hub::start(cdp.clone(), control)?;
