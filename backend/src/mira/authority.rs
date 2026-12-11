@@ -257,10 +257,14 @@ impl RunPrincipal {
         operation: &str,
     ) -> Result<Self, Error> {
         let mut now = Self::current(pool, self.id, self.lease, false).await?;
+        // The runs list names other conversations only under the dashboard's grant to
+        // read them.
         if (super::dashboard::operation(operation)
             || matches!(
                 operation,
-                super::operations::PUBLISH | super::operations::PROPOSE
+                super::operations::PUBLISH
+                    | super::operations::PROPOSE
+                    | "mira_runs_list"
             ))
             && (now.manual || now.report)
             && now.owner == self.owner

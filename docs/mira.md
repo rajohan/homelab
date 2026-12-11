@@ -160,6 +160,13 @@ isolated synthetic preview before production deployment.
   links and dates. History uses PostgreSQL word/phrase search, not semantic search
   or unlimited recall. Read tools recheck ownership, deletion, archival and source
   opt-outs. The current conversation is excluded from this search.
+  The run history tool `mira_runs_list`, which every run may use, shows a run's
+  conversation title only where the asking run may read that conversation: its own,
+  or one this search reaches when the run also holds the dashboard's
+  `mira:conversations:read` grant. Other rows read `Conversation`, and the tool's
+  search and sort by conversation use that word, not the title. The grant and the
+  history settings are read again on every call. The dashboard's run history shows
+  every title.
   Same-conversation retrieval is separate: Mira can browse or search eight earlier
   message excerpts at a time with `mira_conversation_history`, then read 6000-character
   chunks with `mira_history_read`. This remains available when cross-conversation
