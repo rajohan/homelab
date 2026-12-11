@@ -177,7 +177,7 @@ async fn respond(
         .ok_or_else(super::lost)?;
     let endpoint = entry.lock().expect("display view").endpoint.clone();
     let reply = if let Some(command) = req.clipboard {
-        if !route.control {
+        if !route.input {
             return Err(super::lost());
         }
         let epoch = req.epoch.ok_or_else(super::lost)?;

@@ -106,6 +106,9 @@ pub(crate) struct Route {
     pub(crate) process: Uuid,
     pub(crate) desktop: Option<Uuid>,
     pub(crate) control: bool,
+    /// Keys and pointer may be sent. On the server that needs no handover: the operator
+    /// and Mira use the browser at the same time.
+    pub(crate) input: bool,
     identity: Identity,
 }
 pub(crate) async fn route(
@@ -140,21 +143,23 @@ pub(crate) async fn route(
     if q.epoch.is_some() && epoch != q.epoch {
         return Err(Error::conflict("Browser control changed."));
     }
-    let control = q.epoch.is_some()
-        && a.try_get::<String, _>("controller")? == "human"
-        && a.try_get::<String, _>("mode")? == "control";
-    if q.input() && !control {
+    let human = a.try_get::<String, _>("controller")? == "human";
+    let writable = q.epoch.is_some() && a.try_get::<String, _>("mode")? == "control";
+    let control = writable && human;
+    let (host,process,desktop):(Uuid,Uuid,Option<Uuid>)=sqlx::query_as("SELECT host_id,id,desktop_connection_id FROM mira_browser_processes WHERE access_id=$1 AND state='active' AND phase='created' AND lease_expires_at>clock_timestamp() AND (container_id IS NOT NULL OR desktop_connection_id IS NOT NULL)").bind(q.id).fetch_optional(&mut *tx).await?.ok_or_else(unreachable)?;
+    let input = writable && (human || desktop.is_none());
+    if q.input() && !input {
         return Err(Error::precondition(
             "Browser input requires operator control.",
         ));
     }
-    let (host,process,desktop):(Uuid,Uuid,Option<Uuid>)=sqlx::query_as("SELECT host_id,id,desktop_connection_id FROM mira_browser_processes WHERE access_id=$1 AND state='active' AND phase='created' AND lease_expires_at>clock_timestamp() AND (container_id IS NOT NULL OR desktop_connection_id IS NOT NULL)").bind(q.id).fetch_optional(&mut *tx).await?.ok_or_else(unreachable)?;
     tx.commit().await?;
     Ok(Route {
         host,
         process,
         desktop,
         control,
+        input,
         identity: Identity {
             owner: owner.into(),
             access_id: q.id,

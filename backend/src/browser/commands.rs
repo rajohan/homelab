@@ -224,16 +224,20 @@ async fn enqueue_to(
 ) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
     let access = console::current(&mut tx, owner, req.id).await?;
+    // On the server the operator's tab commands run beside Mira's work, without a handover.
+    let shared = matches!(req.operation, Operation::Tabs { .. })
+        && access.try_get::<Option<&str>, _>("placement")? == Some("server")
+        && access.try_get::<&str, _>("controller")? == "mira";
     let row = sqlx::query("SELECT CASE WHEN frame_at>clock_timestamp()-interval '60 seconds' THEN frame END AS frame
-        FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND state='idle' AND controller='human' FOR UPDATE")
-        .bind(req.id).bind(req.epoch).fetch_optional(&mut *tx).await?
+        FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND state='idle' AND (controller='human' OR $3) FOR UPDATE")
+        .bind(req.id).bind(req.epoch).bind(shared).fetch_optional(&mut *tx).await?
         .ok_or_else(|| Error::precondition("Browser control changed. Refresh before continuing."))?;
     if !matches!(req.operation, Operation::Observe {})
         && access.try_get::<String, _>("mode")? != "control"
     {
         return Err(Error::forbidden("This browser is read only."));
     }
-    if console::model_busy(&mut tx, req.id).await? {
+    if !shared && console::model_busy(&mut tx, req.id).await? {
         return Err(Error::conflict("Mira is finishing a browser action."));
     }
     let policy: Value = access.try_get("policy")?;
@@ -297,7 +301,8 @@ async fn enqueue_to(
         payload["destination"] = json!("device");
     }
     let updated=sqlx::query("UPDATE mira_browser_consoles SET command_id=$2, state='queued', method=$3, payload=$4,
-        expires_at=clock_timestamp()+interval '25 seconds', frame=NULL, frame_at=NULL, attempts=attempts||$5
+        expires_at=clock_timestamp()+interval '25 seconds', frame=CASE WHEN controller='human' THEN NULL ELSE frame END,
+        frame_at=CASE WHEN controller='human' THEN NULL ELSE frame_at END, attempts=attempts||$5
         WHERE access_id=$1 AND jsonb_array_length(attempts)<128 AND NOT attempts @> $5")
         .bind(req.id).bind(req.command_id).bind(method).bind(payload).bind(json!([req.command_id])).execute(&mut *tx).await?;
     if updated.rows_affected() != 1 {

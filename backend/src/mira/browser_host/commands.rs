@@ -14,7 +14,10 @@ use uuid::Uuid;
 struct Command {
     id: Uuid,
     epoch: Uuid,
+    /// From the operator's own queue.
     human: bool,
+    /// A tab command of the operator while Mira works: what she saw stays as it is.
+    shared: bool,
     payload: Value,
     until: Instant,
 }
@@ -44,18 +47,27 @@ impl Command {
         let start = Instant::now();
         let mut tx = pool.begin().await?;
         let access = l.authority(&mut tx).await?;
-        let human = access.try_get::<String, _>("controller")? == "human";
-        let q = if human {
-            "SELECT command_id AS id,method,payload,floor(extract(epoch FROM expires_at-clock_timestamp())*1000)::bigint AS ms FROM mira_browser_consoles WHERE access_id=$1 AND state='queued' AND controller='human' FOR UPDATE"
-        } else {
-            "SELECT id,method,payload,floor(extract(epoch FROM expires_at-clock_timestamp())*1000)::bigint AS ms FROM mira_browser_commands WHERE access_id=$1 AND state='queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE"
-        };
-        let Some(row) = sqlx::query(q)
+        let paused = access.try_get::<String, _>("controller")? == "human";
+        // The operator's tab commands run beside Mira's work. Everything else of theirs
+        // waits for a handover.
+        let own = sqlx::query("SELECT command_id AS id,method,payload,floor(extract(epoch FROM expires_at-clock_timestamp())*1000)::bigint AS ms FROM mira_browser_consoles WHERE access_id=$1 AND state='queued' AND (controller='human' OR method='tabs') FOR UPDATE")
             .bind(l.access)
             .fetch_optional(&mut *tx)
-            .await?
-        else {
-            return Ok(None);
+            .await?;
+        let human = own.is_some();
+        let row = match own {
+            Some(row) => row,
+            None if paused => return Ok(None),
+            None => {
+                let Some(row) = sqlx::query("SELECT id,method,payload,floor(extract(epoch FROM expires_at-clock_timestamp())*1000)::bigint AS ms FROM mira_browser_commands WHERE access_id=$1 AND state='queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE")
+                    .bind(l.access)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                else {
+                    return Ok(None);
+                };
+                row
+            }
         };
         let id = row.try_get("id")?;
         let epoch = access.try_get("epoch")?;
@@ -84,6 +96,7 @@ impl Command {
             id,
             epoch,
             human,
+            shared: human && !paused,
             payload,
             until: start + Duration::from_millis(ms as u64),
         }))
@@ -98,8 +111,9 @@ impl Command {
     ) -> Result<(), Error> {
         let mut tx = pool.begin().await?;
         let row = l.authority(&mut tx).await?;
+        let paused = row.try_get::<String, _>("controller")? == "human";
         if row.try_get::<Uuid, _>("epoch")? != self.epoch
-            || (row.try_get::<String, _>("controller")? == "human") != self.human
+            || paused != (self.human && !self.shared)
         {
             return Err(lost());
         }
@@ -151,7 +165,7 @@ impl Command {
             .await?;
         }
         let n = if self.human {
-            sqlx::query("UPDATE mira_browser_consoles SET state='idle',payload=NULL,expires_at=NULL,method=NULL WHERE access_id=$1 AND command_id=$2 AND epoch=$3 AND controller='human' AND state='claimed' AND expires_at>clock_timestamp()").bind(l.access).bind(self.id).bind(self.epoch).execute(&mut *tx).await?
+            sqlx::query("UPDATE mira_browser_consoles SET state='idle',payload=NULL,expires_at=NULL,method=NULL WHERE access_id=$1 AND command_id=$2 AND epoch=$3 AND (controller='human' OR method='tabs') AND state='claimed' AND expires_at>clock_timestamp()").bind(l.access).bind(self.id).bind(self.epoch).execute(&mut *tx).await?
         } else {
             receipt(
                 &mut tx,
@@ -165,7 +179,9 @@ impl Command {
         if n.rows_affected() != 1 {
             return Err(lost());
         }
-        sqlx::query("UPDATE mira_browser_consoles SET frame=$2,frame_at=CASE WHEN $2::jsonb IS NOT NULL THEN clock_timestamp() END WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
+        if !self.shared {
+            sqlx::query("UPDATE mira_browser_consoles SET frame=$2,frame_at=CASE WHEN $2::jsonb IS NOT NULL THEN clock_timestamp() END WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -184,11 +200,6 @@ pub(super) async fn step(
     };
     let mut reservations = Reservations::new(pool);
     let execute = async {
-        let _exclusive = if !c.human {
-            Some(endpoint.control.model().await?)
-        } else {
-            None
-        };
         if *endpoint.closed().borrow() {
             return Err(lost());
         }
@@ -210,7 +221,8 @@ pub(super) async fn step(
         let human_preview =
             c.human && method == "observe" && matches!(channel, Channel::Windows { .. });
         if !(matches!(method, "upload" | "download" | "save_attachment")
-            || human_preview && files.pending_gesture())
+            || human_preview && files.pending_gesture()
+            || c.shared)
         {
             files.clear();
         }
@@ -323,7 +335,7 @@ pub(super) async fn step(
                 let mut tx = pool.begin().await?;
                 let access = l.authority(&mut tx).await?;
                 receipt(&mut tx, l, c.id, method).await?;
-                let frame: Value = sqlx::query_scalar(
+                let frame: Option<Value> = sqlx::query_scalar(
                     "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL
                      WHERE access_id=$1 AND epoch=$2 AND controller='mira'
                        AND frame->>'observationId'=$3
@@ -334,8 +346,18 @@ pub(super) async fn step(
                 .bind(c.epoch)
                 .bind(input["observationId"].as_str().ok_or_else(lost)?)
                 .fetch_optional(&mut *tx)
-                .await?
-                .ok_or_else(lost)?;
+                .await?;
+                let Some(frame) = frame else {
+                    // The observation is spent or too old. Nothing is done, and the
+                    // model observes again.
+                    if windows_model {
+                        return Err(lost());
+                    }
+                    tx.commit().await?;
+                    c.settle(pool, l, json!(output::InputOutcome::Stale), None, None)
+                        .await?;
+                    return Ok(true);
+                };
                 if windows_model
                     && frame["representation"] != "text"
                     && channel
@@ -353,7 +375,9 @@ pub(super) async fn step(
                 let result = channel
                     .apply(input.clone(), c.epoch, frame["pageOrigin"].as_str())
                     .await?;
-                if result != json!(output::InputOutcome::Unverified) {
+                if result != json!(output::InputOutcome::Unverified)
+                    && (windows_model || result != json!(output::InputOutcome::Stale))
+                {
                     return Err(lost());
                 }
                 result

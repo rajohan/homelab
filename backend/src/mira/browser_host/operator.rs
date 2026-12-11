@@ -76,13 +76,6 @@ impl Control {
             _permit: permit,
         })
     }
-    /// The durable claim already prevents a new transfer to a human; wait for the old input process to close.
-    pub async fn model(&self) -> Result<SemaphorePermit<'_>, Error> {
-        timeout(Duration::from_secs(14), self.gate.acquire())
-            .await
-            .map_err(|_| lost())?
-            .map_err(|_| lost())
-    }
     pub fn current(&self) -> Option<Viewer> {
         *self.viewer.borrow()
     }
@@ -129,6 +122,11 @@ impl Registration<'_> {
                 result.map_err(|_| lost())?.map(|_| ()).map_err(|_| lost()),
         }
     }
+    /// Without a handover there are no file controls to wait for: the connection may
+    /// use the clipboard at once.
+    pub fn arm(&self) {
+        self.control.ack(self.viewer.id);
+    }
     pub fn disconnect(&self) {
         self.control.viewer.send_replace(None);
     }
@@ -169,10 +167,12 @@ impl ClipboardRequest {
                     return Ok(());
                 }
             };
+        let local = matches!(channel, Channel::Local(_));
         let authorized = || async {
             let mut tx = pool.begin().await?;
             let row = lease.authority(&mut tx).await?;
-            let permitted = row.try_get::<String, _>("controller")? == "human"
+            // On the server the operator uses the browser beside Mira, clipboard included.
+            let permitted = (row.try_get::<String, _>("controller")? == "human" || local)
                 && row.try_get::<Option<Uuid>, _>("epoch")? == Some(self.viewer.epoch)
                 && lease.mode == "control";
             tx.commit().await?;

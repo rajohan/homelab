@@ -304,9 +304,13 @@ export type Input = (
     observationId: string;
     [k: string]: unknown;
 };
-export type InputOutcome = {
-    effect: "unverified";
-};
+export type InputOutcome =
+    | {
+          effect: "unverified";
+      }
+    | {
+          effect: "stale";
+      };
 export type Frame = (
     | {
           content: {
