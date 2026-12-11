@@ -1,5 +1,8 @@
-//! Private Unix listener shared with the Mira controller. Bootstrap and checks share one network slot.
+//! Private Unix listener shared with the Mira controller. Each operator run that opens the
+//! checkout gets a workspace of its own, up to `WORKSPACES` at once, and the agents it
+//! delegates to work in it. Bootstraps and code checks take one network slot in turn.
 mod access;
+mod seat;
 mod session;
 mod transport;
 
@@ -7,21 +10,28 @@ use super::{Engine, Target, main_binding};
 use access::{Grant, Key};
 use axum::http::StatusCode;
 use homelab_workspace::{
-    broker::CWD,
+    broker::{Busy, CWD, Holder, Reason, WORKSPACES},
     engine::{Duplex, guest::Guest},
     retained::Store,
 };
 use session::{Live, Settle};
 use sqlx::PgPool;
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch},
-    time,
+    task::{self, JoinError, JoinSet},
+    time::{self, Instant},
 };
 use uuid::Uuid;
 
 const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
 const BUSY: StatusCode = StatusCode::CONFLICT;
+/// How many recent closes the broker remembers, for a close repeated after a lost answer.
+const REMEMBERED: usize = 16;
 
 #[derive(Clone)]
 struct Context {
@@ -51,140 +61,194 @@ enum Reply {
     Channel(Channel),
     Closed,
 }
-type ResultReply = Result<Reply, StatusCode>;
+/// Why the broker refuses a request: a bare status, or a busy answer that says what the
+/// request waits for.
+enum Refusal {
+    Status(StatusCode),
+    Busy(Busy),
+}
+impl From<StatusCode> for Refusal {
+    fn from(status: StatusCode) -> Self {
+        Self::Status(status)
+    }
+}
+fn busy(reason: Reason, holders: Vec<Holder>) -> Refusal {
+    Refusal::Busy(Busy { reason, holders })
+}
+type ResultReply = Result<Reply, Refusal>;
 struct Request {
     key: Key,
     action: Action,
     reply: oneshot::Sender<ResultReply>,
 }
+/// A request for a workspace, with the grant the broker read for it. A close from the run
+/// that opened the workspace comes without one.
+type Forwarded = (Request, Option<Grant>);
+
+/// A workspace the host keeps for one operator run.
+struct Seat {
+    key: Key,
+    conversation: Uuid,
+    since: Instant,
+    task: task::Id,
+    queue: mpsc::Sender<Forwarded>,
+}
+impl Seat {
+    fn holder(&self) -> Holder {
+        Holder {
+            run: self.key.run,
+            seconds: self.since.elapsed().as_secs(),
+        }
+    }
+    /// Hand `request` to the workspace's task, which serves its requests in turn.
+    fn forward(&self, request: Request, grant: Option<Grant>) {
+        if let Err(error) = self.queue.try_send((request, grant)) {
+            // Too many requests wait for it, or it is closing.
+            let (request, _) = error.into_inner();
+            let _ = request.reply.send(Err(UNAVAILABLE.into()));
+        }
+    }
+}
 
 struct HostState {
     ctx: Context,
-    live: Option<Live>,
-    last_close: Option<(Key, bool)>,
+    /// By the run that opened each workspace.
+    seats: HashMap<Uuid, Seat>,
+    running: JoinSet<Option<bool>>,
+    /// Whether each recently closed workspace saved and closed cleanly.
+    closed: VecDeque<(Key, bool)>,
 }
 impl HostState {
-    async fn close(&mut self) -> Result<(), StatusCode> {
-        if let Some(live) = self.live.take() {
-            let key = live.key;
-            let result = live.close(&self.ctx).await;
-            self.last_close = Some((key, result.is_ok()));
-            result?;
+    fn new(ctx: Context) -> Self {
+        Self {
+            ctx,
+            seats: HashMap::new(),
+            running: JoinSet::new(),
+            closed: VecDeque::new(),
         }
-        Ok(())
     }
-    async fn request(
-        &mut self,
-        request: &mut Request,
-        stop: &mut watch::Receiver<bool>,
-    ) -> ResultReply {
+    async fn route(&mut self, request: Request, stop: &watch::Receiver<bool>) {
         let key = request.key;
         if matches!(&request.action, Action::Close) {
             // Finishing or blocking the task revokes permission to work. The same
             // lease can still close its own guest or collect its cleanup receipt.
-            if self.live.as_ref().is_some_and(|live| live.key == key) {
-                self.close().await?;
-                return Ok(Reply::Closed);
+            if let Some(seat) = self.seats.values().find(|seat| seat.key == key) {
+                return seat.forward(request, None);
             }
-            if let Some((_, saved)) =
-                self.last_close.filter(|(previous, _)| *previous == key)
+            if let Some(&(_, saved)) =
+                self.closed.iter().rev().find(|(closed, _)| *closed == key)
             {
-                return saved.then_some(Reply::Closed).ok_or(UNAVAILABLE);
+                let result = saved.then_some(Reply::Closed).ok_or(UNAVAILABLE);
+                let _ = request.reply.send(result.map_err(Refusal::from));
+                return;
             }
         }
-        let grant = time::timeout(Duration::from_secs(10), access::grant(&self.ctx, key))
-            .await
-            .map_err(|_| UNAVAILABLE)??;
+        let grant =
+            match time::timeout(Duration::from_secs(10), access::grant(&self.ctx, key))
+                .await
+            {
+                Ok(Ok(grant)) => grant,
+                Ok(Err(status)) => return refuse(request, status.into()),
+                Err(_) => return refuse(request, UNAVAILABLE.into()),
+            };
         if matches!(&request.action, Action::Close) {
             // A prepare that failed before opening a guest has nothing to release.
-            return if self
-                .live
-                .as_ref()
-                .is_some_and(|live| live.key.run == key.run)
-            {
-                Err(BUSY)
+            let result = if self.seats.contains_key(&key.run) {
+                Err(BUSY.into())
             } else {
                 Ok(Reply::Closed)
             };
+            let _ = request.reply.send(result);
+            return;
         }
-        if matches!(&request.action, Action::Prepare)
-            && self.live.is_none()
-            && grant.host.is_none()
+        // A delegated run works in the workspace of the run its assignment came from.
+        if let Some(seat) = self.seats.get(&grant.host.unwrap_or(key.run)) {
+            return seat.forward(request, Some(grant));
+        }
+        let refusal = if !matches!(&request.action, Action::Prepare) {
+            BUSY.into()
+        } else if grant.host.is_some() {
+            busy(Reason::Unopened, vec![])
+        } else {
+            match self.admit(&grant).await {
+                Ok(()) => return self.open(request, grant, stop),
+                Err(refusal) => refusal,
+            }
+        };
+        refuse(request, refusal);
+    }
+    /// Whether a workspace may open for `grant`'s run now.
+    async fn admit(&self, grant: &Grant) -> Result<(), Refusal> {
+        if sqlx::query_scalar::<_, Uuid>(crate::mira::executor::DRAIN)
+            .fetch_optional(&self.ctx.pool)
+            .await
+            .map_err(|_| UNAVAILABLE)?
+            .is_some()
         {
-            if sqlx::query_scalar::<_, Uuid>(crate::mira::executor::DRAIN)
-                .fetch_optional(&self.ctx.pool)
-                .await
-                .map_err(|_| UNAVAILABLE)?
-                .is_some()
-            {
-                return Err(BUSY);
-            }
-            // open_workspace disconnects and verifies the guest is offline before returning.
-            // Keep the slot through bootstrap and any recovery, then let code checks use it.
-            let _bootstrap = self.ctx.slot.try_acquire().map_err(|_| BUSY)?;
-            let start = Live::start(&self.ctx, key, grant.clone());
-            let result = tokio::select! {
-                biased;
-                _=stop.wait_for(|s|*s)=>Err(UNAVAILABLE),
-                _=request.reply.closed()=>Err(BUSY),
-                _=access::until_revoked(&self.ctx,key,&grant,None)=>Err(StatusCode::FORBIDDEN),
-                result=time::timeout(Duration::from_secs(160),start)=>result.unwrap_or(Err(UNAVAILABLE)),
-            };
-            match result {
-                Ok(session) => self.live = Some(session),
-                Err(e) => {
-                    self.ctx
-                        .engine
-                        .recover_workspace(self.ctx.target.host_id)
-                        .await
-                        .map_err(|_| UNAVAILABLE)?;
-                    return Err(e);
-                }
-            }
+            return Err(busy(Reason::Draining, vec![]));
         }
-        let live = self
-            .live
-            .as_ref()
-            .filter(|s| s.authorized(key, &grant) || s.admits(&grant))
-            .ok_or(BUSY)?;
-        // A delegated run edits in the workspace but cannot capture it for publication.
-        if grant.host.is_some() && matches!(&request.action, Action::Snapshot(_)) {
-            return Err(StatusCode::FORBIDDEN);
+        let mut seats = self.seats.values().collect::<Vec<_>>();
+        seats.sort_by_key(|seat| seat.since);
+        // A workspace saves the conversation's edits when it closes, so another one on the
+        // conversation would start without them.
+        if let Some(seat) = seats.iter().find(|s| s.conversation == grant.conversation) {
+            return Err(busy(Reason::Conversation, vec![seat.holder()]));
         }
-        let mut revoked = live.cancelled();
-        match &request.action {
-            Action::Prepare => Ok(Reply::Json(
-                StatusCode::OK,
-                serde_json::to_vec(
-                    &serde_json::json!({"cwd":CWD,"commit":live.revision}),
-                )
-                .map_err(|_| UNAVAILABLE)?,
-            )),
-            action => {
-                let operate = async {
-                    match action {
-                        Action::Snapshot(base) => live.snapshot(&self.ctx, base).await,
-                        Action::Tool => live.tool().await.map(|mut channel| {
-                            if grant.host.is_some() {
-                                channel.stop = access::guest_stop(
-                                    &self.ctx,
-                                    key,
-                                    grant.clone(),
-                                    channel.stop,
-                                );
-                            }
-                            Reply::Channel(channel)
-                        }),
-                        _ => unreachable!(),
-                    }
-                };
-                tokio::select! {
-                    _=stop.wait_for(|s|*s)=>Err(UNAVAILABLE),
-                    _=revoked.wait_for(|s|*s)=>Err(StatusCode::FORBIDDEN),
-                    _=request.reply.closed()=>Err(BUSY),
-                    result=time::timeout(Duration::from_secs(52),operate)=>result.unwrap_or(Err(UNAVAILABLE)),
+        if seats.len() >= WORKSPACES {
+            let holders = seats.iter().map(|seat| seat.holder()).collect();
+            return Err(busy(Reason::Full, holders));
+        }
+        Ok(())
+    }
+    fn open(&mut self, request: Request, grant: Grant, stop: &watch::Receiver<bool>) {
+        let key = request.key;
+        let conversation = grant.conversation;
+        let (queue, incoming) = mpsc::channel(16);
+        let task = self
+            .running
+            .spawn(seat::serve(
+                self.ctx.clone(),
+                grant,
+                request,
+                incoming,
+                stop.clone(),
+            ))
+            .id();
+        self.seats.insert(
+            key.run,
+            Seat {
+                key,
+                conversation,
+                since: Instant::now(),
+                task,
+                queue,
+            },
+        );
+    }
+    fn ended(&mut self, joined: Result<(task::Id, Option<bool>), JoinError>) {
+        let task = match &joined {
+            Ok((task, _)) => *task,
+            Err(error) => error.id(),
+        };
+        let Some(run) = self
+            .seats
+            .iter()
+            .find_map(|(run, seat)| (seat.task == task).then_some(*run))
+        else {
+            return;
+        };
+        let Some(seat) = self.seats.remove(&run) else {
+            return;
+        };
+        match joined {
+            Ok((_, Some(saved))) => {
+                if self.closed.len() >= REMEMBERED {
+                    self.closed.pop_front();
                 }
+                self.closed.push_back((seat.key, saved));
             }
+            Ok((_, None)) => {}
+            Err(_) => tracing::error!("A Main workspace stopped unexpectedly"),
         }
     }
     async fn run(
@@ -192,38 +256,32 @@ impl HostState {
         mut incoming: mpsc::Receiver<Request>,
         mut stop: watch::Receiver<bool>,
     ) {
+        // Every workspace stops with the broker, however it stops.
+        let (halt, halted) = watch::channel(false);
         let mut sweep = time::interval(Duration::from_secs(3600));
         loop {
-            let revoked = self.live.as_ref().map(Live::cancelled);
-            let ended = async {
-                match revoked {
-                    Some(mut receiver) => {
-                        let _ = receiver.wait_for(|s| *s).await;
-                    }
-                    None => std::future::pending().await,
-                }
-            };
             tokio::select! {
                 biased;
                 _=async {let _=stop.wait_for(|s|*s).await;}=>break,
-                _=ended=>{if self.close().await.is_err(){tracing::error!("Main workspace checkpoint or cleanup was interrupted")}},
+                Some(joined)=self.running.join_next_with_id()=>self.ended(joined),
                 item=incoming.recv()=>{
-                    let Some(mut request)=item else {break};
+                    let Some(request)=item else {break};
                     if !request.reply.is_closed(){
-                        let result=self.request(&mut request,&mut stop).await;
-                        if request.reply.send(result).is_err() && matches!(request.action,Action::Prepare) && self.live.as_ref().is_some_and(|s|s.key==request.key){
-                            let _=self.close().await;
-                        }
+                        self.route(request,&halted).await;
                     }
                 },
-                _=sweep.tick()=>{if self.live.is_none() && self.ctx.store.sweep().is_err(){tracing::warn!("Main workspace retention sweep failed")}},
+                _=sweep.tick()=>{if self.seats.is_empty() && self.ctx.store.sweep().is_err(){tracing::warn!("Main workspace retention sweep failed")}},
             }
         }
-        if self.close().await.is_err() {
-            tracing::error!(
-                "Main workspace did not confirm its final checkpoint or cleanup"
-            )
+        halt.send_replace(true);
+        // Requests that wait now are answered as unavailable rather than after every close.
+        drop(incoming);
+        while let Some(joined) = self.running.join_next_with_id().await {
+            self.ended(joined);
         }
     }
+}
+fn refuse(request: Request, refusal: Refusal) {
+    let _ = request.reply.send(Err(refusal));
 }
 pub(super) use transport::Broker;

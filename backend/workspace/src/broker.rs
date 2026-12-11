@@ -11,6 +11,56 @@ use uuid::Uuid;
 /// The private broker's socket, which the executor reaches the Main workspace through.
 pub const BROKER: &str = "/run/mira-workspace/broker.sock";
 pub const CWD: &str = "/workspace/repo";
+/// How many workspaces the broker keeps open at once on one host: one for each operator
+/// run that opened one, shared with the agents it delegates to.
+pub const WORKSPACES: usize = 3;
+
+/// Why the broker opens no workspace now. It answers 409 with this document.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Busy {
+    pub reason: Reason,
+    /// The runs whose workspaces the request waits for, the longest-held first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holders: Vec<Holder>,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reason {
+    /// Every workspace is held.
+    Full,
+    /// An earlier run of the conversation still holds its workspace, or is saving it.
+    Conversation,
+    /// A code check or another workspace's preparation kept the network.
+    Network,
+    /// A release or host maintenance is under way.
+    Draining,
+    /// The run a delegated run's assignment came from has no workspace open.
+    Unopened,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Holder {
+    pub run: Uuid,
+    /// How long the run has held its workspace.
+    pub seconds: u64,
+}
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The Main workspace is busy.")
+    }
+}
+impl std::error::Error for Busy {}
+impl Busy {
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let busy: Self = serde_json::from_slice(bytes).ok()?;
+        (busy.holders.len() <= WORKSPACES).then_some(busy)
+    }
+    /// What the broker said it waits for, when `error` is its busy answer.
+    pub fn of(error: &io::Error) -> Option<&Self> {
+        error.get_ref()?.downcast_ref()
+    }
+}
 
 pub struct Lease {
     run: Uuid,
@@ -150,21 +200,32 @@ impl Lease {
                 .await
                 .map_err(|_| unavailable())?;
             let status = response.status();
+            if status == StatusCode::CONFLICT {
+                // A workspace that does not open says what it waits for.
+                let bytes = Limited::new(response.into_body(), 2048)
+                    .collect()
+                    .await
+                    .map(|b| b.to_bytes())
+                    .unwrap_or_default();
+                let kind = io::ErrorKind::WouldBlock;
+                return Err(match Busy::parse(&bytes) {
+                    Some(busy) => io::Error::new(kind, busy),
+                    None => io::Error::new(
+                        kind,
+                        "The Main workspace is busy or no longer ready.",
+                    ),
+                });
+            }
             if !status.is_success()
                 && !(path == "/snapshot" && status == StatusCode::UNPROCESSABLE_ENTITY)
             {
-                let (kind, message) = match status {
-                    StatusCode::FORBIDDEN => (
+                if status == StatusCode::FORBIDDEN {
+                    return Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
                         "Access to the Main workspace expired or was paused.",
-                    ),
-                    StatusCode::CONFLICT => (
-                        io::ErrorKind::WouldBlock,
-                        "The Main workspace is busy or no longer ready.",
-                    ),
-                    _ => return Err(unavailable()),
-                };
-                return Err(io::Error::new(kind, message));
+                    ));
+                }
+                return Err(unavailable());
             }
             let limit = if status.is_success() { limit } else { 2048 };
             let bytes = Limited::new(response.into_body(), limit)
@@ -183,7 +244,8 @@ impl Lease {
     pub async fn prepare(&mut self) -> io::Result<&str> {
         if self.checkout.is_none() {
             self.needs_close = true;
-            let (status, bytes) = self.post("/prepare", Bytes::new(), 180, 4096).await?;
+            // The broker may wait two minutes for the network before it prepares the guest.
+            let (status, bytes) = self.post("/prepare", Bytes::new(), 300, 4096).await?;
             let checkout: Checkout =
                 serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
             if status != StatusCode::OK
