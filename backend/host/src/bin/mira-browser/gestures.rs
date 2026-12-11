@@ -85,7 +85,7 @@ impl Gestures {
             // A page that waits in a dialog offers no file control.
             return Ok(Value::Null);
         }
-        let doc = document(tabs, &tab)?;
+        let doc = document(tabs, &tab.session)?;
         let mut cleared = Value::Null;
         if let Some(old) = self.published
             && !seen.as_ref().is_some_and(|o| {
@@ -183,7 +183,7 @@ impl Gestures {
         let Some((meta, node)) = inspect.unwrap_or(None) else {
             return Ok(cleared);
         };
-        if document(tabs, &tab)?.as_ref() != Some(&doc) {
+        if document(tabs, &tab.session)?.as_ref() != Some(&doc) {
             return Ok(cleared);
         }
         let site = url::Url::parse(&doc.url)

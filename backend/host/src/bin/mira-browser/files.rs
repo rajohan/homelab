@@ -80,7 +80,7 @@ impl Target {
             return Err(invalid());
         }
         let tab = tabs.tab_for(seen.operator)?;
-        let doc = document(tabs, &tab)?.ok_or_else(invalid)?;
+        let doc = document(tabs, &tab.session)?.ok_or_else(invalid)?;
         if seen.tab != tab.id
             || seen.document.as_ref() != Some(&doc)
             || Instant::now() >= seen.until

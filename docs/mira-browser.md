@@ -161,7 +161,7 @@ The release workflow builds Main once and publishes it as `dashboard`. The logic
 
 ## One page logic for both hosts
 
-The server's headless Chromium and the WebView2 of the Windows app speak the same DevTools protocol. What is done to a page and read out of one is therefore written once, in `backend/browser/src/page.rs`, and each host supplies the connection plus what only it can know: where Mira's pointer is drawn and which page waits in a dialog. The module holds Mira's pointer, key, text, scroll and drag actions with their key table, the handling of closed drop-downs, copying the selection out of the focused document, and the test for a focus in a password or one-time-code field. The server worker uses it for all of these. The Windows browser still has its own code for them and moves over piece by piece.
+The server's headless Chromium and the WebView2 of the Windows app speak the same DevTools protocol. What is done to a page and read out of one is therefore written once, in `backend/browser/src/page.rs`, and each host supplies the connection plus what only it can know: where Mira's pointer is drawn and which page waits in a dialog. The module holds what Mira is shown of a tab (picture, outline and element references), when that has gone stale, when a tab is hidden from her, her actions with their key table, the handling of closed drop-downs and copying the selection out of the focused document. A host implements three small interfaces for it: the connection, the scene (pointer and dialogs) and the workspace (tabs, pictures and who changed a tab last). The server worker uses it for all of these. The Windows browser still has its own code for them and moves over piece by piece.
 
 ## Using the browser together
 
