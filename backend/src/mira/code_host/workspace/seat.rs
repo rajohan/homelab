@@ -140,6 +140,16 @@ impl Workspace {
         stop: &mut watch::Receiver<bool>,
     ) -> ResultReply {
         let (live, key, action) = (&self.live, request.key, &request.action);
+        // The request may have waited behind other work here, so the grant the broker
+        // routed it by is read again. A run whose access changed meanwhile, such as an
+        // agent no longer allowed to edit code, gets nothing done.
+        let current =
+            time::timeout(Duration::from_secs(10), access::grant(&self.ctx, key))
+                .await
+                .map_err(|_| UNAVAILABLE)??;
+        if &current != grant {
+            return Err(StatusCode::FORBIDDEN.into());
+        }
         if !(live.authorized(key, grant) || live.admits(grant)) {
             return Err(BUSY.into());
         }
