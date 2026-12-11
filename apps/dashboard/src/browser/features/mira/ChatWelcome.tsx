@@ -22,17 +22,23 @@ import { AttentionIcon } from "./AttentionIcon";
 import { AttentionSlot } from "./AttentionSlot";
 import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
+import { ChatModelControl } from "./ChatModelControl";
 import { ChatPaneDivider } from "./ChatPaneDivider";
+import { ChatSettings } from "./ChatSettings";
+import { ChatSpeakers } from "./ChatSpeakers";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { chatMessageSource } from "./desktopClient";
 import { DraftChatSettings } from "./DraftChatSettings";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { canSendMessage } from "./messageSend";
+import { shownChoice } from "./modelChoices";
+import { ProviderQuota } from "./ProviderQuota";
 import { useAgents } from "./useAgents";
 import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatDraft } from "./useChatDraft";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
+import { useChatModels } from "./useChatModels";
 import { useConnectionAttention } from "./useConnectionAttention";
 import { useRequestAttention } from "./useRequestAttention";
 
@@ -109,6 +115,15 @@ export function ChatWelcome({
         heading = `How can ${person.name} help?`;
     }
     const settings = draft.settings ?? miraDefaultChatSettings;
+    // The chat starts with whoever answers it: a thread's leader, the agent it is with, or
+    // the one Chat settings chose. The header's model settings show what that one runs on.
+    let begin = chatStart(settings, { channel, agent });
+    if (room && answering) begin = { ...begin, agent: answering.id };
+    const catalog = useChatModels();
+    const fresh = !catalog.isError && !!catalog.data?.fresh;
+    const speaker = agents?.find((entry) => entry.id === begin.agent);
+    const shown = shownChoice(begin, speaker, catalog.data);
+    const model = catalog.data?.models.find((entry) => entry.model === shown.model);
 
     const start = useOperation(async (_input: undefined, signal) => {
         const source = await chatMessageSource(signal);
@@ -119,7 +134,7 @@ export function ChatWelcome({
                 requestId: conversationId,
                 text,
                 attachmentIds: draft.attachments.map((file) => file.id),
-                initialSettings: chatStart(settings, { channel, agent }),
+                initialSettings: begin,
                 ...(channel ? { channelId: channel } : {}),
             },
             { signal }
@@ -182,6 +197,55 @@ export function ChatWelcome({
                 <ChatHeader
                     title={title}
                     historyControl={renderHistoryControl(Boolean(tab))}
+                    details={
+                        <>
+                            <ChatSpeakers
+                                agent={speaker}
+                                channel={room}
+                                agents={agents}
+                            />
+                            <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
+                                <ChatModelControl
+                                    model={model}
+                                    modelId={shown.model ?? null}
+                                    settings={shown}
+                                    active={false}
+                                    resolved={false}
+                                    archived={false}
+                                    fresh={fresh}
+                                    loading={catalog.isPending}
+                                >
+                                    {({ close }) => (
+                                        <ChatSettings
+                                            modelOnly
+                                            destination={{
+                                                // New chats share one draft, so it keeps its
+                                                // own agent, not the one this start implies.
+                                                saveDraft: (next) => {
+                                                    const own = draft.settings?.agent;
+                                                    const { agent: _, ...rest } = next;
+                                                    draft.setSettings(
+                                                        own
+                                                            ? { ...rest, agent: own }
+                                                            : rest
+                                                    );
+                                                },
+                                            }}
+                                            settings={begin}
+                                            models={catalog.data?.models ?? []}
+                                            fresh={fresh}
+                                            onClose={close}
+                                        />
+                                    )}
+                                </ChatModelControl>
+                                <ProviderQuota
+                                    quotas={catalog.data?.quotas ?? []}
+                                    provider={model?.provider}
+                                    fresh={fresh}
+                                />
+                            </div>
+                        </>
+                    }
                 >
                     {connectionControl}
                     <DropdownMenu

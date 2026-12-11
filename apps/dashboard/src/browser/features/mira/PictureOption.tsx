@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
 /**
- * One choice of an agent picture's colour or icon: a radio drawn as a tile, named for
- * assistive technology.
+ * One choice of an agent picture's colour or icon: a radio drawn as a square tile that
+ * fills its column, named for assistive technology.
  * @returns The radio and its tile.
  */
 export function PictureOption({
@@ -37,7 +37,7 @@ export function PictureOption({
             <span className="sr-only">{label}</span>
             <span
                 aria-hidden="true"
-                className={`grid size-9 cursor-pointer place-items-center rounded-lg ring-offset-2 ring-offset-surface-panel peer-checked:ring-2 peer-checked:ring-accent-300 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent-500 peer-disabled:cursor-default pointer-coarse:size-11 ${className}`}
+                className={`grid aspect-square w-full cursor-pointer place-items-center rounded-lg ring-offset-2 ring-offset-surface-panel peer-checked:ring-2 peer-checked:ring-accent-300 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent-500 peer-disabled:cursor-default ${className}`}
             >
                 {children}
             </span>

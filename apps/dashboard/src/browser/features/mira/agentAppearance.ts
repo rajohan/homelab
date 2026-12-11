@@ -19,14 +19,16 @@ import {
 export const AGENT_COLORS: Readonly<
     Record<MiraAgentColor, { readonly label: string; readonly className: string }>
 > = {
-    indigo: { label: "Indigo", className: "bg-indigo-600" },
-    sky: { label: "Sky", className: "bg-sky-700" },
-    teal: { label: "Teal", className: "bg-teal-700" },
-    green: { label: "Green", className: "bg-green-700" },
-    amber: { label: "Amber", className: "bg-amber-700" },
     red: { label: "Red", className: "bg-red-600" },
-    pink: { label: "Pink", className: "bg-pink-700" },
+    amber: { label: "Amber", className: "bg-amber-700" },
+    yellow: { label: "Yellow", className: "bg-yellow-700" },
+    lime: { label: "Lime", className: "bg-lime-700" },
+    green: { label: "Green", className: "bg-green-700" },
+    teal: { label: "Teal", className: "bg-teal-700" },
+    sky: { label: "Sky", className: "bg-sky-700" },
+    indigo: { label: "Indigo", className: "bg-indigo-600" },
     purple: { label: "Purple", className: "bg-purple-600" },
+    pink: { label: "Pink", className: "bg-pink-700" },
 };
 
 /** The symbols an agent picture can show. */
@@ -125,14 +127,3 @@ export function randomPicture(current: ReturnType<typeof agentPicture>): {
 } {
     return { color: another(colors, current.color), icon: another(icons, current.icon) };
 }
-
-/** The titles the agent form offers as one-click choices. */
-export const AGENT_TITLES = [
-    "Team lead",
-    "Builder",
-    "Researcher",
-    "Reviewer",
-    "Writer",
-    "Tester",
-    "Planner",
-] as const;

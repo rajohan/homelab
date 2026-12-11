@@ -40,6 +40,27 @@ export interface ModelDefaults {
 }
 
 /**
+ * Fill in the model and thinking level a conversation's next run takes where it chose
+ * neither, for the header to show. That is shown, never saved: the editors work on what
+ * the conversation itself chose.
+ * @param settings What the conversation chose.
+ * @param agent The agent who answers it, if any.
+ * @param defaults The model catalog, once loaded.
+ * @returns The settings with the model and thinking level the run takes.
+ */
+export function shownChoice<
+    T extends { readonly model?: string | null; readonly effort?: string | null },
+>(
+    settings: T,
+    agent: Parameters<typeof inheritedModel>[1],
+    defaults: ModelDefaults | undefined
+): T {
+    if (settings.model || settings.effort) return settings;
+    const kept = inheritedModel(settings, agent, defaults);
+    return { ...settings, model: kept.model, effort: kept.effort };
+}
+
+/**
  * Work out the model and thinking level work runs on where it chose none, as the
  * backend does: the agent's pair when the work chose neither and the agent has a model,
  * else the default model, with Mira's default thinking level when the work chose

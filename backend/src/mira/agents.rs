@@ -1039,14 +1039,16 @@ struct AgentProfile {
 #[derive(Clone, Copy, Deserialize, serde::Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Color {
-    Indigo,
-    Sky,
-    Teal,
-    Green,
-    Amber,
     Red,
-    Pink,
+    Amber,
+    Yellow,
+    Lime,
+    Green,
+    Teal,
+    Sky,
+    Indigo,
     Purple,
+    Pink,
 }
 
 /// The symbol on an agent's picture.

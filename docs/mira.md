@@ -92,8 +92,8 @@ isolated synthetic preview before production deployment.
   submission, and can be reopened after the browser closes. Markdown, GFM tables and
   bounded code highlighting use shared components and Prism's Okaidia theme.
   Conversations and messages have separate scroll areas; controls remain available
-  at small viewport sizes. Messages include their date and time. Chat settings use
-  the isolated runtime's model catalog, refreshed every 30 seconds, including
+  at small viewport sizes. Messages include their date and time. The header's model
+  settings use the isolated runtime's model catalog, refreshed every 30 seconds, including
   supported thinking levels and speeds. Preferences are stored per conversation and
   frozen per queued turn; unsupported combinations are rejected without silently
   switching models. Catalog availability is not proof of inference entitlement.
@@ -170,8 +170,8 @@ isolated synthetic preview before production deployment.
   runtime reports them for each turn. Nothing is shown before a turn has reported it.
   A thread built from the dashboard's record, which is every Claude run and a Codex
   thread that has to start over, restores the replies since the conversation's stored
-  summary, with message IDs and dates. **Compact context** in Chat settings or the
-  automation chooses when a conversation is compacted: at 25, 40, 60 or 80 percent of
+  summary, with message IDs and dates. **Compact context** in the header's model
+  settings or the automation chooses when a conversation is compacted: at 25, 40, 60 or 80 percent of
   the context window the owner's latest run on that model reported, and never under
   64,000 tokens, or by default at the provider's own threshold: Codex near the full
   window, Claude Code at its automatic window, near 400,000 tokens on a model with a
@@ -240,11 +240,14 @@ isolated synthetic preview before production deployment.
   The copy is also removed as soon as a review ends, so none outlives the review.
   Only a memory automation can use this trigger. New installations include this as the paused **Memory review** preset.
   An existing installation gets it by creating a Memory automation with that trigger.
-- Mira's defaults, at the end of Chat settings, hold a default model and a thinking
-  level for it. Tasks, reminders, automations and conversations that chose no model run
-  on the default, and those that also chose no thinking level use the default's. They
-  are saved with the conversation's own settings, and the conversation's fields follow
-  them before they are saved. A model, thinking level, speed or fallback model left open
+- A conversation's model, thinking level, speed, compaction and fallback model are
+  chosen in the header's model settings, which a new chat also has before its first
+  message; Chat settings hold its agent, voice, context and display. Mira's defaults,
+  at the end of Chat settings, hold a default model, a thinking level for it and a
+  default fallback model. Tasks, reminders, automations and conversations that chose no
+  model run on the default, and those that also chose no thinking level use the
+  default's. They are saved with the conversation's own settings. A model, thinking
+  level, speed or fallback model left open
   shows what the work runs on and whose choice that is, such as the agent's model, Mira's
   default or the model's own, instead of a bare default. A model pinned in the deployment
   configuration wins over the choice, and a chosen model the account no longer offers
@@ -252,8 +255,8 @@ isolated synthetic preview before production deployment.
   heartbeat, within seconds, and clearing it returns to the provider's own default.
 - A fallback model lets work go on when its model cannot run it. Mira's defaults hold
   one for chat turns, automations, task turns, reminders and delegated assignments.
-  Chat settings, the header's model settings, and the automation, task and agent
-  editors offer the same picker for one of their own; left empty, it shows the fallback
+  The header's model settings and the automation, task and agent editors offer the
+  same picker for one of their own; left empty, it shows the fallback
   model that applies instead. A run uses its automation's or task's own, else its
   conversation's, else that of the agent it runs as, else Mira's; an operator's chat
   turn so uses the conversation's, the agent's, then Mira's. The contracts keep it as
@@ -288,7 +291,7 @@ isolated synthetic preview before production deployment.
 - Specialist agents are profiles the operator writes from the chat sidebar, with the
   add button beside Agents and Edit agent in an agent's menu: a one-word name, a one-line role, instructions and optionally a model with a
   thinking level and a fallback model, a title of at most 40 characters such as Team lead, and a picture.
-  The picture is a coloured tile with a white icon, one of eight colours and ten
+  The picture is a coloured tile with a white icon, one of ten colours and ten
   icons; a colour or icon left automatic is picked from the agent's id with FNV-1a,
   so the agent always looks the same. The picture accompanies the agent's name in the
   sidebar, on its messages, in chat settings, the channel form, @ suggestions and its
@@ -541,7 +544,7 @@ isolated synthetic preview before production deployment.
   names what it waits for, such as "Wait for Claudetest" or "Pause · up to 4 min", and
   its details say how it ended and who answered. Each answer is given once. An answer that is ready while the conversation has no turn under way
   becomes the next turn: a message from the agent, or Helper, to whoever asked.
-  A delegated run reads. When the operator ticked "Let delegated work change things"
+  A delegated run reads. When the operator turned on "Let delegated work change things"
   on the agent it may also create and update tasks, appointments and reports. A helper
   only reads. "Let delegated work edit code" is a
   consent of its own and lets the agent edit in the code workspace. For that

@@ -11,7 +11,6 @@ import {
     AlertCircle,
     Brain,
     Globe,
-    Hash,
     Monitor,
     Network,
     RotateCcw,
@@ -32,8 +31,6 @@ import { api } from "../../api/client";
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
 import { MIRA } from "./agentAppearance";
-import { AgentFaces } from "./AgentFaces";
-import { AgentPicture } from "./AgentPicture";
 import { AssignmentPanel } from "./AssignmentPanel";
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
@@ -48,6 +45,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ChatModelControl } from "./ChatModelControl";
 import { ChatPaneDivider } from "./ChatPaneDivider";
 import { ChatSettings } from "./ChatSettings";
+import { ChatSpeakers } from "./ChatSpeakers";
 import { ChatTranscript } from "./ChatTranscript";
 import { ChatWorkspacePanel } from "./ChatWorkspacePanel";
 import { ComposerSurface } from "./ComposerSurface";
@@ -56,7 +54,7 @@ import { chatMessageSource } from "./desktopClient";
 import { FileLibraryPicker } from "./FileLibraryPicker";
 import { LiveChatActivity } from "./LiveChatActivity";
 import { canSendMessage, sendBlocked } from "./messageSend";
-import { inheritedModel } from "./modelChoices";
+import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { readChatUpdate } from "./readChatUpdate";
 import { SourceTaskRefresh } from "./SourceTaskRefresh";
@@ -433,26 +431,9 @@ export function ChatPanel({
     const stored = conversation.settings ?? miraDefaultChatSettings;
     const agent = agents.data?.find((entry) => entry.id === stored.agent);
     const channel = channels.data?.find((entry) => entry.id === conversation.channelId);
-    // Who answers comes first: the agent, a thread's leader, or Mira; then a thread's other
-    // members.
-    const others = (channel?.members ?? []).flatMap((member) =>
-        member === agent?.id
-            ? []
-            : (agents.data?.find((entry) => entry.id === member) ?? [])
-    );
-    const speakers = [
-        agent?.name ?? MIRA.name,
-        ...others.map((entry) => entry.name),
-    ].join(", ");
     // A run takes the agent's model and thinking level, or the default model with Mira's
-    // default thinking level, when the conversation chose neither. That is shown, never
-    // saved: the editors work on what the conversation itself chose.
-    const kept = inheritedModel(stored, agent, catalog.data);
-    const settings =
-        stored.model || stored.effort
-            ? stored
-            : { ...stored, model: kept.model, effort: kept.effort };
-    const runSettings = active && run ? run : settings;
+    // default thinking level, when the conversation chose neither.
+    const runSettings = active && run ? run : shownChoice(stored, agent, catalog.data);
     const modelId =
         runSettings.model ??
         catalog.data?.defaultModel ??
@@ -503,33 +484,11 @@ export function ChatPanel({
                     historyControl={renderHistoryControl(paneOpen)}
                     details={
                         <>
-                            {channel && (
-                                <span className="inline-flex max-w-full min-w-0 items-center gap-1 px-1.5 text-xs font-semibold text-primary-100">
-                                    <Hash
-                                        aria-hidden="true"
-                                        size={14}
-                                        className="shrink-0 text-primary-300"
-                                    />
-                                    <span className="sr-only">Channel</span>
-                                    <span className="truncate">{channel.name}</span>
-                                </span>
-                            )}
-                            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-1.5 text-xs font-semibold text-primary-100">
-                                {others.length > 0 ? (
-                                    <AgentFaces
-                                        agents={[agent ?? "mira", ...others]}
-                                        ring="ring-surface-panel"
-                                    />
-                                ) : (
-                                    <AgentPicture agent={agent ?? "mira"} size="xs" />
-                                )}
-                                <span className="sr-only">
-                                    {others.length > 0 ? "Agents" : "Agent"}
-                                </span>
-                                <span title={speakers} className="truncate">
-                                    {speakers}
-                                </span>
-                            </span>
+                            <ChatSpeakers
+                                agent={agent}
+                                channel={channel}
+                                agents={agents.data}
+                            />
                             {/* Model, context and quota measure the room left to them, so they
                                 drop their words before the row would wrap. */}
                             <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">

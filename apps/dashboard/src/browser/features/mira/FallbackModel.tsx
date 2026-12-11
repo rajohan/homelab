@@ -52,6 +52,8 @@ export function FallbackModel({
     const named = (id: string) =>
         models.find((entry) => entry.model === id)?.displayName || id;
     const current = value[0] ?? "";
+    // Mira's is the default for all work, which the field says without a heading.
+    const label = owner === "mira" ? "Default fallback model" : "Fallback model";
     const options: {
         value: string;
         label: string;
@@ -69,9 +71,9 @@ export function FallbackModel({
     if (current && !models.some((entry) => entry.model === current))
         options.push({ value: current, label: `${current} (unavailable)` });
     return (
-        <FormField label="Fallback model">
+        <FormField label={label}>
             <Select
-                label="Fallback model"
+                label={label}
                 value={current}
                 disabled={!fresh || disabled}
                 options={options}

@@ -214,11 +214,13 @@ export function FileLibrary({
                         </h2>
                         <div className="flex items-center gap-2">
                             <FileLibraryViewSwitch value={view} onChange={changeView} />
+                            {/* Select stands as tall as the layout switch beside it. */}
                             {!selecting && (
                                 <Button
                                     icon={ListChecks}
                                     variant="secondary"
                                     size="sm"
+                                    className="min-h-9.5 sm:min-h-9.5 pointer-coarse:min-h-12.5"
                                     onClick={() => setSelecting(true)}
                                 >
                                     Select

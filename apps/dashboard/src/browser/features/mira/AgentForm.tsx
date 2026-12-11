@@ -2,12 +2,12 @@ import type { MiraAgentProfile } from "@homelab/contracts/mira";
 import {
     ActionGroup,
     Button,
-    Checkbox,
     ErrorNotice,
     FormField,
     Input,
     Modal,
     Select,
+    Switch,
     Textarea,
 } from "@homelab/ui";
 import { Ban, Save } from "lucide-react";
@@ -16,7 +16,6 @@ import { useState } from "react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AgentPictureField, type PictureChoice } from "./AgentPictureField";
-import { AgentTitleField } from "./AgentTitleField";
 import { FallbackModel } from "./FallbackModel";
 import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
 import { useChatModels } from "./useChatModels";
@@ -103,13 +102,17 @@ export function AgentForm({
                         maxLength={32}
                     />
                 </FormField>
-                <AgentTitleField
-                    value={title}
-                    disabled={save.isPending}
-                    onChange={setTitle}
-                />
+                <FormField label="Title">
+                    <Input
+                        value={title}
+                        onChange={(event) => setTitle(event.target.value)}
+                        maxLength={40}
+                    />
+                </FormField>
                 <AgentPictureField
                     agent={agent?.id}
+                    name={name}
+                    title={title}
                     value={picture}
                     disabled={save.isPending}
                     onChange={setPicture}
@@ -186,23 +189,19 @@ export function AgentForm({
                     fresh={fresh}
                     disabled={save.isPending}
                 />
-                <div className="flex items-start gap-3 text-sm">
-                    <Checkbox
+                <div className="space-y-3">
+                    <Switch
+                        label="Let delegated work change things"
                         checked={changes}
                         disabled={save.isPending}
                         onChange={setChanges}
-                        label="Let delegated work change things"
                     />
-                    <span>Let delegated work change things</span>
-                </div>
-                <div className="flex items-start gap-3 text-sm">
-                    <Checkbox
+                    <Switch
+                        label="Let delegated work edit code"
                         checked={code}
                         disabled={save.isPending}
                         onChange={setCode}
-                        label="Let delegated work edit code"
                     />
-                    <span>Let delegated work edit code</span>
                 </div>
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>

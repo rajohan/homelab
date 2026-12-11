@@ -143,14 +143,16 @@ export type ArrayOf_Agent = {
      * The colour of the agent's picture. None is the automatic one.
      */
     color:
-        | "indigo"
-        | "sky"
-        | "teal"
-        | "green"
-        | "amber"
         | "red"
-        | "pink"
+        | "amber"
+        | "yellow"
+        | "lime"
+        | "green"
+        | "teal"
+        | "sky"
+        | "indigo"
         | "purple"
+        | "pink"
         | null;
     effort: string | null;
     /**
@@ -3876,14 +3878,16 @@ export interface Profile {
      * The colour of an agent's picture.
      */
     color:
-        | "indigo"
-        | "sky"
-        | "teal"
-        | "green"
-        | "amber"
         | "red"
-        | "pink"
+        | "amber"
+        | "yellow"
+        | "lime"
+        | "green"
+        | "teal"
+        | "sky"
+        | "indigo"
         | "purple"
+        | "pink"
         | null;
     effort: string | null;
     /**
@@ -3931,7 +3935,18 @@ export interface AgentProfile {
      * The colour of the agent's picture. Leave out for the automatic one.
      */
     color?:
-        | ("indigo" | "sky" | "teal" | "green" | "amber" | "red" | "pink" | "purple")
+        | (
+              | "red"
+              | "amber"
+              | "yellow"
+              | "lime"
+              | "green"
+              | "teal"
+              | "sky"
+              | "indigo"
+              | "purple"
+              | "pink"
+          )
         | null;
     /**
      * The thinking level for that model.

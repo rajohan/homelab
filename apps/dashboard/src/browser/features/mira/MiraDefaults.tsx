@@ -1,5 +1,5 @@
 import type { MiraModel } from "@homelab/contracts/mira";
-import { Fieldset, FormField, Select } from "@homelab/ui";
+import { FormField, Select } from "@homelab/ui";
 
 import { FallbackModel } from "./FallbackModel";
 import { keptChoice, ownThinking, thinkingName } from "./modelChoices";
@@ -42,7 +42,7 @@ export function MiraDefaults({
     if (value.model && !models.some((entry) => entry.model === value.model))
         options.push({ value: value.model, label: `${value.model} (unavailable)` });
     return (
-        <Fieldset legend="Mira's defaults">
+        <div className="grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label="Default model">
                     <Select
@@ -99,6 +99,6 @@ export function MiraDefaults({
                 fresh={fresh}
                 disabled={disabled}
             />
-        </Fieldset>
+        </div>
     );
 }
