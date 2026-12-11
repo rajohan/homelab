@@ -30,7 +30,6 @@ import {
     downloadFiles,
     fileCategories,
     type FileScope,
-    scopeCount,
     scopeFilter,
     scopeTitle,
 } from "./libraryFile";
@@ -168,6 +167,23 @@ export function FileLibrary({
         label: entry.label,
         ...(counts ? { count: counts.types[entry.value] } : {}),
     }));
+    // The types as a select, for the widths where the bar does not fit on the controls' line.
+    const typeSelect = (
+        <Select
+            label="File type"
+            value={category}
+            onChange={changeCategory}
+            options={categories.map((entry) => {
+                // Beside the source select, plain "All" would read as all files.
+                const label = entry.value === "all" ? "All types" : entry.label;
+                return {
+                    value: entry.value,
+                    label:
+                        entry.count === undefined ? label : `${label} · ${entry.count}`,
+                };
+            })}
+        />
+    );
     // The page sets the rail and the files on cards; the composer's dialog is their surface.
     const Surface = picker ? "div" : Card;
     return (
@@ -183,36 +199,28 @@ export function FileLibrary({
                         onSearch={setSearch}
                         counts={counts}
                     >
-                        <Select
-                            label="File type"
-                            value={category}
-                            onChange={changeCategory}
-                            options={categories.map((entry) => {
-                                // Beside the source select, plain "All" would read as all files.
-                                const label =
-                                    entry.value === "all" ? "All types" : entry.label;
-                                return {
-                                    value: entry.value,
-                                    label:
-                                        entry.count === undefined
-                                            ? label
-                                            : `${label} · ${entry.count}`,
-                                };
-                            })}
-                        />
+                        {typeSelect}
                     </FileLibraryRail>
                 </Surface>
                 <Surface className="min-w-0 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <h2 className="min-w-0 truncate text-xl font-semibold tracking-tight text-primary-50">
-                            {scopeTitle(scope, counts, agents)}
-                            {counts && (
-                                <span className="ml-2 text-base font-normal text-primary-400 tabular-nums">
-                                    {scopeCount(scope, counts)}
-                                </span>
-                            )}
-                        </h2>
-                        <div className="flex items-center gap-2">
+                    <h2 className="sr-only">{scopeTitle(scope, counts, agents)}</h2>
+                    {/* The rail names the source and its count, so the row holds only
+                        controls. The types are a bar where it fits on this line, a select
+                        here where the rail stands beside the files, and below that a
+                        select in the rail. */}
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="hidden w-56 @4xl/library:block @7xl/library:hidden">
+                            {typeSelect}
+                        </div>
+                        <div className="hidden min-w-0 @7xl/library:block">
+                            <ChoiceBar
+                                label="File type"
+                                value={category}
+                                onChange={changeCategory}
+                                options={categories}
+                            />
+                        </div>
+                        <div className="ml-auto flex shrink-0 items-center gap-2">
                             <FileLibraryViewSwitch value={view} onChange={changeView} />
                             {/* Select stands as tall as the layout switch beside it. */}
                             {!selecting && (
@@ -227,14 +235,6 @@ export function FileLibrary({
                                 </Button>
                             )}
                         </div>
-                    </div>
-                    <div className="hidden @2xl/library:block">
-                        <ChoiceBar
-                            label="File type"
-                            value={category}
-                            onChange={changeCategory}
-                            options={categories}
-                        />
                     </div>
                     {selecting && (
                         <FileLibrarySelection

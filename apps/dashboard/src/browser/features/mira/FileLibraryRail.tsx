@@ -97,7 +97,7 @@ export function FileLibraryRail({
                 onChange={onSearch}
                 maxLength={160}
             />
-            <div className="grid grid-cols-2 gap-2 @2xl/library:grid-cols-1 @4xl/library:hidden">
+            <div className="grid grid-cols-2 gap-2 @4xl/library:hidden">
                 <Select
                     label="Show files from"
                     value={scope}
@@ -113,7 +113,7 @@ export function FileLibraryRail({
                         };
                     })}
                 />
-                <div className="@2xl/library:hidden">{children}</div>
+                {children}
             </div>
             <nav aria-label="Library sources" className="hidden @4xl/library:block">
                 {groups.map((group) => (

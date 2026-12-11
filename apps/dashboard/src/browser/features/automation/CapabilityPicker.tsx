@@ -19,8 +19,8 @@ export function CapabilityPicker({
         ...new Set(available.map((capability) => capabilityDetails[capability].group)),
     ];
     return (
-        <Fieldset legend="Permissions">
-            <div className="flex flex-wrap gap-2">
+        <Fieldset legend="Permissions" hideLegend>
+            <div className="grid grid-cols-2 gap-2">
                 <Button
                     icon={ListChecks}
                     size="sm"
