@@ -10,7 +10,7 @@ import {
     Switch,
     Textarea,
 } from "@homelab/ui";
-import { Ban, Save } from "lucide-react";
+import { CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -206,7 +206,7 @@ export function AgentForm({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="secondary"
                         disabled={save.isPending}
                         onClick={onClose}

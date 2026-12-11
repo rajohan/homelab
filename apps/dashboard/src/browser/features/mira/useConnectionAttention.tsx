@@ -1,5 +1,5 @@
 import { ErrorNotice } from "@homelab/ui";
-import { Ban, CloudOff, KeyRound, LoaderCircle, LogIn } from "lucide-react";
+import { CircleX, CloudOff, KeyRound, LoaderCircle, LogIn } from "lucide-react";
 
 import { ATTENTION_PRIORITY, type AttentionItem } from "./attention";
 import { AttentionIcon } from "./AttentionIcon";
@@ -60,7 +60,7 @@ export function useConnectionAttention(auth: ChatgptConnectionState): AttentionI
         if (auth.active && login && auth.data?.canManage)
             actions.push({
                 label: "Cancel sign-in",
-                icon: Ban,
+                icon: CircleX,
                 variant: "secondary",
                 busy: cancel.isPending,
                 busyLabel: "Cancelling sign-in…",

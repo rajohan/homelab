@@ -9,7 +9,7 @@ import {
     RefreshButton,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Download, X } from "lucide-react";
+import { CircleX, Download, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { api } from "../../api/client";
@@ -141,7 +141,7 @@ export function BrowserDownloadControls({
                 <output className="block text-sm text-primary-300">{notice}</output>
             )}
             <ActionGroup>
-                <Button icon={Ban} variant="secondary" onClick={onClose}>
+                <Button icon={CircleX} variant="secondary" onClick={onClose}>
                     Cancel
                 </Button>
                 <Button type="submit" disabled={!target || disabled || !parsed}>

@@ -1,6 +1,6 @@
 import type { HttpContracts } from "@homelab/contracts/generated/http";
 import { ActionGroup, Button, Checkbox, Modal, Select } from "@homelab/ui";
-import { Ban, Monitor, ShieldCheck, ShieldOff } from "lucide-react";
+import { CircleX, Monitor, ShieldCheck, ShieldOff } from "lucide-react";
 import { useState } from "react";
 
 type ComputerConsentState = Extract<
@@ -33,7 +33,7 @@ export function ComputerConsentDialog({
             footer={
                 <ActionGroup>
                     <Button
-                        icon={state.active ? ShieldOff : Ban}
+                        icon={state.active ? ShieldOff : CircleX}
                         variant={state.active ? "danger" : "secondary"}
                         onClick={stop}
                     >

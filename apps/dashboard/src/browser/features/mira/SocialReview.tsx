@@ -12,7 +12,7 @@ import {
     Modal,
     SectionHeader,
 } from "@homelab/ui";
-import { Ban, ExternalLink, MessageSquare, Send } from "lucide-react";
+import { CircleX, ExternalLink, MessageSquare, Send } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -135,7 +135,7 @@ export function SocialReview({
                         "queued_verification",
                     ].includes(draft.state) && (
                         <Button
-                            icon={Ban}
+                            icon={CircleX}
                             variant="danger"
                             busy={cancel.isPending}
                             disabled={approve.isPending || verify.isPending}

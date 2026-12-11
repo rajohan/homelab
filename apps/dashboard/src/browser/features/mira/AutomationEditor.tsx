@@ -19,7 +19,7 @@ import {
     Select,
     TimePicker,
 } from "@homelab/ui";
-import { Ban, CalendarClock, Save } from "lucide-react";
+import { CalendarClock, CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -285,7 +285,7 @@ export function AutomationEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="secondary"
                         onClick={onClose}
                         disabled={save.isPending}

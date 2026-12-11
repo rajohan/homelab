@@ -1,6 +1,6 @@
 import type { MiraProposal } from "@homelab/contracts/mira";
 import { ActionGroup, Button, ErrorNotice } from "@homelab/ui";
-import { Ban, Check } from "lucide-react";
+import { Check, CircleX } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -129,7 +129,7 @@ export function ProposalReview({
                 {decide.error && <ErrorNotice error={decide.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="danger"
                         busy={decide.isPending && decide.variables === false}
                         disabled={decide.isPending}

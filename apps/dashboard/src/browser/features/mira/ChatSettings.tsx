@@ -9,7 +9,7 @@ import {
     Select,
     Switch,
 } from "@homelab/ui";
-import { Ban, Cpu, Save } from "lucide-react";
+import { CircleX, Cpu, Save } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { api } from "../../api/client";
@@ -248,7 +248,7 @@ export function ChatSettings({
             {save.error && <ErrorNotice error={save.error} />}
             <ActionGroup>
                 <Button
-                    icon={Ban}
+                    icon={CircleX}
                     variant="secondary"
                     onClick={onClose}
                     disabled={save.isPending}

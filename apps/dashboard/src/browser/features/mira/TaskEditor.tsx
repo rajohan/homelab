@@ -16,7 +16,7 @@ import {
     Switch,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Save } from "lucide-react";
+import { CircleX, Save } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -228,7 +228,7 @@ export function TaskEditor({
                 {save.error && <ErrorNotice error={save.error} />}
                 <ActionGroup>
                     <Button
-                        icon={Ban}
+                        icon={CircleX}
                         variant="secondary"
                         onClick={onClose}
                         disabled={save.isPending}
