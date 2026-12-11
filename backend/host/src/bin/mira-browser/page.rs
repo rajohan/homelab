@@ -66,14 +66,14 @@ pub(super) struct Observation {
 
 /// The focus of a tab is in a field for a password or a one-time code. A frame of another
 /// site cannot be looked into, so focus inside one counts as such a field.
-const SECRET: &str = "(()=>{let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return true;d=e.contentDocument;continue}catch(_){return true}}const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)}return true})()";
+const SECRET: &str = "(()=>{const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)};const filled=d=>{for(const e of d.querySelectorAll('input,textarea'))if(s(e)&&e.value!=='')return true;return false};let d=document;if(filled(d))return true;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return true;d=e.contentDocument;if(filled(d))return true;continue}catch(_){return true}}return s(e)}return true})()";
 
 /// The element that has the focus, as deep as the page's own script can follow it.
 const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(e&&(e.tagName==='IFRAME'||e.tagName==='FRAME')){try{if(e.contentDocument){d=e.contentDocument;continue}}catch(_){}}break}return e})()";
 
-/// Whether Mira is kept out of a tab: the operator typed there last and the focus is in a
-/// field for a secret.
-fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
+/// Whether Mira is kept out of a tab: the operator typed there last, and a field for a
+/// secret has the focus or still holds what was entered.
+pub(super) fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
     let hub = tabs.browser.hub().clone();
     // A page that waits in a dialog cannot say where its focus is. It stays closed to
     // Mira while the operator typed there last.

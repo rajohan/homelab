@@ -668,8 +668,12 @@ impl Tabs {
         let url = homelab_browser::website(input, &self.scope).ok_or_else(invalid)?;
         self.sync(false)?;
         let tab = self.held(false)?;
-        self.browser.hub().dismiss(&tab.session);
-        self.navigate(&tab, url.as_str(), true)?;
+        // Mira does not take a tab away from an operator who enters a secret there. The
+        // tab stays where it is, and its address tells her so.
+        if !super::page::shielded(self, &tab) {
+            self.browser.hub().dismiss(&tab.session);
+            self.navigate(&tab, url.as_str(), true)?;
+        }
         let frame = tab.frame(&mut self.browser)?;
         let url = text(&frame, "url")? + frame["urlFragment"].as_str().unwrap_or("");
         let url = homelab_browser::website(&url, &self.scope).ok_or_else(invalid)?;
