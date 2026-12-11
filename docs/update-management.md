@@ -428,6 +428,8 @@ Ubuntu rolls some updates out in phases, to a growing share of the machines. APT
 such a version as the candidate everywhere and installs it only where the rollout has
 arrived, so the inventory lists it as an update only once APT's own upgrade plan for
 the host includes it.
+A refresh that cannot fetch every index fails and leaves the record of the last
+successful refresh as it was, so lists that stay old are reported as stale.
 The same file turns the distribution's unattended upgrades off. The dashboard is the
 only installer, so a package that waits for review is not installed behind it.
 Automatic plans require review for new dependencies, unknown version changes and
