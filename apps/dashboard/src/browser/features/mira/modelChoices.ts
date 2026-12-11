@@ -107,6 +107,20 @@ export function inheritedModel(
 }
 
 /**
+ * The model the backend checks a thinking level or speed against when the settings name
+ * no model: Mira's default, whatever the agent runs on.
+ * @param defaults The model catalog, once loaded.
+ * @returns That model, or null before the catalog has loaded.
+ */
+function checkedModel(defaults: ModelDefaults | undefined) {
+    return (
+        defaults?.defaultModel ??
+        defaults?.models.find((entry) => entry.isDefault)?.model ??
+        null
+    );
+}
+
+/**
  * Keep the model and thinking level the pickers show when a thinking level or speed is
  * chosen while the model is left open. The backend checks such a choice against the
  * default model, and work that names a level no longer takes the agent's pair, so a
@@ -131,12 +145,8 @@ export function keptShown<
     defaults: ModelDefaults | undefined
 ): T {
     if (next.model || (!next.effort && !next.serviceTier)) return next;
-    const checked =
-        defaults?.defaultModel ??
-        defaults?.models.find((entry) => entry.isDefault)?.model ??
-        null;
     if (
-        checked === shown.model &&
+        checkedModel(defaults) === shown.model &&
         inheritedModel(next, agent, defaults).model === shown.model
     )
         return next;
@@ -146,7 +156,8 @@ export function keptShown<
 /**
  * What clearing a chosen model leads to: the model the work then inherits, and the
  * settings it keeps. The thinking level and speed stay only where that model offers
- * them, and a level dropped this way can hand the choice to the agent's pair.
+ * them, the speed only where Mira's default does too, and a level dropped this way can
+ * hand the choice to the agent's pair.
  * @param settings What the work chose, its model included.
  * @param agent The agent the work answers as, if any.
  * @param defaults The model catalog, once loaded.
@@ -176,9 +187,14 @@ export function clearedModel<
         effort = null;
         inherited = inheritedModel({ model: null, effort }, agent, defaults);
     }
+    // The backend checks a speed left without a model against Mira's default, so the
+    // speed stays only where that model offers it too.
     const tier = settings.serviceTier ?? null;
     const serviceTier =
-        tier && offered(inherited.model)?.serviceTiers.some((entry) => entry.id === tier)
+        tier &&
+        [inherited.model, checkedModel(defaults)].every((id) =>
+            offered(id)?.serviceTiers.some((entry) => entry.id === tier)
+        )
             ? tier
             : null;
     return { settings: { ...settings, model: null, effort, serviceTier }, inherited };
