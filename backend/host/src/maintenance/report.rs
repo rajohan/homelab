@@ -267,11 +267,7 @@ pub async fn inspect(req: Request) -> Result<Value> {
         let (source, rows) = match Path::new("/usr/sbin/needrestart").try_exists() {
             Ok(false) => ("not-installed", Vec::new()),
             _ => {
-                match local
-                    .run(&["/usr/sbin/needrestart", "-b", "-r", "l"], 25)
-                    .await
-                    .and_then(|s| Requirements::parse(&s))
-                {
+                match local.required(25).await {
                     Ok(report) => {
                         if report.kernel_pending && reboot != Some(true) {
                             reboot = kernel_owner().await;
@@ -343,11 +339,7 @@ pub(crate) struct ServiceSnapshot {
 pub(crate) async fn service_snapshot() -> Option<ServiceSnapshot> {
     let local = Location::Local;
     let boot = local.identity(None).await.ok()?.boot_id;
-    let raw = local
-        .run(&["/usr/sbin/needrestart", "-b", "-r", "l"], 25)
-        .await
-        .ok()?;
-    let units = Requirements::parse(&raw).ok()?.units;
+    let units = local.required(25).await.ok()?.units;
     let pending = services(boot, &units)
         .await
         .into_iter()

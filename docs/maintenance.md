@@ -120,7 +120,11 @@ Read-only checks observe the OS reboot flag, selected service state and, when
 available, the distribution's `needrestart -b -r l` service list. On physical hosts
 and VMs, a reported kernel ABI or version change or obsolete microcode also marks
 the host as needing a reboot. Containers use their own reboot flag because they
-share the parent kernel. Missing inspection
+share the parent kernel. A unit with `KillMode=process` keeps its other processes
+through a restart, as containerd keeps the shims of running containers. `needrestart`
+lists such a unit until those end, so it counts as needing a restart only while its
+main process runs replaced files. The shims are replaced when their containers are.
+Missing inspection
 remains unknown. Plans expire after two minutes; an accepted queue request has a
 five-minute admission budget. Before mutation, the worker rechecks configuration,
 boot identity, service state and the systemd invocation ID. Each service activation

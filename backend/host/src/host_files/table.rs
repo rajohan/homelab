@@ -1924,6 +1924,18 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
+    // Auth keeps running while Docker restarts, as the containers on Main do.
+    Entry {
+        path: "/etc/docker/daemon.json",
+        mode: 0o644,
+        group: "root",
+        hosts: &["edge"],
+        body: include_bytes!("../../files/edge/etc/docker/daemon.json"),
+        rollout: Rollout::Checked {
+            check: &["/usr/bin/dockerd", "--validate", "--config-file", "{}"],
+            unit: "docker.service",
+        },
+    },
     Entry {
         path: "/etc/systemd/system/apt-daily.timer.d/20-homelab-refresh.conf",
         mode: 0o644,
