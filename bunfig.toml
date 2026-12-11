@@ -761,7 +761,6 @@ no-restricted-imports = [
             "@homelab/dashboard",
             "**/dashboard/**",
             "**/packages/lint/**",
-            "**/openclaw/**",
             "@homelab/mira",
             "**/mira/**",
         ], message = "Identity must remain independent of dashboard and administrative integrations." },
