@@ -111,7 +111,7 @@ jobs:
                           ':(exclude)backend/mcp-client/src' ':(exclude)backend/proxy/src' \
                           ':(exclude)backend/release/src' ':(exclude)backend/versions/src' \
                           ':(exclude)backend/workspace/src' ':(exclude)deploy/compose*.yaml' \
-                          ':(exclude)deploy/monitoring' ':(exclude)deploy/nginx'; then
+                          ':(exclude)deploy/home-assistant' ':(exclude)deploy/monitoring' ':(exclude)deploy/nginx'; then
                       echo "changed=false" >> "$GITHUB_OUTPUT"
                       echo "Windows package inputs are unchanged." >> "$GITHUB_STEP_SUMMARY"
                   else
