@@ -27,7 +27,7 @@ export function BrowserClipboard({
     displayedPage,
     onControlsChange,
 }: {
-    readonly target: RefObject<HTMLDivElement | null>;
+    readonly target: RefObject<HTMLElement | null>;
     readonly accessId: string;
     readonly epoch: string;
     readonly displayedPage?: { tabId: string; documentId: string };
@@ -99,7 +99,7 @@ export function BrowserClipboard({
             setFallback(null);
             setText("");
             setMessage("Pasted into browser.");
-            element.querySelector("canvas")?.focus({ preventScroll: true });
+            element.focus({ preventScroll: true });
         };
         const write = async (result: Promise<string>) => {
             try {
@@ -162,7 +162,7 @@ export function BrowserClipboard({
                 if (!event.repeat) void perform(() => copy("copy"));
             }
             if (name === "v") {
-                // Let the local browser emit its native paste event; noVNC must not consume it.
+                // Let the local browser emit its native paste event; the page must not get the key.
                 event.stopImmediatePropagation();
                 if (event.repeat) {
                     event.preventDefault();
@@ -208,7 +208,7 @@ export function BrowserClipboard({
         setFallback(null);
         setText("");
         setMessage("");
-        target.current?.querySelector("canvas")?.focus({ preventScroll: true });
+        target.current?.focus({ preventScroll: true });
     };
     return (
         <section

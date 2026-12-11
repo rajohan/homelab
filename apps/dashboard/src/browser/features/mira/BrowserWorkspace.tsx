@@ -266,16 +266,9 @@ export function BrowserWorkspace({
             address.current?.select();
         });
     }, [control, windows]);
-    const inspectTab = windows
-        ? viewControls?.devtools
-        : () => {
-              if (tabs)
-                  send({
-                      method: "tabs",
-                      input: { action: "devtools", tabId: tabs.selectedId },
-                  });
-          };
-    const devtools = control && !busy && tabs ? (inspectTab ?? null) : null;
+    // Developer tools need a window, which only the browser on the PC has.
+    const devtools =
+        windows && control && !busy && tabs ? (viewControls?.devtools ?? null) : null;
     const navigateWithKeys = (event: KeyboardEvent<HTMLElement>) => {
         if (!tabs || event.defaultPrevented || event.nativeEvent.isComposing) return;
         const key = event.key.toLowerCase();
@@ -537,7 +530,6 @@ export function BrowserWorkspace({
                         accessId={access.id}
                         epoch={state.epoch}
                         control={control}
-                        viewport={tabs?.viewport}
                         onControlsChange={setViewControls}
                     />
                 )

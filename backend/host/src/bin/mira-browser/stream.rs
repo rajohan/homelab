@@ -1,102 +1,611 @@
+//! The live picture of the selected tab, sent as Chromium's own screencast frames.
+//!
+//! A viewer is a `mira-browser stream <mode>` process the host starts in this guest. It
+//! joins the worker over a private socket, and the worker speaks one small framed protocol
+//! with it: a four-byte length, one byte for the kind, then the body.
+use super::{input::Operator, pipe::Cdp};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::Serialize;
+use serde_json::{Value, json};
 use std::{
-    fs::File,
+    fs::{self, File, Permissions},
     io::{self, Read, Write},
     net::Shutdown,
     os::{
-        fd::{AsFd, OwnedFd},
-        unix::net::UnixStream,
+        fd::AsFd,
+        unix::{
+            fs::PermissionsExt,
+            net::{UnixListener, UnixStream},
+        },
     },
-    process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
-fn picture(format: &str, limit: usize) -> io::Result<Option<Vec<u8>>> {
-    let (extension, quality) = match format {
-        "png" => ("png", "80"),
-        "jpg" => ("jpg", "80"),
-        "jpg-compact" => ("jpg", "45"),
-        _ => return Err(io::Error::other("Unsupported screenshot format.")),
-    };
-    let mut child = super::desktop::tool("/usr/bin/scrot")?
-        .args(["--silent", "--format", extension, "--quality", quality, "-"])
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let mut bytes = Vec::new();
-    let received = child
-        .stdout
-        .take()
-        .expect("piped capture")
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes);
-    if received.is_err() || bytes.len() > limit {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    received?;
-    if bytes.len() > limit {
-        return Ok(None);
-    }
-    if !status.success() {
-        return Err(io::Error::other("Browser capture failed."));
-    }
-    Ok(Some(bytes))
+const SOCKET: &str = "/tmp/mira-browser.sock";
+/// A picture larger than this is skipped. The next one replaces it.
+const PICTURE: usize = 2 << 20;
+/// Chromium gets its next frame no sooner than this after the last, about 30 a second.
+const PACE: Duration = Duration::from_millis(33);
+/// Pictures a viewer may have received without confirming that it drew them.
+const UNDRAWN: u32 = 2;
+/// A viewer that confirms nothing still gets the newest picture this often.
+const RELEASE: Duration = Duration::from_secs(1);
+const CONNECTIONS: usize = 8;
+
+pub(super) const HELLO: u8 = 1;
+const PICTURED: u8 = 2;
+const STATUS: u8 = 3;
+const DRAWN: u8 = 16;
+const INPUT: u8 = 32;
+
+fn invalid() -> io::Error {
+    io::Error::other("Invalid browser stream.")
 }
-pub(super) fn capture(format: &str) -> io::Result<()> {
-    let bytes = picture(format, 4 << 20)?
-        .ok_or_else(|| io::Error::other("Screenshot exceeds its bound."))?;
-    io::stdout().lock().write_all(&bytes)
+
+pub(super) struct Picture {
+    sequence: u32,
+    width: u16,
+    height: u16,
+    pub(super) jpeg: Vec<u8>,
 }
-/// Retry an oversized observation using JPEG. Pixels never leave process memory as a file.
-pub(super) fn snapshot() -> io::Result<serde_json::Value> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    for (format, mime) in [
-        ("png", "image/png"),
-        ("jpg", "image/jpeg"),
-        ("jpg-compact", "image/jpeg"),
-    ] {
-        let Some(bytes) = picture(format, 2 << 20)? else {
-            continue;
+#[derive(Clone, PartialEq)]
+pub(super) struct Page {
+    pub(super) session: String,
+    pub(super) width: u32,
+    pub(super) height: u32,
+}
+#[derive(Clone, Serialize)]
+pub(super) struct Dialog {
+    #[serde(skip)]
+    pub(super) session: String,
+    pub(super) kind: String,
+    pub(super) message: String,
+    pub(super) value: String,
+}
+#[derive(Clone, Serialize)]
+pub(super) struct Choice {
+    pub(super) label: String,
+    pub(super) disabled: bool,
+    pub(super) group: Option<String>,
+}
+#[derive(Clone, Serialize)]
+pub(super) struct Menu {
+    pub(super) id: u64,
+    #[serde(skip)]
+    pub(super) session: String,
+    #[serde(skip)]
+    pub(super) object: String,
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) selected: i64,
+    pub(super) options: Vec<Choice>,
+}
+#[derive(Clone, Serialize)]
+struct Pointer {
+    x: f64,
+    y: f64,
+    serial: u64,
+}
+/// What a viewer draws around the picture. Sent whole whenever any part changes.
+#[derive(Clone, Serialize)]
+struct Status {
+    width: u32,
+    height: u32,
+    cursor: &'static str,
+    agent: Option<Pointer>,
+    dialog: Option<Dialog>,
+    menu: Option<Menu>,
+    crashed: bool,
+}
+struct State {
+    selected: Option<Page>,
+    casting: Option<Page>,
+    viewers: u32,
+    picture: Option<Arc<Picture>>,
+    sequence: u32,
+    status: Status,
+    notice: u64,
+    crashed: Vec<String>,
+    serial: u64,
+    closed: bool,
+}
+pub(super) struct Hub {
+    cdp: Arc<Cdp>,
+    control: bool,
+    state: Mutex<State>,
+    changed: Condvar,
+    acks: Mutex<mpsc::Sender<(String, i64)>>,
+    connections: AtomicU32,
+}
+
+fn bounded(text: &str, max: usize) -> String {
+    super::page::bounded(text, max).to_owned()
+}
+
+impl State {
+    /// Keeps Chromium's screencast on the selected tab for as long as someone watches.
+    fn cast(&mut self, cdp: &Cdp) {
+        let wanted = if self.viewers > 0 && !self.closed {
+            self.selected.clone()
+        } else {
+            None
         };
-        let size = imagesize::blob_size(&bytes)
+        if self.casting == wanted {
+            return;
+        }
+        if let Some(old) = self.casting.take() {
+            cdp.post(Some(&old.session), "Page.stopScreencast", json!({}));
+        }
+        self.picture = None;
+        if let Some(page) = wanted {
+            cdp.post(
+                Some(&page.session),
+                "Page.startScreencast",
+                json!({"format":"jpeg","quality":80,"maxWidth":page.width,"maxHeight":page.height,"everyNthFrame":1}),
+            );
+            self.casting = Some(page);
+        }
+    }
+}
+
+impl Hub {
+    pub(super) fn start(cdp: Arc<Cdp>, control: bool) -> io::Result<Arc<Self>> {
+        match fs::remove_file(SOCKET) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => (),
+        }
+        let listener = UnixListener::bind(SOCKET)?;
+        fs::set_permissions(SOCKET, Permissions::from_mode(0o600))?;
+        let (acks, due) = mpsc::channel::<(String, i64)>();
+        let hub = Arc::new(Self {
+            cdp,
+            control,
+            state: Mutex::new(State {
+                selected: None,
+                casting: None,
+                viewers: 0,
+                picture: None,
+                sequence: 0,
+                status: Status {
+                    width: 1280,
+                    height: 800,
+                    cursor: "default",
+                    agent: None,
+                    dialog: None,
+                    menu: None,
+                    crashed: false,
+                },
+                notice: 0,
+                crashed: Vec::new(),
+                serial: 0,
+                closed: false,
+            }),
+            changed: Condvar::new(),
+            acks: Mutex::new(acks),
+            connections: AtomicU32::new(0),
+        });
+        let pacer = hub.cdp.clone();
+        thread::spawn(move || {
+            let mut last = Instant::now() - PACE;
+            while let Ok((session, frame)) = due.recv() {
+                thread::sleep(PACE.saturating_sub(last.elapsed()));
+                last = Instant::now();
+                pacer.post(
+                    Some(&session),
+                    "Page.screencastFrameAck",
+                    json!({"sessionId":frame}),
+                );
+            }
+        });
+        let accepting = hub.clone();
+        thread::spawn(move || {
+            for socket in listener.incoming() {
+                let Ok(socket) = socket else { break };
+                if accepting.lock().closed {
+                    break;
+                }
+                if accepting.connections.fetch_add(1, Ordering::AcqRel)
+                    >= CONNECTIONS as u32
+                {
+                    accepting.connections.fetch_sub(1, Ordering::AcqRel);
+                    continue;
+                }
+                let hub = accepting.clone();
+                thread::spawn(move || {
+                    let _ = hub.serve(socket);
+                    hub.connections.fetch_sub(1, Ordering::AcqRel);
+                });
+            }
+        });
+        Ok(hub)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // A panic elsewhere must not stop the picture: the state stays usable.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn notify(&self, mut state: MutexGuard<'_, State>) {
+        state.notice += 1;
+        drop(state);
+        self.changed.notify_all();
+    }
+    pub(super) fn cdp(&self) -> &Arc<Cdp> {
+        &self.cdp
+    }
+    pub(super) fn close(&self) {
+        let mut state = self.lock();
+        state.closed = true;
+        state.cast(&self.cdp);
+        self.notify(state);
+    }
+
+    /// Called by the pipe's reader for each event. It must not wait for Chromium.
+    pub(super) fn event(&self, cdp: &Cdp, message: &Value) {
+        let Some(session) = message["sessionId"].as_str() else {
+            return;
+        };
+        let p = &message["params"];
+        match message["method"].as_str() {
+            Some("Page.screencastFrame") => {
+                if let Some(frame) = p["sessionId"].as_i64()
+                    && let Ok(acks) = self.acks.lock()
+                {
+                    let _ = acks.send((session.to_owned(), frame));
+                }
+                let mut state = self.lock();
+                if state.casting.as_ref().map(|c| c.session.as_str()) != Some(session) {
+                    return;
+                }
+                let Some(jpeg) = p["data"]
+                    .as_str()
+                    .filter(|d| d.len() <= PICTURE.div_ceil(3) * 4)
+                    .and_then(|d| STANDARD.decode(d).ok())
+                else {
+                    return;
+                };
+                let Ok(size) = imagesize::blob_size(&jpeg) else {
+                    return;
+                };
+                let (Ok(width), Ok(height)) =
+                    (u16::try_from(size.width), u16::try_from(size.height))
+                else {
+                    return;
+                };
+                if width == 0 || height == 0 {
+                    return;
+                }
+                state.sequence = state.sequence.wrapping_add(1);
+                state.picture = Some(Arc::new(Picture {
+                    sequence: state.sequence,
+                    width,
+                    height,
+                    jpeg,
+                }));
+                drop(state);
+                self.changed.notify_all();
+            }
+            Some("Page.javascriptDialogOpening") => {
+                let kind = p["type"].as_str().unwrap_or("alert");
+                if kind == "beforeunload" {
+                    // Leaving a page is the operator's or the model's own navigation.
+                    cdp.post(
+                        Some(session),
+                        "Page.handleJavaScriptDialog",
+                        json!({"accept":true}),
+                    );
+                    return;
+                }
+                let mut state = self.lock();
+                state.status.dialog = Some(Dialog {
+                    session: session.to_owned(),
+                    kind: bounded(kind, 16),
+                    message: bounded(p["message"].as_str().unwrap_or(""), 2000),
+                    value: bounded(p["defaultPrompt"].as_str().unwrap_or(""), 2000),
+                });
+                self.notify(state);
+            }
+            Some("Page.javascriptDialogClosed") => {
+                let mut state = self.lock();
+                if state
+                    .status
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|d| d.session == session)
+                {
+                    state.status.dialog = None;
+                    self.notify(state);
+                }
+            }
+            Some("Inspector.targetCrashed") => {
+                let mut state = self.lock();
+                if !state.crashed.iter().any(|s| s == session) && state.crashed.len() < 16
+                {
+                    state.crashed.push(session.to_owned());
+                }
+                if state
+                    .selected
+                    .as_ref()
+                    .is_some_and(|s| s.session == session)
+                {
+                    state.status.crashed = true;
+                    self.notify(state);
+                }
+            }
+            _ => (),
+        }
+    }
+
+    /// The tab every viewer sees and the operator's input reaches.
+    pub(super) fn select(&self, page: Page) {
+        let mut state = self.lock();
+        if state.selected.as_ref() == Some(&page) {
+            return;
+        }
+        let moved = state.selected.as_ref().map(|s| s.session.as_str())
+            != Some(page.session.as_str());
+        if moved {
+            if let Some(menu) = state.status.menu.take() {
+                self.cdp.post(
+                    Some(&menu.session),
+                    "Runtime.releaseObject",
+                    json!({"objectId":menu.object}),
+                );
+            }
+            state.status.cursor = "default";
+            state.status.agent = None;
+            state.status.crashed = false;
+        }
+        state.status.width = page.width;
+        state.status.height = page.height;
+        state.selected = Some(page);
+        state.cast(&self.cdp);
+        self.notify(state);
+    }
+    pub(super) fn selected(&self) -> Option<Page> {
+        self.lock().selected.clone()
+    }
+    /// The sessions whose page process ended, each reported once.
+    pub(super) fn crashed(&self) -> Vec<String> {
+        std::mem::take(&mut self.lock().crashed)
+    }
+    pub(super) fn dialog(&self) -> Option<Dialog> {
+        self.lock().status.dialog.clone()
+    }
+    pub(super) fn picture(&self) -> Option<Arc<Picture>> {
+        self.lock().picture.clone()
+    }
+    /// Where the model's pointer is, in CSS pixels of the selected tab.
+    pub(super) fn agent(&self, x: f64, y: f64) {
+        let mut state = self.lock();
+        state.serial += 1;
+        state.status.agent = Some(Pointer {
+            x,
+            y,
+            serial: state.serial,
+        });
+        self.notify(state);
+    }
+    pub(super) fn cursor(&self, cursor: &'static str) {
+        let mut state = self.lock();
+        if state.status.cursor != cursor {
+            state.status.cursor = cursor;
+            self.notify(state);
+        }
+    }
+    pub(super) fn open_menu(&self, mut menu: Menu) {
+        let mut state = self.lock();
+        state.serial += 1;
+        menu.id = state.serial;
+        if let Some(old) = state.status.menu.replace(menu) {
+            self.cdp.post(
+                Some(&old.session),
+                "Runtime.releaseObject",
+                json!({"objectId":old.object}),
+            );
+        }
+        self.notify(state);
+    }
+    pub(super) fn take_menu(&self, id: u64) -> Option<Menu> {
+        let mut state = self.lock();
+        if state.status.menu.as_ref().is_none_or(|m| m.id != id) {
+            return None;
+        }
+        let menu = state.status.menu.take();
+        self.notify(state);
+        menu
+    }
+
+    fn serve(self: &Arc<Self>, mut socket: UnixStream) -> io::Result<()> {
+        socket.set_read_timeout(Some(Duration::from_secs(2)))?;
+        socket.set_write_timeout(Some(Duration::from_secs(10)))?;
+        let mut mode = [0];
+        socket.read_exact(&mut mode)?;
+        let (pictures, input) = match mode[0] {
+            b'v' => (true, false),
+            b'i' => (false, true),
+            b'c' => (true, true),
+            _ => return Err(invalid()),
+        };
+        if input && !self.control {
+            return Err(invalid());
+        }
+        socket.set_read_timeout(None)?;
+        send(&mut socket, HELLO, &[br#"{"version":1}"#])?;
+        let drawn = Arc::new(AtomicU32::new(0));
+        let gone = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let (hub, drawn, gone) = (self.clone(), drawn.clone(), gone.clone());
+            let mut socket = socket.try_clone()?;
+            thread::spawn(move || {
+                let mut operator = input.then(|| Operator::new(hub.clone()));
+                let _ = (|| -> io::Result<()> {
+                    let mut body = Vec::new();
+                    loop {
+                        let mut head = [0; 5];
+                        socket.read_exact(&mut head)?;
+                        let size = u32::from_be_bytes(head[..4].try_into().expect("size"))
+                            as usize;
+                        if !(1..=65_536).contains(&size) {
+                            return Err(invalid());
+                        }
+                        body.resize(size - 1, 0);
+                        socket.read_exact(&mut body)?;
+                        match (head[4], operator.as_mut()) {
+                            (DRAWN, _) if pictures && body.len() == 4 => {
+                                drawn.fetch_add(1, Ordering::AcqRel);
+                                hub.changed.notify_all();
+                            }
+                            (INPUT, Some(operator)) => operator.handle(&body)?,
+                            _ => return Err(invalid()),
+                        }
+                    }
+                })();
+                gone.store(true, Ordering::Release);
+                hub.changed.notify_all();
+            })
+        };
+        let result = if pictures {
+            self.pictures(&mut socket, &drawn, &gone)
+        } else {
+            Ok(())
+        };
+        if result.is_err() || pictures {
+            // Ends the reader, and with it the operator's held buttons.
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+        let _ = reader.join();
+        result
+    }
+
+    fn pictures(
+        &self,
+        socket: &mut UnixStream,
+        drawn: &AtomicU32,
+        gone: &AtomicBool,
+    ) -> io::Result<()> {
+        {
+            let mut state = self.lock();
+            state.viewers += 1;
+            state.cast(&self.cdp);
+        }
+        let result = (|| -> io::Result<()> {
+            let (mut sent, mut last, mut notice) = (0u32, None, None);
+            let mut at = Instant::now();
+            loop {
+                let (picture, status) = {
+                    let mut state = self.lock();
+                    loop {
+                        if state.closed || gone.load(Ordering::Acquire) {
+                            return Ok(());
+                        }
+                        let waiting = sent.wrapping_sub(drawn.load(Ordering::Acquire));
+                        let picture = state.picture.clone().filter(|p| {
+                            Some(p.sequence) != last
+                                && (waiting < UNDRAWN || at.elapsed() >= RELEASE)
+                        });
+                        let status =
+                            (notice != Some(state.notice)).then(|| state.status.clone());
+                        if picture.is_some() || status.is_some() {
+                            notice = Some(state.notice);
+                            break (picture, status);
+                        }
+                        state = self
+                            .changed
+                            .wait_timeout(state, Duration::from_millis(250))
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0;
+                    }
+                };
+                if let Some(status) = status {
+                    send(socket, STATUS, &[&serde_json::to_vec(&status)?])?;
+                }
+                if let Some(picture) = picture {
+                    let mut head = [0; 8];
+                    head[..4].copy_from_slice(&picture.sequence.to_be_bytes());
+                    head[4..6].copy_from_slice(&picture.width.to_be_bytes());
+                    head[6..].copy_from_slice(&picture.height.to_be_bytes());
+                    send(socket, PICTURED, &[&head, &picture.jpeg])?;
+                    last = Some(picture.sequence);
+                    if sent.wrapping_sub(drawn.load(Ordering::Acquire)) >= UNDRAWN {
+                        // Released without a confirmation: start counting afresh.
+                        sent = drawn.load(Ordering::Acquire);
+                    }
+                    sent = sent.wrapping_add(1);
+                    at = Instant::now();
+                }
+            }
+        })();
+        let mut state = self.lock();
+        state.viewers -= 1;
+        state.cast(&self.cdp);
+        result
+    }
+}
+
+fn send(socket: &mut UnixStream, kind: u8, parts: &[&[u8]]) -> io::Result<()> {
+    let size = 1 + parts.iter().map(|p| p.len()).sum::<usize>();
+    let mut bytes = Vec::with_capacity(4 + size);
+    bytes.extend_from_slice(&u32::try_from(size).map_err(|_| invalid())?.to_be_bytes());
+    bytes.push(kind);
+    for part in parts {
+        bytes.extend_from_slice(part);
+    }
+    socket.write_all(&bytes)
+}
+
+/// A still of the selected tab for the model, as PNG or, when that is too large, JPEG.
+pub(super) fn snapshot(
+    browser: &mut super::pipe::Browser,
+    session: &str,
+) -> io::Result<Value> {
+    let frame = |bytes: &[u8], mime: &str, data: String| -> io::Result<Value> {
+        let size = imagesize::blob_size(bytes)
             .map_err(|_| io::Error::other("Invalid browser image."))?;
         if !(1..=8192).contains(&size.width) || !(1..=8192).contains(&size.height) {
             return Err(io::Error::other("Invalid browser frame dimensions."));
         }
-        let frame = serde_json::json!({"width":size.width,"height":size.height,"mediaType":mime,"data":STANDARD.encode(bytes)});
-        return Ok(frame);
+        Ok(json!({"width":size.width,"height":size.height,"mediaType":mime,"data":data}))
+    };
+    if browser.hub().dialog().is_some() {
+        // A page that waits in a dialog cannot be captured. Its last picture still shows it.
+        let picture = browser
+            .hub()
+            .picture()
+            .ok_or_else(|| io::Error::other("The page is waiting in a dialog."))?;
+        return frame(&picture.jpeg, "image/jpeg", STANDARD.encode(&picture.jpeg));
+    }
+    for (format, quality, mime) in [
+        ("png", None, "image/png"),
+        ("jpeg", Some(80), "image/jpeg"),
+        ("jpeg", Some(45), "image/jpeg"),
+    ] {
+        let mut params = json!({"format":format,"captureBeyondViewport":false});
+        if let Some(quality) = quality {
+            params["quality"] = json!(quality);
+        }
+        let mut result = browser.call(Some(session), "Page.captureScreenshot", params)?;
+        let Value::String(data) = result["data"].take() else {
+            return Err(io::Error::other("Browser capture failed."));
+        };
+        if data.len() > PICTURE.div_ceil(3) * 4 {
+            continue;
+        }
+        let bytes = STANDARD
+            .decode(&data)
+            .map_err(|_| io::Error::other("Invalid browser image."))?;
+        return frame(&bytes, mime, data);
     }
     Err(io::Error::other("Browser frame is too large."))
 }
 
-pub(super) fn frame() -> io::Result<()> {
-    serde_json::to_writer(io::stdout().lock(), &snapshot()?).map_err(io::Error::other)
-}
-
-fn terminate(child: &mut Child) -> io::Result<()> {
-    if child.try_wait()?.is_some() {
-        return Ok(());
-    }
-    // The unreaped child retains its PID until wait completes.
-    unsafe {
-        libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-    }
-    let until = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < until {
-        if child.try_wait()?.is_some() {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    child.kill()?;
-    child.wait()?;
-    Ok(())
-}
-
-// Copy interactive RFB messages as soon as read returns. A Linux socket-to-pipe
-// splice can hold the stdout pipe lock while it waits for the next request,
-// blocking the client that must read the greeting before sending that request.
+// Copy as soon as read returns. A Linux socket-to-pipe splice can hold the stdout pipe
+// lock while it waits for the next message, blocking the client that reads the greeting.
 fn forward(mut source: impl Read, mut destination: impl Write) -> io::Result<()> {
     let mut buffer = [0; 32768];
     loop {
@@ -109,59 +618,32 @@ fn forward(mut source: impl Read, mut destination: impl Write) -> io::Result<()>
     }
 }
 
+/// The process the host starts for one viewer: standard input and output joined to the worker.
 pub(super) fn relay(mode: &str) -> io::Result<()> {
-    let mut args = vec![
-        "-inetd",
-        "-display",
-        ":99",
-        "-auth",
-        "/tmp/mira-browser.xauth",
-        "-quiet",
-        "-nosel",
-        "-noremote",
-        "-xkb",
-        "-xrandr",
-        "resize",
-    ];
-    match mode {
-        "view" => args.extend(["-viewonly", "-nocursor"]),
-        // Input-only clients still need cursor shapes. Keep this channel black even after a resize.
-        "input" => args.extend([
-            "-blackout",
-            "2560x2160+0+0",
-            "-cursor",
-            "most",
-            "-env",
-            "X11VNC_AVOID_WINDOWS=never",
-        ]),
-        "control" => (),
-        _ => return Err(io::Error::other("unsupported VNC mode")),
-    }
-    args.extend(["-sb", "0", "-nonap", "-wait", "10", "-defer", "5"]);
-    let (socket, peer) = UnixStream::pair()?;
-    let to_peer = socket.try_clone()?;
-    let from_peer = socket.try_clone()?;
+    let mode = match mode {
+        "view" => b'v',
+        "input" => b'i',
+        "control" => b'c',
+        _ => return Err(io::Error::other("unsupported stream mode")),
+    };
+    let mut socket = UnixStream::connect(SOCKET)?;
+    socket.write_all(&[mode])?;
+    let to_worker = socket.try_clone()?;
+    let from_worker = socket.try_clone()?;
     let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
     let output = File::from(io::stdout().as_fd().try_clone_to_owned()?);
-    let mut child = Command::new("/usr/bin/x11vnc")
-        .args(args)
-        .stdin(OwnedFd::from(peer.try_clone()?))
-        .stdout(OwnedFd::from(peer))
-        .stderr(Stdio::null())
-        .spawn()?;
     let (sent, closed) = mpsc::channel();
     let received = sent.clone();
     // Docker provides independent pipes. Either peer disconnect must end input ownership,
     // even if the other pipe is blocked while the network or viewer disappears.
     thread::spawn(move || {
-        let _ = forward(input, to_peer);
+        let _ = forward(input, to_worker);
         let _ = sent.send(());
     });
     thread::spawn(move || {
-        let _ = forward(from_peer, output);
+        let _ = forward(from_worker, output);
         let _ = received.send(());
     });
     let _ = closed.recv();
-    let _ = socket.shutdown(Shutdown::Both);
-    terminate(&mut child)
+    socket.shutdown(Shutdown::Both)
 }

@@ -1,6 +1,12 @@
 //! Chromium's private, NUL-delimited debugging pipe. Only the guest owns these descriptors.
+//!
+//! The worker's requests, the live picture and the operator's input all use this one pipe,
+//! so a reader thread hands each reply to the call that waits for it and each event to the
+//! part that follows it.
+use super::stream::Hub;
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     fs::Permissions,
     io::{self, BufRead, BufReader, Write},
     os::{
@@ -9,11 +15,24 @@ use std::{
     },
     path::Path,
     process::{Child, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// A bounded 25 MiB attachment arrives as base64 inside one reply.
+const MESSAGE: usize = (25usize << 20).div_ceil(3) * 4 + (1 << 20);
+/// Events the sequential worker reads between its own calls.
+const KEPT: usize = 64;
+
+fn gone() -> io::Error {
+    io::Error::other("Browser pipe is unavailable.")
+}
 
 fn inherited(stream: UnixStream) -> io::Result<OwnedFd> {
     // dup2 below writes descriptors 3 and 4. Keep both source descriptors above them.
@@ -24,17 +43,143 @@ fn inherited(stream: UnixStream) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
+/// The pipe as every thread of the worker shares it.
+pub(super) struct Cdp {
+    input: Mutex<UnixStream>,
+    next: AtomicU64,
+    waiting: Mutex<HashMap<u64, mpsc::SyncSender<Value>>>,
+    kept: Mutex<Vec<Value>>,
+    closed: AtomicBool,
+}
+impl Cdp {
+    fn write(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> io::Result<u64> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut message = json!({"id":id,"method":method,"params":params});
+        if let Some(session) = session {
+            message["sessionId"] = json!(session);
+        }
+        let mut bytes = serde_json::to_vec(&message)?;
+        bytes.push(0);
+        self.input.lock().map_err(|_| gone())?.write_all(&bytes)?;
+        Ok(id)
+    }
+    /// Sends without waiting. The reader drops the reply, so this is safe from any thread,
+    /// the reader included.
+    pub(super) fn post(&self, session: Option<&str>, method: &str, params: Value) {
+        let _ = self.write(session, method, params);
+    }
+    pub(super) fn call(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> io::Result<Value> {
+        super::owner::check()?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let (reply, result) = mpsc::sync_channel(1);
+        let id = {
+            // Registered under the same lock as the write, so the reader cannot meet the
+            // reply before its waiter exists.
+            let mut waiting = self.waiting.lock().map_err(|_| gone())?;
+            let id = self.write(session, method, params)?;
+            waiting.insert(id, reply);
+            id
+        };
+        let until = Instant::now() + timeout;
+        let mut response = loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match result.recv_timeout(left.min(Duration::from_millis(200))) {
+                Ok(response) => break response,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let revoked = super::owner::check();
+                    if left.is_zero() || revoked.is_err() {
+                        if let Ok(mut waiting) = self.waiting.lock() {
+                            waiting.remove(&id);
+                        }
+                        revoked?;
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                }
+            }
+        };
+        if response.get("error").is_some() {
+            return Err(io::Error::other(
+                "Chromium could not complete the browser operation.",
+            ));
+        }
+        Ok(response
+            .get_mut("result")
+            .ok_or_else(|| io::Error::other("Missing browser result."))?
+            .take())
+    }
+    fn read(&self, output: UnixStream, hub: &Hub) -> io::Result<()> {
+        let mut output = BufReader::with_capacity(1 << 16, output);
+        let mut frame = Vec::new();
+        loop {
+            frame.clear();
+            loop {
+                let available = match output.fill_buf() {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    result => result?,
+                };
+                if available.is_empty() {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                let end = available.iter().position(|&b| b == 0);
+                let size = end.unwrap_or(available.len());
+                if frame.len() + size > MESSAGE {
+                    return Err(io::Error::other("Browser response is too large."));
+                }
+                frame.extend_from_slice(&available[..size]);
+                output.consume(size + usize::from(end.is_some()));
+                if end.is_some() {
+                    break;
+                }
+            }
+            let message: Value = serde_json::from_slice(&frame)?;
+            if let Some(id) = message["id"].as_u64() {
+                let waiter = self.waiting.lock().map_err(|_| gone())?.remove(&id);
+                if let Some(waiter) = waiter {
+                    let _ = waiter.try_send(message);
+                }
+                continue;
+            }
+            match message["method"].as_str() {
+                Some("Page.fileChooserOpened" | "Page.downloadWillBegin") => {
+                    if let Ok(mut kept) = self.kept.lock()
+                        && kept.len() < KEPT
+                    {
+                        kept.push(message);
+                    }
+                }
+                Some(_) => hub.event(self, &message),
+                None => (),
+            }
+        }
+    }
+}
+
 pub(super) struct Browser {
     child: Child,
-    output: BufReader<UnixStream>,
-    input: UnixStream,
-    next: u64,
+    cdp: Arc<Cdp>,
+    hub: Arc<Hub>,
     pub(super) events: Option<super::gestures::Events>,
     _temporary: Option<tempfile::TempDir>,
 }
 
 impl Browser {
-    pub(super) fn open(scope: &str, saved: bool) -> io::Result<Self> {
+    pub(super) fn open(scope: &str, saved: bool, control: bool) -> io::Result<Self> {
         let temporary = if saved {
             None
         } else {
@@ -80,11 +225,29 @@ impl Browser {
                 Ok(())
             });
         }
+        let child = command.spawn()?;
+        let cdp = Arc::new(Cdp {
+            input: Mutex::new(input),
+            next: AtomicU64::new(0),
+            waiting: Mutex::default(),
+            kept: Mutex::default(),
+            closed: AtomicBool::new(false),
+        });
+        let hub = Hub::start(cdp.clone(), control)?;
+        let (reader, events) = (cdp.clone(), hub.clone());
+        thread::spawn(move || {
+            let _ = reader.read(output, &events);
+            reader.closed.store(true, Ordering::Release);
+            // Dropping the senders ends every call that still waits.
+            if let Ok(mut waiting) = reader.waiting.lock() {
+                waiting.clear();
+            }
+            events.close();
+        });
         let mut browser = Self {
-            child: command.spawn()?,
-            input,
-            output: BufReader::new(output),
-            next: 0,
+            child,
+            cdp,
+            hub,
             events: None,
             _temporary: temporary,
         };
@@ -96,59 +259,30 @@ impl Browser {
         Ok(browser)
     }
 
-    fn send(
+    pub(super) fn hub(&self) -> &Arc<Hub> {
+        &self.hub
+    }
+
+    fn exchange(
         &mut self,
         session: Option<&str>,
         method: &str,
         params: Value,
-    ) -> io::Result<u64> {
-        self.next += 1;
-        let mut message = json!({"id":self.next,"method":method,"params":params});
-        if let Some(session) = session {
-            message["sessionId"] = json!(session);
-        }
-        let mut bytes = serde_json::to_vec(&message)?;
-        bytes.push(0);
-        self.input.write_all(&bytes)?;
-        Ok(self.next)
-    }
-
-    fn receive(&mut self, until: Instant, limit: usize) -> io::Result<Value> {
-        let mut frame = Vec::new();
-        loop {
-            super::owner::check()?;
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            self.output
-                .get_ref()
-                .set_read_timeout(Some(left.min(Duration::from_millis(200))))?;
-            let available = match self.output.fill_buf() {
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
-                    ) =>
-                {
-                    continue;
-                }
-                result => result?,
-            };
-            if available.is_empty() {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            let end = available.iter().position(|&b| b == 0);
-            let size = end.unwrap_or(available.len());
-            if frame.len() + size > limit {
-                return Err(io::Error::other("Browser response is too large."));
-            }
-            frame.extend_from_slice(&available[..size]);
-            self.output.consume(size + usize::from(end.is_some()));
-            if end.is_some() {
-                return Ok(serde_json::from_slice(&frame)?);
+        timeout: Duration,
+    ) -> io::Result<Value> {
+        let result = self.cdp.call(session, method, params, timeout);
+        let kept = self
+            .cdp
+            .kept
+            .lock()
+            .map(|mut kept| std::mem::take(&mut *kept))
+            .unwrap_or_default();
+        if let Some(events) = self.events.as_mut() {
+            for event in &kept {
+                events.record(event);
             }
         }
+        result
     }
 
     pub(super) fn call(
@@ -157,7 +291,7 @@ impl Browser {
         method: &str,
         params: Value,
     ) -> io::Result<Value> {
-        self.exchange(session, method, params, TIMEOUT, 16 * 1024 * 1024)
+        self.exchange(session, method, params, TIMEOUT)
     }
 
     pub(super) fn file_data(
@@ -165,44 +299,12 @@ impl Browser {
         session: &str,
         params: Value,
     ) -> io::Result<Value> {
-        // A bounded 25 MiB attachment is returned as base64 inside one CDP response.
         self.exchange(
             Some(session),
             "Runtime.callFunctionOn",
             params,
             Duration::from_secs(30),
-            (25usize << 20).div_ceil(3) * 4 + 4096,
         )
-    }
-    fn exchange(
-        &mut self,
-        session: Option<&str>,
-        method: &str,
-        params: Value,
-        timeout: Duration,
-        limit: usize,
-    ) -> io::Result<Value> {
-        super::owner::check()?;
-        let id = self.send(session, method, params)?;
-        let until = Instant::now() + timeout;
-        loop {
-            let mut response = self.receive(until, limit)?;
-            if response["id"].as_u64() != Some(id) {
-                if let Some(events) = self.events.as_mut() {
-                    events.record(&response);
-                }
-                continue;
-            }
-            if response.get("error").is_some() {
-                return Err(io::Error::other(
-                    "Chromium could not complete the browser operation.",
-                ));
-            }
-            return Ok(response
-                .get_mut("result")
-                .ok_or_else(|| io::Error::other("Missing browser result."))?
-                .take());
-        }
     }
 
     pub(super) fn running(&mut self) -> io::Result<bool> {
@@ -210,7 +312,8 @@ impl Browser {
     }
 
     pub(super) fn close(&mut self) -> io::Result<()> {
-        self.send(None, "Browser.close", json!({}))?;
+        self.hub.close();
+        self.cdp.post(None, "Browser.close", json!({}));
         let until = Instant::now() + Duration::from_secs(4);
         loop {
             if let Some(status) = self.child.try_wait()? {
@@ -230,6 +333,7 @@ impl Browser {
 
 impl Drop for Browser {
     fn drop(&mut self) {
+        self.hub.close();
         if matches!(self.child.try_wait(), Ok(None)) {
             // This process group was created solely for this guest's Chromium.
             unsafe {

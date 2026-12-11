@@ -23,7 +23,7 @@ struct Cleared {
 }
 
 impl Gestures {
-    /// Arm file controls before the first RFB input and clear their references when this viewer leaves.
+    /// Arm file controls before the first stream input and clear their references when this viewer leaves.
     pub async fn sync(
         &mut self,
         pool: &PgPool,

@@ -18,7 +18,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-// Each passive connection owns one view-only RFB process. Reserve capacity
+// Each passive connection owns one view-only stream process. Reserve capacity
 // for control and workspace requests on the shared 16-connection listener.
 const PASSIVE_VIEWERS: usize = 4;
 
@@ -135,11 +135,11 @@ impl Endpoint {
                 _ = async { if let Some(ref operator) = operator { operator.displaced().await; } else { std::future::pending::<()>().await; } } => Ok(()),
                 result = renew => result,
                 result = tokio::io::copy(&mut client, &mut input) => result.map(|_| ()).map_err(unavailable),
-                result = display::framebuffer(&mut output, &mut screen) => result.map_err(unavailable),
+                result = display::output(&mut output, &mut screen) => result.map_err(unavailable),
             }
         }
         .await;
-        // Docker requires stdin EOF even when the viewer left with a blocked framebuffer.
+        // Docker requires stdin EOF even when the viewer left with a blocked picture.
         if let Some(ref operator) = operator {
             operator.disconnect();
         }

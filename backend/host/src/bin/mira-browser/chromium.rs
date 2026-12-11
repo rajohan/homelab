@@ -58,7 +58,7 @@ pub(super) fn command(scope: &str, path: &Path) -> io::Result<Command> {
     }
     let profile = profile(path)?;
     let policy = serde_json::json!({
-        "URLBlocklist":["*"],"URLAllowlist":["http://*","https://*","devtools://devtools/bundled/"],
+        "URLBlocklist":["*"],"URLAllowlist":["http://*","https://*"],
         "DownloadRestrictions":3,"DefaultPopupsSetting":2,"AllowFileSelectionDialogs":false,"PasswordManagerEnabled":false
     });
     let mut dest = OpenOptions::new()
@@ -73,8 +73,12 @@ pub(super) fn command(scope: &str, path: &Path) -> io::Result<Command> {
     drop(dest);
     // Chromium runs with its own sandbox. It must fail to start rather than run without one,
     // so there is no flag here that turns the sandbox or any of its layers off.
+    // The browser has no window and no display. The worker reads each tab's picture from
+    // Chromium itself and sends input the same way.
     let flags = [
+        "--headless=new",
         "--remote-debugging-pipe",
+        "--disable-gpu",
         "--disable-dev-shm-usage",
         "--disable-extensions",
         "--disable-background-networking",
@@ -96,8 +100,6 @@ pub(super) fn command(scope: &str, path: &Path) -> io::Result<Command> {
         "--generate-pdf-document-outline",
         "--enable-features=PdfOopif",
         "--disable-features=Translate,AcceptCHFrame,MediaRouter,OptimizationHints,WebUIReloadButton,WebUIOmniboxPopup,WebUIOmniboxAimPopup,ProcessPerSiteUpToMainFrameThreshold,IsolateSandboxedIframes",
-        "--start-maximized",
-        "--start-fullscreen",
         "--window-size=1280,800",
         "--no-startup-window",
     ];

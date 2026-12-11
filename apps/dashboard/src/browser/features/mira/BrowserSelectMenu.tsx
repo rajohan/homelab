@@ -1,0 +1,80 @@
+import { useEffect, useRef } from "react";
+
+import type { BrowserStreamMenu } from "./browserStream";
+
+/** List the choices of a page's drop-down, which the picture of the page cannot show.
+ * @returns The choices at the place the operator clicked.
+ */
+export function BrowserSelectMenu({
+    menu,
+    choose,
+}: {
+    readonly menu: BrowserStreamMenu;
+    readonly choose: (index: number | null) => void;
+}) {
+    const list = useRef<HTMLUListElement>(null);
+    const close = useRef(choose);
+    useEffect(() => {
+        close.current = choose;
+    });
+    useEffect(() => {
+        const element = list.current;
+        if (!element) return;
+        element
+            .querySelector<HTMLElement>("[data-current]")
+            ?.focus({ preventScroll: true });
+        const key = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.stopPropagation();
+            close.current(null);
+        };
+        element.addEventListener("keydown", key);
+        return () => element.removeEventListener("keydown", key);
+    }, []);
+    const current = menu.selected < 0 ? 0 : menu.selected;
+    return (
+        <>
+            <button
+                type="button"
+                aria-label="Close the list"
+                tabIndex={-1}
+                className="pointer-events-auto absolute inset-0 z-20 cursor-default"
+                onClick={() => choose(null)}
+            />
+            <ul
+                ref={list}
+                aria-label="Choices"
+                data-browser-overlay=""
+                className="pointer-events-auto absolute z-30 max-h-1/2 max-w-xs min-w-32 overflow-y-auto rounded-md border border-primary-700 bg-surface-panel py-1 text-sm shadow-xl shadow-black/40"
+                style={{
+                    left: `min(${menu.x * 100}%, calc(100% - 8rem))`,
+                    top: `min(${menu.y * 100}%, 50%)`,
+                }}
+            >
+                {menu.options.map((option, index) => (
+                    <li
+                        // The page's own order identifies a choice; labels may repeat.
+                        key={index}
+                    >
+                        {option.group !== null &&
+                            option.group !== menu.options[index - 1]?.group && (
+                                <span className="block truncate px-3 pt-1.5 pb-0.5 text-xs font-medium text-primary-400">
+                                    {option.group}
+                                </span>
+                            )}
+                        <button
+                            type="button"
+                            disabled={option.disabled}
+                            aria-current={index === menu.selected}
+                            data-current={index === current ? "" : undefined}
+                            className={`block w-full truncate px-3 py-1.5 text-left text-primary-100 hover:bg-primary-800 focus-visible:bg-primary-800 focus-visible:outline-none disabled:text-primary-500 ${index === menu.selected ? "font-medium text-accent-300" : ""} ${option.group ? "pl-6" : ""}`}
+                            onClick={() => choose(index)}
+                        >
+                            {option.label || " "}
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </>
+    );
+}

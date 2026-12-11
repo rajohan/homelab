@@ -2121,7 +2121,7 @@ export const httpOperations = {
     browserDisplay: {
         method: "GET",
         path: "/api/mira/browser/display",
-        payloadProtocol: "RFB",
+        payloadProtocol: "mira-browser-stream",
         subprotocol: "binary",
         transport: "websocket",
     },

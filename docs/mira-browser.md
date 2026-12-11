@@ -20,7 +20,7 @@ The detached window uses an in-private WebView2 profile for verification. A conf
 
 When upgrading the private computer receiver, apply `deploy/nginx/computer.conf.example` to its private listener so the paired app can poll for work and submit navigation through `/api/mira/computers/browser/navigation`. The existing device pairing is sufficient.
 
-Use the refresh button, **F5** or **Ctrl+R** to reload the selected tab. After **Take control**, choose **Developer tools** in the browser menu or press **F12** with the panel focused. The server's Chromium inspector appears in the live chat panel. A Windows session opens its WebView2 inspector on the paired PC. Giving control back to Mira closes the inspector. Use the menu if your own browser intercepts the shortcut.
+Use the refresh button, **F5** or **Ctrl+R** to reload the selected tab. In a Windows session, after **Take control**, choose **Developer tools** in the browser menu or press **F12** with the panel focused. The WebView2 inspector opens on the paired PC, and giving control back to Mira closes it. Use the menu if your own browser intercepts the shortcut. The server browser has no window for an inspector, so its menu entry is unavailable.
 
 ## Combined network access
 
@@ -42,13 +42,15 @@ Choose **Conversation actions (⋯) → Browser** in a new or existing chat. On 
 
 You can use the browser between replies. Mira can reopen the conversation’s tabs for a request that needs them. Closing the pane or leaving the chat allows the browser to sleep after the last open view and browser work end. A separate Windows browser window counts as an open view. **Stop browser** ends the live process immediately. At rest the conversation retains tab order, selection and eligible HTTP(S) addresses for the same browser host, network scope and saved profile. Query strings, fragments, credential-bearing paths, document contents and form state are excluded. A temporary browser does not save tab locations. Deleting a chat or its saved profile removes those tab records.
 
-The shared React viewer uses the root-pinned noVNC client. It connects to the dashboard's same-origin WebSocket through the existing signed-in identity. The dashboard rechecks central identity throughout the connection. The browser host accepts display routing over a mode-0600 Unix socket in the shared attachment directory, checks owner, process, run lease and controller generation, and attaches x11vnc to the existing Chromium display. The Rust browser worker gives x11vnc a private Unix socket pair and relays the display stream over standard input and output.
+The server browser is headless Chromium. Its worker asks Chromium for a screencast of the selected tab and receives each changed picture as a JPEG over the private control pipe. The React viewer connects to the dashboard's same-origin WebSocket through the existing signed-in identity and draws the pictures on a canvas. The dashboard rechecks central identity throughout the connection. The browser host accepts display routing over a mode-0600 Unix socket in the shared attachment directory, checks owner, process, run lease and controller generation, and starts a stream process in the browser container. That process relays its standard input and output to the worker's private mode-0600 socket.
 
-The read-only framebuffer stays connected across controller changes. An input-only x11vnc channel handles keyboard and pointer events during the current operator control generation. The host enforces these roles, including on reconnect. Handover closes the previous input process and confirms its exit before model dispatch; the host checks again after command claim while control changes are excluded. Previous model observations are invalidated after human input. Account pause, run cancellation, session logout and operator stop close the display connection. The browser itself has no fixed wall-clock limit.
+Every message on the stream has a four-byte length and a one-byte kind. The worker sends pictures and a status: page size, pointer shape, where Mira last pointed, an open page dialog, an open drop-down and whether the page crashed. A viewer confirms each picture it has drawn. The worker confirms to Chromium at most about thirty times a second and holds a viewer to two unconfirmed pictures, so a slow connection gets fewer pictures instead of a growing queue. A new viewer first gets the latest picture. Chromium sends pictures only while a viewer is connected.
 
-The server viewport carries video frames. USB security keys are available in a Windows-hosted session; server sessions have no access to the operator's key.
+The view-only stream stays connected across controller changes. A separate input stream carries keyboard, pointer, wheel and composed text during the current operator control generation. The worker turns them into Chromium input events on the selected tab; pointer positions are fractions of the picture, so they stay right at any zoom. The host enforces these roles, including on reconnect. Handover closes the previous input process and confirms its exit before model dispatch; the host checks again after command claim while control changes are excluded. Previous model observations are invalidated after human input. Account pause, run cancellation, session logout and operator stop close the display connection. The browser itself has no fixed wall-clock limit.
 
-On the server, **Responsive view** resizes the private display, both live framebuffer channels and the CSS viewport of each tab. **Browser default** restores the 1280 × 800 Chromium desktop, including native menus. Opening **Developer tools** also restores this view. With focus in DevTools, press **Ctrl+Shift+M** to inspect a responsive page using Chromium's device toolbar.
+Three things a picture of the page cannot show are drawn by the viewer instead. A click on a closed drop-down lists its choices beside the pointer. An alert, confirmation or prompt from the page appears as a small dialog over the picture; the operator answers it, and Mira answers with Return or Escape. A crashed page shows a notice while the worker opens its address again in the same tab. HTTP sign-in prompts, Chromium's own context menu and a drop-down inside a frame from another site are not shown. USB security keys are available in a Windows-hosted session; server sessions have no access to the operator's key.
+
+On the server, **Responsive view** sets the CSS viewport of each tab, and the picture follows it. Phone mode also emulates touch. **Browser default** restores 1280 × 800.
 
 On Windows, **Responsive view** changes the page layout for every tab in the session. Choose Phone, Tablet, Laptop or custom CSS dimensions. Dragging the chat divider in a streamed view applies that panel’s size when you release it. Returning to the directly hosted browser fits the page to the local window. Explicit device presets keep their dimensions across both views. **Browser default** restores the ordinary WebView size. The separate PC window has the same controls next to Developer tools. Ctrl+Shift+M opens or closes them there. Mobile mode enables single-touch input in Chromium, including taps and drags from the mouse. The Windows browser engine and security-key flow stay in use.
 
@@ -91,7 +93,7 @@ Create intent commits before Docker dispatch; the returned ID commits before sta
 
 ## Fixed runtime boundary
 
-The Rust browser worker controls Chromium over a private pipe. The shared viewer uses `@novnc/novnc`. The Windows companion packages the native `@trycua/cua-driver` DLL for its own worker. `deploy/Dockerfile` packages Chromium, Xvfb/Openbox, x11vnc and Python in the Main image. Packaged browser files explicitly remain readable by UID 1000. `browser-image.json` points its logical `mira-browser` role to the shared `dashboard` registry package and its proxy role to `mira-browser-proxy`; no separate `mira-browser` package is published. Chromium and OS packages refresh through the normal release build; there is no separate driver download or installation during deployment. Browser containers contain no host profiles or model credentials.
+The Rust browser worker controls Chromium over a private pipe. The shared viewer has no dependency of its own. The Windows companion packages the native `@trycua/cua-driver` DLL for its own worker. `deploy/Dockerfile` packages Chromium and Python in the Main image; the browser needs no X server, window manager or VNC server. Packaged browser files explicitly remain readable by UID 1000. `browser-image.json` points its logical `mira-browser` role to the shared `dashboard` registry package and its proxy role to `mira-browser-proxy`; no separate `mira-browser` package is published. Chromium and OS packages refresh through the normal release build; there is no separate driver download or installation during deployment. Browser containers contain no host profiles or model credentials.
 
 The fixed container runs as UID/GID 1000 with a read-only root, no host mounts or published ports, no capabilities, no-new-privileges, bounded temporary filesystems, 1536 MiB RAM, two CPUs and 256 PIDs. Broad sessions use the packaged worker directly under Docker init and the host supervisor; EOF, cancellation and durable recovery clean up its process tree. Automatic container removal and ownership-verified host cleanup remain enabled. Chromium runs with its own sandbox inside this boundary: every renderer gets fresh user, PID and network namespaces, an empty root and Chromium's seccomp filter, so a compromised page process is contained before it reaches the container. The container gets Docker's default seccomp profile plus `clone`, `unshare` and `chroot`, which the default allows only with `CAP_SYS_ADMIN` or `CAP_SYS_CHROOT`. No capability is added, seccomp stays on and the container is not privileged. The host must allow unprivileged user namespaces to a process in a Docker container: `user.max_user_namespaces` above zero, `kernel.unprivileged_userns_clone=1` where that sysctl exists, and no AppArmor rule that denies `userns` to the container's profile (see `kernel.apparmor_restrict_unprivileged_userns` on Ubuntu). Chromium refuses to start when the sandbox cannot be set up; there is no fallback without it. The copy of Docker's default profile is `backend/workspace/src/engine/docker-default-seccomp.json`, taken from the [moby/profiles](https://github.com/moby/profiles) release named by `SECCOMP_VERSION` in `backend/workspace/src/lib.rs`. Updates lists it as Docker seccomp profile and reports a newer upstream release. The profile is Apache-2.0 licensed. Its license is `docker-default-seccomp.LICENSE` beside it and `/usr/share/licenses/moby-profiles/LICENSE` in the images that carry the profile. Do not run the worker outside the container.
 
@@ -169,10 +171,12 @@ The host monitors the selected top-level document only while an authenticated in
 
 ### Display and observation retention
 
-Live RFB frames travel through bounded memory buffers over the private display
-socket and the authenticated WebSocket. They are neither written to files nor
-added to model or product conversation history. Operator file controls retain
-only the latest observation metadata for up to 60 seconds, never a PNG.
+Live pictures travel through bounded memory over the private stream socket and
+the authenticated WebSocket. The worker keeps only the latest one, at most
+2 MiB, and each viewer at most two more in flight. They are neither written to
+files nor added to model or product conversation history. Operator file
+controls retain only the latest observation metadata for up to 60 seconds,
+never a picture.
 
 Model-requested observations remain separate. Their database result is cleared
 on consumption or retirement. Existing native Codex compaction bounds visual
@@ -195,25 +199,20 @@ The handover covers the current HTTPS site in this chat run. Another site needs 
 
 ### Model control on the server
 
-Model observations capture the full isolated Chromium desktop with scrot directly
-to memory. In full screen the image shows the active page. Tab identities and the current address arrive as separate validated metadata. Native model input uses
-xdotool with fixed executables and validated argument arrays: pointer movement,
+Model observations capture the selected tab through Chromium's own screenshot
+call, directly to memory. Tab identities and the current address arrive as separate validated metadata. Native model input is sent as Chromium input events: pointer movement,
 single/double/right clicks, dragging, wheel input, key combinations and literal
-text at the current caret. Text goes through stdin to a short-lived clipboard owner inside the isolated desktop, never shell interpolation. Native paste supports Unicode and releases that private selection after delivery; model input never reads the operator's PC clipboard.
-These tools are Debian packages in the managed Main image.
+text at the current caret. Text is inserted directly and never passes a shell or a clipboard; model input never reads the operator's PC clipboard. The viewer shows where Mira last pointed for a few seconds after each action.
 
 Each native action consumes a fresh observation, checks control ownership and
 the same selected document, and validates coordinates against the captured
-dimensions. Website refs remain available for precise element actions. Internal
-Chromium pages have no website URL or element refs, but remain visible and
-operable through the native window. The model receives neither a shell nor a
+dimensions. Website refs remain available for precise element actions. While a
+page dialog is open the observation says so, and only Return and Escape act. The model receives neither a shell nor a
 CDP endpoint. Password extraction, operating human security confirmations and
 unconfirmed file transfers remain outside the model tool contract.
 
 ### Operator clipboard
 
-While the operator has control, Ctrl/Cmd+C and Ctrl/Cmd+V transfer plain text between their PC and Chromium. The browser menu also offers **Paste** and **Copy**. The latter can retrieve text copied using the remote Chromium context menu. If the local browser cannot transfer clipboard text, a small text field opens in the viewport. Ctrl/Cmd with + or − magnifies or reduces the local view, and Ctrl/Cmd+0 fits it to the pane. Transfer is limited to 8,192 characters, preserves Unicode, and requires an explicit user gesture. View-only sessions cannot transfer text. The authenticated same-origin endpoint and private host socket recheck owner, process and console epoch. The host serializes clipboard work with browser commands and waits for in-flight input before handing control back. Text is held in memory only: it is not a chat attachment, tool result, database command or log entry. No automatic clipboard synchronization, file transfer or credential extraction is exposed.
-
-The dashboard bundles its root-pinned noVNC client with Rspack in both the local preview and production.
+While the operator has control, Ctrl/Cmd+C and Ctrl/Cmd+V transfer plain text between their PC and Chromium. The browser menu also offers **Paste** and **Copy**. On the server, copy takes the text selected in the page or in its focused field, and paste inserts text at the caret; the remote browser has no clipboard of its own. If the local browser cannot transfer clipboard text, a small text field opens in the viewport. Ctrl/Cmd with + or − magnifies or reduces the local view, and Ctrl/Cmd+0 fits it to the pane. Transfer is limited to 8,192 characters, preserves Unicode, and requires an explicit user gesture. View-only sessions cannot transfer text. The authenticated same-origin endpoint and private host socket recheck owner, process and console epoch. The host serializes clipboard work with browser commands and waits for in-flight input before handing control back. Text is held in memory only: it is not a chat attachment, tool result, database command or log entry. No automatic clipboard synchronization, file transfer or credential extraction is exposed.
 
 Mira, the browser host and the browser worker start with a zero core-file limit. Use `--ulimit core=0` when a diagnostic container overrides these entrypoints, so an abort cannot leave a multi-gigabyte user core dump on the host.

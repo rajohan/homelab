@@ -1,28 +1,54 @@
-import { httpOperations } from "@homelab/contracts/generated/http";
 import { Button } from "@homelab/ui";
-import RFB from "@novnc/novnc";
 import { Unplug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
+import { BrowserPageDialog } from "./BrowserPageDialog";
+import { BrowserSelectMenu } from "./BrowserSelectMenu";
+import {
+    type BrowserStream,
+    type BrowserStreamStatus,
+    openBrowserStream,
+} from "./browserStream";
 
-/** Attach native keyboard, touch and pointer input to the current operator control period.
- * @returns An input surface aligned to the framebuffer and the current clipboard controls.
+/** Chromium's modifier bits for an input event.
+ * @param event - The local event whose held modifier keys are read.
+ * @returns Alt, Ctrl, Meta and Shift as the browser's bit mask.
+ */
+function modifiers(event: {
+    readonly altKey: boolean;
+    readonly ctrlKey: boolean;
+    readonly metaKey: boolean;
+    readonly shiftKey: boolean;
+}) {
+    return (
+        (event.altKey ? 1 : 0) |
+        (event.ctrlKey ? 2 : 0) |
+        (event.metaKey ? 4 : 0) |
+        (event.shiftKey ? 8 : 0)
+    );
+}
+
+/** Send the operator's keyboard, touch and pointer input for the current control period.
+ * @returns An input surface over the picture, with the page's lists and dialogs.
  */
 export function BrowserInputLayer({
     accessId,
     epoch,
     overlay,
+    status,
     onControlsChange,
 }: {
     readonly overlay: HTMLDivElement | null;
+    readonly status: BrowserStreamStatus | null;
     readonly onControlsChange: (controls: BrowserClipboardControls | null) => void;
     readonly accessId: string;
     readonly epoch: string;
 }) {
-    const target = useRef<HTMLDivElement>(null);
+    const target = useRef<HTMLCanvasElement>(null);
+    const stream = useRef<BrowserStream | null>(null);
     const [attempt, setAttempt] = useState(0);
     const claim = useRef(false);
     const retryDelay = useRef(1000);
@@ -32,26 +58,9 @@ export function BrowserInputLayer({
     useEffect(() => {
         const element = target.current;
         if (!element) return;
-        const url = new URL(httpOperations.browserDisplay.path, location.href);
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        url.searchParams.set("id", accessId);
-        url.searchParams.set("epoch", epoch);
-        // Only the operator's click may displace another view. Automatic
-        // reconnects and background windows can only claim a free input stream.
-        url.searchParams.set("input", claim.current ? "claim" : "1");
-        claim.current = false;
-        url.searchParams.set("recipient", browserDownloadRecipient());
-        const input = new RFB(element, url.href);
-        input.scaleViewport = true;
-        const canvas = element.querySelector("canvas");
-        if (canvas) canvas.tabIndex = 0;
         let retry: ReturnType<typeof setTimeout> | undefined;
         let waiting = false;
-        let refused = false;
-        const connected = () => {
-            retryDelay.current = 1000;
-            setState("connected");
-        };
+        let active = true;
         const reconnect = () => {
             if (waiting && !document.hidden) {
                 waiting = false;
@@ -59,45 +68,210 @@ export function BrowserInputLayer({
                 setAttempt((value) => value + 1);
             }
         };
-        const disconnected = () => {
-            setState("disconnected");
-            waiting = !refused;
-            if (waiting && !document.hidden) {
-                retry = setTimeout(reconnect, retryDelay.current);
-                retryDelay.current = Math.min(retryDelay.current * 2, 15_000);
+        // Only the operator's click may displace another view. Automatic
+        // reconnects and background windows can only claim a free input stream.
+        const input = openBrowserStream(
+            {
+                id: accessId,
+                epoch,
+                input: claim.current ? "claim" : "1",
+                recipient: browserDownloadRecipient(),
+            },
+            {
+                hello: () => {
+                    if (!active) return;
+                    retryDelay.current = 1000;
+                    stream.current = input;
+                    setState("connected");
+                },
+                closed: () => {
+                    if (!active) return;
+                    stream.current = null;
+                    setState("disconnected");
+                    waiting = true;
+                    if (!document.hidden) {
+                        retry = setTimeout(reconnect, retryDelay.current);
+                        retryDelay.current = Math.min(retryDelay.current * 2, 15_000);
+                    }
+                },
             }
+        );
+        claim.current = false;
+        const place = (event: MouseEvent) => {
+            const box = element.getBoundingClientRect();
+            return {
+                x: Math.min(Math.max((event.clientX - box.left) / box.width, 0), 1),
+                y: Math.min(Math.max((event.clientY - box.top) / box.height, 0), 1),
+            };
         };
-        const credentials = () => {
-            refused = true;
-            input.disconnect();
+        let moved: PointerEvent | null = null;
+        let frame = 0;
+        const flush = () => {
+            frame = 0;
+            if (!moved) return;
+            input.input({
+                type: "pointer",
+                phase: "move",
+                ...place(moved),
+                button: 0,
+                buttons: moved.buttons,
+                count: 0,
+                modifiers: modifiers(moved),
+            });
+            moved = null;
         };
-        const preserveEscape = (event: KeyboardEvent) => {
+        const move = (event: PointerEvent) => {
+            // One position a frame is all the page can show.
+            moved = event;
+            frame ||= requestAnimationFrame(flush);
+        };
+        // The pointer has no click count of its own: count presses that follow closely.
+        let pressed = { at: 0, x: 0, y: 0, count: 0 };
+        const press = (event: PointerEvent) => {
+            if (event.button < 0 || event.button > 4) return;
+            event.preventDefault();
+            element.focus({ preventScroll: true });
+            element.setPointerCapture(event.pointerId);
+            flush();
+            const repeated =
+                event.timeStamp - pressed.at < 500 &&
+                Math.abs(event.clientX - pressed.x) < 5 &&
+                Math.abs(event.clientY - pressed.y) < 5;
+            pressed = {
+                at: event.timeStamp,
+                x: event.clientX,
+                y: event.clientY,
+                count: repeated ? (pressed.count % 3) + 1 : 1,
+            };
+            input.input({
+                type: "pointer",
+                phase: "down",
+                ...place(event),
+                button: event.button,
+                buttons: event.buttons,
+                count: pressed.count,
+                modifiers: modifiers(event),
+            });
+        };
+        const lift = (event: PointerEvent) => {
+            if (event.button > 4) return;
+            flush();
+            input.input({
+                type: "pointer",
+                phase: "up",
+                ...place(event),
+                // A cancelled pointer names no button: it ends the main one.
+                button: Math.max(event.button, 0),
+                buttons: event.buttons,
+                count: pressed.count,
+                modifiers: modifiers(event),
+            });
+        };
+        const wheel = (event: WheelEvent) => {
+            event.preventDefault();
+            // Lines and pages become the pixels a mouse wheel usually scrolls.
+            const unit = [1, 40, 800][event.deltaMode] ?? 1;
+            input.input({
+                type: "wheel",
+                ...place(event),
+                deltaX: event.deltaX * unit,
+                deltaY: event.deltaY * unit,
+                modifiers: modifiers(event),
+            });
+        };
+        const key = (event: KeyboardEvent) => {
+            // Text from an input method arrives whole when it is composed.
+            if (event.isComposing || event.key === "Process" || event.key === "Dead")
+                return;
             if (event.key === "Escape") event.stopPropagation();
+            event.preventDefault();
+            const down = event.type === "keydown";
+            const typed =
+                (event.key.length === 1 ||
+                    (event.key.length === 2 &&
+                        (event.key.codePointAt(0) ?? 0) > 0xff_ff)) &&
+                !event.ctrlKey &&
+                !event.metaKey
+                    ? event.key
+                    : null;
+            input.input({
+                type: "key",
+                down,
+                key: event.key,
+                code: event.code,
+                // The page still reads this number, and only this field has it.
+                keyCode: event.keyCode,
+                text: event.key === "Enter" ? "\r" : typed,
+                modifiers: modifiers(event),
+                repeat: event.repeat,
+                location: event.location,
+            });
         };
-        element.addEventListener("keydown", preserveEscape);
+        const composed = (event: CompositionEvent) => {
+            if (event.data) input.input({ type: "text", text: event.data });
+        };
+        const menu = (event: Event) => event.preventDefault();
+        element.addEventListener("pointermove", move);
+        element.addEventListener("pointerdown", press);
+        element.addEventListener("pointerup", lift);
+        element.addEventListener("pointercancel", lift);
+        element.addEventListener("wheel", wheel, { passive: false });
+        element.addEventListener("keydown", key);
+        element.addEventListener("keyup", key);
+        element.addEventListener("compositionend", composed);
+        element.addEventListener("contextmenu", menu);
         document.addEventListener("visibilitychange", reconnect);
-        input.addEventListener("connect", connected);
-        input.addEventListener("disconnect", disconnected);
-        input.addEventListener("credentialsrequired", credentials);
         return () => {
+            active = false;
             clearTimeout(retry);
+            cancelAnimationFrame(frame);
+            stream.current = null;
             document.removeEventListener("visibilitychange", reconnect);
-            element.removeEventListener("keydown", preserveEscape);
-            input.removeEventListener("connect", connected);
-            input.removeEventListener("disconnect", disconnected);
-            input.removeEventListener("credentialsrequired", credentials);
-            input.disconnect();
+            element.removeEventListener("pointermove", move);
+            element.removeEventListener("pointerdown", press);
+            element.removeEventListener("pointerup", lift);
+            element.removeEventListener("pointercancel", lift);
+            element.removeEventListener("wheel", wheel);
+            element.removeEventListener("keydown", key);
+            element.removeEventListener("keyup", key);
+            element.removeEventListener("compositionend", composed);
+            element.removeEventListener("contextmenu", menu);
+            input.close();
         };
     }, [accessId, epoch, attempt]);
+    const menu = state === "connected" ? status?.menu : null;
+    const dialog = state === "connected" ? status?.dialog : null;
     return (
         <>
             <div className="relative col-start-1 row-start-1 overflow-hidden">
-                <div
-                    role="application"
+                {/* Never drawn on: a canvas is the element that takes focus and raw input. */}
+                <canvas
                     aria-label="Control remote Chromium"
                     ref={target}
-                    className="absolute inset-0 opacity-0"
+                    tabIndex={0}
+                    className="absolute inset-0 size-full touch-none outline-none"
+                    style={{ cursor: status?.cursor ?? "default" }}
                 />
+                {menu && (
+                    <BrowserSelectMenu
+                        key={menu.id}
+                        menu={menu}
+                        choose={(index) => {
+                            stream.current?.input({ type: "menu", id: menu.id, index });
+                            target.current?.focus({ preventScroll: true });
+                        }}
+                    />
+                )}
+                {dialog && (
+                    <BrowserPageDialog
+                        key={dialog.kind + dialog.message}
+                        dialog={dialog}
+                        answer={(accept, text) => {
+                            stream.current?.input({ type: "dialog", accept, text });
+                            target.current?.focus({ preventScroll: true });
+                        }}
+                    />
+                )}
             </div>
             {overlay &&
                 createPortal(

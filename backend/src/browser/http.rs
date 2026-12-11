@@ -78,13 +78,13 @@ async fn display(
                     }
                 }
             };
-            tokio::select! {_=rfb(ws,stream)=>{},_=renewal=>{}}
+            tokio::select! {_=relay(ws,stream)=>{},_=renewal=>{}}
         })
 }
 
-async fn rfb(mut ws: WebSocket, mut stream: live::Stream) {
+async fn relay(mut ws: WebSocket, mut stream: live::Stream) {
     let mut buffer = vec![0; 64 * 1024];
-    // A static framebuffer and an input-only channel may send no application data
+    // A still page and an input-only channel may send no application data
     // for minutes. Keep both WebSockets alive through idle reverse proxies.
     let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

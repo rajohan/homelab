@@ -1,4 +1,4 @@
-//! One input connection per browser. A handover waits for the previous RFB process to exit.
+//! One input connection per browser. A handover waits for the previous input process to exit.
 use super::{channel::Channel, lease::Lease, lost};
 use crate::{Error, browser::Clipboard};
 use serde::Deserialize;

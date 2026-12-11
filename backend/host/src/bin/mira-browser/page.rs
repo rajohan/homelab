@@ -2,12 +2,11 @@
 use super::{
     pipe::Browser,
     tabs::{Tab, Tabs, invalid},
-    viewport,
 };
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io, thread,
+    io,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -214,41 +213,28 @@ impl Outline {
     }
 }
 
-fn hide_inspectors(browser: &mut Browser) -> io::Result<()> {
-    let open = viewport::inspectors(browser)?;
-    if open.is_empty() {
-        return Ok(());
-    }
-    for inspector in open {
-        browser.call(
-            None,
-            "Target.closeTarget",
-            json!({"targetId":inspector["targetId"]}),
-        )?;
-    }
-    let until = Instant::now() + Duration::from_secs(2);
-    while !viewport::inspectors(browser)?.is_empty() {
-        if Instant::now() >= until {
-            return Err(io::Error::other("Developer tools are still open."));
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    Ok(())
-}
 pub(super) fn observe(
     tabs: &mut Tabs,
     operator: bool,
 ) -> io::Result<(Value, Option<Observation>)> {
-    if !operator {
-        hide_inspectors(&mut tabs.browser)?;
-    }
     for attempt in 0..2 {
         let tab = tabs.selected_tab()?;
         let doc = document(tabs, &tab)?;
-        let mut outline=doc.as_ref().and_then(|d|Outline::read(tabs,&tab,d,operator).ok()).unwrap_or_else(||Outline{
-            text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
-        });
-        let mut frame = super::stream::snapshot()?;
+        // A page that waits in a dialog answers nothing else, its outline included.
+        let dialog = tabs.browser.hub().dialog();
+        let mut outline = match &dialog {
+            Some(dialog) => Outline {
+                text: format!(
+                    "The page shows a {} dialog and waits for an answer: {}\nPress Return to accept it or Escape to dismiss it.",
+                    dialog.kind, dialog.message
+                ),
+                ..Default::default()
+            },
+            None => doc.as_ref().and_then(|d|Outline::read(tabs,&tab,d,operator).ok()).unwrap_or_else(||Outline{
+                text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
+            }),
+        };
+        let mut frame = super::stream::snapshot(&mut tabs.browser, &tab.session)?;
         let strip = tabs.workspace(None)?;
         let active = tabs.current()?;
         let end = document(tabs, &active)?;
@@ -305,19 +291,6 @@ impl Observation {
         {
             return Err(invalid());
         }
-        if !self.operator {
-            hide_inspectors(&mut tabs.browser)?;
-            if action["action"] == "key"
-                && (action["key"] == "F12"
-                    || matches!(action["key"].as_str(), Some("i" | "j" | "c"))
-                        && action["modifiers"].as_array().is_some_and(|m| {
-                            m.iter().any(|s| s == "ctrl")
-                                && m.iter().any(|s| s == "shift")
-                        }))
-            {
-                return Err(invalid());
-            }
-        }
         let tab = tabs.selected_tab()?;
         if tab.id != self.tab
             || document(tabs, &tab)? != self.document
@@ -359,6 +332,17 @@ impl Observation {
             )?;
             let target=tab.call(&mut tabs.browser,"DOM.resolveNode",json!({"backendNodeId":handle.node,"executionContextId":world["executionContextId"]}))?;
             let id = target["object"]["objectId"].as_str().ok_or_else(invalid)?;
+            // Shows the model's pointer on the element it acts on.
+            if let Ok(model) = tab.call(
+                &mut tabs.browser,
+                "DOM.getBoxModel",
+                json!({"backendNodeId":handle.node}),
+            ) && let Some(quad) = model["model"]["content"].as_array()
+                && let [Some(a), Some(b), Some(c), Some(d)] =
+                    [0, 1, 4, 5].map(|i| quad.get(i).and_then(Value::as_f64))
+            {
+                tabs.browser.hub().agent((a + c) / 2.0, (b + d) / 2.0);
+            }
             let result=tab.call(&mut tabs.browser,"Runtime.callFunctionOn",json!({"objectId":id,"userGesture":true,"returnByValue":true,"arguments":[{"value":action}],"functionDeclaration":homelab_browser::renderer::INPUT}));
             let _ = tab.call(
                 &mut tabs.browser,
@@ -369,7 +353,13 @@ impl Observation {
                 return Err(invalid());
             }
         } else {
-            super::desktop::gesture(action, self.width, self.height)?;
+            super::input::gesture(
+                &mut tabs.browser,
+                &tab.session,
+                action,
+                self.width,
+                self.height,
+            )?;
         }
         Ok(json!({"effect":"unverified"}))
     }
