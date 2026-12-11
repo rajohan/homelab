@@ -242,9 +242,9 @@ isolated synthetic preview before production deployment.
   An existing installation gets it by creating a Memory automation with that trigger.
 - A conversation's model, thinking level, speed, compaction and fallback model are
   chosen in the header's model settings, which a new chat also has before its first
-  message; Chat settings hold its agent, voice, context and display. Mira's defaults,
-  at the end of Chat settings, hold a default model, a thinking level for it and a
-  default fallback model. Tasks, reminders, automations and conversations that chose no
+  message. Chat settings hold its agent and voice, Mira's defaults, and the switches for
+  its context and display. Mira's defaults hold a default model, a thinking level for it
+  and a default fallback model. Tasks, reminders, automations and conversations that chose no
   model run on the default, and those that also chose no thinking level use the
   default's. They are saved with the conversation's own settings. A model, thinking
   level, speed or fallback model left open

@@ -192,8 +192,9 @@ export function ChatSettings({
                 </>
             ) : (
                 <>
-                    {/* Who answers and how it sounds come first. Dividers set apart what
-                        the chat remembers and shows, and Mira's defaults for all work. */}
+                    {/* Who answers and how it sounds come first. Dividers set apart Mira's
+                        defaults for all work, and the switches for what the chat
+                        remembers and shows. */}
                     {agentOptions.length > 1 && (
                         <FormField label="Agent">
                             <Select
@@ -209,6 +210,15 @@ export function ChatSettings({
                         </FormField>
                     )}
                     <VoiceSettings voice={options.voice} />
+                    <div className="border-t border-primary-700 pt-4">
+                        <MiraDefaults
+                            value={chosen}
+                            onChange={setDefaultsDraft}
+                            models={models}
+                            fresh={fresh}
+                            disabled={save.isPending}
+                        />
+                    </div>
                     <div className="space-y-3 border-t border-primary-700 pt-4">
                         <RecallSettings
                             hideLegend
@@ -232,15 +242,6 @@ export function ChatSettings({
                             onChange={(showFiles) =>
                                 options.onDisplayChange({ ...options.display, showFiles })
                             }
-                        />
-                    </div>
-                    <div className="border-t border-primary-700 pt-4">
-                        <MiraDefaults
-                            value={chosen}
-                            onChange={setDefaultsDraft}
-                            models={models}
-                            fresh={fresh}
-                            disabled={save.isPending}
                         />
                     </div>
                 </>
