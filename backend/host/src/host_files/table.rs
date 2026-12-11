@@ -556,6 +556,16 @@ pub(super) const FILES: &[Entry] = &[
         rollout: Rollout::Plain,
     },
     Entry {
+        path: "/etc/systemd/system/homelab-database-extensions.service",
+        mode: 0o644,
+        group: "root",
+        hosts: &["db"],
+        body: include_bytes!(
+            "../../files/all/etc/systemd/system/homelab-database-extensions.service"
+        ),
+        rollout: Rollout::Plain,
+    },
+    Entry {
         path: "/etc/systemd/system/homelab-database-backup.service",
         mode: 0o644,
         group: "root",

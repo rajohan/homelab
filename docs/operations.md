@@ -93,6 +93,17 @@ later migration, and each later migration against its committed step. After that
 fingerprint stored in `homelab_meta.schema_revision` when the migration ran is the
 reference. A manual schema change makes the next `inspect` or `adopt` fail.
 
+### Extension versions
+
+The `vector` extension is installed from the pgvector package on the database host.
+A package update replaces the library, and PostgreSQL restarts with it, but the
+extension's SQL objects in each database stay at the earlier version until
+`ALTER EXTENSION vector UPDATE` runs there. Only the extension's owner, `postgres`,
+can run it, so the migrations do not. `homelab-database-extensions.service` on the
+database host runs `homelab-host database-extensions` each time PostgreSQL starts:
+it updates the extension in every database that has it and leaves a current one
+alone.
+
 ## Index measurements
 
 Dashboard revision 3 adds two indexes for the hourly retention pass:
