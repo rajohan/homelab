@@ -223,6 +223,11 @@ impl State {
                 if !tabs.control {
                     return Err(invalid());
                 }
+                // The view just moved to another tab for Mira. What the operator copied or
+                // pasted at the old picture is not for the new tab.
+                if tabs.browser.hub().moved() {
+                    return Ok(json!({"ok":false}));
+                }
                 let tab = tabs.selected_tab()?;
                 // A pasted code is the operator's typing: it arms the shield for secrets.
                 tabs.browser.hub().touched(&tab.session, true);
