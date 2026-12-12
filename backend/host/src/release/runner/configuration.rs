@@ -81,6 +81,93 @@ impl Documents {
     }
 }
 
+impl Recipe {
+    /// The site's Compose file from the release's dashboard image, with the release's
+    /// image references in place of its `"{{image:ROLE}}"` entries.
+    pub(super) async fn sourced(
+        &self,
+        site: &str,
+        release: &Release<'_>,
+    ) -> Result<Vec<u8>> {
+        static ENTRY: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| {
+                regex::Regex::new(r#""\{\{image:([a-z-]+)\}\}""#)
+                    .expect("literal image entry")
+            });
+        let image = release
+            .images
+            .get("dashboard")
+            .ok_or("release_incomplete")?;
+        let known = !site.is_empty()
+            && site.len() <= 50
+            && site
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+        if !known {
+            return Err("compose_source".into());
+        }
+        let (status, text) = command::capture_in(
+            "/usr/bin/docker",
+            [
+                "run",
+                "--rm",
+                "--network=none",
+                "--read-only",
+                "--entrypoint=/bin/cat",
+                image,
+                &format!("/app/deploy/sites/{site}/compose.yaml"),
+            ],
+            false,
+            Duration::from_secs(60),
+            Some(&self.directory),
+        )
+        .await?;
+        if !status.success() || text.trim().is_empty() {
+            return Err("compose_source".into());
+        }
+        let mut missing = false;
+        let rendered = ENTRY.replace_all(&text, |entry: &regex::Captures<'_>| {
+            match release.images.get(&entry[1]) {
+                Some(reference) => (*reference).to_owned(),
+                None => {
+                    missing = true;
+                    String::new()
+                }
+            }
+        });
+        if missing || rendered.contains("{{image:") {
+            return Err("compose_source".into());
+        }
+        Ok(rendered.into_owned().into_bytes())
+    }
+    /// What the release's Compose file resolves to with this host's environment, read
+    /// from a copy beside the journal while the installed file is still in use. Every
+    /// service of the recipe must run the release's image there.
+    pub(super) async fn candidate(
+        &self,
+        dir: &Path,
+        compose: &[u8],
+        release: &Release<'_>,
+    ) -> Result<Value> {
+        let file = dir.join("compose.candidate");
+        files::replace(&file, compose, None)?;
+        let resolved = self
+            .resolved(Some(&file))
+            .await
+            .map_err(|_| "compose_source")?;
+        for s in &self.services {
+            let wanted = release
+                .images
+                .get(s.app.as_str())
+                .ok_or("release_incomplete")?;
+            if resolved["services"][&s.name]["image"] != *wanted {
+                return Err("compose_source".into());
+            }
+        }
+        Ok(resolved)
+    }
+}
+
 /// The environment names a release adds to and takes out of the Compose file.
 #[derive(Default)]
 pub(super) struct Environment {

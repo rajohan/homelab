@@ -115,6 +115,8 @@ COPY --from=dashboard-ui /source/apps/dashboard/dist/web/ /app/web/
 COPY apps/dashboard/config/update-targets.json /app/config/update-targets.json
 # A deployment reads these to keep the environment names of the host's Compose file current.
 COPY deploy/compose*.yaml /app/deploy/
+# A deployment whose recipe names a site lays that site's Compose file out.
+COPY deploy/sites/ /app/deploy/sites/
 COPY --from=codex-runtime /output/ /app/mira/runtime/
 RUN groupadd --gid 1000 homelab && useradd --uid 1000 --gid homelab --home-dir /var/lib/mira --no-create-home --shell /usr/sbin/nologin homelab && \
     install -d -o homelab -g homelab -m 0700 /var/lib/mira/codex /var/lib/mira/files /var/lib/mira/workspaces /var/lib/mira-browser-profile /run/mira-workspace /run/homelab-terminal /var/empty/mira /tmp/homelab-mira

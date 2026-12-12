@@ -190,14 +190,26 @@ impl<'a> Change<'a> {
             return Err("configuration_changed".into());
         }
         let docs = Documents::capture(target, dir, approval)?;
-        let (compose, desired) =
-            replace_images(&docs.files["compose"].original, &config, target, release)?;
-        let mut names = Environment::plan(target, release, &config).await?;
-        let compose = names.apply(&compose)?;
-        eprintln!(
-            "{}",
-            json!({"level":"info","message":"Environment names follow the release","names":names.summary()})
-        );
+        let (compose, desired, names) = match &target.compose_source {
+            // The release carries the whole file, so nothing of the installed one is kept.
+            Some(site) => {
+                let compose = target.sourced(site, release).await?;
+                let desired = target.candidate(dir, &compose, release).await?;
+                (compose, desired, Environment::default())
+            }
+            None => {
+                let original = &docs.files["compose"].original;
+                let (compose, desired) =
+                    replace_images(original, &config, target, release)?;
+                let mut names = Environment::plan(target, release, &config).await?;
+                let compose = names.apply(&compose)?;
+                eprintln!(
+                    "{}",
+                    json!({"level":"info","message":"Environment names follow the release","names":names.summary()})
+                );
+                (compose, desired, names)
+            }
+        };
         let mut runtimes = docs.original_runtimes()?;
         let mut bindings = vec![];
         if runtimes.get("browser").is_some() {
@@ -400,7 +412,7 @@ pub(super) async fn install(
             let recovered=if j.value["changesStarted"]==false{true}
                 else if j.value["migrationStarted"]==false && let Some(plan)=change.as_mut(){plan.recover().await.is_ok()}else{false};
             let err=e.to_string();
-            let code=match err.as_str(){"backup_size_limit"|"backup_space"|"backup_verification"|"service_verification"|"configuration_changed"|"confirmation_changed"|"image_verification"|"browser_proxy_verification"|"stop_verification"|"release_not_newer"|"configuration_ambiguous"|"command_timeout"|"auth_configuration"=>err.as_str(),_=>"operation_failed"};
+            let code=match err.as_str(){"backup_size_limit"|"backup_space"|"backup_verification"|"service_verification"|"configuration_changed"|"confirmation_changed"|"image_verification"|"browser_proxy_verification"|"stop_verification"|"release_not_newer"|"configuration_ambiguous"|"command_timeout"|"auth_configuration"|"compose_source"=>err.as_str(),_=>"operation_failed"};
             let mut fields=json!({"state":"failed","recovered":recovered,"code":code});
             if let Some(reason)=e.downcast_ref::<auth::Refused>().and_then(|r|r.0.as_deref()){
                 fields["reason"]=reason.into();

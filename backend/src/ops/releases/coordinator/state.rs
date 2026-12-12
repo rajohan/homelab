@@ -206,6 +206,9 @@ pub(super) fn failure(r: &Value, progress: &Value, recovered: bool) -> String {
         Some("command_output_limit") => {
             "A deployment command exceeded its output limit. "
         }
+        Some("compose_source") => {
+            "The release's Compose file for this host could not be read or does not resolve here, so nothing was stopped. "
+        }
         // The reason names the setting and what it must be, never its value.
         Some("auth_configuration") => match r["reason"].as_str() {
             Some(reason) => {
