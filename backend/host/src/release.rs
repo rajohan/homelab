@@ -39,6 +39,7 @@ struct Authority {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Recipe {
+    id: String,
     mira: bool,
     directory: PathBuf,
     state_directory: PathBuf,

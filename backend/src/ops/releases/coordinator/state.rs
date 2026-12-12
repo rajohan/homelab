@@ -209,6 +209,12 @@ pub(super) fn failure(r: &Value, progress: &Value, recovered: bool) -> String {
         Some("compose_source") => {
             "The release's Compose file for this host could not be read or does not resolve here, so nothing was stopped. "
         }
+        Some("compose_source_names") => {
+            "The release passes a new environment name to a service that its Compose file for this host does not list, so nothing was stopped. "
+        }
+        Some("release_recipe") => {
+            "The release's Compose file carries a different release recipe than the confirmed one, so nothing was stopped. Bring the recipe in use and the host's copy in step with the release first. "
+        }
         // The reason names the setting and what it must be, never its value.
         Some("auth_configuration") => match r["reason"].as_str() {
             Some(reason) => {

@@ -274,7 +274,9 @@ pub async fn run(hash: &str, id: &str) -> Result<()> {
         return Err("operation_replay".into());
     }
     let release = Release::new(&intent["release"], &entry.repository)?;
-    runner::install(&dir, &recipe, hash, &release, &intent["expected"], receipt).await?;
+    let approval = &intent["expected"];
+    let authorized = (&recipe, &entry.target);
+    runner::install(&dir, authorized, hash, &release, approval, receipt).await?;
     settle(&dir)?;
     Ok(())
 }

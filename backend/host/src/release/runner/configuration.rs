@@ -168,6 +168,42 @@ impl Recipe {
     }
 }
 
+/// A release is deployed with the recipe that was confirmed, and the dashboard finishes
+/// the deployment with the recipe its Compose file gives it. The two must be the same,
+/// so a release whose file carries another recipe is refused while everything runs.
+pub(super) fn same_recipe(id: &str, recipe: &Value, desired: &Value) -> Result<()> {
+    /// Without entries that are null, which a recipe may leave out.
+    fn plain(value: &Value) -> Value {
+        match value {
+            Value::Object(map) => {
+                let kept = map.iter().filter(|(_, v)| !v.is_null());
+                Value::Object(kept.map(|(k, v)| (k.clone(), plain(v))).collect())
+            }
+            Value::Array(items) => Value::Array(items.iter().map(plain).collect()),
+            other => other.clone(),
+        }
+    }
+    let mut found = false;
+    for service in desired["services"].as_object().into_iter().flatten() {
+        let Some(raw) =
+            service.1["environment"]["HOMELAB_DASHBOARD_DEPLOYMENT_TARGETS"].as_str()
+        else {
+            continue;
+        };
+        let targets: Vec<Value> =
+            serde_json::from_str(raw).map_err(|_| "release_recipe")?;
+        let mut own = targets.iter().filter(|t| t["id"] == id);
+        match (own.next(), own.next()) {
+            (Some(target), None) if plain(target) == plain(recipe) => found = true,
+            _ => return Err("release_recipe".into()),
+        }
+    }
+    if !found {
+        return Err("release_recipe".into());
+    }
+    Ok(())
+}
+
 /// The environment names a release adds to and takes out of the Compose file.
 #[derive(Default)]
 pub(super) struct Environment {
@@ -209,7 +245,13 @@ impl Environment {
     /// operator's and stays, including a name the operator chose to leave out. A running
     /// release from before its sources were in the image gives no changes. A service
     /// whose sources have no `environment` mapping passes nothing through.
-    pub async fn plan(t: &Recipe, release: &Release<'_>, config: &Value) -> Result<Self> {
+    /// What the running release and the new one pass through, by service. `None` when
+    /// either is from before its sources were in the image.
+    async fn declared(
+        t: &Recipe,
+        release: &Release<'_>,
+        config: &Value,
+    ) -> Result<Option<(Names, Names)>> {
         let running = t
             .services
             .iter()
@@ -217,11 +259,35 @@ impl Environment {
             .and_then(|s| config["services"][&s.name]["image"].as_str());
         let (Some(running), Some(next)) = (running, release.images.get("dashboard"))
         else {
-            return Ok(Self::default());
+            return Ok(None);
         };
-        let (Some(before), Some(wanted)) =
-            (t.declared(running).await?, t.declared(next).await?)
-        else {
+        Ok(t.declared(running).await?.zip(t.declared(next).await?))
+    }
+    /// A file the release carries whole lists its own names, so nothing is carried over
+    /// into it. A name the release newly passes through to a service must then be in
+    /// that file too, or the service would silently run without it.
+    pub async fn listed(
+        t: &Recipe,
+        release: &Release<'_>,
+        config: &Value,
+        desired: &Value,
+    ) -> Result<()> {
+        let Some((before, wanted)) = Self::declared(t, release, config).await? else {
+            return Ok(());
+        };
+        let none = std::collections::BTreeSet::new();
+        for s in &t.services {
+            let before = before.get(&s.name).unwrap_or(&none);
+            let listed = &desired["services"][&s.name]["environment"];
+            let mut added = wanted.get(&s.name).unwrap_or(&none).difference(before);
+            if added.any(|name| listed.get(name).is_none()) {
+                return Err("compose_source_names".into());
+            }
+        }
+        Ok(())
+    }
+    pub async fn plan(t: &Recipe, release: &Release<'_>, config: &Value) -> Result<Self> {
+        let Some((before, wanted)) = Self::declared(t, release, config).await? else {
             return Ok(Self::default());
         };
         let none = std::collections::BTreeSet::new();
