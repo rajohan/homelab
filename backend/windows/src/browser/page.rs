@@ -64,24 +64,43 @@ pub const INPUTS: &str = "(()=>{let n=0;for(const k of ['keydown','pointerdown',
 /// Reads that count, and whether the focus sits in a frame of the page.
 const READ_INPUTS: &str = "[globalThis.miraInputs|0,['IFRAME','FRAME'].includes(document.activeElement?.tagName)]";
 impl Page {
-    /// The keys and presses this document has received, and whether a frame has the focus.
+    /// The keys and presses this tab's documents have received, and whether a frame has
+    /// the focus. Every frame the page can be asked about keeps its own count; a frame
+    /// of another site runs elsewhere and is covered by the focus alone.
     pub fn received(&self) -> Option<(u64, bool)> {
         let core = &self.view.core;
         let tree = devtools(core, "Page.getFrameTree", serde_json::json!({})).ok()?;
-        let world = devtools(
-            core,
-            "Page.createIsolatedWorld",
-            serde_json::json!({"frameId":tree["frameTree"]["frame"]["id"],"worldName":"mira-input"}),
-        )
-        .ok()?;
-        let read = devtools(
-            core,
-            "Runtime.evaluate",
-            serde_json::json!({"expression":READ_INPUTS,"returnByValue":true,"contextId":world["executionContextId"]}),
-        )
-        .ok()?;
-        let value = &read["result"]["value"];
-        Some((value[0].as_u64()?, value[1].as_bool()?))
+        let read = |frame: &serde_json::Value| {
+            let world = devtools(
+                core,
+                "Page.createIsolatedWorld",
+                serde_json::json!({"frameId":frame["id"],"worldName":"mira-input"}),
+            )
+            .ok()?;
+            let read = devtools(
+                core,
+                "Runtime.evaluate",
+                serde_json::json!({"expression":READ_INPUTS,"returnByValue":true,"contextId":world["executionContextId"]}),
+            )
+            .ok()?;
+            let value = &read["result"]["value"];
+            Some((value[0].as_u64()?, value[1].as_bool()?))
+        };
+        let (mut count, framed) = read(&tree["frameTree"]["frame"])?;
+        let mut pending = vec![&tree["frameTree"]];
+        let mut frames = 0;
+        while let Some(node) = pending.pop() {
+            for child in node["childFrames"].as_array().into_iter().flatten() {
+                frames += 1;
+                if frames > 32 {
+                    break;
+                }
+                // A frame that is on its way out answers nothing: it adds nothing.
+                count += read(&child["frame"]).map_or(0, |(count, _)| count);
+                pending.push(child);
+            }
+        }
+        Some((count, framed))
     }
     /// The operator changed this tab: what Mira saw of it no longer holds.
     pub fn touch(&self) {
