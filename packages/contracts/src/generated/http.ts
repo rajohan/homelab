@@ -875,6 +875,11 @@ export interface HttpContracts {
         output: ClipboardReply;
         query: QueryParams;
     };
+    browserViewerConsole: {
+        input: TransportBrowserViewerConsoleInput;
+        output: Console;
+        query: QueryParams;
+    };
     browserViewerContext: {
         input: TransportBrowserViewerContextInput;
         output: Context;
@@ -1357,6 +1362,44 @@ export interface TransportBrowserViewerClipboardInput {
           };
     documentId: string;
     kind: "clipboard";
+    tabId: string;
+}
+/**
+ * The console lines of the tab on show after the last one the viewer has.
+ */
+export interface TransportBrowserViewerConsoleInput {
+    after: number;
+    kind: "console";
+}
+/**
+ * The console lines of the tab on show. A viewer that last heard of another tab starts
+ * afresh.
+ */
+export interface Console {
+    /**
+     * @maxItems 100
+     *
+     * Items: One line of a tab's console, as the operator's console panel shows it.
+     */
+    entries: {
+        /**
+         * How a console line is drawn for the operator.
+         */
+        level: "debug" | "log" | "info" | "warning" | "error";
+        /**
+         * Its place in the tab's console. A viewer asks for what came after the last it has.
+         */
+        n: number;
+        /**
+         * Where it came from, without the address's query.
+         */
+        source?: string | null;
+        text: string;
+        /**
+         * When the page reported it, in milliseconds since 1970.
+         */
+        time?: number | null;
+    }[];
     tabId: string;
 }
 export interface TransportBrowserViewerContextInput {
@@ -2155,6 +2198,12 @@ export const httpOperations = {
     },
     browserViewerClipboard: {
         discriminator: "clipboard",
+        method: "POST",
+        path: "/api/mira/browser/viewer",
+        transport: "http",
+    },
+    browserViewerConsole: {
+        discriminator: "console",
         method: "POST",
         path: "/api/mira/browser/viewer",
         transport: "http",

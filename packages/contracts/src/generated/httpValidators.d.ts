@@ -424,6 +424,21 @@ export declare const browserViewerClipboard: {
     readonly checkOutput: typeof checkBrowserViewerClipboardOutput;
     readonly checkQuery: typeof checkBrowserViewerClipboardQuery;
 };
+export declare function checkBrowserViewerConsoleInput(
+    value: unknown
+): value is HttpContracts["browserViewerConsole"]["input"];
+export declare function checkBrowserViewerConsoleOutput(
+    value: unknown
+): value is HttpContracts["browserViewerConsole"]["output"];
+export declare function checkBrowserViewerConsoleQuery(
+    value: unknown
+): value is HttpContracts["browserViewerConsole"]["query"];
+export declare const browserViewerConsole: {
+    readonly name: "browserViewerConsole";
+    readonly checkInput: typeof checkBrowserViewerConsoleInput;
+    readonly checkOutput: typeof checkBrowserViewerConsoleOutput;
+    readonly checkQuery: typeof checkBrowserViewerConsoleQuery;
+};
 export declare function checkBrowserViewerContextInput(
     value: unknown
 ): value is HttpContracts["browserViewerContext"]["input"];

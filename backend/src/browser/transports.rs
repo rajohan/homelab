@@ -76,6 +76,7 @@ pub(crate) fn transports() -> Vec<Value> {
             "context" => ("browserViewerContext", Some(output::<viewer::Context>())),
             "input" => ("browserViewerInput", Some(output::<viewer::Moved>())),
             "clipboard" => ("browserViewerClipboard", Some(output::<ClipboardReply>())),
+            "console" => ("browserViewerConsole", Some(output::<viewer::Console>())),
             _ => unreachable!("unregistered viewer request"),
         };
         let mut op = json!({"name":name,"transport":"http","method":"POST","path":VIEWER,"discriminator":kind,"querySchema":query,"inputSchema":v});

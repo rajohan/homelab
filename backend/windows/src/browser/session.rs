@@ -1361,6 +1361,13 @@ impl Session {
                 let allowed = |url: Option<String>| url.filter(|u| runtime::website(u));
                 Ok(json!({"link":allowed(at.link),"image":allowed(at.image)}))
             }
+            "operatorConsole" => {
+                let page = self.selected()?;
+                let after = data["after"].as_u64().ok_or(UNAVAILABLE)?;
+                Ok(
+                    json!({"tabId":page.id,"entries":page.problems.borrow().console(after)}),
+                )
+            }
             "operatorDevTools" => {
                 self.same(data)?;
                 if self.auth_pending() {

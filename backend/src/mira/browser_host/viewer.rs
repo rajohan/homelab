@@ -85,7 +85,8 @@ impl Request {
             return Err(lost());
         }
         let mut q = live::QueryParams::new(self.access_id, self.epoch);
-        if self.request["kind"] != "preview" {
+        // The picture and the console of the tab on show need no input.
+        if !matches!(self.request["kind"].as_str(), Some("preview" | "console")) {
             q.set_input(None, false);
         }
         let r = live::route(db, &self.owner.to_string(), &q).await?;
@@ -138,6 +139,7 @@ impl Request {
                 "operatorEmbed"
             }
             Some("context") => "operatorContext",
+            Some("console") => "operatorConsole",
             Some("devtools") => "operatorDevTools",
             _ => return Err(lost()),
         };
@@ -172,7 +174,7 @@ impl Pending {
             return Ok(());
         }
         let (method, params) = self.request.operation(device)?;
-        let fence = if method == "preview" {
+        let fence = if matches!(method, "preview" | "operatorConsole") {
             None
         } else {
             Some(crate::browser::console::try_input_fence(db, lease.access).await?)

@@ -6,6 +6,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { BrowserAgentPointer } from "./BrowserAgentPointer";
 import type { BrowserClipboardControls } from "./BrowserClipboard";
+import type { BrowserConsoleBatch } from "./browserConsole";
 import { BrowserInputLayer } from "./BrowserInputLayer";
 import type { PageNavigation } from "./BrowserPageActions";
 import { BrowserPageDialog } from "./BrowserPageDialog";
@@ -29,6 +30,7 @@ export function BrowserLiveView({
     tabs,
     navigate,
     onControlsChange,
+    onConsole,
 }: {
     readonly accessId: string;
     readonly epoch: string;
@@ -37,6 +39,8 @@ export function BrowserLiveView({
     readonly tabs: MiraBrowserTabs | null;
     readonly navigate: PageNavigation;
     readonly onControlsChange: (controls: BrowserViewControls | null) => void;
+    /** Takes the console lines of the tab on show as the stream brings them. */
+    readonly onConsole: (lines: BrowserConsoleBatch) => void;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
@@ -132,6 +136,9 @@ export function BrowserLiveView({
                     if (newest) stream.drawn(newest.sequence);
                     newest = picture;
                 },
+                console: (lines) => {
+                    if (active) onConsole(lines);
+                },
                 status: (next) => {
                     if (!active) return;
                     setStatus(next);
@@ -163,7 +170,7 @@ export function BrowserLiveView({
             clearTimeout(silent);
             stream.close();
         };
-    }, [accessId, attempt]);
+    }, [accessId, attempt, onConsole]);
     const size = status ?? frame;
     return (
         <section
