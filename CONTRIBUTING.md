@@ -45,7 +45,10 @@ Every PR, including a verified release version bump, must have zero open CodeQL 
 every severity. An unavailable or unreadable response fails the check. Ordinary PRs run
 JavaScript/TypeScript CodeQL.
 PRs run native CodeQL for the affected products. Documentation and frontend-only
-changes can skip both native jobs. Shared code, build inputs and unclassified
+changes, including the generated JavaScript HTTP validators, can skip both
+native jobs. Server SQL, database baseline signatures and selected configuration
+files embedded only by Linux services select Linux. A Windows change in the
+same PR still selects Windows. Shared code, build inputs and unclassified
 paths select both. Only the release app's verified version bump skips all scans and PR builds.
 Code changes merged to `main`, weekly scans and manual runs analyze all platforms.
 PR builds run before merge. Release tags build and qualify the distributable packages.
