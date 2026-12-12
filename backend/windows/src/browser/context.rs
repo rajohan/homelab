@@ -1,29 +1,9 @@
-//! Read the hyperlink, image or cursor at the signed-in operator's point in the displayed renderer.
-use super::{
-    page::{Page, Result, devtools},
-    runtime,
-};
+//! Read the cursor at the signed-in operator's point in the displayed renderer, and place
+//! that point in the page.
+use super::page::{Page, Result, devtools};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-enum Property {
-    Link,
-    Image,
-    Cursor,
-}
-const HREF: &str = r#"function(){
-            let el=this.nodeType===1?this:this.parentElement;
-            while(el){
-                const link=el.closest('a[href],area[href]');
-                if(link){try{return new URL(link.getAttribute('href'),link.baseURI).href}catch{return null}}
-                el=el.getRootNode().host;
-            }return null;
-        }"#;
-const IMAGE: &str = r#"function(){
-            const el=this.nodeType===1?this:this.parentElement;
-            const image=el?.closest('img');
-            return image?.currentSrc||null;
-        }"#;
 // CSS auto depends on the glyph under the pointer, not just the element's box.
 const CURSOR: &str = r#"function(x,y) {
         const el=this.nodeType===1?this:this.parentElement;
@@ -56,7 +36,8 @@ const CURSOR: &str = r#"function(x,y) {
         return Array.from(range.getClientRects()).some(r=>x>=r.left && x<r.right && y>=r.top && y<r.bottom)?text:'default';
     }"#;
 
-pub fn link(page: &Page, data: &Value, frame: (u32, u32)) -> Result<Value> {
+/// The place in the page of a point of the displayed frame, in CSS pixels.
+pub fn point(page: &Page, data: &Value, frame: (u32, u32)) -> Result<(f64, f64)> {
     let point = |field: &str, limit: u32| {
         data[field]
             .as_u64()
@@ -65,25 +46,15 @@ pub fn link(page: &Page, data: &Value, frame: (u32, u32)) -> Result<Value> {
     };
     let (x, y) = (point("x", frame.0)?, point("y", frame.1)?);
     let (rx, ry) = page.frame_ratios(frame)?;
-    let css = (x as f64 * rx, y as f64 * ry);
-    let href = at_point(page, css, Property::Link)?;
-    let image = at_point(page, css, Property::Image)?;
-    Ok(json!({
-        "link":href.filter(|url| runtime::website(url)),
-        "image":image.filter(|url| url.len() <= 2048 && runtime::website(url)),
-    }))
+    Ok((x as f64 * rx, y as f64 * ry))
 }
 
 pub fn cursor(page: &Page, css: (f64, f64)) -> String {
-    let keyword = at_point(page, css, Property::Cursor).ok().flatten();
+    let keyword = keyword_at(page, css).ok().flatten();
     homelab_browser::cursor_keyword(keyword.as_deref().unwrap_or("default")).to_owned()
 }
 
-fn at_point(
-    page: &Page,
-    (x, y): (f64, f64),
-    property: Property,
-) -> Result<Option<String>> {
+fn keyword_at(page: &Page, (x, y): (f64, f64)) -> Result<Option<String>> {
     let core = &page.view.core;
     let hit = devtools(
         core,
@@ -110,15 +81,10 @@ fn at_point(
         let object = target["object"]["objectId"]
             .as_str()
             .ok_or("Page target changed")?;
-        let read = match property {
-            Property::Link => HREF,
-            Property::Image => IMAGE,
-            Property::Cursor => CURSOR,
-        };
         let result = devtools(
             core,
             "Runtime.callFunctionOn",
-            json!({"objectId":object,"returnByValue":true,"functionDeclaration":read,"arguments":[{"value":x},{"value":y}]}),
+            json!({"objectId":object,"returnByValue":true,"functionDeclaration":CURSOR,"arguments":[{"value":x},{"value":y}]}),
         )?;
         Ok(result["result"]["value"].as_str().map(str::to_owned))
     })();

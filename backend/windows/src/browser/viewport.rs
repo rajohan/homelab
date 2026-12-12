@@ -65,6 +65,41 @@ impl Viewport {
             }
         }
     }
+    /// Gives a tab that is not on show the session's responsive view, so Mira works in the
+    /// same layout the operator chose. Nothing of it is presented.
+    pub fn emulate(self, page: &Page, native: bool) -> Result<()> {
+        let effective = if native && self.follows() {
+            Self::default()
+        } else {
+            self
+        };
+        let mobile = effective.mode == Mode::Mobile;
+        let core = &page.view.core;
+        if effective.mode == Mode::Auto {
+            devtools(core, "Emulation.clearDeviceMetricsOverride", json!({}))?;
+        } else {
+            devtools(
+                core,
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width":effective.width,"height":effective.height,"screenWidth":effective.width,"screenHeight":effective.height,"deviceScaleFactor":1,"mobile":mobile,"scale":1,"dontSetVisibleSize":true}),
+            )?;
+        }
+        let mut touch = json!({"enabled":mobile});
+        if mobile {
+            touch["maxTouchPoints"] = 1.into();
+        }
+        devtools(core, "Emulation.setTouchEmulationEnabled", touch)?;
+        devtools(
+            core,
+            "Emulation.setEmitTouchEventsForMouse",
+            json!({"enabled":false,"configuration":"desktop"}),
+        )?;
+        page.presentation.set((1., mobile));
+        page.emulated_size.set(
+            (effective.mode != Mode::Auto).then_some((effective.width, effective.height)),
+        );
+        Ok(())
+    }
     pub fn layout(
         self,
         page: &Page,

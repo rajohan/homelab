@@ -5,19 +5,21 @@ import type {
 } from "@homelab/contracts/miraBrowser";
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     ExternalLink,
     Globe,
     Monitor,
     MousePointer2,
     PanelRightClose,
+    PenLine,
     Server,
 } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, dashboardErrorStatus } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
+import { BrowserAnnotator } from "./BrowserAnnotator";
 import { BrowserDeviceDownload } from "./BrowserDeviceDownload";
 import { BrowserDownloadAccess } from "./BrowserDownloadAccess";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
@@ -43,10 +45,13 @@ export function BrowserWorkspace({
     onClose,
     fitOnResize,
     focusOnOpen = true,
+    addToChat,
 }: {
     readonly access: MiraBrowserAccessSummary;
     readonly onClose: () => void;
     readonly focusOnOpen?: boolean;
+    /** Hands a picture and its words to this chat's composer, where the chat has one. */
+    readonly addToChat: ((file: File, note: string) => boolean) | null;
     readonly fitOnResize: RefObject<((finished: boolean) => void) | null>;
 }) {
     const queries = useQueryClient();
@@ -163,7 +168,27 @@ export function BrowserWorkspace({
         () => controlVerification.current?.signal
     );
     const state = query.data;
-    const actionError = [transfer.error, command.error, stop.error].find(
+    const annotateButton = useRef<HTMLButtonElement>(null);
+    // The picture is frozen with the page it shows, before the drawing covers the view.
+    const freeze = useMutation({
+        mutationFn: async () => {
+            const shown = state?.tabs?.items.find(
+                (tab) => tab.id === state.tabs?.selectedId
+            );
+            if (!viewControls) throw new Error("The browser shows no picture.");
+            return {
+                picture: await viewControls.picture(),
+                page: { url: shown?.url ?? null, title: shown?.title ?? "" },
+            };
+        },
+    });
+    const annotation = addToChat ? freeze.data : undefined;
+    const closeAnnotation = () => {
+        annotation?.picture.close();
+        freeze.reset();
+        annotateButton.current?.focus({ preventScroll: true });
+    };
+    const actionError = [transfer.error, command.error, stop.error, freeze.error].find(
         (error) =>
             error && !(error instanceof IdentityError && error.code === "CANCELLED")
     );
@@ -191,13 +216,11 @@ export function BrowserWorkspace({
         access.mode === "control" &&
         !transfer.isPending &&
         !stop.isPending;
-    // On the server the operator uses the browser while Mira works. A Windows session
-    // still changes hands.
+    // The operator uses the browser while Mira works, on the server and on the PC.
     const interactive =
         control ||
         (displayAvailable &&
             !human &&
-            state?.placement !== "windows" &&
             Boolean(fresh) &&
             access.mode === "control" &&
             !transfer.isPending &&
@@ -208,7 +231,15 @@ export function BrowserWorkspace({
         : !fresh || transfer.isPending || command.isPending || stop.isPending;
     const preview = fresh ? state?.preview : null;
     const send = (operation: ToolContracts["browser_command"]["input"]["operation"]) => {
-        const beside = interactive && !human && operation.method === "tabs";
+        // Tabs, file transfers and the reading of the page that lists its file controls
+        // run beside Mira's work.
+        const beside =
+            interactive &&
+            !human &&
+            (operation.method === "tabs" ||
+                operation.method === "observe" ||
+                operation.method === "upload" ||
+                operation.method === "download");
         if (!state || (!beside && (!human || busy))) return;
         const commandId = crypto.randomUUID();
         const accepted = command.mutate({
@@ -231,7 +262,9 @@ export function BrowserWorkspace({
         new URL(currentAddress).protocol === "https:"
             ? new URL(currentAddress).origin
             : null;
-    const reported = control ? state?.fileRequest : null;
+    // A file control or download link pressed in the page asks for a file, also while
+    // Mira works.
+    const reported = interactive ? state?.fileRequest : null;
     const incoming =
         reported &&
         (!reported.recipient || reported.recipient === browserDownloadRecipient())
@@ -246,7 +279,7 @@ export function BrowserWorkspace({
     }
     // Keep a submitted transfer's receipt open after the host consumes its target.
     const fileRequest =
-        control &&
+        interactive &&
         lastClick &&
         lastClick.epoch === state?.epoch &&
         lastClick.request.id !== closedRequest
@@ -259,7 +292,7 @@ export function BrowserWorkspace({
         fileRequest?.destination === "chat" ||
         (fileChoice?.epoch === state?.epoch && fileChoice?.kind === "download");
     const openFiles = (kind: "upload" | "download") => {
-        if (!control || !state || busy) return;
+        if (!interactive || !state || blocked) return;
         if (fileRequest) setClosedRequest(fileRequest.id);
         setFileChoice({ epoch: state.epoch, kind });
         send({ method: "observe" });
@@ -276,17 +309,26 @@ export function BrowserWorkspace({
     };
     const windows = state?.placement === "windows";
     useEffect(() => {
-        if (!windows || !control) return;
+        if (!windows || !interactive) return;
         return onNativeBrowserEvent("focusAddress", () => {
             address.current?.focus({ preventScroll: true });
             address.current?.select();
         });
-    }, [control, windows]);
+    }, [interactive, windows]);
     // Developer tools need a window, which only the browser on the PC has.
     const devtools =
-        windows && control && !busy && tabs ? (viewControls?.devtools ?? null) : null;
+        windows && interactive && !blocked && tabs
+            ? (viewControls?.devtools ?? null)
+            : null;
     const navigateWithKeys = (event: KeyboardEvent<HTMLElement>) => {
-        if (!tabs || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        // While the operator draws, no key is a command for the page.
+        if (
+            !tabs ||
+            annotation ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing
+        )
+            return;
         const key = event.key.toLowerCase();
         const modifier = event.ctrlKey || event.metaKey;
         if (
@@ -329,6 +371,12 @@ export function BrowserWorkspace({
         ) {
             tabAction({ action: "close", tabId });
         } else if (
+            (modifier && !event.altKey && event.shiftKey && key === "r") ||
+            (!event.altKey && modifier !== event.shiftKey && key === "f5")
+        ) {
+            // Ctrl+Shift+R, Ctrl+F5 and Shift+F5 load the page anew from the network.
+            tabAction({ action: "refresh", tabId });
+        } else if (
             (modifier && !event.altKey && key === "r") ||
             (!modifier && !event.altKey && !event.shiftKey && key === "f5")
         ) {
@@ -359,8 +407,6 @@ export function BrowserWorkspace({
         : "Mira has control";
     const ownerLabel = human ? "Mira is paused. You have control." : sharedLabel;
     const controllerLabel = fresh ? ownerLabel : "Checking connection";
-    const takeover = access.mode === "view" || !windows ? "Pause Mira" : "Take control";
-    const resume = windows ? "Return to Mira" : "Resume Mira";
     const HostIcon = windows ? Monitor : Server;
     const hostLabel = state?.placement && (
         <span
@@ -372,22 +418,41 @@ export function BrowserWorkspace({
             <HostIcon size={14} aria-hidden="true" />
             <span className="sr-only">Browser host: </span>
             {windows ? "Windows PC" : "Server"} ·{" "}
-            {windows && control && direct ? "Direct" : "Stream"}
+            {windows && interactive && direct ? "Direct" : "Stream"}
         </span>
     );
     const windowControls = (
         <>
-            {windows && human && (
+            {windows && interactive && (
                 <Button
                     size="sm"
                     variant="secondary"
                     className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
                     title="This browser runs on your paired PC. Open all tabs in a separate window."
-                    disabled={!control || Boolean(busy) || !viewControls?.openOnPc}
+                    disabled={blocked || !viewControls?.openOnPc}
                     onClick={() => viewControls?.openOnPc?.()}
                 >
                     <ExternalLink size={14} aria-hidden="true" />
                     Open on PC
+                </Button>
+            )}
+            {interactive && addToChat && (
+                <Button
+                    ref={annotateButton}
+                    icon={PenLine}
+                    size="sm"
+                    variant="secondary"
+                    className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
+                    title="Draw on the page as it is shown and add the picture to the chat"
+                    aria-pressed={Boolean(annotation)}
+                    disabled={!viewControls}
+                    busy={freeze.isPending}
+                    onClick={() => {
+                        if (annotation) closeAnnotation();
+                        else freeze.mutate();
+                    }}
+                >
+                    Annotate
                 </Button>
             )}
             {access.state !== "held" && (
@@ -407,7 +472,7 @@ export function BrowserWorkspace({
                         })
                     }
                 >
-                    {human ? resume : takeover}
+                    {human ? "Resume Mira" : "Pause Mira"}
                 </Button>
             )}
             <IconButton
@@ -426,7 +491,7 @@ export function BrowserWorkspace({
             busy={Boolean(busy)}
             fullscreen={fullscreen}
             toggleFullscreen={document.fullscreenEnabled ? toggleFullscreen : null}
-            files={openFiles}
+            files={interactive && !blocked ? openFiles : null}
             manageDownloads={
                 state &&
                 access.state !== "held" &&
@@ -437,7 +502,9 @@ export function BrowserWorkspace({
             }
             windows={windows}
             responsive={
-                tabs?.viewport && control ? () => setResponsive((value) => !value) : null
+                tabs?.viewport && interactive
+                    ? () => setResponsive((value) => !value)
+                    : null
             }
             devtools={devtools}
             stop={() => stop.mutate(access.id)}
@@ -496,8 +563,8 @@ export function BrowserWorkspace({
                 <BrowserViewportControls
                     key={`viewport:${state.epoch}`}
                     active={responsive}
-                    control={control}
-                    disabled={Boolean(busy)}
+                    control={interactive}
+                    disabled={blocked}
                     current={tabs.viewport}
                     tabId={tabs.selectedId}
                     accessId={access.id}
@@ -520,46 +587,65 @@ export function BrowserWorkspace({
                 />
             )}
             {query.error && !displayAvailable && <ErrorNotice error={query.error} />}
-            {state && control && fileRequest?.kind === "download" && !downloadToChat && (
-                <BrowserDeviceDownload
-                    key={fileRequest.id}
-                    accessId={access.id}
-                    epoch={state.epoch}
-                    request={fileRequest}
-                    automatic={fileRequest.recipient === browserDownloadRecipient()}
-                    onClose={() => setClosedRequest(fileRequest.id)}
-                />
-            )}
+            {state &&
+                interactive &&
+                fileRequest?.kind === "download" &&
+                !downloadToChat && (
+                    <BrowserDeviceDownload
+                        key={fileRequest.id}
+                        accessId={access.id}
+                        epoch={state.epoch}
+                        request={fileRequest}
+                        automatic={fileRequest.recipient === browserDownloadRecipient()}
+                        onClose={() => setClosedRequest(fileRequest.id)}
+                    />
+                )}
             {actionError && <ErrorNotice error={actionError} />}
             {state && displayAvailable && (windows || state.placement === "server") ? (
-                windows ? (
-                    <DesktopBrowserLiveView
-                        key={access.id + state.epoch}
-                        accessId={access.id}
-                        epoch={state.epoch}
-                        control={control}
-                        onControlsChange={setViewControls}
-                        onPresentationChange={setDirect}
-                        resizeViewport={resizeWindows}
-                        tabs={busy ? null : (tabs ?? null)}
-                        navigate={(input) => send({ method: "tabs", input })}
-                    />
-                ) : (
-                    <BrowserLiveView
-                        key={access.id}
-                        accessId={access.id}
-                        epoch={state.epoch}
-                        interactive={interactive}
-                        tabs={blocked ? null : (tabs ?? null)}
-                        navigate={(input) => send({ method: "tabs", input })}
-                        onControlsChange={setViewControls}
-                    />
-                )
+                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                    {/* Under the drawing the view takes no input, so none reaches the page. */}
+                    <div
+                        inert={Boolean(annotation)}
+                        className="flex min-h-0 min-w-0 flex-1 flex-col"
+                    >
+                        {windows ? (
+                            <DesktopBrowserLiveView
+                                key={access.id + state.epoch}
+                                accessId={access.id}
+                                epoch={state.epoch}
+                                control={interactive}
+                                onControlsChange={setViewControls}
+                                onPresentationChange={setDirect}
+                                resizeViewport={resizeWindows}
+                                tabs={blocked ? null : (tabs ?? null)}
+                                navigate={(input) => send({ method: "tabs", input })}
+                            />
+                        ) : (
+                            <BrowserLiveView
+                                key={access.id}
+                                accessId={access.id}
+                                epoch={state.epoch}
+                                interactive={interactive}
+                                tabs={blocked ? null : (tabs ?? null)}
+                                navigate={(input) => send({ method: "tabs", input })}
+                                onControlsChange={setViewControls}
+                            />
+                        )}
+                    </div>
+                    {annotation && addToChat && (
+                        <BrowserAnnotator
+                            picture={annotation.picture}
+                            page={annotation.page}
+                            addToChat={addToChat}
+                            onClose={closeAnnotation}
+                        />
+                    )}
+                </div>
             ) : (
                 !query.error && <LoadingState label="Connecting to browser…" />
             )}
             {state &&
-                control &&
+                interactive &&
                 fileKind &&
                 (fileKind !== "download" || downloadToChat) && (
                     <BrowserFileDialog
@@ -571,7 +657,7 @@ export function BrowserWorkspace({
                         preview={preview ?? null}
                         now={now}
                         refreshing={command.pendingAction === "observe"}
-                        disabled={Boolean(busy)}
+                        disabled={Boolean(blocked)}
                         onCommand={send}
                         onClose={() => {
                             if (fileRequest) setClosedRequest(fileRequest.id);

@@ -191,7 +191,8 @@ async fn respond(
     } else {
         let mut v = entry.lock().expect("display view");
         v.seen = Some(Instant::now());
-        v.human = if route.control { req.epoch } else { None };
+        // The operator of a Windows session has file controls beside Mira's work too.
+        v.human = if route.input { req.epoch } else { None };
         if v.epoch == req.epoch
             && v.read.is_some_and(|t| t.elapsed() < Duration::from_secs(3))
         {

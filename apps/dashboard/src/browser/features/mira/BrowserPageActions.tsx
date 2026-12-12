@@ -9,10 +9,14 @@ import {
     ClipboardPaste,
     Code,
     Copy,
+    Eraser,
     Image,
     Link,
+    Link2,
+    RefreshCw,
     RotateCw,
     SquareArrowOutUpRight,
+    TextSelect,
 } from "lucide-react";
 
 import type { BrowserClipboardControls } from "./BrowserClipboard";
@@ -66,8 +70,15 @@ export function BrowserPageActions({
             ? [
                   {
                       id: "copy-image",
-                      label: "Copy image address",
+                      label: "Copy image",
                       icon: Image,
+                      disabled: !clipboard,
+                      onSelect: () => clipboard?.copyImage(image),
+                  },
+                  {
+                      id: "copy-image-address",
+                      label: "Copy image address",
+                      icon: Link2,
                       disabled: !clipboard,
                       onSelect: () => clipboard?.copyLink(image),
                   },
@@ -95,6 +106,20 @@ export function BrowserPageActions({
             onSelect: () => tabId && navigate({ action: "reload", tabId }),
         },
         {
+            id: "refresh",
+            label: "Hard reload",
+            icon: RefreshCw,
+            disabled: !tabId || !current,
+            onSelect: () => tabId && navigate({ action: "refresh", tabId }),
+        },
+        {
+            id: "clear",
+            label: "Clear data for this site",
+            icon: Eraser,
+            disabled: !tabId || !current,
+            onSelect: () => tabId && navigate({ action: "clear", tabId }),
+        },
+        {
             id: "copy",
             label: "Copy selection",
             icon: Copy,
@@ -107,6 +132,13 @@ export function BrowserPageActions({
             icon: ClipboardPaste,
             disabled: !clipboard,
             onSelect: () => clipboard?.paste(),
+        },
+        {
+            id: "select-all",
+            label: "Select all",
+            icon: TextSelect,
+            disabled: !clipboard,
+            onSelect: () => clipboard?.selectAll(),
         },
         ...(inspect
             ? [{ id: "inspect", label: "Developer tools", icon: Code, onSelect: inspect }]

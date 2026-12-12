@@ -61,6 +61,14 @@ pub(super) enum Command {
     Reload {
         tab_id: Uuid,
     },
+    /// Reload without what the browser kept of the page.
+    Refresh {
+        tab_id: Uuid,
+    },
+    /// Remove what the site stored in the browser, then reload.
+    Clear {
+        tab_id: Uuid,
+    },
     Back {
         tab_id: Uuid,
     },
@@ -90,6 +98,8 @@ pub(super) struct Tabs {
     pub(super) control: bool,
     pub(super) uploads: bool,
     pub(super) downloads: bool,
+    /// The uploads given to pages, kept for as long as the browser runs.
+    pub(super) staged: Vec<tempfile::TempDir>,
     tabs: Vec<Tab>,
     selected: Option<Uuid>,
     /// The tab Mira works in. It need not be the one on show: she works on while the
@@ -182,6 +192,7 @@ impl Tabs {
             control: grant.mode == Mode::Control,
             uploads: grant.uploads == Some(true),
             downloads: grant.downloads == Some(true),
+            staged: Vec::new(),
             tabs: Vec::new(),
             selected: None,
             model: None,
@@ -280,6 +291,12 @@ impl Tabs {
         // Console and loading problems, which the model reads with its next observation.
         tab.call(&mut self.browser, "Runtime.enable", json!({}))?;
         tab.call(&mut self.browser, "Log.enable", json!({}))?;
+        // Remembers focus in a frame of another site, which hides its fields.
+        tab.call(
+            &mut self.browser,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":homelab_browser::page::WATCH,"worldName":"mira-input"}),
+        )?;
         tab.call(
             &mut self.browser,
             "Page.setInterceptFileChooserDialog",
@@ -491,7 +508,11 @@ impl Tabs {
                         // Mira does not close a tab under an operator who enters a
                         // secret there, and what they type next is not for its successor.
                         // The tab stays, and her next look at it says why.
-                        if super::page::shielded(self, &tab) {
+                        let shown = homelab_browser::page::Tab {
+                            id: tab.id,
+                            session: tab.session.clone(),
+                        };
+                        if homelab_browser::page::shielded(self, &shown) {
                             return Ok(None);
                         }
                         if self.selected == Some(tab.id) {
@@ -518,6 +539,8 @@ impl Tabs {
                 let expected = match &cmd {
                     Navigate { tab_id, .. }
                     | Reload { tab_id }
+                    | Refresh { tab_id }
+                    | Clear { tab_id }
                     | Back { tab_id }
                     | Forward { tab_id }
                     | Devtools { tab_id }
@@ -553,6 +576,24 @@ impl Tabs {
                             homelab_browser::website(&u, &self.scope).is_some()
                         }) {
                             tab.call(&mut self.browser, "Page.reload", json!({}))?;
+                        }
+                    }
+                    Refresh { .. } | Clear { .. } => {
+                        let frame = tab.frame(&mut self.browser)?;
+                        if text(&frame, "url").ok().is_some_and(|u| {
+                            homelab_browser::website(&u, &self.scope).is_some()
+                        }) {
+                            if matches!(cmd, Clear { .. }) {
+                                homelab_browser::page::clear_site(
+                                    &mut self.browser,
+                                    &tab.session,
+                                )?;
+                            } else {
+                                homelab_browser::page::refresh(
+                                    &mut self.browser,
+                                    &tab.session,
+                                )?;
+                            }
                         }
                     }
                     Back { .. } | Forward { .. } => {
@@ -665,7 +706,7 @@ impl Tabs {
                 ""
             };
             items.push(
-                json!({"id":tab.id,"url":url.as_ref().map(|u|u.as_str()),"title":super::page::bounded(title,2048)}),
+                json!({"id":tab.id,"url":url.as_ref().map(|u|u.as_str()),"title":homelab_browser::page::bounded(title,2048)}),
             );
         }
         let mut value = json!({"selectedId":selected.id,"viewport":self.viewport.current,"items":items,
@@ -682,7 +723,11 @@ impl Tabs {
         // Mira does not take a tab away from an operator who enters a secret there. The
         // tab stays where it is, and its address tells her so. A page that waits in a
         // dialog answers no question about its frame: the browser's own list does.
-        if super::page::shielded(self, &tab) {
+        let shown = homelab_browser::page::Tab {
+            id: tab.id,
+            session: tab.session.clone(),
+        };
+        if homelab_browser::page::shielded(self, &shown) {
             let url = pages
                 .iter()
                 .find(|p| p["targetId"] == tab.target)

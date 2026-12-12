@@ -31,6 +31,7 @@ import { desktopBrowserInputQueue } from "./desktopBrowserInputQueue";
 import {
     type DesktopPage,
     type DesktopPageFrame,
+    verifiedViewerRequest,
     viewerRequest,
     watchDesktopBrowserPreview,
 } from "./desktopBrowserPreview";
@@ -90,10 +91,12 @@ export function DesktopBrowserLiveView({
     const wakePreview = useRef<(() => void) | null>(null);
     const allowForeground = useRef<(() => Promise<void>) | null>(null);
     const display = useRef<ReturnType<typeof watchDesktopBrowserPreview> | null>(null);
+    const picture = useRef<(() => Promise<ImageBitmap>) | null>(null);
     const { scale, changeZoom } = useBrowserViewControls(
         !!observed,
         control ? clipboard : null,
         onControlsChange,
+        picture,
         control ? openWindow : null,
         wakePreview,
         allowForeground
@@ -117,7 +120,7 @@ export function DesktopBrowserLiveView({
         () => async (tabId, viewport) => {
             if (!control || !frame || frame.tabId !== tabId)
                 throw new Error("The selected browser tab changed.");
-            const response = await viewerRequest(url, {
+            const response = await verifiedViewerRequest(identity, url, {
                 kind: "viewport",
                 tabId,
                 documentId: frame.documentId,
@@ -130,7 +133,31 @@ export function DesktopBrowserLiveView({
             if (native) wakePreview.current?.();
             else await display.current?.afterResize();
         },
-        [control, frame, native, url]
+        [control, frame, native, url, identity]
+    );
+    useImperativeHandle(
+        picture,
+        () => async () => {
+            if (!native) {
+                if (!canvas.current || !streamFrame)
+                    throw new Error("The browser shows no picture.");
+                return createImageBitmap(canvas.current);
+            }
+            // The page shown in its own window is not drawn here, so one preview of it
+            // is asked for. A capture that has only begun is collected a moment later.
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const response = await viewerRequest(url, {
+                    kind: "preview",
+                    previousFrame: null,
+                });
+                if (response.status === 200)
+                    return createImageBitmap(await response.blob());
+                if (response.status !== 202) break;
+                await new Promise((resolve) => setTimeout(resolve, 150));
+            }
+            throw new Error("The browser shows no picture.");
+        },
+        [native, streamFrame, url]
     );
     const [windowError, setWindowError] = useState<{
         documentId: string;
@@ -162,25 +189,12 @@ export function DesktopBrowserLiveView({
                     documentId: frame.documentId,
                 };
                 if (kind === "foreground") await allowForeground.current?.();
-                const response =
-                    kind === "foreground"
-                        ? await identity.verifiedOperation(
-                              async (signal) => {
-                                  const result = await viewerRequest(
-                                      url,
-                                      request,
-                                      AbortSignal.any([signal, lifetime.signal])
-                                  );
-                                  if (result.status === 412)
-                                      throw new Error("STEP_UP_REQUIRED");
-                                  return result;
-                              },
-                              (error) =>
-                                  error instanceof Error &&
-                                  error.message === "STEP_UP_REQUIRED",
-                              lifetime.signal
-                          )
-                        : await viewerRequest(url, request, lifetime.signal);
+                const response = await verifiedViewerRequest(
+                    identity,
+                    url,
+                    request,
+                    lifetime.signal
+                );
                 if (kind === "foreground" && response.status === 202) {
                     const challenge: unknown = await response.json();
                     if (
@@ -268,15 +282,24 @@ export function DesktopBrowserLiveView({
         if (!current) return;
         const send = desktopBrowserInputQueue(
             async (input) => {
-                const request = (preview?: { previousFrame: string | null }) =>
-                    viewerRequest(url, {
-                        kind: "input",
+                // A pointer that only passes over the page asks for no verification.
+                const passing =
+                    input.action === "move" ||
+                    input.action === "pointer_move" ||
+                    input.action === "pointer_cancel";
+                const request = (preview?: { previousFrame: string | null }) => {
+                    const body = {
+                        kind: "input" as const,
                         recipient: browserDownloadRecipient(),
                         documentId: frame.documentId,
                         tabId: frame.tabId,
                         input,
                         ...(preview ? { preview } : {}),
-                    });
+                    };
+                    return passing
+                        ? viewerRequest(url, body)
+                        : verifiedViewerRequest(identity, url, body);
+                };
                 if (
                     input.action === "pointer_cancel" ||
                     input.action === "move" ||
@@ -285,6 +308,7 @@ export function DesktopBrowserLiveView({
                 ) {
                     // Let a following drag or click reach the page before capturing its result.
                     const response = await request();
+                    if (passing && response.status === 412) return;
                     if (!response.ok) throw new Error("Browser input did not complete.");
                     if (input.action === "move") {
                         const cursor = response.headers.get(
@@ -316,7 +340,7 @@ export function DesktopBrowserLiveView({
             lifetime.abort();
             field.value = "";
         };
-    }, [control, frame, url, native, inputReady]);
+    }, [control, frame, url, native, inputReady, identity]);
     const ratio = streamFrame ? streamFrame.width / streamFrame.height : 1.6;
     return (
         <section

@@ -2,10 +2,6 @@
 #[cfg(unix)]
 mod chromium;
 #[cfg(unix)]
-mod files;
-#[cfg(unix)]
-mod gestures;
-#[cfg(unix)]
 mod input;
 #[cfg(unix)]
 mod owner;

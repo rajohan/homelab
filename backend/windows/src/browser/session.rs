@@ -4,8 +4,6 @@ use super::{
     chrome::Chrome,
     download::Downloads,
     embed::Embed,
-    fields::Fields,
-    links::Links,
     page::{self, Page, Result},
     preview::Preview,
     ready_desktop,
@@ -15,6 +13,8 @@ use super::{
     window::{self, Window},
 };
 use crate::view::{Surface, string, wide};
+use homelab_browser::{files, page::Observation, wire::viewer::Clipboard};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
@@ -54,6 +54,10 @@ pub struct Session {
     menu: super::menu::Menu,
     saves: Downloads,
     files: super::upload::Uploads,
+    gestures: files::Gestures,
+    transfers: files::Transfers,
+    /// When the file controls of the tab on show were last kept alive.
+    armed: Option<Instant>,
     changes: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub stopped: Rc<Cell<bool>>,
     graphics_reset: Rc<Cell<bool>>,
@@ -61,28 +65,36 @@ pub struct Session {
     checked: Instant,
     prompt: Option<Authenticator>,
     writable: bool,
-    initial_url: Option<url::Url>,
-    page_input: bool,
-    granted_page: Option<(Uuid, String)>,
-    controls: Option<super::controls::Controls>,
-    form_fields: Option<Fields>,
-    page_links: Option<Links>,
-    page_scroll: Option<super::scroll::Scroll>,
-    form_generation: u64,
     human: bool,
     operator_epoch: Option<Uuid>,
-    operator_files: Option<Uuid>,
     foreground: Option<Uuid>,
     downloads: bool,
     uploads: bool,
     selected: usize,
     viewport: Viewport,
     layout: Option<(Viewport, RECT, bool)>,
+    /// The tab Mira works in behind the one on show, and the view it was given.
+    staged: Cell<Option<(Uuid, Viewport)>>,
     native: bool,
     toolbar: bool,
     preview: Preview,
     /// The tab and point of the model's last action, with a number that tells two apart.
     pointed: Option<(Uuid, f64, f64, u64)>,
+    /// The tab Mira works in, which need not be the one on show.
+    model: Option<Uuid>,
+    /// What Mira last observed, spent by her next action.
+    seen: Option<Observation>,
+    /// The size and zoom her tab was drawn at when she observed it.
+    seen_size: Option<(i32, i32, i64)>,
+    /// What the operator last observed or chose a file in, spent by its transfer.
+    chosen: Option<Observation>,
+    /// The page the last protocol call went to, for calls that name a frame of it.
+    called: Option<Uuid>,
+    /// When the operator last gave input, and when a view of the browser was last asked for.
+    touched: Option<Instant>,
+    /// When the view last moved to another tab for Mira.
+    moved: Option<Instant>,
+    watched: Option<Instant>,
     keys: (mpsc::Sender<KeyEvent>, mpsc::Receiver<KeyEvent>),
     inspector: super::inspector::Inspector,
     popups: (mpsc::Sender<Popup>, mpsc::Receiver<Popup>),
@@ -110,6 +122,9 @@ impl Session {
             menu: super::menu::Menu::new(),
             saves,
             files: Default::default(),
+            gestures: Default::default(),
+            transfers: Default::default(),
+            armed: None,
             changes,
             stopped: Rc::new(Cell::new(false)),
             graphics_reset: Rc::new(Cell::new(false)),
@@ -117,27 +132,27 @@ impl Session {
             checked: Instant::now(),
             prompt: None,
             writable: false,
-            initial_url: None,
-            page_input: false,
-            granted_page: None,
-            controls: None,
-            form_fields: None,
-            page_links: None,
-            page_scroll: None,
-            form_generation: 0,
             human: false,
             operator_epoch: None,
-            operator_files: None,
             foreground: None,
             downloads: false,
             uploads: false,
             selected: 0,
             viewport: Viewport::default(),
             layout: None,
+            staged: Cell::new(None),
             native: false,
             toolbar: false,
             preview: Preview::default(),
             pointed: None,
+            model: None,
+            seen: None,
+            seen_size: None,
+            chosen: None,
+            called: None,
+            touched: None,
+            moved: None,
+            watched: None,
             keys: mpsc::channel(),
             inspector: Default::default(),
             popups: mpsc::channel(),
@@ -151,8 +166,19 @@ impl Session {
             .get(self.selected)
             .ok_or_else(|| UNAVAILABLE.into())
     }
+    /// Lets go of every file the operator chose and of the one on its way.
+    fn release_files(&mut self) {
+        self.gestures.reset();
+        self.chosen = None;
+        self.transfers.cancel();
+    }
+    /// The operator has a file choice under way in a tab.
+    fn picking(&self) -> bool {
+        self.gestures.held(self.chosen.as_ref()).is_some()
+    }
+    /// The operator may use the browser, with Mira or alone.
     fn granted(&self) -> Result<()> {
-        if self.human
+        if self.operator_epoch.is_some()
             && self.writable
             && self.verification.is_none()
             && ready_desktop()? == self.desktop
@@ -213,6 +239,16 @@ impl Session {
             "Page.setInterceptFileChooserDialog",
             json!({"enabled":true}),
         )?;
+        page::devtools(
+            &page.view.core,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":page::INPUTS,"worldName":"mira-input"}),
+        )?;
+        page::devtools(
+            &page.view.core,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":homelab_browser::page::WATCH,"worldName":"mira-input"}),
+        )?;
         super::shortcuts::listen(&page.view, Some(page.id), self.keys.0.clone())?;
         self.menu.listen(&page, self.window.pages)?;
         self.saves.listen(&page)?;
@@ -237,35 +273,110 @@ impl Session {
         self.select(self.pages.len() - 1)
     }
     fn fence(&mut self) {
-        self.controls = None;
-        self.page_scroll = None;
-        self.page_links = None;
-        self.form_fields = None;
         for p in &self.pages {
             p.document.set(Uuid::new_v4());
         }
-        self.files.reset();
+        self.release_files();
         self.preview = Preview::default();
         self.layout = None;
+        self.staged.set(None);
+        // The page is laid out anew: the points of Mira's last look no longer hold.
+        self.seen = None;
     }
     fn select(&mut self, n: usize) -> Result<()> {
-        self.controls = None;
-        self.page_scroll = None;
-        self.page_links = None;
         if n >= self.pages.len() {
             return Err(UNAVAILABLE.into());
         }
         self.operator.cancel()?;
-        self.files.reset();
-        self.form_fields = None;
+        self.release_files();
         self.selected = n;
         self.layout = None;
+        self.staged.set(None);
         self.preview = Preview::default();
+        let model = self.pages.get(self.model_index()).map(|p| p.id);
         for (i, p) in self.pages.iter().enumerate() {
-            unsafe { p.view.controller.SetIsVisible(i == n) }?;
+            unsafe {
+                p.view
+                    .controller
+                    .SetIsVisible(i == n || Some(p.id) == model)
+            }?;
         }
         self.resize()?;
         Ok(())
+    }
+    /// The size and zoom Mira's tab is drawn at. Either one places the page's content
+    /// anew when it changes.
+    fn model_size(&self) -> Option<(i32, i32, i64)> {
+        let page = self.pages.get(self.model_index())?;
+        let mut bounds = Default::default();
+        let mut zoom = 1.0;
+        unsafe {
+            page.view.controller.Bounds(&mut bounds).ok()?;
+            page.view.controller.ZoomFactor(&mut zoom).ok()?;
+        }
+        Some((
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
+            (zoom * 1000.0).round() as i64,
+        ))
+    }
+    /// Keeps Mira's tab drawn at the size of the one on show, without showing it.
+    fn stage_model(&self) -> Result<()> {
+        let (Some(page), Some(shown)) = (
+            self.pages.get(self.model_index()),
+            self.pages.get(self.selected),
+        ) else {
+            return Ok(());
+        };
+        if page.id != shown.id {
+            let mut bounds = Default::default();
+            unsafe {
+                shown.view.controller.Bounds(&mut bounds)?;
+                page.view.controller.SetBounds(bounds)?;
+                page.view.controller.SetIsVisible(true)?;
+            }
+            if self.staged.get() != Some((page.id, self.viewport)) {
+                self.viewport
+                    .emulate(page, self.epoch().is_some() && self.native)?;
+                self.staged.set(Some((page.id, self.viewport)));
+            }
+        } else {
+            self.staged.set(None);
+        }
+        Ok(())
+    }
+    /// Mira takes a tab as hers. The view follows only when nobody watches, or when it
+    /// was on her tab and the operator has left the browser alone for ten seconds.
+    fn work(&mut self, id: Uuid) -> Result<()> {
+        let index = self
+            .pages
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or(UNAVAILABLE)?;
+        let followed = self.model_index() == self.selected;
+        // Keys in the window on the PC are counted when asked for: ask before judging
+        // whether the operator is at work in the tab on show.
+        if let Ok(shown) = self.selected().map(|shown| shown.id.to_string()) {
+            homelab_browser::page::Workspace::generation(self, &shown);
+        }
+        let recent = |at: Option<Instant>, time| {
+            at.is_some_and(|at: Instant| at.elapsed() < Duration::from_secs(time))
+        };
+        let watching = self.epoch().is_some() || recent(self.watched, 5);
+        // A tab the operator typed in last stays on show: they may still be typing there.
+        let typing = self.selected().is_ok_and(|shown| shown.human.get());
+        self.model = Some(id);
+        if self.window.stage.is_none()
+            || !watching
+            || followed && !typing && !recent(self.touched, 10)
+        {
+            if index != self.selected {
+                self.moved = Some(Instant::now());
+            }
+            self.select(index)
+        } else {
+            self.stage_model()
+        }
     }
     fn initialize(&mut self, data: &Value) -> Result<Value> {
         if self.environment.is_some() || data["origins"] != json!(["connected-web"]) {
@@ -289,11 +400,8 @@ impl Session {
                 .transpose()?
                 .unwrap_or(false);
         let first = data["initialUrl"].as_str().ok_or(UNAVAILABLE)?;
-        if first != "about:blank" {
-            if !runtime::website(first) {
-                return Err(UNAVAILABLE.into());
-            }
-            self.initial_url = Some(url::Url::parse(first)?);
+        if first != "about:blank" && !runtime::website(first) {
+            return Err(UNAVAILABLE.into());
         }
         let mut urls = vec![first];
         let mut selected = 0;
@@ -327,13 +435,9 @@ impl Session {
             self.add(url)?;
         }
         self.select(selected)?;
-        self.page_input =
-            self.writable && data.get("pageInput") == Some(&Value::Bool(true));
-        let mut ready = json!({"version":1,"driver":"chromium-live-3"});
-        if self.page_input {
-            ready["pageInput"] = true.into();
-        }
-        Ok(ready)
+        // Mira has a tab of her own from the start.
+        self.model = self.pages.get(selected).map(|p| p.id);
+        Ok(json!({"version":1,"driver":"chromium-live-3"}))
     }
     fn resize(&mut self) -> Result<()> {
         if self.pages.is_empty() {
@@ -397,14 +501,16 @@ impl Session {
             detached || embedded,
             self.window.stage.as_ref(),
             &mut self.layout,
-        )
+        )?;
+        self.stage_model()
     }
     fn workspace(&self) -> Result<Value> {
-        Ok(json!(self.workspace_tabs()?))
+        Ok(json!(self.workspace_tabs(self.selected)?))
     }
-    fn workspace_tabs(&self) -> Result<homelab_browser::wire::tabs::Tabs> {
+    /// The tab strip, with the tab at this place as the selected one.
+    fn workspace_tabs(&self, at: usize) -> Result<homelab_browser::wire::tabs::Tabs> {
         use homelab_browser::wire::tabs::{Tab, Tabs};
-        let page = self.selected()?;
+        let page = self.pages.get(at).ok_or(UNAVAILABLE)?;
         let (mut back, mut forward) = (Default::default(), Default::default());
         unsafe {
             page.view.core.CanGoBack(&mut back)?;
@@ -417,7 +523,7 @@ impl Session {
                 let url = p.source()?;
                 let allowed = runtime::website(&url);
                 let title = if allowed {
-                    super::readable::bounded(
+                    homelab_browser::page::bounded(
                         &string(|s| unsafe { p.view.core.DocumentTitle(s) })?,
                         2048,
                     )
@@ -439,7 +545,10 @@ impl Session {
             can_go_back: Some(back.as_bool()),
             can_go_forward: Some(forward.as_bool()),
             items,
-            warning: None,
+            // Told where the server's view shows its notice: Mira found the tab closed to her.
+            warning: page.shield.get().then(|| {
+                "Mira cannot see this tab while you enter a password or code.".into()
+            }),
         })
     }
     fn checked_command(&self, cmd: &Value) -> Result<Value> {
@@ -467,7 +576,15 @@ impl Session {
         }
         if !matches!(
             action,
-            "open" | "close" | "select" | "back" | "forward" | "navigate" | "reload"
+            "open"
+                | "close"
+                | "select"
+                | "back"
+                | "forward"
+                | "navigate"
+                | "reload"
+                | "refresh"
+                | "clear"
         ) {
             return Err(UNAVAILABLE.into());
         }
@@ -490,6 +607,10 @@ impl Session {
                 .iter()
                 .position(|p| p.id == previous)
                 .unwrap_or(self.pages.len() - 1);
+            // Mira takes the tab on show when hers is gone.
+            if !self.pages.iter().any(|p| Some(p.id) == self.model) {
+                self.model = self.pages.get(next).map(|p| p.id);
+            }
             self.select(next)?;
         }
         Ok(())
@@ -504,10 +625,23 @@ impl Session {
         }
         let cmd = self.checked_command(cmd)?;
         self.operator.cancel()?;
+        self.touched = Some(Instant::now());
+        if !matches!(cmd["action"].as_str(), Some("open" | "select" | "close")) {
+            self.selected()?.touch();
+        }
         match cmd["action"].as_str().ok_or(UNAVAILABLE)? {
             "open" => self.add(cmd["url"].as_str().unwrap_or("about:blank")),
             "select" | "close" => {
                 self.select_or_close(guid(&cmd["tabId"])?, cmd["action"] == "close")
+            }
+            action @ ("refresh" | "clear") => {
+                let tab = self.selected()?.id.to_string();
+                if action == "clear" {
+                    homelab_browser::page::clear_site(self, &tab)?;
+                } else {
+                    homelab_browser::page::refresh(self, &tab)?;
+                }
+                Ok(())
             }
             action => {
                 let core = &self.selected()?.view.core;
@@ -532,13 +666,14 @@ impl Session {
         }
         self.native = false;
         self.layout = None;
+        self.staged.set(None);
         Ok(())
     }
     fn reset_local(&mut self) -> Result<()> {
         self.operator.cancel()?;
         self.remote_files_blocked = None;
         self.detach()?;
-        self.files.reset();
+        self.release_files();
         self.inspector.close()?;
         for p in &self.pages {
             use webview2_windows::core::Interface;
@@ -561,13 +696,13 @@ impl Session {
         self.resize()
     }
     fn verify(&mut self, id: Uuid) -> Result<()> {
-        if self.foreground.is_none() || !self.human || !self.writable {
+        if self.foreground.is_none() || self.operator_epoch.is_none() || !self.writable {
             return Err(UNAVAILABLE.into());
         }
         if self.verification.as_ref().is_some_and(|v| v.id == id) {
             return Ok(());
         }
-        self.files.reset();
+        self.release_files();
         self.verification = None;
         match Verification::open(&self.window, id) {
             Ok(verification) => self.verification = Some(verification),
@@ -578,262 +713,98 @@ impl Session {
         }
         Ok(())
     }
+    /// What the operator's own tools read of the tab on show.
     fn read_page(
         &mut self,
-        method: &str,
         data: &Value,
         queued: Instant,
         version: u64,
     ) -> Result<Value> {
-        self.controls = None;
-        self.form_fields = None;
-        self.page_scroll = None;
-        let params = data.as_object().ok_or(UNAVAILABLE)?;
-        self.page_links = None;
-        let by_operator = params
-            .get("operator")
-            .map(|v| v.as_bool().ok_or(UNAVAILABLE))
-            .transpose()?
-            .unwrap_or(false);
-        let listing = method == "tabs";
-        if by_operator != self.human
-            || !params.keys().all(|key| {
-                key == "operator"
-                    || listing && key == "input"
-                    || !listing
-                        && !by_operator
-                        && self.page_input
-                        && data["pageInput"] == true
-                        && data["pageOrigin"].is_string()
-                        && matches!(key.as_str(), "pageInput" | "pageOrigin")
-                    || !listing
-                        && !by_operator
-                        && self.writable
-                        && matches!(key.as_str(), "formFill" | "pageLinks" | "pageScroll")
-                        && data[key] == true
-                    || !listing
-                        && !by_operator
-                        && self.downloads
-                        && self.writable
-                        && key == "chatDownload"
-            })
-            || listing && data["input"] != json!({"action":"list"})
-            || self.verification.is_some()
-            || self.files.busy()
+        if data != &json!({"operator":true})
+            || self.granted().is_err()
+            || self.transfers.busy()
             || self.auth_pending()
         {
             return Err(UNAVAILABLE.into());
         }
         let deadline = queued + Duration::from_secs(10);
         let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
-        let reported = page.problems.clone();
-        let doc = page.document.get();
-        let current = || {
-            !self.stopped.get()
-                && page.document.get() == doc
-                && self.changes.load(std::sync::atomic::Ordering::Acquire) == version
-                && Instant::now() < deadline
-        };
-        if !current() || ready_desktop()? != self.desktop {
-            return Err(UNAVAILABLE.into());
-        }
-        let source = page.source()?;
+        let (id, doc, source) = (page.id, page.document.get(), page.source()?);
         let website = runtime::website(&source);
-        if by_operator && (!page.loaded.get() || !website && source != "about:blank") {
+        if !page.loaded.get() || !website && source != "about:blank" {
             return Err(UNAVAILABLE.into());
         }
-        let tabs = self.workspace()?;
-        let mut result = if by_operator {
-            super::readable::metadata(tabs, String::new())?
-        } else {
-            super::readable::response(tabs, String::new())?
+        let current = |session: &Self| {
+            !session.stopped.get()
+                && session.changes.load(std::sync::atomic::Ordering::Acquire) == version
+                && Instant::now() < deadline
+                && ready_desktop().ok() == Some(session.desktop)
         };
-        let (page_scroll, passages) =
-            if data["pageScroll"] == true && website && !self.files.picking() {
-                super::scroll::Scroll::observe(
-                    page,
-                    &mut result,
-                    version,
-                    deadline,
-                    &current,
-                )?
-            } else {
-                (None, None)
-            };
-        if !listing && website {
-            if !page.loaded.get() {
-                return Err(UNAVAILABLE.into());
-            }
-            result["outline"] = super::readable::read(
-                page,
-                &source,
-                passages.as_ref(),
-                deadline.min(Instant::now() + Duration::from_millis(1800)),
-                &current,
-            )?
-            .into();
+        if !current(self) {
+            return Err(UNAVAILABLE.into());
         }
-        let mut next_fields = None;
-        let mut page_links = None;
-        let mut controls = None;
-        if by_operator {
-            let (width, height, image) =
-                super::preview::Reader::observation(page, &current)?;
-            result["width"] = width.into();
-            result["height"] = height.into();
-            result["content"] = image;
-            if website && (self.uploads || self.downloads) {
-                let epoch = self.epoch().or(self.operator_files).ok_or(UNAVAILABLE)?;
-                self.files.human_menu(
-                    page,
-                    epoch,
-                    &mut result,
-                    self.uploads,
-                    self.downloads,
-                )?;
-            }
-        } else {
-            self.files
-                .document_menu(page, &mut result, data.get("chatDownload"))?;
-            if data["pageLinks"] == true && website && !self.files.picking() {
-                page_links =
-                    Links::observe(page, &mut result, version, deadline, &current)?;
-            }
-            if data["formFill"] == true && !self.files.picking() && website {
-                self.form_generation =
-                    self.form_generation.checked_add(1).ok_or(UNAVAILABLE)?;
-                next_fields = Fields::observe(
-                    page,
-                    &mut result,
-                    version,
-                    self.form_generation,
-                    deadline,
-                    &current,
-                )
-                .unwrap_or(None);
-            }
-        }
-        if !listing
-            && !by_operator
-            && data["pageInput"] == true
-            && !self.files.picking()
-            && let Some((tab, origin)) = &self.granted_page
-            && *tab == page.id
-            && data["pageOrigin"].as_str() == Some(origin.as_str())
-        {
-            self.form_generation =
-                self.form_generation.checked_add(1).ok_or(UNAVAILABLE)?;
-            let prompt = std::cell::RefCell::new(self.prompt.as_mut());
-            controls = super::controls::Controls::observe(
-                page,
-                &mut result,
-                origin,
-                version,
-                self.form_generation,
-                deadline,
-                &|| {
-                    current()
-                        && ready_desktop().ok() == Some(self.desktop)
-                        && !prompt.borrow_mut().as_mut().is_some_and(|p| p.pending())
-                },
-            )
-            .ok();
-        }
-        if page.source()? != source
-            || !current()
-            || ready_desktop()? != self.desktop
+        self.chosen = None;
+        let (result, seen) = homelab_browser::page::observe(self, true)?;
+        let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
+        if page.id != id
+            || page.document.get() != doc
+            || page.source()? != source
+            || !current(self)
             || self.auth_pending()
         {
             return Err(UNAVAILABLE.into());
         }
-        self.controls = controls;
-        self.page_scroll = page_scroll;
-        self.form_fields = next_fields;
-        self.page_links = page_links;
-        // The operator's own readings and a tab listing leave them for the model.
-        if !listing && !by_operator {
-            let problems = reported.borrow_mut().take();
-            if !problems.is_empty() {
-                result["diagnostics"] = json!(problems);
-            }
-        }
+        self.chosen = seen;
         Ok(result)
     }
-    fn model_input(
+    /// What Mira is shown of her tab: its picture, outline and element references.
+    fn model_observe(
         &mut self,
         data: &Value,
         queued: Instant,
         version: u64,
     ) -> Result<Value> {
-        let control = self.controls.take();
-        let fields = self.form_fields.take();
-        let scroll = self.page_scroll.take();
-        self.model_control(queued, version)?;
-        if self.files.picking() {
+        if data != &json!({}) && data != &json!({"operator":false}) {
             return Err(UNAVAILABLE.into());
         }
-        self.files.forget_document_links();
-        let page = self.pages.get(self.selected).ok_or(UNAVAILABLE)?;
-        if control.is_some() {
-            self.files.disarm_input(page)?;
-            self.saves.present(page.id, None);
-            self.remote_files_blocked =
-                Some(Instant::now() + Duration::from_millis(1800));
-        }
-        let prompt = std::cell::RefCell::new(self.prompt.as_mut());
-        let current = || {
-            !self.stopped.get()
-                && self.changes.load(std::sync::atomic::Ordering::Acquire) == version
-                && Instant::now() < queued + Duration::from_secs(10)
-                && ready_desktop().ok() == Some(self.desktop)
-                && !prompt.borrow_mut().as_mut().is_some_and(|p| p.pending())
-        };
-        let allow_key = control.is_some();
-        if let Some(control) = control {
-            if data["action"] != "type"
-                && data["action"] != "key"
-                && !(data["action"] == "scroll" && data.get("direction").is_some())
-            {
-                let tab = page.id;
-                let (effect, aimed) = control.apply(page, data, version, &current)?;
-                if let Some((x, y)) = aimed {
-                    self.pointed = Some((tab, x, y, self.pointed.map_or(1, |p| p.3 + 1)));
-                }
-                if let super::controls::Applied::Follow { target, new_tab } = effect {
-                    self.model_control(queued, version)?;
-                    if new_tab {
-                        self.add("about:blank")?;
-                    }
-                    self.model_control(queued, version)?;
-                    self.selected()?.follow_link(
-                        &target,
-                        self.changes.clone(),
-                        version,
-                    )?;
-                }
-                return Ok(json!({"effect":"unverified"}));
-            }
-            control.check(page, data, version, &current)?;
-        }
-        if data["action"] == "scroll" {
-            scroll
-                .ok_or(UNAVAILABLE)?
-                .apply(page, data, version, &current)
-        } else {
-            fields
-                .ok_or(UNAVAILABLE)?
-                .apply(page, data, version, allow_key, current)
-        }
+        self.seen = None;
+        self.model_reading(queued, version)?;
+        let (result, seen) = homelab_browser::page::observe(self, false)?;
+        self.model_reading(queued, version)?;
+        self.seen = seen;
+        self.seen_size = self.model_size();
+        Ok(result)
+    }
+    fn page_of(&self, session: &str) -> std::io::Result<&Page> {
+        self.pages
+            .iter()
+            .find(|p| p.id.to_string() == session)
+            .ok_or_else(homelab_browser::page::invalid)
+    }
+    /// Mira's tab, or the one on show while she has none of her own.
+    fn model_index(&self) -> usize {
+        // Without a composition surface a tab cannot be drawn out of sight.
+        self.pages
+            .iter()
+            .position(|p| Some(p.id) == self.model)
+            .filter(|_| self.window.stage.is_some())
+            .unwrap_or(self.selected)
     }
     fn model_control(&mut self, queued: Instant, version: u64) -> Result<()> {
-        if self.files.busy() {
+        if !self.writable {
+            return Err(UNAVAILABLE.into());
+        }
+        self.model_reading(queued, version)
+    }
+    /// What Mira needs to look at a page, also in a session she may only view.
+    fn model_reading(&mut self, queued: Instant, version: u64) -> Result<()> {
+        if self.transfers.busy() {
             return Err(UNAVAILABLE.into());
         }
         self.model_session(queued, version)
     }
     fn model_session(&mut self, queued: Instant, version: u64) -> Result<()> {
         if self.human
-            || !self.writable
             || self.stopped.get()
             || self.changes.load(std::sync::atomic::Ordering::Acquire) != version
             || Instant::now() >= queued + Duration::from_secs(10)
@@ -845,26 +816,13 @@ impl Session {
         }
         Ok(())
     }
-    // The grant's initial address remains available after redirects or tab closure.
+    /// An address Mira may open: any website, as in the server browser.
     fn model_address(&self, value: &Value) -> Result<url::Url> {
         let raw = value
             .as_str()
             .filter(|s| runtime::website(s))
             .ok_or(UNAVAILABLE)?;
-        let target = url::Url::parse(raw)?;
-        if self.initial_url.as_ref() == Some(&target) {
-            return Ok(target);
-        }
-        for page in &self.pages {
-            if !page.loaded.get() {
-                continue;
-            }
-            let source = page.source()?;
-            if runtime::website(&source) && url::Url::parse(&source)? == target {
-                return Ok(target);
-            }
-        }
-        Err(UNAVAILABLE.into())
+        Ok(url::Url::parse(raw)?)
     }
     fn model_navigate(
         &mut self,
@@ -875,32 +833,22 @@ impl Session {
         if data != &json!({"url":data["url"]}) {
             return Err(UNAVAILABLE.into());
         }
+        self.seen = None;
         self.model_control(queued, version)?;
-        let links = self.page_links.take();
-        let known = self.model_address(&data["url"]);
-        let (mut target, scoped) = match known {
-            Ok(url) => (url, false),
-            Err(e) => {
-                let links = links.ok_or(e)?;
-                if self.files.picking() {
-                    return Err(UNAVAILABLE.into());
-                }
-                let raw = data["url"].as_str().ok_or(UNAVAILABLE)?;
-                let url = links.confirm(self.selected()?, raw, version, || {
-                    !self.stopped.get()
-                        && self.changes.load(std::sync::atomic::Ordering::Acquire)
-                            == version
-                })?;
-                (url, true)
-            }
+        let mut target = self.model_address(&data["url"])?;
+        let page = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?;
+        // Mira does not take a tab away from an operator who enters a secret there. The
+        // tab stays where it is, and its address tells her so.
+        let tab = homelab_browser::page::Tab {
+            id: page.id,
+            session: page.id.to_string(),
         };
-        self.model_control(queued, version)?;
-        let page = self.selected()?;
-        if scoped {
-            page.follow_link(&target, self.changes.clone(), version)?;
-        } else {
-            page.go_to(&target)?;
+        if homelab_browser::page::shielded(self, &tab) {
+            let page = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?;
+            return Ok(json!({"url":page.source()?}));
         }
+        let page = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?;
+        page.go_to(&target)?;
         self.preview = Preview::default();
         self.model_control(queued, version)?;
         target.set_query(None);
@@ -914,8 +862,9 @@ impl Session {
         version: u64,
     ) -> Result<Value> {
         let input = &data["input"];
+        self.seen = None;
         if input == &json!({"action":"list"}) {
-            return self.read_page("tabs", data, queued, version);
+            return self.model_observe(&json!({}), queued, version);
         }
         if data != &json!({"operator":false,"input":input})
             && data != &json!({"input":input})
@@ -932,26 +881,30 @@ impl Session {
             let target = self.model_address(&input["url"])?;
             self.model_control(queued, version)?;
             page.go_to(&target)?;
+            let id = page.id;
             self.pages.push(page);
-            self.select(self.pages.len() - 1)?;
+            self.work(id)?;
         } else if matches!(action, "select" | "close")
             && input == &json!({"action":action,"tabId":input["tabId"]})
         {
-            self.select_or_close(guid(&input["tabId"])?, action == "close")?;
+            let id = guid(&input["tabId"])?;
+            if action == "select" {
+                self.work(id)?;
+            } else {
+                // Mira does not close a tab under an operator who enters a secret there.
+                // The tab stays, and her next look at it says why.
+                let tab = homelab_browser::page::Tab {
+                    id,
+                    session: id.to_string(),
+                };
+                if !homelab_browser::page::shielded(self, &tab) {
+                    self.select_or_close(id, true)?;
+                }
+            }
         } else {
             return Err(UNAVAILABLE.into());
         }
-        // The document can still be loading after a tab change. Only return text
-        // if the same document and lease survive the read.
-        self.read_page("observe", &json!({}), queued, version)
-            .or_else(|_| {
-                self.read_page(
-                    "tabs",
-                    &json!({"input":{"action":"list"}}),
-                    queued,
-                    version,
-                )
-            })
+        self.model_observe(&json!({}), queued, version)
     }
     pub fn dispatch(
         &mut self,
@@ -968,20 +921,7 @@ impl Session {
             return result;
         }
         self.selected()?;
-        if !matches!(method, "navigate" | "observe" | "preview" | "fileGesture")
-            && !(method == "workspace" && data.get("input").is_none())
-        {
-            self.page_links = None;
-        }
-        if !matches!(method, "act" | "observe" | "preview" | "fileGesture")
-            && !(method == "workspace" && data.get("input").is_none())
-        {
-            self.controls = None;
-            self.form_fields = None;
-            self.page_scroll = None;
-        }
-        self.files.expire();
-        if self.files.busy()
+        if self.transfers.busy()
             && !matches!(
                 method,
                 "preview"
@@ -995,11 +935,63 @@ impl Session {
             )
             && !(method == "workspace" && data.get("input").is_none())
         {
+            // Nothing of Mira's reaches a page while a file is on its way.
+            if method == "act" {
+                self.seen = None;
+                return Ok(json!({"effect":"stale"}));
+            }
             return Err(UNAVAILABLE.into());
         }
         match method {
-            "observe" => self.read_page(method, data, queued, version),
-            "act" => self.model_input(data, queued, version),
+            "observe" if data["operator"] == true => {
+                self.read_page(data, queued, version)
+            }
+            "observe" => self.model_observe(data, queued, version),
+            "act" => {
+                self.model_control(queued, version)?;
+                let id = self.pages.get(self.model_index()).ok_or(UNAVAILABLE)?.id;
+                // Her presses in the tab on show are not the operator's: no file
+                // control of the PC answers them.
+                if id == self.selected()?.id {
+                    self.saves.present(id, None);
+                    self.remote_files_blocked =
+                        Some(Instant::now() + Duration::from_millis(1800));
+                }
+                let held = self.gestures.held(self.chosen.as_ref());
+                // A window or browser area that changed size or zoom since she looked lays
+                // the page out anew: what she saw is not where things are.
+                if self.model_size() != self.seen_size {
+                    self.seen = None;
+                }
+                match self.seen.take() {
+                    Some(seen) => {
+                        let before = person_input();
+                        let done = seen.act(self, data.clone(), held)?;
+                        // Her own keys and presses are not the operator's. The page
+                        // counts both alike, but only a person's reach the PC itself:
+                        // if it saw any while this window was in front, the operator
+                        // used the tab during her action, and it stays theirs.
+                        let front = unsafe { GetForegroundWindow() };
+                        let operator = id == self.selected()?.id
+                            && person_input() != before
+                            && [self.window.pages, self.window.host]
+                                .iter()
+                                .any(|w| unsafe { GetAncestor(*w, GA_ROOT) } == front);
+                        if let Some(page) = self.pages.iter().find(|p| p.id == id) {
+                            page.inputs.set(page.received().map(|r| r.0));
+                            if operator {
+                                page.touch();
+                            }
+                        }
+                        if operator {
+                            self.touched = Some(Instant::now());
+                        }
+                        Ok(done)
+                    }
+                    // The operator's own work replaced it: the model observes again.
+                    None => Ok(json!({"effect":"stale"})),
+                }
+            }
             "tabs" => self.model_tabs(data, queued, version),
             "navigate" => self.model_navigate(data, queued, version),
             "control" => {
@@ -1007,29 +999,19 @@ impl Session {
                 if next && !self.writable {
                     return Err(UNAVAILABLE.into());
                 }
-                let next_epoch = data.get("epoch").map(guid).transpose()?;
-                if !next && next_epoch.is_some() {
-                    return Err(UNAVAILABLE.into());
-                }
-                let mut reply = json!({"ok":true});
-                self.granted_page = None;
-                if self.page_input
-                    && self.human
-                    && !next
-                    && data["pageInput"] == true
-                    && self.verification.is_none()
-                    && !self.files.picking()
-                    && !self.auth_pending()
-                    && ready_desktop()? == self.desktop
-                    && let Some(origin) = super::controls::site(self.selected()?)
-                {
-                    reply["pageOrigin"] = json!(origin);
-                    self.granted_page = Some((self.selected()?.id, origin));
-                }
+                // The operator's grant holds whether Mira works beside them or is paused.
+                let next_epoch = data
+                    .get("epoch")
+                    .map(guid)
+                    .transpose()?
+                    .filter(|_| self.writable);
+                let reply = json!({"ok":true});
                 if self.human != next || self.operator_epoch != next_epoch {
                     self.operator.cancel()?;
-                    self.files.reset();
-                    self.operator_files = next.then(Uuid::new_v4);
+                    self.release_files();
+                }
+                if self.human != next {
+                    self.seen = None;
                 }
                 // What a page reported while its operator typed may hold what they typed.
                 // None of it is kept for the model.
@@ -1040,9 +1022,6 @@ impl Session {
                 }
                 self.human = next;
                 self.operator_epoch = next_epoch;
-                if !next {
-                    self.reset_local()?;
-                }
                 Ok(reply)
             }
             "fileGesture" => {
@@ -1052,30 +1031,27 @@ impl Session {
                 {
                     return Ok(Value::Null);
                 }
-                if !(self.uploads || self.downloads)
-                    || self.granted().is_err()
-                    || self.auth_pending()
+                if self.granted().is_err() || self.auth_pending() || self.transfers.busy()
                 {
                     return Ok(Value::Null);
                 }
-                let Some(epoch) = self.epoch() else {
-                    return Ok(Value::Null);
-                };
-                if data["epoch"].is_null() || guid(&data["epoch"])? != epoch {
+                // No grant lets the choices of a viewer who left go.
+                let epoch = data.get("epoch").filter(|e| !e.is_null());
+                let epoch = epoch.map(guid).transpose()?;
+                if epoch.is_some() && epoch != self.epoch() {
                     return Ok(Value::Null);
                 }
-                let result = match self.files.sample(
-                    &self.pages[self.selected],
-                    epoch,
-                    self.uploads,
-                ) {
-                    Ok(result) => result,
-                    Err(_) => {
-                        // Navigation can replace the document during sampling. Discard
-                        // the old file references and re-arm on the next observation.
-                        self.files.reset();
-                        return Ok(Value::Null);
-                    }
+                let mut gestures = std::mem::take(&mut self.gestures);
+                let mut chosen = self.chosen.take();
+                let sampled = gestures.sample(self, epoch, &mut chosen);
+                self.gestures = gestures;
+                self.chosen = chosen;
+                let Ok(result) = sampled else {
+                    // Navigation can replace the document during sampling. Discard
+                    // the old file references and arm again on the next sample.
+                    self.gestures.reset();
+                    self.chosen = None;
+                    return Ok(Value::Null);
                 };
                 if result.pointer("/fileRequest/destination") == Some(&json!("chat")) {
                     self.warning =
@@ -1085,53 +1061,80 @@ impl Session {
             }
             "uploadBegin" | "uploadPart" | "uploadFinish" | "downloadBegin"
             | "downloadPart" | "downloadFinish" => {
-                let approval = if !self.human && method.starts_with("download") {
-                    self.model_session(queued, version)?;
-                    let origin = data["chatOrigin"].as_str().ok_or(UNAVAILABLE)?;
-                    let url = url::Url::parse(&self.selected()?.source()?)?;
-                    if url.scheme() != "https"
-                        || url.origin().ascii_serialization() != origin
-                    {
-                        self.files.reset();
-                        return Err(UNAVAILABLE.into());
-                    }
-                    Some(guid(&data["chatApproval"])?)
-                } else {
-                    if data.get("chatOrigin").is_some()
-                        || data.get("chatApproval").is_some()
-                    {
-                        return Err(UNAVAILABLE.into());
-                    }
-                    self.granted()?;
-                    None
+                let download = method.starts_with("download");
+                // Mira saves a link she observed, the operator one they chose.
+                let model = method == "downloadBegin" && data.get("chatOrigin").is_some();
+                let begins = matches!(method, "uploadBegin" | "downloadBegin");
+                let live = |session: &mut Self| {
+                    !session.stopped.get()
+                        && session.writable
+                        && session.verification.is_none()
+                        && !session.auth_pending()
+                        && ready_desktop().ok() == Some(session.desktop)
+                        && session.changes.load(std::sync::atomic::Ordering::Acquire)
+                            == version
                 };
-                if (if method.starts_with("download") {
-                    !self.downloads
+                let allowed = if model {
+                    self.model_session(queued, version).is_ok()
                 } else {
-                    !self.uploads
-                }) || self.auth_pending()
+                    !begins || self.granted().is_ok()
+                };
+                if !allowed
+                    || !live(self)
+                    || (if download {
+                        !self.downloads
+                    } else {
+                        !self.uploads
+                    })
                 {
-                    self.files.reset();
+                    self.transfers.cancel();
                     return Err(UNAVAILABLE.into());
                 }
-                let epoch = approval
-                    .or(self.epoch())
-                    .or(self.operator_files)
-                    .ok_or(UNAVAILABLE)?;
-                let desktop = self.desktop;
-                let changes = self.changes.clone();
-                self.files.transfer(
-                    &self.pages[self.selected],
-                    epoch,
-                    method,
-                    data,
-                    || {
-                        !self.stopped.get()
-                            && ready_desktop().ok() == Some(desktop)
-                            && changes.load(std::sync::atomic::Ordering::Acquire)
-                                == version
-                    },
-                )
+                let mut transfers = std::mem::take(&mut self.transfers);
+                let result =
+                    (|| -> io::Result<Value> {
+                        let input = data.clone();
+                        match method {
+                            "uploadBegin" => transfers
+                                .start_upload(&*self, serde_json::from_value(input)?),
+                            "uploadPart" => transfers
+                                .upload_part(&*self, serde_json::from_value(input)?),
+                            "uploadFinish" if input == json!({}) => {
+                                let seen = self.chosen.take();
+                                // A file given to the page can change it without a
+                                // navigation: what Mira saw before no longer holds.
+                                self.seen = None;
+                                transfers.finish_upload(
+                                    self,
+                                    seen.ok_or_else(homelab_browser::page::invalid)?,
+                                )
+                            }
+                            "downloadBegin" => {
+                                let seen = if model {
+                                    self.seen.take()
+                                } else {
+                                    self.chosen.take()
+                                };
+                                transfers.start_download(
+                                    self,
+                                    seen.ok_or_else(homelab_browser::page::invalid)?,
+                                    serde_json::from_value(input)?,
+                                )
+                            }
+                            "downloadPart" => transfers
+                                .download_part(&*self, serde_json::from_value(input)?),
+                            "downloadFinish" if input == json!({}) => {
+                                transfers.finish_download()
+                            }
+                            _ => Err(homelab_browser::page::invalid()),
+                        }
+                    })();
+                self.transfers = transfers;
+                if result.is_err() || !live(self) {
+                    self.transfers.cancel();
+                    return Err(UNAVAILABLE.into());
+                }
+                Ok(result?)
             }
             "workspace" => {
                 if let Some(cmd) = data.get("input") {
@@ -1161,6 +1164,7 @@ impl Session {
                 if ready_desktop()? != self.desktop {
                     return Err(UNAVAILABLE.into());
                 }
+                self.watched = Some(Instant::now());
                 let prompting = self.human && self.auth_pending();
                 let mut frame =
                     self.preview
@@ -1285,17 +1289,21 @@ impl Session {
                 let epoch = guid(&data["epoch"])?;
                 if self.input_epoch() != Some(epoch)
                     || self.auth_pending()
-                    || self.files.picking()
+                    || self.picking()
                 {
                     return Err(UNAVAILABLE.into());
                 }
+                // Input from afar is not a press on a file control of this PC.
+                self.gestures.reset();
+                self.chosen = None;
                 let idx = self.selected;
                 let page = &self.pages[idx];
+                page.touch();
+                self.touched = Some(Instant::now());
                 let size = self.preview.size(page)?;
                 let display = page.presentation.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
                 let doc = page.document.get();
-                self.files.disarm_input(page)?;
                 self.remote_files_blocked =
                     Some(Instant::now() + Duration::from_millis(1800));
                 self.saves.present(page.id, None);
@@ -1333,12 +1341,37 @@ impl Session {
                     self.granted()?;
                     data
                 };
-                if self.files.picking() || self.auth_pending() {
+                // What was copied or pasted at the old picture is not for a tab the view
+                // just moved to for Mira.
+                if self.picking()
+                    || self.auth_pending()
+                    || self
+                        .moved
+                        .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
+                {
                     return Err(UNAVAILABLE.into());
                 }
                 let page = self.selected()?;
                 let doc = page.document.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
+                // Selecting all and reading an image need no window on this PC.
+                if matches!(command["kind"].as_str(), Some("select" | "image")) {
+                    let command = Clipboard::deserialize(command)
+                        .ok()
+                        .filter(Clipboard::valid)
+                        .ok_or("Invalid clipboard action")?;
+                    let tab = page.id.to_string();
+                    page.touch();
+                    let reply = homelab_browser::page::clipboard(self, &tab, command);
+                    if self.granted().is_err()
+                        || self.selected()?.document.get() != doc
+                        || self.changes.load(std::sync::atomic::Ordering::Acquire)
+                            != version
+                    {
+                        return Err(UNAVAILABLE.into());
+                    }
+                    return Ok(reply);
+                }
                 let current = || {
                     self.granted().is_ok()
                         && self.window.visible_page()
@@ -1350,6 +1383,8 @@ impl Session {
                 if !current() {
                     return Ok(json!({"ok":false}));
                 }
+                // A pasted code is the operator's typing: it arms the shield for secrets.
+                page.touch();
                 let response = super::clipboard::command(page, command, current)?;
                 if !current() {
                     return Err(UNAVAILABLE.into());
@@ -1363,14 +1398,17 @@ impl Session {
                 }
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
                 let p = self.selected()?;
-                let link = super::context::link(p, data, self.preview.size(p)?)?;
+                let (x, y) = super::context::point(p, data, self.preview.size(p)?)?;
+                let tab = p.id.to_string();
+                let at = homelab_browser::page::target_at(self, &tab, x, y);
                 self.same(data)?;
                 if self.changes.load(std::sync::atomic::Ordering::Acquire) != version
                     || self.auth_pending()
                 {
                     return Err(UNAVAILABLE.into());
                 }
-                Ok(link)
+                let allowed = |url: Option<String>| url.filter(|u| runtime::website(u));
+                Ok(json!({"link":allowed(at.link),"image":allowed(at.image)}))
             }
             "operatorDevTools" => {
                 self.same(data)?;
@@ -1434,7 +1472,7 @@ impl Session {
     }
     fn local_command(&mut self, command: &Value) -> Result<()> {
         self.granted()?;
-        if self.navigation.is_some() || self.files.busy() || self.auth_pending() {
+        if self.navigation.is_some() || self.transfers.busy() || self.auth_pending() {
             return Err(UNAVAILABLE.into());
         }
         let epoch = self.epoch().ok_or(UNAVAILABLE)?;
@@ -1447,8 +1485,10 @@ impl Session {
                 if guid(&command["tabId"])? != self.selected()?.id {
                     return Err(UNAVAILABLE.into());
                 }
-                self.files
-                    .pick(&self.pages[self.selected], epoch, self.uploads)?;
+                let mut gestures = std::mem::take(&mut self.gestures);
+                let picked = gestures.pick(self, epoch);
+                self.gestures = gestures;
+                picked?;
                 self.warning=Some("Choose a download link on the page within 30 seconds. Confirm it in the chat.".into());
                 return Ok(());
             }
@@ -1542,9 +1582,9 @@ impl Session {
         }
         let requested = self.window.take_claim() && self.foreground.is_some();
         if requested
-            && self.human
+            && self.operator_epoch.is_some()
             && !self.native
-            && !self.files.busy()
+            && !self.transfers.busy()
             && self.verification.is_none()
             && !self.auth_pending()
         {
@@ -1571,7 +1611,7 @@ impl Session {
             );
         }
         if self.embed.is_some() {
-            let can = self.human
+            let can = self.operator_epoch.is_some()
                 && self.writable
                 && self.verification.is_none()
                 && !self.auth_pending();
@@ -1608,7 +1648,7 @@ impl Session {
             .remote_files_blocked
             .is_none_or(|until| Instant::now() >= until);
         let scope = self.input_epoch().filter(|_| {
-            self.granted().is_ok() && !self.auth_pending() && !self.files.picking()
+            self.granted().is_ok() && !self.auth_pending() && !self.picking()
         });
         self.operator.revalidate(scope.map(|epoch| {
             (
@@ -1618,35 +1658,43 @@ impl Session {
             )
         }))?;
         self.resize()?;
-        let enable = local_files
-            && self.downloads
-            && self.human
-            && self.writable
-            && self.verification.is_none()
-            && !self.auth_pending();
+        let files = local_files && self.granted().is_ok() && !self.auth_pending();
+        if files
+            && (self.uploads || self.downloads)
+            && self
+                .armed
+                .is_none_or(|at| at.elapsed() >= Duration::from_millis(700))
+            && let Some(epoch) = self.epoch()
+        {
+            self.armed = Some(Instant::now());
+            let session = self.selected()?.id.to_string();
+            // Counts the operator's presses in the window, which tell theirs from Mira's.
+            homelab_browser::page::Workspace::generation(self, &session);
+            let mut gestures = std::mem::take(&mut self.gestures);
+            let _ = gestures.arm(self, epoch);
+            self.gestures = gestures;
+        }
+        let enable = files && self.downloads;
         self.saves.present(
             self.selected()?.id,
             if enable { self.epoch() } else { None },
         );
-        if local_files
-            && (self.uploads || self.downloads)
-            && self.human
-            && self.writable
-            && self.verification.is_none()
-            && let Some(epoch) = self.epoch()
-        {
-            let _ = self
-                .files
-                .arm(&self.pages[self.selected], epoch, self.uploads);
+        if self.saves.waiting() {
+            let session = self.selected()?.id.to_string();
+            homelab_browser::page::Workspace::generation(self, &session);
         }
+        // A download is saved to the PC only in a tab the operator used last.
         let _ = self.saves.choose(self.selected()?, || {
-            self.granted().is_ok() && self.epoch().is_some()
+            self.selected().is_ok_and(|page| page.human.get())
+                && self.granted().is_ok()
+                && self.epoch().is_some()
         });
+        let busy = self.transfers.busy();
         let active = self.epoch().filter(|_| {
-            self.human
+            self.operator_epoch.is_some()
                 && self.writable
                 && self.verification.is_none()
-                && !self.files.busy()
+                && !busy
                 && !self.auth_pending()
         });
         let current = active.map(|epoch| super::menu::Grant {
@@ -1668,26 +1716,45 @@ impl Session {
                     event,
                     ready,
                 } => {
-                    if self.pages[self.selected].id == tab
-                        && self.pages[self.selected].document.get() == doc
-                        && active.is_some()
-                        && self.pages.len() < 8
+                    // A new window asked for from Mira's tab, with nothing of the
+                    // operator's in it since, is hers: it opens beside the tab on show.
+                    let source = self
+                        .pages
+                        .iter()
+                        .position(|p| p.id == tab && p.document.get() == doc);
+                    if let Some(page) = source.map(|i| self.pages[i].id.to_string()) {
+                        homelab_browser::page::Workspace::generation(self, &page);
+                    }
+                    let mira = source.is_some_and(|i| {
+                        i == self.model_index()
+                            && !self.pages[i].human.get()
+                            && !self.human
+                            && self.writable
+                            && self.verification.is_none()
+                            && !busy
+                            && !self.auth_pending()
+                    });
+                    let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
+                    if let Some(source) = source
+                        && (mira || source == self.selected && active.is_some())
+                        && let Ok(page) = self.new_page()
                     {
-                        let original = self.selected;
-                        let version =
-                            self.changes.load(std::sync::atomic::Ordering::Acquire);
-                        if self.add("about:blank").is_ok() {
-                            if self.pages[original].document.get() == doc
-                                && self.changes.load(std::sync::atomic::Ordering::Acquire)
-                                    == version
-                                && self.granted().is_ok()
-                            {
-                                unsafe {
-                                    event.SetNewWindow(&self.selected()?.view.core)
-                                }?;
+                        // Making the view pumps this thread: look again before it is used.
+                        if self
+                            .pages
+                            .get(source)
+                            .is_some_and(|p| p.id == tab && p.document.get() == doc)
+                            && self.changes.load(std::sync::atomic::Ordering::Acquire)
+                                == version
+                            && self.granted().is_ok()
+                        {
+                            unsafe { event.SetNewWindow(&page.view.core) }?;
+                            let id = page.id;
+                            self.pages.push(page);
+                            if mira {
+                                self.work(id)?;
                             } else {
-                                self.pages.pop();
-                                self.select(original)?;
+                                self.select(self.pages.len() - 1)?;
                             }
                         }
                     }
@@ -1695,7 +1762,7 @@ impl Session {
                 }
                 page::WindowRequest::Close(id) => {
                     if self.pages.len() > 1
-                        && !self.files.busy()
+                        && !busy
                         && let Some(i) = self.pages.iter().position(|p| p.id == id)
                     {
                         let selected = self.pages[self.selected].id;
@@ -1778,12 +1845,10 @@ impl Session {
         if self.foreground.is_some() {
             self.window.set_title(&self.selected()?.source()?)?;
             let state = homelab_browser::wire::packaged::ChromeState {
-                tabs: self.workspace_tabs()?,
+                tabs: self.workspace_tabs(self.selected)?,
                 document_id: self.selected()?.document.get(),
                 device_toolbar: self.toolbar,
-                busy: self.navigation.is_some()
-                    || self.verification.is_some()
-                    || self.files.busy(),
+                busy: self.navigation.is_some() || self.verification.is_some() || busy,
                 downloads: self.downloads,
                 warning: self.warning.clone(),
                 focus_address: self.focus.into(),
@@ -1825,4 +1890,222 @@ pub fn write(data: &Value) -> io::Result<()> {
     serde_json::to_writer(&mut out, data)?;
     out.write_all(b"\n")?;
     out.flush()
+}
+
+fn failed(error: impl std::fmt::Display) -> std::io::Error {
+    std::io::Error::other(error.to_string())
+}
+/// The session as the shared page code drives it. A session name is the id of a tab.
+/// When the PC last saw a key, a press or a pointer move of a person, in its own ticks.
+/// What Mira sends through the page is not among them.
+fn person_input() -> u32 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // A failed reading leaves zero, which compares equal before and after.
+    let _ = unsafe { GetLastInputInfo(&mut last) };
+    last.dwTime
+}
+impl homelab_browser::page::Engine for Session {
+    fn call(
+        &mut self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> std::io::Result<Value> {
+        let named =
+            session.and_then(|s| self.pages.iter().find(|p| p.id.to_string() == s));
+        if let Some(page) = named {
+            self.called = Some(page.id);
+            return page::devtools(&page.view.core, method, params).map_err(failed);
+        }
+        // A call for the whole browser, or for a frame the last page attached.
+        let page = self
+            .pages
+            .iter()
+            .find(|p| Some(p.id) == self.called)
+            .ok_or_else(homelab_browser::page::invalid)?;
+        match session {
+            None => page::devtools(&page.view.core, method, params).map_err(failed),
+            Some(frame) => {
+                page::devtools_in(&page.view.core, frame, method, params).map_err(failed)
+            }
+        }
+    }
+    fn post(&mut self, session: Option<&str>, method: &str, params: Value) {
+        let _ = self.call(session, method, params);
+    }
+}
+impl homelab_browser::page::Scene for Session {
+    fn pointed(&mut self, session: &str, x: f64, y: f64) {
+        if let Ok(page) = self.page_of(session) {
+            let (width, height) = page.seen_size.get();
+            self.pointed = Some((
+                page.id,
+                (x / width).clamp(0., 1.),
+                (y / height).clamp(0., 1.),
+                self.pointed.map_or(1, |p| p.3 + 1),
+            ));
+        }
+    }
+    // WebView2 answers script dialogs itself here, so no page waits in one.
+    fn dialog(&mut self, _session: &str) -> Option<String> {
+        None
+    }
+}
+impl homelab_browser::page::Workspace for Session {
+    fn tab_for(&mut self, operator: bool) -> std::io::Result<homelab_browser::page::Tab> {
+        let index = if operator {
+            self.selected
+        } else {
+            self.model_index()
+        };
+        let page = self
+            .pages
+            .get(index)
+            .ok_or_else(homelab_browser::page::invalid)?;
+        Ok(homelab_browser::page::Tab {
+            id: page.id,
+            session: page.id.to_string(),
+        })
+    }
+    fn held(&mut self, operator: bool) -> std::io::Result<homelab_browser::page::Tab> {
+        self.tab_for(operator)
+    }
+    fn listing(&mut self, operator: bool) -> std::io::Result<Value> {
+        let index = if operator {
+            self.selected
+        } else {
+            self.model_index()
+        };
+        Ok(json!(self.workspace_tabs(index).map_err(failed)?))
+    }
+    fn scope(&self) -> &str {
+        "connected-web"
+    }
+    fn control(&self) -> bool {
+        self.writable
+    }
+    fn uploads(&self) -> bool {
+        self.uploads
+    }
+    fn generation(&mut self, session: &str) -> u64 {
+        let Ok(page) = self.page_of(session) else {
+            return 0;
+        };
+        // Keys and presses in the window on the PC reach the page without passing here.
+        if let Some((count, framed)) = page.received() {
+            // A count that differs is input since the last look. A new document starts at
+            // zero, and a tab that was never looked at has no earlier count to compare.
+            let known = page.inputs.replace(Some(count));
+            // Keys in a frame are not counted. Focus that enters one is a change; while
+            // it stays there the tab is the operator's, but it is not a change each time.
+            let framed = framed && page.focused.get();
+            let entered = !page.framed.replace(framed) && framed;
+            if count > 0 && known != Some(count) || entered {
+                page.touch();
+                self.touched = Some(Instant::now());
+            } else if framed {
+                page.human.set(true);
+            }
+        }
+        self.page_of(session).map_or(0, |p| p.generation.get())
+    }
+    fn human(&mut self, session: &str) -> bool {
+        // Taking the picture lets the window on the PC receive keys: count them first.
+        self.generation(session);
+        self.page_of(session).is_ok_and(|p| p.human.get())
+    }
+    fn taken(&mut self, session: &str, generation: u64) -> bool {
+        let current = self.generation(session);
+        match self.page_of(session) {
+            Ok(page) if current == generation => {
+                page.human.set(false);
+                true
+            }
+            _ => false,
+        }
+    }
+    /// Every command of this browser runs on one thread, so nothing waits for her.
+    fn released(&mut self) {}
+    fn sealed(&mut self, session: &str) -> Option<(String, bool)> {
+        self.page_of(session).ok()?.sealed.borrow().clone()
+    }
+    fn seal(&mut self, session: &str, document: &str, opaque: bool) {
+        if let Ok(page) = self.page_of(session) {
+            let kept = page
+                .sealed
+                .borrow()
+                .as_ref()
+                .is_some_and(|(sealed, opaque)| sealed == document && *opaque);
+            page.sealed
+                .replace(Some((document.to_owned(), opaque || kept)));
+        }
+    }
+    fn shield(&mut self, session: &str, on: bool) {
+        if let Ok(page) = self.page_of(session) {
+            page.shield.set(on);
+        }
+    }
+    fn dialog_text(&mut self, _session: &str) -> Option<(String, String)> {
+        None
+    }
+    fn snapshot(&mut self, session: &str) -> std::io::Result<Value> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let page = self.page_of(session)?;
+        // A page that is still loading has no picture yet. Give it a moment first.
+        let loading = Instant::now() + Duration::from_secs(4);
+        while !page.loaded.get() && Instant::now() < loading && super::pump() {
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        let picture = super::preview::Reader::default()
+            .collect(page, Duration::from_millis(1800))
+            .map_err(failed)?
+            .ok_or_else(|| failed("The tab gave no picture."))?;
+        let pixels = picture.pixels();
+        let (across, down) = page.frame_ratios(pixels).map_err(failed)?;
+        let width = (f64::from(pixels.0) * across).round().clamp(1., 8192.);
+        let height = (f64::from(pixels.1) * down).round().clamp(1., 8192.);
+        let bytes = picture.sized(width as u32, height as u32).map_err(failed)?;
+        page.seen_size.set((width, height));
+        Ok(
+            json!({"mediaType":"image/jpeg","data":STANDARD.encode(bytes),"width":width as u32,"height":height as u32}),
+        )
+    }
+    fn problems(&mut self, session: &str) -> Value {
+        self.page_of(session)
+            .map_or(Value::Null, |p| json!(p.problems.borrow_mut().take()))
+    }
+}
+impl files::Files for Session {
+    fn downloads(&self) -> bool {
+        self.downloads
+    }
+    // WebView2 saves a download to the PC's disk itself.
+    fn offers(&self) -> bool {
+        false
+    }
+    fn announced(&mut self, session: &str) -> Vec<files::Announced> {
+        match self.page_of(session).map(|p| p.id) {
+            Ok(tab) => self.files.announced(tab),
+            Err(_) => Vec::new(),
+        }
+    }
+    fn stage(&mut self, name: &str, bytes: &[u8]) -> io::Result<std::path::PathBuf> {
+        self.files.stage(name, bytes).map_err(failed)
+    }
+    // The call to a WebView waits for as long as its page takes.
+    fn fetch(&mut self, session: &str, params: Value) -> io::Result<Value> {
+        homelab_browser::page::Engine::call(
+            self,
+            Some(session),
+            "Runtime.callFunctionOn",
+            params,
+        )
+    }
+    fn chunk(&self) -> usize {
+        192 * 1024
+    }
 }

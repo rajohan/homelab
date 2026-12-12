@@ -31,50 +31,28 @@ pub(super) struct Observation {
 #[derive(Default)]
 pub(super) struct Transfers {
     observation: Option<Observation>,
+    /// The file control or link the operator pressed in the page, or what they read of
+    /// the page beside Mira's work. It is kept apart from the observations, so her work
+    /// does not take it away.
+    gesture: Option<Observation>,
     downloads: u8,
     bytes: usize,
 }
 impl Transfers {
     pub fn pending_gesture(&self) -> bool {
-        self.observation
+        self.gesture
             .as_ref()
             .is_some_and(|o| o.frame.get("fileRequest").is_some())
     }
-    pub fn preview(
-        &mut self,
-        epoch: Uuid,
-        human: bool,
-        frame: Value,
-        notice: Option<Uuid>,
-        start: Instant,
-    ) -> Result<Value, Error> {
-        if let Some(o) = &self.observation
-            && o.frame.get("fileRequest").is_some()
-            && o.frame["observationId"] == frame["observationId"]
-        {
-            let request = &o.frame["fileRequest"];
-            if !human
-                || o.epoch != epoch
-                || Instant::now() >= o.expires
-                || notice.is_none()
-                || request["id"] != json!(notice)
-                || request["expiresAt"]
-                    .as_str()
-                    .and_then(|s| s.parse::<chrono::DateTime<chrono::Utc>>().ok())
-                    .is_none_or(|t| t <= chrono::Utc::now())
-                || o.frame["url"] != frame["url"]
-                || o.frame["refs"] != frame["refs"]
-            {
-                return Err(lost());
-            }
-            // Keep the server-bound recipient and both original expiration times.
-            return Ok(o.frame.clone());
-        }
-        if notice.is_some() {
-            return Err(lost());
-        }
-        self.observed(epoch, human, frame.clone(), start);
-        Ok(frame)
+    pub fn requested(&mut self, epoch: Uuid, frame: Value, start: Instant) {
+        self.gesture = Some(Observation {
+            epoch,
+            expires: start + Duration::from_secs(60),
+            frame,
+        })
+    }
+    pub fn forget(&mut self) {
+        self.gesture = None;
     }
     pub fn observed(&mut self, epoch: Uuid, human: bool, frame: Value, start: Instant) {
         self.observation = Some(Observation {
@@ -85,11 +63,11 @@ impl Transfers {
     }
     pub fn clear_gesture(&mut self, id: Uuid) {
         if self
-            .observation
+            .gesture
             .as_ref()
             .is_some_and(|o| o.frame["fileRequest"]["id"] == json!(id))
         {
-            self.clear();
+            self.forget();
         }
     }
     pub fn clear(&mut self) {
@@ -101,15 +79,20 @@ impl Transfers {
         epoch: Uuid,
         payload: &Value,
         method: &str,
+        beside: bool,
     ) -> Result<Instant, Error> {
-        let o = self.observation.take().ok_or_else(lost)?;
+        // The operator's own press or reading is what their command names. Beside Mira's
+        // work nothing else is theirs to name; otherwise it is the observation before it.
+        let pressed = self
+            .gesture
+            .take_if(|g| g.frame["observationId"] == payload["input"]["observationId"]);
+        let o = match pressed {
+            Some(pressed) => pressed,
+            None if beside => return Err(lost()),
+            None => self.observation.take().ok_or_else(lost)?,
+        };
         let origin = payload["origin"].as_str().ok_or_else(lost)?;
         if o.epoch != epoch || Instant::now() >= o.expires || origin.len() > 2048 {
-            return Err(lost());
-        }
-        if let Some(grant) = o.frame.get("downloadGrant")
-            && (grant["approval"] != payload["approval"] || grant["origin"] != origin)
-        {
             return Err(lost());
         }
         confirm_element(
@@ -132,11 +115,6 @@ impl Transfers {
             ));
         }
         self.downloads += 1;
-        let grant = if let Some(approval) = input.get("chatApproval") {
-            json!({"chatOrigin":input["chatOrigin"],"chatApproval":approval})
-        } else {
-            json!({})
-        };
         let head: Header =
             serde_json::from_value(io.request("downloadBegin", input).await?)?;
         if !(1..=attachments::LIMIT).contains(&head.size)
@@ -148,10 +126,10 @@ impl Transfers {
         self.bytes += head.size;
         let mut bytes = Vec::with_capacity(head.size);
         while bytes.len() < head.size {
-            let mut params = grant.clone();
-            params["offset"] = json!(bytes.len());
-            let part: Part =
-                serde_json::from_value(io.request("downloadPart", params).await?)?;
+            let part: Part = serde_json::from_value(
+                io.request("downloadPart", json!({"offset":bytes.len()}))
+                    .await?,
+            )?;
             if part.offset != bytes.len()
                 || part.data.len() > io.chunk_size().div_ceil(3) * 4
             {
@@ -169,7 +147,7 @@ impl Transfers {
         if crate::ops::sha256(&bytes) != head.sha256 {
             return Err(lost());
         }
-        accepted(io, "downloadFinish", grant).await?;
+        accepted(io, "downloadFinish", json!({})).await?;
         Ok(bytes)
     }
 }
@@ -179,7 +157,7 @@ async fn accepted(io: &mut Channel, method: &str, value: Value) -> Result<(), Er
     }
     Ok(())
 }
-pub(super) async fn permitted_site(
+async fn permitted_site(
     db: &mut PgConnection,
     l: &Lease,
 ) -> Result<Option<Value>, Error> {

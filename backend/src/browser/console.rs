@@ -53,19 +53,6 @@ pub(crate) async fn try_input_fence(
     }
     Ok(tx)
 }
-// The browser host runs separately from the authenticated dashboard. Record the
-// two trusted origins where they are configured, when the operator hands control back.
-fn protected_origins() -> Option<[String; 2]> {
-    let origin = |name| {
-        let url = url::Url::parse(&std::env::var(name).ok()?).ok()?;
-        matches!(url.scheme(), "https" | "http")
-            .then(|| url.origin().ascii_serialization())
-    };
-    Some([
-        origin("HOMELAB_DASHBOARD_ORIGIN")?,
-        origin("HOMELAB_DASHBOARD_AUTH_ISSUER")?,
-    ])
-}
 pub(super) async fn transfer(
     pool: &PgPool,
     owner: &str,
@@ -107,22 +94,7 @@ pub(super) async fn transfer(
     };
     if a.try_get::<String, _>("controller")? != controller {
         let epoch = Uuid::now_v7();
-        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL WHERE access_id=$3").bind(controller).bind(epoch).bind(t.id).execute(&mut *tx).await?;
-        // Only the signed-in operator's transfer records this grant. A resumed run gets a new epoch.
-        let grant = if t.controller == Controller::Mira
-            && a.try_get::<bool, _>("manual_chat")?
-            && a.try_get::<&str, _>("mode")? == "control"
-            && a.try_get::<Option<&str>, _>("placement")? == Some("windows")
-        {
-            protected_origins().map(|origins| json!({"epoch":epoch, "protected":origins}))
-        } else {
-            None
-        };
-        sqlx::query("UPDATE mira_browser_access SET policy = (policy - 'pageInput') ||
-            CASE WHEN $2::jsonb IS NOT NULL AND run_id IS NOT NULL AND run_lease IS NOT NULL
-              THEN jsonb_build_object('pageInput',$2 || jsonb_build_object('run',run_id,'lease',run_lease))
-              ELSE '{}'::jsonb END WHERE id=$1")
-            .bind(t.id).bind(grant).execute(&mut *tx).await?;
+        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL WHERE access_id=$3").bind(controller).bind(epoch).bind(t.id).execute(&mut *tx).await?;
         let event = if t.controller == Controller::Human {
             "browser.taken_over"
         } else {
@@ -280,8 +252,9 @@ impl Console {
 pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console, Error> {
     let mut tx = pool.begin().await?;
     let a = current(&mut tx, owner, id).await?;
-    let c=sqlx::query("SELECT k.epoch,k.controller,k.state, g.download_origin,k.frame_at,
+    let c=sqlx::query("SELECT k.epoch,k.controller,k.state, g.download_origin,k.frame_at,k.file_frame_at,
         CASE WHEN k.frame_at>clock_timestamp()-interval '60 seconds' THEN k.frame END AS frame,
+        CASE WHEN k.file_frame_at>clock_timestamp()-interval '60 seconds' THEN k.file_frame END AS file_frame,
         k.frame_at>clock_timestamp()-CASE WHEN k.controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END AS fresh
         FROM mira_browser_consoles k JOIN mira_browser_access g ON g.id=k.access_id WHERE k.access_id=$1 AND g.owner=$2").bind(id).bind(owner).fetch_one(&mut *tx).await?;
     let controller: Controller =
@@ -309,19 +282,21 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
         placement,
         verification: None,
     };
+    let policy = a
+        .try_get::<Option<Value>, _>("policy")?
+        .unwrap_or(Value::Null);
+    let permitted = |url: &str| {
+        policy["origins"].as_array().is_some_and(|all| {
+            all.iter()
+                .filter_map(Value::as_str)
+                .any(|o| reserve::checked_url(url, o).is_ok())
+        })
+    };
     if let Some(frame) = c.try_get::<Option<Value>, _>("frame")? {
         let p: Preview = serde_json::from_value(frame)?;
         let fresh = c.try_get::<Option<bool>, _>("fresh")? == Some(true);
         if let Some(url) = p.url {
-            let policy = a
-                .try_get::<Option<Value>, _>("policy")?
-                .unwrap_or(Value::Null);
-            let origins = policy["origins"].as_array();
-            if !origins.is_some_and(|all| {
-                all.iter()
-                    .filter_map(Value::as_str)
-                    .any(|o| reserve::checked_url(&url, o).is_ok())
-            }) {
+            if !permitted(&url) {
                 return Err(Error::precondition(
                     "Browser page is outside its approved scope.",
                 ));
@@ -335,11 +310,26 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
                 observed_at: c.try_get("frame_at")?,
             });
         }
-        if let Some(file) = p
-            .file_request
-            .filter(|f| human && idle && fresh && f.expires_at > Utc::now())
+    }
+    // The file control or link the operator pressed, in their own period of control or
+    // beside Mira's work, with the reading of the page it belongs to. Without one it is
+    // what they read of the page beside her work, which lists its file controls for them.
+    if let Some(frame) = c.try_get::<Option<Value>, _>("file_frame")? {
+        let p: Preview = serde_json::from_value(frame)?;
+        let request = p.file_request.filter(|f| idle && f.expires_at > Utc::now());
+        let wanted = request.is_some() || !human;
+        out.file_request = request;
+        if wanted
+            && let Some(url) = p.url
+            && permitted(&url)
         {
-            out.file_request = Some(file);
+            out.preview = Some(ConsolePreview {
+                observation_id: p.observation_id,
+                url,
+                title: p.title,
+                refs: p.refs,
+                observed_at: c.try_get("file_frame_at")?,
+            });
         }
     }
     tx.commit().await?;

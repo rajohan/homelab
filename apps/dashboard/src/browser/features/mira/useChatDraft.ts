@@ -23,6 +23,13 @@ export function useChatDraft(id: string) {
     return {
         ...draft,
         setText: (text: string) => update({ text }),
+        // Joins words to the text as it is now, also when it was typed after the caller
+        // last rendered. Text that would pass the limit is left as it is.
+        appendText: (note: string, limit: number) => {
+            const text = client.getQueryData<Draft>(key)?.text ?? draft.text;
+            const next = text ? `${text}\n\n${note}` : note;
+            if (next.length <= limit) update({ text: next });
+        },
         setSettings: (settings: MiraChatSettings) => update({ settings }),
         setAttachments: (attachments: MiraAttachment[]) => update({ attachments }),
         addFile: (file: MiraAttachment) => {

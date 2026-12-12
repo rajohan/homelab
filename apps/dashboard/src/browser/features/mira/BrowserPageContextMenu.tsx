@@ -2,9 +2,10 @@ import { checkBrowserViewerContextOutput } from "@homelab/contracts/generated/ht
 import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
 import { type RefObject, useEffect, useState } from "react";
 
+import { useIdentityClient } from "../../identity/IdentityClientContext";
 import type { BrowserClipboardControls } from "./BrowserClipboard";
 import { BrowserPageActions, type PageNavigation } from "./BrowserPageActions";
-import { type DesktopPageFrame, viewerRequest } from "./desktopBrowserPreview";
+import { type DesktopPageFrame, verifiedViewerRequest } from "./desktopBrowserPreview";
 
 /** Show page actions at the operator's pointer in a streamed Windows tab.
  * @returns A dashboard menu bound to the displayed document.
@@ -26,6 +27,7 @@ export function BrowserPageContextMenu({
     clipboard: BrowserClipboardControls | null;
     inspect: () => void;
 }) {
+    const identity = useIdentityClient();
     const [point, setPoint] = useState<{
         x: number;
         y: number;
@@ -54,7 +56,8 @@ export function BrowserPageContextMenu({
                 y,
                 restoreFocus: () => element.focus({ preventScroll: true }),
             });
-            void viewerRequest(
+            void verifiedViewerRequest(
+                identity,
                 url,
                 {
                     kind: "context",
@@ -93,7 +96,7 @@ export function BrowserPageContextMenu({
             lookup?.abort();
             element.removeEventListener("contextmenu", show);
         };
-    }, [canvas, frame, url]);
+    }, [canvas, frame, url, identity]);
     if (!point) return null;
     return (
         <BrowserPageActions

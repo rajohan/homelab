@@ -152,7 +152,7 @@ pub(super) async fn open(
                     ));
                 }
                 sqlx::query("UPDATE mira_browser_access SET run_id=$1,run_lease=$2,retained=false,download_origin=NULL,download_approval=NULL WHERE id=$3").bind(rid).bind(lease).bind(id).execute(&mut *tx).await?;
-                sqlx::query("UPDATE mira_browser_consoles SET controller='mira',epoch=$1,attempts='[]',frame=NULL,frame_at=NULL WHERE access_id=$2").bind(Uuid::now_v7()).bind(id).execute(&mut *tx).await?;
+                sqlx::query("UPDATE mira_browser_consoles SET controller='mira',epoch=$1,attempts='[]',frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL WHERE access_id=$2").bind(Uuid::now_v7()).bind(id).execute(&mut *tx).await?;
                 crate::event(&mut tx, owner, "browser.resumed_for_chat", &id.to_string())
                     .await?;
             }

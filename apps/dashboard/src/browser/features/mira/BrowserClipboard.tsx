@@ -8,13 +8,19 @@ import { ActionGroup, Button, FormField, Textarea } from "@homelab/ui";
 import { ClipboardPaste, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
+import { useIdentityClient } from "../../identity/IdentityClientContext";
+import { pagePictureAsPng } from "./browserPicture";
+
 type Command = HttpContracts["browserClipboard"]["input"];
 
 export interface BrowserClipboardControls {
     readonly copy: () => void;
     readonly copySelection: () => void;
     readonly copyLink: (url: string) => void;
+    /** Copy an image the page shows, or its address when the image cannot be read. */
+    readonly copyImage: (url: string) => void;
     readonly paste: () => void;
+    readonly selectAll: () => void;
 }
 
 /** Connect operator copy/paste gestures to the current browser controller generation.
@@ -36,6 +42,7 @@ export function BrowserClipboard({
     readonly displayedPage?: { tabId: string; documentId: string };
     readonly onControlsChange: (controls: BrowserClipboardControls | null) => void;
 }) {
+    const identity = useIdentityClient();
     const sendText = useRef<((text: string) => void) | null>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const [message, setMessage] = useState("");
@@ -64,21 +71,43 @@ export function BrowserClipboard({
             const url = new URL(route.path, location.href);
             url.searchParams.set("id", accessId);
             url.searchParams.set("epoch", epoch);
-            const response = await fetch(url, {
-                method: route.method,
-                credentials: "same-origin",
-                cache: "no-store",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-                signal: lifetime.signal,
-            });
+            const request = (signal: AbortSignal) =>
+                fetch(url, {
+                    method: route.method,
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                    signal,
+                });
+            // The Windows browser asks for the sign-in to be verified anew before it
+            // takes input beside Mira's work.
+            const response = displayedPage
+                ? await identity.verifiedOperation(
+                      async (active) => {
+                          const reply = await request(
+                              AbortSignal.any([active, lifetime.signal])
+                          );
+                          if (reply.status === 412) throw new Error("STEP_UP_REQUIRED");
+                          return reply;
+                      },
+                      (error) =>
+                          error instanceof Error && error.message === "STEP_UP_REQUIRED",
+                      lifetime.signal
+                  )
+                : await request(lifetime.signal);
             const result: unknown = await response.json();
             if (!operation.checkOutput(result))
                 throw new Error("Invalid clipboard response.");
             lifetime.signal.throwIfAborted();
             if (!response.ok || !result.ok)
                 throw new Error("Clipboard transfer did not finish.");
-            return result.text;
+            return result;
+        };
+        const selection = async (kind: "copy" | "read") => {
+            const reply = await transfer({ kind });
+            if (!("text" in reply)) throw new Error("Invalid clipboard response.");
+            return reply.text;
         };
         const perform = async (operation: () => Promise<void>) => {
             if (lifetime.signal.aborted || busy) return;
@@ -105,7 +134,10 @@ export function BrowserClipboard({
             setMessage("Pasted into browser.");
             element.focus({ preventScroll: true });
         };
-        const write = async (result: Promise<string>) => {
+        const write = async (
+            result: Promise<string>,
+            done = "Copied to your clipboard."
+        ) => {
             try {
                 if (
                     typeof navigator.clipboard?.write === "function" &&
@@ -126,7 +158,7 @@ export function BrowserClipboard({
                     await navigator.clipboard.writeText(value);
                 }
                 if (lifetime.signal.aborted) return;
-                setMessage("Copied to your clipboard.");
+                setMessage(done);
                 setFallback(null);
                 setText("");
             } catch {
@@ -137,7 +169,42 @@ export function BrowserClipboard({
                 setMessage("Copy the selected text to your clipboard.");
             }
         };
-        const copy = (kind: "copy" | "read") => write(transfer({ kind }));
+        const copy = (kind: "copy" | "read") => write(selection(kind));
+        const copyImage = async (address: string) => {
+            // The picture is promised to the clipboard within the gesture. Its bytes
+            // arrive later, redrawn as the PNG every clipboard takes.
+            const picture = transfer({ kind: "image", url: address }).then((reply) => {
+                if (!("image" in reply)) throw new Error("Invalid clipboard response.");
+                return pagePictureAsPng(reply.image);
+            });
+            void picture.catch(() => {});
+            try {
+                if (
+                    typeof navigator.clipboard?.write !== "function" ||
+                    typeof ClipboardItem === "undefined"
+                )
+                    throw new Error("This browser copies no images.");
+                await navigator.clipboard.write([
+                    new ClipboardItem({ "image/png": picture }),
+                ]);
+            } catch {
+                if (lifetime.signal.aborted) return;
+                // An image that cannot be read, or is too large, is copied by its address.
+                await write(
+                    Promise.resolve(address),
+                    "The image could not be copied. Its address is on your clipboard."
+                );
+                return;
+            }
+            if (lifetime.signal.aborted) return;
+            setMessage("Image copied to your clipboard.");
+            setFallback(null);
+            setText("");
+        };
+        const selectAll = async () => {
+            await transfer({ kind: "select" });
+            if (!lifetime.signal.aborted) element.focus({ preventScroll: true });
+        };
         const offerPaste = () => {
             if (!lifetime.signal.aborted) {
                 setText("");
@@ -202,7 +269,9 @@ export function BrowserClipboard({
             copy: () => void perform(() => copy("read")),
             copySelection: () => void perform(() => copy("copy")),
             copyLink: (link) => void perform(() => write(Promise.resolve(link))),
+            copyImage: (link) => void perform(() => copyImage(link)),
             paste: () => void perform(paste),
+            selectAll: () => void perform(selectAll),
         });
         return () => {
             clearTimeout(awaitingPaste);
@@ -214,7 +283,7 @@ export function BrowserClipboard({
                 source.removeEventListener("paste", pasted, true);
             }
         };
-    }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange]);
+    }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange, identity]);
     if (!fallback) return <output className="sr-only">{message}</output>;
     const close = () => {
         setFallback(null);

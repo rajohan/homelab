@@ -91,7 +91,7 @@ export function BrowserPageDialog({
                 </ActionGroup>
             ) : (
                 <p className="text-xs text-primary-400">
-                    The page waits for an answer. Take control to give one.
+                    The page waits for an answer. Pause Mira to give one.
                 </p>
             )}
         </section>

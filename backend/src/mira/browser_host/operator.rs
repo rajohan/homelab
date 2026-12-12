@@ -1,7 +1,7 @@
 //! One input connection per browser. A handover waits for the previous input process to exit.
 use super::{channel::Channel, lease::Lease, lost};
 use crate::{Error, browser::Clipboard};
-use serde::Deserialize;
+use homelab_browser::wire::viewer::ClipboardReply;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use tokio::sync::{Semaphore, SemaphorePermit, mpsc, oneshot, watch};
@@ -161,12 +161,6 @@ pub(super) struct ClipboardRequest {
     command: Clipboard,
     reply: oneshot::Sender<Result<Value, Error>>,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ClipboardResult {
-    ok: bool,
-    text: Option<String>,
-}
 impl ClipboardRequest {
     pub async fn run(
         self,
@@ -186,13 +180,12 @@ impl ClipboardRequest {
                     return Ok(());
                 }
             };
-        let local = matches!(channel, Channel::Local(_));
         let authorized = || async {
             let mut tx = pool.begin().await?;
             let row = lease.authority(&mut tx).await?;
-            // On the server the operator uses the browser beside Mira, clipboard included.
-            let permitted = (row.try_get::<String, _>("controller")? == "human" || local)
-                && row.try_get::<Option<Uuid>, _>("epoch")? == Some(self.viewer.epoch)
+            // The operator uses the browser beside Mira, clipboard included.
+            let permitted = row.try_get::<Option<Uuid>, _>("epoch")?
+                == Some(self.viewer.epoch)
                 && lease.mode == "control";
             tx.commit().await?;
             Ok::<bool, Error>(permitted && control.current() == Some(self.viewer))
@@ -201,14 +194,7 @@ impl ClipboardRequest {
             return Ok(());
         }
         let value = channel.request("clipboard", json!(self.command)).await?;
-        let result: ClipboardResult = serde_json::from_value(value)?;
-        let output = match (result.ok, result.text) {
-            (false, None) => json!({"ok":false}),
-            (true, Some(text)) if text.encode_utf16().count() <= 8192 => {
-                json!({"ok":true,"text":text})
-            }
-            _ => return Err(lost()),
-        };
+        let output = ClipboardReply::checked(&value).ok_or_else(lost)?;
         if authorized().await? {
             fence.commit().await?;
             let _ = self.reply.send(Ok(output));

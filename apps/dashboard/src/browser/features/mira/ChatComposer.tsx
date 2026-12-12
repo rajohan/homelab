@@ -1,9 +1,9 @@
 import type { MiraAttachment } from "@homelab/contracts/mira";
 import { IconButton, MarkdownField, type MarkdownFieldHandle } from "@homelab/ui";
 import { SlidersHorizontal } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 
-import { AttachmentPicker } from "./AttachmentPicker";
+import { AttachmentPicker, type AttachmentPickerHandle } from "./AttachmentPicker";
 import { ChatAgentsContext, ChatDraftContext } from "./chatAgents";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ComposerSurface } from "./ComposerSurface";
@@ -42,7 +42,10 @@ export function ChatComposer({
     voices,
     suggestion,
     attention,
+    files,
 }: {
+    /** Lets the browser beside the chat add a picture to this message. */
+    readonly files?: Ref<AttachmentPickerHandle>;
     readonly voice?: MiraVoiceConnection;
     readonly transcript?: string;
     readonly onSetup?: () => void;
@@ -132,6 +135,7 @@ export function ChatComposer({
                     )}
                     <AttachmentPicker
                         compact
+                        handle={files}
                         value={attachments}
                         onChange={onAttachments}
                         onBusyChange={onUploading}

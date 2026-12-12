@@ -26,16 +26,13 @@ pub(super) async fn attach(
     let mut tx = pool.begin().await?;
     let access = console::current(&mut tx, owner, input.id).await?;
     let valid = access.try_get::<String, _>("mode")? == "control"
-        && access.try_get::<String, _>("controller")? == "human"
         && access
             .try_get::<Option<Value>, _>("policy")?
             .is_some_and(|p| p["origins"].as_array().is_some_and(|s| s.len() == 1));
     if !valid {
-        return Err(Error::precondition(
-            "Take control of the browser before adding a file.",
-        ));
+        return Err(Error::precondition("This browser cannot take a file."));
     }
-    let console: Option<Uuid> = sqlx::query_scalar("SELECT access_id FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND controller='human' FOR SHARE")
+    let console: Option<Uuid> = sqlx::query_scalar("SELECT access_id FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 FOR SHARE")
         .bind(input.id).bind(input.epoch).fetch_optional(&mut *tx).await?;
     if console.is_none() {
         return Err(Error::conflict(

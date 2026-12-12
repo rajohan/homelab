@@ -131,7 +131,7 @@ pub(crate) fn catalog() -> Vec<Tool> {
         ),
         tool::<model::Input>(
             "mira_browser_input",
-            "Act once on a fresh observation. Text views support the listed fillFields and pageScroll directions. In a Windows image handed back by the operator, activate listed ordinary controls, edit a listed field, or use page coordinates to click a visible control, drag between visible targets or scroll a reading pane. Observe again after input. A stale result means the operator changed the page after you observed it and nothing was done: observe again and decide anew.",
+            "Act once on a fresh observation: use a listed reference, or page coordinates in the picture, to click, type, press keys, drag or scroll. Observe again after input. A stale result means the operator changed the page after you observed it and nothing was done: observe again and decide anew.",
         ),
         tool::<model::Download>(
             "mira_browser_download",

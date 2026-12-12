@@ -1,4 +1,6 @@
 pub mod diagnostics;
+pub mod files;
+pub mod page;
 
 /// The server browsers that may run at once, for one account and on the host in all.
 pub const SESSIONS: i64 = 3;

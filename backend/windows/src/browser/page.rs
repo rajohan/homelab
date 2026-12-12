@@ -3,11 +3,7 @@ use crate::view::{Surface, string, wide};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
+    sync::mpsc,
 };
 use uuid::Uuid;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -45,39 +41,72 @@ pub struct Page {
     pub emulated_size: Cell<Option<(i32, i32)>>,
     /// What the page reported to its console since the model last looked.
     pub problems: Rc<RefCell<homelab_browser::diagnostics::Problems>>,
-    link: Rc<RefCell<Option<LinkNavigation>>>,
+    /// How often the operator changed this tab.
+    pub generation: Cell<u64>,
+    /// The operator typed here after Mira last acted here.
+    pub human: Cell<bool>,
+    /// Mira is kept out while the operator enters a secret.
+    pub shield: Cell<bool>,
+    /// The size of the page in its own units when Mira last saw it.
+    pub seen_size: Cell<(f64, f64)>,
+    /// The count of the operator's keys and presses in the document when last read.
+    pub inputs: Cell<Option<u64>>,
+    /// The focus was in a frame of the page when last read.
+    pub framed: Cell<bool>,
+    /// The document where a secret was entered, and whether its secrets cannot be
+    /// looked for.
+    pub sealed: std::cell::RefCell<Option<(String, bool)>>,
+    /// The view has the keyboard of the PC.
+    pub focused: Rc<Cell<bool>>,
 }
-struct LinkNavigation {
-    target: url::Url,
-    id: Option<u64>,
-    changes: Arc<AtomicU64>,
-    version: u64,
-}
-impl LinkNavigation {
-    fn same_origin(&self, uri: &str) -> bool {
-        self.changes.load(Ordering::Acquire) == self.version
-            && runtime::website(uri)
-            && url::Url::parse(uri).is_ok_and(|next| {
-                next.origin() == self.target.origin()
-                    && ((next.query().is_none() && next.fragment().is_none())
-                        || (next.path() == self.target.path()
-                            && next.query() == self.target.query()
-                            && (next.fragment().is_none()
-                                || next.fragment() == self.target.fragment())))
-            })
-    }
-    fn permits(&mut self, id: u64, uri: &str) -> bool {
-        if let Some(started) = self.id {
-            return id == started && self.same_origin(uri);
-        }
-        if uri != self.target.as_str() {
-            return false;
-        }
-        self.id = Some(id);
-        self.same_origin(uri)
-    }
-}
+/// Counts the keys and presses a document receives, out of the page's reach.
+pub const INPUTS: &str = "(()=>{let n=0;for(const k of ['keydown','pointerdown','wheel'])addEventListener(k,e=>{if(e.isTrusted)n++},{capture:true,passive:true});Object.defineProperty(globalThis,'miraInputs',{get:()=>n})})()";
+/// Reads that count, and whether the focus sits in a frame of the page.
+const READ_INPUTS: &str = "[globalThis.miraInputs|0,['IFRAME','FRAME'].includes(document.activeElement?.tagName)]";
 impl Page {
+    /// The keys and presses this tab's documents have received, and whether a frame has
+    /// the focus. Every frame the page can be asked about keeps its own count; a frame
+    /// of another site runs elsewhere and is covered by the focus alone.
+    pub fn received(&self) -> Option<(u64, bool)> {
+        let core = &self.view.core;
+        let tree = devtools(core, "Page.getFrameTree", serde_json::json!({})).ok()?;
+        let read = |frame: &serde_json::Value| {
+            let world = devtools(
+                core,
+                "Page.createIsolatedWorld",
+                serde_json::json!({"frameId":frame["id"],"worldName":"mira-input"}),
+            )
+            .ok()?;
+            let read = devtools(
+                core,
+                "Runtime.evaluate",
+                serde_json::json!({"expression":READ_INPUTS,"returnByValue":true,"contextId":world["executionContextId"]}),
+            )
+            .ok()?;
+            let value = &read["result"]["value"];
+            Some((value[0].as_u64()?, value[1].as_bool()?))
+        };
+        let (mut count, framed) = read(&tree["frameTree"]["frame"])?;
+        let mut pending = vec![&tree["frameTree"]];
+        let mut frames = 0;
+        while let Some(node) = pending.pop() {
+            for child in node["childFrames"].as_array().into_iter().flatten() {
+                frames += 1;
+                if frames > 32 {
+                    break;
+                }
+                // A frame that is on its way out answers nothing: it adds nothing.
+                count += read(&child["frame"]).map_or(0, |(count, _)| count);
+                pending.push(child);
+            }
+        }
+        Some((count, framed))
+    }
+    /// The operator changed this tab: what Mira saw of it no longer holds.
+    pub fn touch(&self) {
+        self.generation.set(self.generation.get() + 1);
+        self.human.set(true);
+    }
     pub fn new(
         view: Surface,
         failed: Rc<Cell<bool>>,
@@ -99,9 +128,20 @@ impl Page {
         let doc = Rc::new(Cell::new(Uuid::new_v4()));
         let loaded = Rc::new(Cell::new(true));
         let navigation = Rc::new(Cell::new(0u64));
-        let link = Rc::new(RefCell::new(None::<LinkNavigation>));
+        let focused = Rc::new(Cell::new(false));
         let mut t = 0;
         unsafe {
+            for (held, gained) in [(focused.clone(), true), (focused.clone(), false)] {
+                let handler = FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    held.set(gained);
+                    Ok(())
+                }));
+                if gained {
+                    view.controller.add_GotFocus(&handler, &mut t)?;
+                } else {
+                    view.controller.add_LostFocus(&handler, &mut t)?;
+                }
+            }
             let s = core.Settings()?;
             s.SetIsWebMessageEnabled(false)?;
             s.SetAreHostObjectsAllowed(false)?;
@@ -120,7 +160,6 @@ impl Page {
                 .SetAllowExternalDrop(false)?;
             let (generation, loading, nav) =
                 (doc.clone(), loaded.clone(), navigation.clone());
-            let pending = link.clone();
             core.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |_, e| {
                     let e = e.ok_or(E_POINTER)?;
@@ -130,13 +169,6 @@ impl Page {
                     }
                     let mut n = 0;
                     e.NavigationId(&mut n)?;
-                    if pending
-                        .borrow_mut()
-                        .as_mut()
-                        .is_some_and(|l| !l.permits(n, &uri))
-                    {
-                        return e.SetCancel(true);
-                    }
                     generation.set(Uuid::new_v4());
                     loading.set(false);
                     nav.set(n);
@@ -158,14 +190,10 @@ impl Page {
                 &mut t,
             )?;
             let (loading, nav) = (loaded.clone(), navigation.clone());
-            let completed = link.clone();
             core.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |_, e| {
                     let mut n = 0;
                     e.ok_or(E_POINTER)?.NavigationId(&mut n)?;
-                    if completed.borrow().as_ref().is_some_and(|l| l.id == Some(n)) {
-                        completed.borrow_mut().take();
-                    }
                     if nav.get() == n {
                         loading.set(true);
                     }
@@ -199,7 +227,6 @@ impl Page {
                 &mut t,
             )?;
             let env = view.environment.clone();
-            let requested = link.clone();
             core.cast::<ICoreWebView2_22>()?
                 .AddWebResourceRequestedFilterWithRequestSourceKinds(
                     &wide("*"),
@@ -212,13 +239,7 @@ impl Page {
                     let uri = string(|p| e.Request()?.Uri(p))?;
                     let mut kind = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
                     e.ResourceContext(&mut kind)?;
-                    if !runtime::resource(&uri)
-                        || kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
-                            && requested
-                                .borrow()
-                                .as_ref()
-                                .is_some_and(|nav| !nav.same_origin(&uri))
-                    {
+                    if !runtime::resource(&uri) {
                         let reply = env.CreateWebResourceResponse(
                             None::<&IStream>,
                             403,
@@ -339,7 +360,14 @@ impl Page {
             presentation: Cell::new((1., false)),
             emulated_size: Cell::new(None),
             problems: Rc::default(),
-            link,
+            generation: Cell::new(0),
+            human: Cell::new(false),
+            shield: Cell::new(false),
+            seen_size: Cell::new((1., 1.)),
+            inputs: Cell::new(None),
+            framed: Cell::new(false),
+            sealed: std::cell::RefCell::new(None),
+            focused,
         })
     }
     // A preview includes scrollbars. CSS visualViewport.clientWidth excludes
@@ -387,26 +415,7 @@ impl Page {
         }
         Ok((w / f64::from(frame.0), h / f64::from(frame.1)))
     }
-    pub fn follow_link(
-        &self,
-        url: &url::Url,
-        changes: Arc<AtomicU64>,
-        version: u64,
-    ) -> ComResult<()> {
-        self.link.replace(Some(LinkNavigation {
-            target: url.clone(),
-            id: None,
-            changes,
-            version,
-        }));
-        let result = self.navigate(url);
-        if result.is_err() {
-            self.link.take();
-        }
-        result
-    }
     pub fn go_to(&self, url: &url::Url) -> ComResult<()> {
-        self.link.take();
         self.navigate(url)
     }
     fn navigate(&self, url: &url::Url) -> ComResult<()> {
@@ -421,6 +430,30 @@ impl Page {
     pub fn source(&self) -> ComResult<String> {
         string(|p| unsafe { self.view.core.Source(p) })
     }
+}
+/// The same call for a frame of another site that this page attached to.
+pub fn devtools_in(
+    core: &ICoreWebView2,
+    session: &str,
+    method: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let (tx, rx) = mpsc::channel();
+    let c: ICoreWebView2_11 = core.cast()?;
+    let s = wide(session);
+    let m = wide(method);
+    let arg = wide(&args.to_string());
+    CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
+        Box::new(move |h| unsafe {
+            c.CallDevToolsProtocolMethodForSession(&s, &m, &arg, &h)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(move |status, data| {
+            let _ = tx.send(status.map(|()| data));
+            Ok(())
+        }),
+    )?;
+    Ok(serde_json::from_str(&rx.recv()??)?)
 }
 pub fn devtools(
     core: &ICoreWebView2,

@@ -116,6 +116,10 @@ impl Downloads {
         }
         Ok(())
     }
+    /// A download waits for its place on the PC.
+    pub fn waiting(&self) -> bool {
+        self.pending.borrow().is_some()
+    }
     pub fn choose(&self, page: &Page, current: impl Fn() -> bool) -> Result<()> {
         let Some(request) = self.pending.borrow_mut().take() else {
             return Ok(());

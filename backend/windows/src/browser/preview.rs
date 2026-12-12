@@ -72,33 +72,6 @@ impl Reader {
     }
 
     /// Read the current renderer for an operator observation without arming input coordinates.
-    pub(super) fn observation(
-        page: &Page,
-        current: &impl Fn() -> bool,
-    ) -> Result<(u32, u32, Value)> {
-        let mut reader = Self::default();
-        let deadline = Instant::now() + Duration::from_millis(1800);
-        while current() && Instant::now() < deadline && super::pump() {
-            if let Some(picture) = reader.read(page)? {
-                let (width, height, bytes) = picture.jpeg(2 * 1024 * 1024)?;
-                if width > 8192
-                    || height > 8192
-                    || u64::from(width) * u64::from(height) > 16_777_216
-                    || !current()
-                {
-                    break;
-                }
-                return Ok((
-                    width,
-                    height,
-                    json!({"content":[{"type":"image","mediaType":"image/jpeg","data":STANDARD.encode(bytes)}]}),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(4));
-        }
-        Err("The observed document changed or its preview was unavailable.".into())
-    }
-
     pub fn read(&mut self, page: &Page) -> Result<Option<Picture>> {
         let doc = page.document.get();
         if !page.loaded.get() {
@@ -268,6 +241,20 @@ impl Picture {
             }
             Ok(Some(read_bytes(&stream, len)?))
         }
+    }
+    /// The picture at a given size, for a model that points in the page's own units.
+    /// It stays at that size, so the points Mira names keep their meaning: a picture
+    /// beyond what a model image may weigh is encoded with less detail instead.
+    pub(super) fn sized(&self, w: u32, h: u32) -> Result<Vec<u8>> {
+        for quality in [0.8, 0.55, 0.35, 0.2] {
+            if let Some(data) = self.encode(w, h, quality, 2 << 20)? {
+                return Ok(data);
+            }
+        }
+        Err("Preview exceeds image budget".into())
+    }
+    pub(super) fn pixels(&self) -> (u32, u32) {
+        (self.width, self.height)
     }
     fn jpeg(self, limit: usize) -> Result<(u32, u32, Vec<u8>)> {
         if self.len <= limit {

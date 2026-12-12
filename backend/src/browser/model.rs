@@ -91,10 +91,13 @@ enum Action {
         to_x: u16,
         to_y: u16,
     },
-    Scroll(Scroll),
+    Scroll {
+        x: u16,
+        y: u16,
+        delta_x: i16,
+        delta_y: i16,
+    },
     Key {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        r#ref: Option<String>,
         key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         modifiers: Option<Vec<String>>,
@@ -103,62 +106,16 @@ enum Action {
         text: String,
     },
 }
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
-enum Scroll {
-    Page {
-        direction: Direction,
-    },
-    Wheel {
-        x: u16,
-        y: u16,
-        delta_x: i16,
-        delta_y: i16,
-    },
-}
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Direction {
-    Up,
-    Down,
-}
-
 impl Input {
     fn check(v: &Value) -> Result<Uuid, Error> {
         let parsed: Self = serde_json::from_value(v.clone())?;
         let valid = match &parsed.operation {
-            Action::Click { r#ref } => {
-                download::valid_reference(r#ref)
-                    || download::numbered_reference(r#ref, 'e')
-            }
+            Action::Click { r#ref } => download::valid_reference(r#ref),
             Action::Type { r#ref, text, .. } => {
-                (download::valid_reference(r#ref)
-                    || download::numbered_reference(r#ref, 'f'))
+                download::valid_reference(r#ref)
                     && text.encode_utf16().count() <= 4000
                     && !text.contains('\0')
             }
-            Action::Key {
-                r#ref: Some(reference),
-                key,
-                modifiers,
-            } => {
-                download::numbered_reference(reference, 'f')
-                    && matches!(
-                        key.as_str(),
-                        "BackSpace"
-                            | "Delete"
-                            | "Left"
-                            | "Right"
-                            | "Home"
-                            | "End"
-                            | "Tab"
-                            | "Return"
-                    )
-                    && modifiers
-                        .as_ref()
-                        .is_none_or(|m| m.is_empty() || m.len() == 1 && m[0] == "shift")
-            }
-            Action::Scroll(Scroll::Page { .. }) => true,
             action => view_contract::input(&serde_json::to_value(action)?),
         };
         if !valid {
@@ -167,89 +124,36 @@ impl Input {
         Ok(parsed.observation_id)
     }
 }
-pub(crate) fn confirm_input(
-    frame: &Value,
-    input: &Value,
-    manual_chat: bool,
-) -> Result<(), Error> {
+/// Homelab's own pages hold the operator's sign-in and their approvals. Mira's browser
+/// neither reads nor uses them, whatever a page she visited asks of her.
+fn own(address: Option<&str>) -> bool {
+    let Some(site) = address.and_then(|a| url::Url::parse(a).ok()) else {
+        return false;
+    };
+    ["HOMELAB_DASHBOARD_ORIGIN", "HOMELAB_DASHBOARD_AUTH_ISSUER"]
+        .iter()
+        .filter_map(|name| url::Url::parse(&std::env::var(name).ok()?).ok())
+        .any(|trusted| trusted.origin() == site.origin())
+}
+fn closed() -> Error {
+    Error::forbidden("Homelab's own pages are closed to Mira's browser.")
+}
+pub(crate) fn confirm_input(frame: &Value, input: &Value) -> Result<(), Error> {
     let observation = Input::check(input)?;
     if frame["observationId"] != json!(observation) || frame.get("fileRequest").is_some()
     {
         return Err(expired());
     }
-    let page = frame.get("pageOrigin").is_some();
-    if frame["representation"] == "text" || page {
-        if !manual_chat {
-            return Err(expired());
-        }
-        let matches_field = input["ref"].as_str().is_some_and(|reference| {
-            download::numbered_reference(reference, 'f')
-                && frame["fillFields"].as_array().is_some_and(|fields| {
-                    fields.iter().any(|field| field["ref"] == reference)
-                })
-        });
-        if input["action"] == "type" && matches_field
-            || input["action"] == "scroll"
-                && input.get("direction").is_some_and(|dir| {
-                    frame["pageScroll"]
+    if input.get("ref").is_some_and(|reference| {
+        !frame["refs"].as_array().is_some_and(|elements| {
+            elements.iter().any(|element| {
+                element["ref"] == *reference
+                    && element["actions"]
                         .as_array()
-                        .is_some_and(|allowed| allowed.contains(dir))
-                })
-        {
-            return Ok(());
-        }
-        if !page {
-            return Err(expired());
-        }
-        let on_image = |x: &Value, y: &Value| {
-            x.as_u64()
-                .zip(frame["width"].as_u64())
-                .is_some_and(|(x, w)| x < w)
-                && y.as_u64()
-                    .zip(frame["height"].as_u64())
-                    .is_some_and(|(y, h)| y < h)
-        };
-        let observed = match input["action"].as_str() {
-            Some("click") => frame["refs"].as_array().is_some_and(|refs| {
-                refs.iter().any(|e| {
-                    e["ref"] == input["ref"]
-                        && e["actions"]
-                            .as_array()
-                            .is_some_and(|a| a.contains(&input["action"]))
-                })
-            }),
-            Some("key") => matches_field,
-            Some("click_at") => {
-                on_image(&input["x"], &input["y"])
-                    && input.get("button").is_none_or(|b| b == "left")
-                    && input.get("count").is_none_or(|n| n.as_u64() == Some(1))
-            }
-            Some("scroll") => on_image(&input["x"], &input["y"]),
-            Some("drag") => {
-                on_image(&input["x"], &input["y"])
-                    && on_image(&input["toX"], &input["toY"])
-            }
-            _ => false,
-        };
-        return if observed { Ok(()) } else { Err(expired()) };
-    }
-    if input.get("direction").is_some()
-        || input["action"] == "key" && input.get("ref").is_some()
-    {
-        return Err(expired());
-    }
-    if frame.get("downloadGrant").is_some()
-        || input.get("ref").is_some_and(|reference| {
-            !frame["refs"].as_array().is_some_and(|elements| {
-                elements.iter().any(|element| {
-                    element["ref"] == *reference
-                        && element["actions"]
-                            .as_array()
-                            .is_some_and(|actions| actions.contains(&input["action"]))
-                })
+                        .is_some_and(|actions| actions.contains(&input["action"]))
             })
         })
-    {
+    }) {
         return Err(expired());
     }
     Ok(())
@@ -296,7 +200,11 @@ async fn enqueue(
         .and_then(|v| v[0].as_str())
         .ok_or_else(expired)?;
     let frame = async |tx: &mut PgConnection| -> Result<Value, Error> {
-        sqlx::query_scalar::<_,Option<Value>>("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds' FOR UPDATE").bind(access).fetch_optional(tx).await?.flatten().ok_or_else(expired)
+        let frame=sqlx::query_scalar::<_,Option<Value>>("SELECT frame FROM mira_browser_consoles WHERE access_id=$1 AND controller='mira' AND frame_at>clock_timestamp()-interval '10 seconds' FOR UPDATE").bind(access).fetch_optional(tx).await?.flatten().ok_or_else(expired)?;
+        if own(frame["url"].as_str()) {
+            return Err(closed());
+        }
+        Ok(frame)
     };
     let payload = match op {
         "mira_browser_observe" => {
@@ -305,17 +213,23 @@ async fn enqueue(
         }
         "mira_browser_tabs" => {
             let tab: Tab = serde_json::from_value(input)?;
-            if let Tab::Open { url } = &tab {
-                reserve::checked_url(url, scope)?;
+            if let Tab::Open { url } = &tab
+                && own(Some(reserve::checked_url(url, scope)?.as_str()))
+            {
+                return Err(closed());
             }
             json!({"method":"tabs","input":tab})
         }
         "mira_browser_navigate" => {
             let n: Navigate = serde_json::from_value(input)?;
-            json!({"method":"navigate","url":reserve::checked_url(&n.url,scope)?.as_str()})
+            let url = reserve::checked_url(&n.url, scope)?;
+            if own(Some(url.as_str())) {
+                return Err(closed());
+            }
+            json!({"method":"navigate","url":url.as_str()})
         }
         "mira_browser_input" if row.try_get::<String, _>("mode")? == "control" => {
-            confirm_input(&frame(&mut tx).await?, &input, row.try_get("manual_chat")?)?;
+            confirm_input(&frame(&mut tx).await?, &input)?;
             json!({"method":"act","input":input})
         }
         "mira_browser_download" if row.try_get::<String, _>("mode")? == "control" => {
@@ -331,11 +245,6 @@ async fn enqueue(
             })?;
             let element = json!({"observationId":d.observation_id,"ref":d.reference});
             let seen = frame(&mut tx).await?;
-            if let Some(grant) = seen.get("downloadGrant")
-                && grant != &json!({"origin":origin,"approval":approval})
-            {
-                return Err(expired());
-            }
             commands::confirm_element(
                 &seen,
                 &policy,
@@ -418,6 +327,17 @@ pub(crate) async fn call(
             grants::stop(&mut tx, who.owner(), access).await?;
         }
         tx.commit().await?;
+    }
+    // A page of Homelab that the tab reached by itself is neither shown nor kept as
+    // something to act on.
+    if let Ok(seen) = &result
+        && own(seen["url"].as_str())
+    {
+        sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE access_id=$1 AND controller='mira'")
+            .bind(access)
+            .execute(pool)
+            .await?;
+        return Err(closed());
     }
     result
 }

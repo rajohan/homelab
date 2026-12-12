@@ -74,8 +74,12 @@ async fn viewer_inner(
     }
     let r = live::route(pool, &who.owner, &q).await?;
     let epoch = q.epoch.ok_or_else(spec::invalid)?;
-    if r.desktop.is_none() || (req["kind"] != "preview" && !r.control) {
+    if r.desktop.is_none() || (req["kind"] != "preview" && !r.input) {
         return Err(Error::forbidden("The Windows browser is unavailable."));
+    }
+    // Taking control proves the sign-in anew. Input beside Mira asks the same of it.
+    if !r.control && req["kind"] != "preview" {
+        windows::beside(&who, q.id, epoch).await?;
     }
     if req["kind"] == "foreground" {
         let reply = windows::foreground(pool, who, q.id, epoch, &r, req).await?;
@@ -94,6 +98,8 @@ async fn viewer_inner(
         json!({"owner":who.owner,"accessId":q.id,"epoch":epoch,"request":req}),
         if req["kind"] == "preview" || req["preview"].is_object() {
             3 * 1024 * 1024 + 1024
+        } else if req["kind"] == "clipboard" {
+            wire::ClipboardReply::LIMIT
         } else {
             64 * 1024
         },
@@ -104,7 +110,7 @@ async fn viewer_inner(
     if live::route(pool, &who.owner, &q).await? != r {
         return Err(Error::conflict("Browser control changed."));
     }
-    response(&req, &reply, r.control)
+    response(&req, &reply, r.input)
 }
 fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
     let invalid = spec::invalid;
@@ -133,16 +139,9 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
         Some("viewport") if v["ok"] == true && spec::viewport(&v["viewport"]) => {
             json_response::<wire::Size>(json!({"ok":true,"viewport":v["viewport"]}))
         }
-        Some("clipboard") if v["ok"] == false => {
-            json_response::<wire::ClipboardReply>(json!({"ok":false}))
-        }
-        Some("clipboard")
-            if v["ok"] == true
-                && v["text"]
-                    .as_str()
-                    .is_some_and(|s| s.encode_utf16().count() <= 8192) =>
-        {
-            json_response::<wire::ClipboardReply>(json!({"ok":true,"text":v["text"]}))
+        Some("clipboard") => {
+            Ok(Json(wire::ClipboardReply::checked(v).ok_or_else(invalid)?)
+                .into_response())
         }
         Some("context") if v.get("link").is_some_and(spec::link) => {
             let image = v.get("image").filter(|i| spec::link(i));

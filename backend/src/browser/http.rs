@@ -102,6 +102,7 @@ async fn relay(mut ws: WebSocket, mut stream: live::Stream) {
 }
 
 pub(crate) use homelab_browser::wire::viewer::Clipboard;
+use homelab_browser::wire::viewer::ClipboardReply;
 async fn clipboard(
     State(pool): State<PgPool>,
     Extension(caller): Extension<Caller>,
@@ -118,27 +119,24 @@ async fn clipboard(
         }
         let r = live::route(&pool, &who.owner, &q).await?;
         if !r.input {
-            return Err(Error::forbidden("Take control to use the clipboard."));
+            return Err(Error::forbidden(
+                "The clipboard needs a browser session you can control.",
+            ));
         }
+        // The reply to a copied image is the image itself.
         let value = r
-            .request("clipboard", json!(cmd), 64 * 1024, Duration::from_secs(15))
+            .request(
+                "clipboard",
+                json!(cmd),
+                ClipboardReply::LIMIT,
+                Duration::from_secs(15),
+            )
             .await?;
         who.revalidate(false).await?;
         if live::route(&pool, &who.owner, &q).await? != r {
             return Err(Error::conflict("Browser control changed."));
         }
-        if value["ok"] == true
-            && let Some(s) = value["text"]
-                .as_str()
-                .filter(|s| s.encode_utf16().count() <= 8192)
-        {
-            return viewer::checked::<homelab_browser::wire::viewer::ClipboardReply>(
-                json!({"ok":true,"text":s}),
-            );
-        }
-        viewer::checked::<homelab_browser::wire::viewer::ClipboardReply>(
-            json!({"ok":false}),
-        )
+        Ok(ClipboardReply::checked(&value).unwrap_or_else(|| json!({"ok":false})))
     }
     .await;
     match result {
