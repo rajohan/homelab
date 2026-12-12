@@ -1,0 +1,23 @@
+name: Homelab Rust pull request analysis
+
+# These internal counters traverse the entire database, including dependencies.
+# Keep security queries, extraction diagnostics and the Windows source check.
+# Main, scheduled and manual analyses still collect the full set of metrics.
+query-filters:
+    - exclude:
+          kind: diagnostic
+          id:
+              - rust/diagnostics/ast-consistency-counts
+              - rust/diagnostics/cfg-consistency-counts
+              - rust/diagnostics/ssa-consistency-counts
+              - rust/diagnostics/type-inference-consistency-counts
+              - rust/diagnostics/data-flow-consistency-counts
+    - exclude:
+          kind: metric
+          id:
+              - rust/summary/lines-of-code
+              - rust/summary/lines-of-user-code
+              - rust/summary/nodes-at-type-path-length-limit
+              - rust/summary/summary-statistics
+              - rust/summary/reduced-summary-statistics
+              - rust/summary/query-sink-counts
