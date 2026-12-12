@@ -22,8 +22,8 @@ const HEADER: u64 = 41;
 pub struct Store {
     root: PathBuf,
     /// The archives open workspaces will save, with how many hold each. Capacity counts
-    /// them as taken and a sweep leaves them alone until the workspaces close, so archives
-    /// and reservations together never exceed `CAPACITY`.
+    /// them as taken, and neither a sweep nor making room removes them until the
+    /// workspaces close, so archives and reservations together never exceed `CAPACITY`.
     reserved: Mutex<BTreeMap<String, usize>>,
 }
 
@@ -59,6 +59,12 @@ pub struct Staged<'a> {
 pub fn key(owner: &str, conversation: &str) -> String {
     let json = serde_json::to_vec(&[owner, conversation]).expect("strings are JSON");
     hex::encode(Sha256::digest(json))
+}
+
+/// Where a task's source preparation saves. A task has one archive whatever commit it
+/// was bootstrapped on, so each save replaces the one from an earlier main.
+pub fn task_key(chat_key: &str, task: uuid::Uuid) -> String {
+    key(chat_key, &task.to_string())
 }
 
 fn is_key(s: &str) -> bool {
@@ -103,27 +109,71 @@ impl Store {
     }
 
     /// Keep room for the archive `key` until the reservation ends, so the workspace that
-    /// saves it there can, however many others save first. Fails when archives and the
-    /// other open workspaces already take every place.
+    /// saves it there can, however many others save first. A full store gives up its
+    /// least recently saved archive. Fails only when open workspaces hold every place.
     pub fn reserve(self: &Arc<Self>, key: &str) -> io::Result<Reservation> {
-        let path = self.archive(key)?;
         let _lock = self.lock()?;
-        let archived = self.sweep_locked()?;
-        let mut reserved = self.reserved();
-        let saved = |key: &str| {
-            self.archive(key)
-                .is_ok_and(|path| fs::symlink_metadata(path).is_ok())
-        };
-        let pending = reserved.keys().filter(|key| !saved(key)).count();
-        let held = reserved.contains_key(key) || fs::symlink_metadata(&path).is_ok();
-        if !held && archived + pending >= CAPACITY {
-            return Err(io::Error::other("Retained workspaces are at capacity."));
-        }
+        let mut reserved = self.admit_locked(key)?;
         *reserved.entry(key.to_owned()).or_default() += 1;
         Ok(Reservation {
             store: Arc::clone(self),
             key: key.to_owned(),
         })
+    }
+
+    /// Make sure the store has a place for the archive `key`. One that is saved or held
+    /// by an open workspace has it already. Otherwise the least recently saved archives
+    /// no open workspace holds are removed until there is one: their edits are the ones
+    /// least likely to be continued, and refusing new work for them would stop Mira for
+    /// up to a week.
+    fn admit_locked(
+        &self,
+        key: &str,
+    ) -> io::Result<MutexGuard<'_, BTreeMap<String, usize>>> {
+        let path = self.archive(key)?;
+        let archived = self.sweep_locked()?;
+        let reserved = self.reserved();
+        if reserved.contains_key(key) || fs::symlink_metadata(&path).is_ok() {
+            return Ok(reserved);
+        }
+        let saved = |key: &str| {
+            self.archive(key)
+                .is_ok_and(|path| fs::symlink_metadata(path).is_ok())
+        };
+        let pending = reserved.keys().filter(|key| !saved(key)).count();
+        let excess = (archived + pending + 1).saturating_sub(CAPACITY);
+        if excess == 0 {
+            return Ok(reserved);
+        }
+        let mut idle = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(other) = name.to_str().and_then(|n| n.strip_suffix(".tar.gz"))
+            else {
+                continue;
+            };
+            if !is_key(other)
+                || reserved.contains_key(other)
+                || !entry.file_type()?.is_file()
+            {
+                continue;
+            }
+            idle.push((entry.metadata()?.modified()?, entry.path()));
+        }
+        if idle.len() < excess {
+            return Err(io::Error::other(
+                "Open workspaces hold every retained workspace place.",
+            ));
+        }
+        idle.sort();
+        for (_, path) in idle.into_iter().take(excess) {
+            match fs::remove_file(path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                result => result?,
+            }
+        }
+        Ok(reserved)
     }
 
     fn lock(&self) -> io::Result<File> {
@@ -188,14 +238,9 @@ impl Store {
     pub fn load(&self, key: &str) -> io::Result<Option<Checkpoint>> {
         let path = self.archive(key)?;
         let _lock = self.lock()?;
-        let count = self.sweep_locked()?;
+        self.sweep_locked()?;
         let mut file = match open_regular(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound && count < CAPACITY => {
-                return Ok(None);
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(io::Error::other("Retained workspaces are at capacity."));
-            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             result => result?,
         };
         if !(HEADER + 1..=HEADER + LIMIT).contains(&file.metadata()?.len()) {
@@ -215,24 +260,24 @@ impl Store {
 
     /// Resume edits for this task on the bootstrapped main commit, including edits
     /// made before the operator refreshed the task's selected dependency versions.
+    /// Edits saved on an earlier main are not carried over: the workspace starts from
+    /// the new main and its save replaces them.
     pub fn load_preparation(
         &self,
         chat_key: &str,
         task: uuid::Uuid,
         base: &str,
-    ) -> io::Result<(String, Option<Checkpoint>)> {
+    ) -> io::Result<Option<Checkpoint>> {
         if !is_key(chat_key) || !commit_id(base) {
             return Err(invalid());
         }
-        let scoped = key(chat_key, &format!("{task}/{base}"));
-        let checkpoint = match self.load(&scoped)? {
-            Some(saved) if saved.revision == base => Some(saved),
-            Some(_) => return Err(invalid()),
+        let current = |saved: &Checkpoint| saved.revision == base;
+        Ok(match self.load(&task_key(chat_key, task))? {
+            Some(saved) => Some(saved).filter(current),
             // Previous releases saved source work under the chat key. Never overwrite
             // that archive, even when importing it into a matching preparation.
-            None => self.load(chat_key)?.filter(|saved| saved.revision == base),
-        };
-        Ok((scoped, checkpoint))
+            None => self.load(chat_key)?.filter(current),
+        })
     }
 
     pub fn stage(&self, key: &str, revision: &str) -> io::Result<Staged<'_>> {
@@ -286,15 +331,12 @@ impl Staged<'_> {
         }
         let dir = self.store.lock()?;
         let path = self.store.archive(&self.key)?;
-        let count = self.store.sweep_locked()?;
         match fs::symlink_metadata(&path) {
             Ok(m) if !m.is_file() => return Err(invalid()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound && count >= CAPACITY => {
-                return Err(io::Error::other("Retained workspaces are at capacity."));
-            }
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => (),
         }
+        drop(self.store.admit_locked(&self.key)?);
         self.temp.as_file().sync_all()?;
         self.temp.persist(path)?;
         dir.sync_all()

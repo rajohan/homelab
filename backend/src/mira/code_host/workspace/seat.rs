@@ -104,7 +104,10 @@ async fn open(
         let start = Live::start(ctx, key, grant.clone());
         time::timeout(Duration::from_secs(160), start)
             .await
-            .unwrap_or(Err(UNAVAILABLE))
+            .unwrap_or_else(|_| {
+                tracing::warn!("Main workspace did not open within 160 seconds");
+                Err(UNAVAILABLE)
+            })
             .map_err(Refusal::from)
     };
     let result = tokio::select! {
