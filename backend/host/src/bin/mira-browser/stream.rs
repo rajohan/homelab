@@ -51,6 +51,10 @@ const CONNECTIONS: usize = 8;
 pub(super) const HELLO: u8 = 1;
 const PICTURED: u8 = 2;
 const STATUS: u8 = 3;
+/// The console lines of the tab on show, for the operator's console panel.
+const CONSOLE: u8 = 4;
+/// A viewer is told of new console lines this often at most.
+const CONSOLE_PACE: Duration = Duration::from_secs(1);
 const DRAWN: u8 = 16;
 const INPUT: u8 = 32;
 
@@ -457,9 +461,27 @@ impl Hub {
         self.problems
             .lock()
             .ok()
-            .and_then(|mut problems| problems.remove(session))
-            .map(|mut kept| kept.take())
+            .and_then(|mut problems| {
+                problems
+                    .get_mut(session)
+                    .map(homelab_browser::diagnostics::Problems::take)
+            })
             .unwrap_or_default()
+    }
+
+    /// The console lines of a tab that a viewer does not have yet. A viewer that last
+    /// heard of another tab starts afresh.
+    fn console(&self, session: &str, told: Option<&(String, u64)>) -> Option<Value> {
+        let after = told.filter(|(tab, _)| tab == session).map(|(_, n)| *n);
+        let problems = self.problems.lock().ok()?;
+        let entries = problems
+            .get(session)
+            .map(|p| p.console(after.unwrap_or(0)))
+            .unwrap_or_default();
+        if entries.is_empty() && after.is_some() {
+            return None;
+        }
+        Some(json!({"reset":after.is_none(),"entries":entries}))
     }
 
     /// Makes a JPEG from Chromium the latest picture.
@@ -850,8 +872,11 @@ impl Hub {
         let result = (|| -> io::Result<()> {
             let (mut sent, mut last, mut notice) = (0u32, None, None);
             let mut at = Instant::now();
+            // The tab and the last console line this viewer was told of, and when.
+            let mut told: Option<(String, u64)> = None;
+            let mut paced: Option<Instant> = None;
             loop {
-                let (picture, status) = {
+                let (picture, status, console) = {
                     let mut state = self.lock();
                     loop {
                         if state.closed || gone.load(Ordering::Acquire) {
@@ -864,9 +889,17 @@ impl Hub {
                         });
                         let status =
                             (notice != Some(state.notice)).then(|| state.status.clone());
-                        if picture.is_some() || status.is_some() {
+                        let console = state
+                            .selected
+                            .as_ref()
+                            .filter(|_| paced.is_none_or(|t| t.elapsed() >= CONSOLE_PACE))
+                            .and_then(|page| {
+                                let lines = self.console(&page.session, told.as_ref())?;
+                                Some((page.session.clone(), lines))
+                            });
+                        if picture.is_some() || status.is_some() || console.is_some() {
                             notice = Some(state.notice);
-                            break (picture, status);
+                            break (picture, status, console);
                         }
                         state = self
                             .changed
@@ -877,6 +910,20 @@ impl Hub {
                 };
                 if let Some(status) = status {
                     send(socket, STATUS, &[&serde_json::to_vec(&status)?])?;
+                }
+                if let Some((session, lines)) = console {
+                    let newest = lines["entries"]
+                        .as_array()
+                        .and_then(|e| e.last())
+                        .and_then(|e| e["n"].as_u64())
+                        .or(told
+                            .as_ref()
+                            .filter(|(tab, _)| *tab == session)
+                            .map(|t| t.1))
+                        .unwrap_or(0);
+                    send(socket, CONSOLE, &[&serde_json::to_vec(&lines)?])?;
+                    told = Some((session, newest));
+                    paced = Some(Instant::now());
                 }
                 if let Some(picture) = picture {
                     let mut head = [0; 8];

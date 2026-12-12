@@ -1,6 +1,7 @@
 import { httpOperations } from "@homelab/contracts/generated/http";
 import {
     browserViewerClipboard,
+    browserViewerConsole,
     browserViewerContext,
     browserViewerDevtools,
     browserViewerEmbed,
@@ -20,6 +21,7 @@ const operations = {
     embed: browserViewerEmbed,
     context: browserViewerContext,
     clipboard: browserViewerClipboard,
+    console: browserViewerConsole,
     foreground: browserViewerForeground,
     devtools: browserViewerDevtools,
     input: browserViewerInput,

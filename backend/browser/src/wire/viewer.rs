@@ -375,6 +375,10 @@ pub enum Request {
         document_id: Uuid,
         command: Clipboard,
     },
+    /// The console lines of the tab on show after the last one the viewer has.
+    Console {
+        after: u64,
+    },
 }
 impl Request {
     pub fn valid(&self) -> bool {
@@ -429,6 +433,19 @@ fn link(_: &mut SchemaGenerator) -> Schema {
 }
 fn nullable_link(_: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"anyOf":[{"type":"string","format":"http-url-no-credentials","maxLength":2048},{"type":"null"}]})
+}
+/// The console lines of the tab on show. A viewer that last heard of another tab starts
+/// afresh.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Console {
+    pub tab_id: Uuid,
+    #[schemars(length(max = 100))]
+    pub entries: Vec<crate::diagnostics::Entry>,
+}
+impl Console {
+    /// The largest reply: a batch of the longest lines.
+    pub const LIMIT: usize = 512 * 1024;
 }
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

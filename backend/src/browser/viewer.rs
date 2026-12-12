@@ -74,11 +74,13 @@ async fn viewer_inner(
     }
     let r = live::route(pool, &who.owner, &q).await?;
     let epoch = q.epoch.ok_or_else(spec::invalid)?;
-    if r.desktop.is_none() || (req["kind"] != "preview" && !r.input) {
+    // The picture and the console of the tab on show are for anyone who may view it.
+    let reading = matches!(req["kind"].as_str(), Some("preview" | "console"));
+    if r.desktop.is_none() || (!reading && !r.input) {
         return Err(Error::forbidden("The Windows browser is unavailable."));
     }
     // Taking control proves the sign-in anew. Input beside Mira asks the same of it.
-    if !r.control && req["kind"] != "preview" {
+    if !r.control && !reading {
         windows::beside(&who, q.id, epoch).await?;
     }
     if req["kind"] == "foreground" {
@@ -100,6 +102,8 @@ async fn viewer_inner(
             3 * 1024 * 1024 + 1024
         } else if req["kind"] == "clipboard" {
             wire::ClipboardReply::LIMIT
+        } else if req["kind"] == "console" {
+            wire::Console::LIMIT
         } else {
             64 * 1024
         },
@@ -143,6 +147,7 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
             Ok(Json(wire::ClipboardReply::checked(v).ok_or_else(invalid)?)
                 .into_response())
         }
+        Some("console") => json_response::<wire::Console>(v.clone()),
         Some("context") if v.get("link").is_some_and(spec::link) => {
             let image = v.get("image").filter(|i| spec::link(i));
             json_response::<wire::Context>(json!({"link":v["link"],"image":image}))

@@ -1,7 +1,16 @@
 import { httpOperations } from "@homelab/contracts/generated/http";
 
+import { type BrowserConsoleBatch, browserConsoleBatch } from "./browserConsole";
+
 /** Message kinds of the server browser's stream: a four-byte length, this byte, then the body. */
-const kind = { hello: 1, picture: 2, status: 3, drawn: 16, input: 32 } as const;
+const kind = {
+    hello: 1,
+    picture: 2,
+    status: 3,
+    console: 4,
+    drawn: 16,
+    input: 32,
+} as const;
 /** No message is larger: a picture is at most 2 MiB. */
 const largest = 4 * 1024 * 1024;
 
@@ -135,6 +144,13 @@ function menu(value: unknown): BrowserStreamMenu | null {
     }
     return { id: value.id, x: value.x, y: value.y, selected: value.selected, options };
 }
+function consoleLines(bytes: Uint8Array): BrowserConsoleBatch | null {
+    try {
+        return browserConsoleBatch(JSON.parse(new TextDecoder().decode(bytes)));
+    } catch {
+        return null;
+    }
+}
 function status(bytes: Uint8Array): BrowserStreamStatus | null {
     let value: unknown;
     try {
@@ -190,7 +206,7 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
 
 /** Open one stream of the server browser and split its bytes into messages.
  * @param query - The session, and for an input stream its control period and claim.
- * @param handlers - Called for the greeting, each picture, each status and the end.
+ * @param handlers - Called for the greeting, each picture, each status, new console lines and the end.
  * @returns Senders for the two messages a viewer writes, and a way to end the stream.
  */
 export function openBrowserStream(
@@ -199,6 +215,8 @@ export function openBrowserStream(
         readonly hello: () => void;
         readonly picture?: (picture: BrowserStreamPicture) => void;
         readonly status?: (status: BrowserStreamStatus) => void;
+        /** New console lines of the tab on show. */
+        readonly console?: (lines: BrowserConsoleBatch) => void;
         readonly closed: () => void;
     }
 ): BrowserStream {
@@ -250,6 +268,9 @@ export function openBrowserStream(
         } else if (type === kind.status) {
             const value = status(body);
             if (value) handlers.status?.(value);
+        } else if (type === kind.console) {
+            const value = consoleLines(body);
+            if (value) handlers.console?.(value);
         }
     };
     socket.addEventListener("message", (event) => {

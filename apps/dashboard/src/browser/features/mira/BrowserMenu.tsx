@@ -9,6 +9,7 @@ import {
     MonitorSmartphone,
     Scan,
     Square,
+    SquareTerminal,
     Upload,
     ZoomIn,
     ZoomOut,
@@ -29,6 +30,7 @@ export function BrowserMenu({
     manageDownloads,
     windows,
     devtools,
+    console,
     responsive,
     stop,
 }: {
@@ -43,6 +45,8 @@ export function BrowserMenu({
     readonly manageDownloads: (() => void) | null;
     readonly windows: boolean;
     readonly devtools: (() => void) | null;
+    /** Opens or closes the panel with the page's console lines. */
+    readonly console: { readonly open: boolean; readonly toggle: () => void };
     readonly responsive: (() => void) | null;
     readonly stop: () => void;
 }) {
@@ -90,6 +94,12 @@ export function BrowserMenu({
             icon: CodeXml,
             disabled: !devtools,
             onSelect: () => devtools?.(),
+        },
+        {
+            id: "console",
+            label: console.open ? "Hide console" : "Console",
+            icon: SquareTerminal,
+            onSelect: console.toggle,
         }
     );
     if (control)

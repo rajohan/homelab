@@ -20,6 +20,8 @@ import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 
 import { api, dashboardErrorStatus } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { BrowserAnnotator } from "./BrowserAnnotator";
+import { useBrowserConsole } from "./browserConsole";
+import { BrowserConsolePanel } from "./BrowserConsolePanel";
 import { BrowserDeviceDownload } from "./BrowserDeviceDownload";
 import { BrowserDownloadAccess } from "./BrowserDownloadAccess";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
@@ -32,6 +34,7 @@ import {
     BrowserViewportControls,
     type ResizeWindowsViewport,
 } from "./BrowserViewportControls";
+import { DesktopBrowserConsoleFeed } from "./DesktopBrowserConsoleFeed";
 import { DesktopBrowserLiveView } from "./DesktopBrowserLiveView";
 import { onNativeBrowserEvent } from "./desktopClient";
 import { useBrowserCommand } from "./useBrowserCommand";
@@ -61,6 +64,8 @@ export function BrowserWorkspace({
     const [viewControls, setViewControls] = useState<BrowserViewControls | null>(null);
     const [direct, setDirect] = useState(false);
     const [responsive, setResponsive] = useState(false);
+    const [consoleOpen, setConsoleOpen] = useState(false);
+    const pageConsole = useBrowserConsole();
     const resizeWindows = useRef<ResizeWindowsViewport | null>(null);
     const [lastNavigation, setLastNavigation] = useState(Number.NEGATIVE_INFINITY);
     const [fileChoice, setFileChoice] = useState<{
@@ -391,6 +396,17 @@ export function BrowserWorkspace({
             event.preventDefault();
             event.stopPropagation();
             devtools();
+        } else if (
+            !modifier &&
+            !event.altKey &&
+            !event.shiftKey &&
+            key === "f12" &&
+            !windows
+        ) {
+            // The server browser has no window for developer tools: F12 shows its console.
+            event.preventDefault();
+            event.stopPropagation();
+            setConsoleOpen((value) => !value);
         } else if (!modifier && event.altKey && key === "arrowleft" && tabs.canGoBack) {
             tabAction({ action: "back", tabId });
         } else if (
@@ -507,6 +523,10 @@ export function BrowserWorkspace({
                     : null
             }
             devtools={devtools}
+            console={{
+                open: consoleOpen,
+                toggle: () => setConsoleOpen((value) => !value),
+            }}
             stop={() => stop.mutate(access.id)}
         />
     );
@@ -629,6 +649,7 @@ export function BrowserWorkspace({
                                 tabs={blocked ? null : (tabs ?? null)}
                                 navigate={(input) => send({ method: "tabs", input })}
                                 onControlsChange={setViewControls}
+                                onConsole={pageConsole.change}
                             />
                         )}
                     </div>
@@ -643,6 +664,23 @@ export function BrowserWorkspace({
                 </div>
             ) : (
                 !query.error && <LoadingState label="Connecting to browser…" />
+            )}
+            {consoleOpen && state && displayAvailable && (
+                <>
+                    {windows && (
+                        <DesktopBrowserConsoleFeed
+                            key={access.id + state.epoch}
+                            accessId={access.id}
+                            epoch={state.epoch}
+                            onLines={pageConsole.change}
+                        />
+                    )}
+                    <BrowserConsolePanel
+                        lines={pageConsole.lines}
+                        onClear={() => pageConsole.change("clear")}
+                        onClose={() => setConsoleOpen(false)}
+                    />
+                </>
             )}
             {state &&
                 interactive &&

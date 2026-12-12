@@ -70,6 +70,7 @@ fn method(s: &str) -> bool {
             | "operatorViewport"
             | "operatorEmbed"
             | "operatorContext"
+            | "operatorConsole"
             | "operatorDevTools"
             | "clipboard"
             | "fileGesture"
