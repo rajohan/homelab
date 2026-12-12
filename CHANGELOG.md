@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.18.1](https://github.com/rajohan/homelab/compare/v1.18.0...v1.18.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **mira:** keep saved workspace edits from blocking new workspaces ([#609](https://github.com/rajohan/homelab/issues/609)) ([cb672c7](https://github.com/rajohan/homelab/commit/cb672c74f9f47974768cabf5f240776fee643857))
+
+
+### Dependencies
+
+* **deps:** update Intent and Bun Canary for lint ([#611](https://github.com/rajohan/homelab/issues/611)) ([4cafc41](https://github.com/rajohan/homelab/commit/4cafc41f2afcd6c59fbdabf14996367643670690))
+
 ## [1.18.0](https://github.com/rajohan/homelab/compare/v1.17.0...v1.18.0) (2026-12-12)
 
 
