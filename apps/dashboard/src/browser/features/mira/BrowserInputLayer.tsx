@@ -469,7 +469,6 @@ export function BrowserInputLayer({
                         tabs={tabs}
                         navigate={navigate}
                         clipboard={clipboard}
-                        inspect={null}
                     />
                 )}
                 {dialog && (

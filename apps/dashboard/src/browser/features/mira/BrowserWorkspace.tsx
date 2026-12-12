@@ -6,15 +6,7 @@ import type {
 import { Button, ErrorNotice, IconButton, LoadingState } from "@homelab/ui";
 import { IdentityError } from "@homelab/ui/identity/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-    ExternalLink,
-    Globe,
-    Monitor,
-    MousePointer2,
-    PanelRightClose,
-    PenLine,
-    Server,
-} from "lucide-react";
+import { Globe, Monitor, MousePointer2, PanelRightClose, Server } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 
 import { api, dashboardErrorStatus } from "../../api/client";
@@ -173,7 +165,7 @@ export function BrowserWorkspace({
         () => controlVerification.current?.signal
     );
     const state = query.data;
-    const annotateButton = useRef<HTMLButtonElement>(null);
+    const menuButton = useRef<HTMLButtonElement>(null);
     // The picture is frozen with the page it shows, before the drawing covers the view.
     const freeze = useMutation({
         mutationFn: async () => {
@@ -191,7 +183,7 @@ export function BrowserWorkspace({
     const closeAnnotation = () => {
         annotation?.picture.close();
         freeze.reset();
-        annotateButton.current?.focus({ preventScroll: true });
+        menuButton.current?.focus({ preventScroll: true });
     };
     const actionError = [transfer.error, command.error, stop.error, freeze.error].find(
         (error) =>
@@ -439,38 +431,6 @@ export function BrowserWorkspace({
     );
     const windowControls = (
         <>
-            {windows && interactive && (
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
-                    title="This browser runs on your paired PC. Open all tabs in a separate window."
-                    disabled={blocked || !viewControls?.openOnPc}
-                    onClick={() => viewControls?.openOnPc?.()}
-                >
-                    <ExternalLink size={14} aria-hidden="true" />
-                    Open on PC
-                </Button>
-            )}
-            {interactive && addToChat && (
-                <Button
-                    ref={annotateButton}
-                    icon={PenLine}
-                    size="sm"
-                    variant="secondary"
-                    className="min-h-8 shrink-0 gap-1 px-2 py-1 text-xs pointer-coarse:min-h-10"
-                    title="Draw on the page as it is shown and add the picture to the chat"
-                    aria-pressed={Boolean(annotation)}
-                    disabled={!viewControls}
-                    busy={freeze.isPending}
-                    onClick={() => {
-                        if (annotation) closeAnnotation();
-                        else freeze.mutate();
-                    }}
-                >
-                    Annotate
-                </Button>
-            )}
             {access.state !== "held" && (
                 <Button
                     icon={MousePointer2}
@@ -502,9 +462,37 @@ export function BrowserWorkspace({
     );
     const menu = (
         <BrowserMenu
+            triggerRef={menuButton}
             view={viewControls}
-            control={Boolean(control)}
             busy={Boolean(busy)}
+            openOnPc={
+                windows && interactive
+                    ? { open: blocked ? null : (viewControls?.openOnPc ?? null) }
+                    : null
+            }
+            annotate={
+                interactive && addToChat
+                    ? {
+                          active: Boolean(annotation),
+                          toggle:
+                              viewControls && !freeze.isPending
+                                  ? () => {
+                                        if (annotation) closeAnnotation();
+                                        else freeze.mutate();
+                                    }
+                                  : null,
+                      }
+                    : null
+            }
+            page={
+                interactive && !blocked && tabs
+                    ? (action) =>
+                          send({
+                              method: "tabs",
+                              input: { action, tabId: tabs.selectedId },
+                          })
+                    : null
+            }
             fullscreen={fullscreen}
             toggleFullscreen={document.fullscreenEnabled ? toggleFullscreen : null}
             files={interactive && !blocked ? openFiles : null}

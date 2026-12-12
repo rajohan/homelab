@@ -4,16 +4,11 @@ import type {
 } from "@homelab/contracts/miraBrowser";
 import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import {
-    ArrowLeft,
-    ArrowRight,
     ClipboardPaste,
-    Code,
     Copy,
-    Eraser,
     Image,
     Link,
     Link2,
-    RefreshCw,
     RotateCw,
     SquareArrowOutUpRight,
     TextSelect,
@@ -34,7 +29,6 @@ export function BrowserPageActions({
     tabs,
     navigate,
     clipboard,
-    inspect,
 }: {
     readonly point: { x: number; y: number; restoreFocus: () => void };
     readonly link: string | null;
@@ -43,8 +37,6 @@ export function BrowserPageActions({
     readonly tabs: MiraBrowserTabs | null;
     readonly navigate: PageNavigation;
     readonly clipboard: BrowserClipboardControls | null;
-    /** Opens the page's developer tools, where the browser has them. */
-    readonly inspect: (() => void) | null;
 }) {
     const current = tabId !== null && tabs?.selectedId === tabId;
     const actions: DropdownMenuAction[] = [
@@ -85,20 +77,6 @@ export function BrowserPageActions({
               ]
             : []),
         {
-            id: "back",
-            label: "Back",
-            icon: ArrowLeft,
-            disabled: !tabId || !current || !tabs?.canGoBack,
-            onSelect: () => tabId && navigate({ action: "back", tabId }),
-        },
-        {
-            id: "forward",
-            label: "Forward",
-            icon: ArrowRight,
-            disabled: !tabId || !current || !tabs?.canGoForward,
-            onSelect: () => tabId && navigate({ action: "forward", tabId }),
-        },
-        {
             id: "reload",
             label: "Reload",
             icon: RotateCw,
@@ -106,22 +84,8 @@ export function BrowserPageActions({
             onSelect: () => tabId && navigate({ action: "reload", tabId }),
         },
         {
-            id: "refresh",
-            label: "Hard reload",
-            icon: RefreshCw,
-            disabled: !tabId || !current,
-            onSelect: () => tabId && navigate({ action: "refresh", tabId }),
-        },
-        {
-            id: "clear",
-            label: "Clear data for this site",
-            icon: Eraser,
-            disabled: !tabId || !current,
-            onSelect: () => tabId && navigate({ action: "clear", tabId }),
-        },
-        {
             id: "copy",
-            label: "Copy selection",
+            label: "Copy",
             icon: Copy,
             disabled: !clipboard,
             onSelect: () => clipboard?.copySelection(),
@@ -140,9 +104,6 @@ export function BrowserPageActions({
             disabled: !clipboard,
             onSelect: () => clipboard?.selectAll(),
         },
-        ...(inspect
-            ? [{ id: "inspect", label: "Developer tools", icon: Code, onSelect: inspect }]
-            : []),
     ];
     return <DropdownMenu point={point} label="Page actions" actions={actions} />;
 }

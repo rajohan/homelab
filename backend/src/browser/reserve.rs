@@ -124,7 +124,10 @@ pub(super) async fn open(
         }
         // A session that asked for the saved profile while another one held it runs on
         // temporary storage, and is still the saved choice when it is asked for again.
+        // A browser the operator opened is used as they opened it, whichever profile a
+        // run asks for.
         if request.profile.is_some()
+            && !(run.is_some() && a.try_get::<bool, _>("retained")?)
             && (a.try_get::<Option<Uuid>, _>("profile_id")?.is_some()
                 || policy["savedRequested"] == true)
                 != saved

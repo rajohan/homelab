@@ -63,6 +63,25 @@ pub(super) fn summary<V>(
         verification,
     })
 }
+/// A browser the operator opened, and a run of Mira's then used, is the operator's again
+/// when that run ends. One Mira opened during the run began after it and closes with it.
+pub(crate) async fn hand_back(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: &str,
+    run: Uuid,
+) -> Result<(), Error> {
+    let kept:Vec<Uuid>=sqlx::query_scalar("UPDATE mira_browser_access g SET retained=true,run_id=NULL,run_lease=NULL,download_origin=NULL,download_approval=NULL
+         FROM mira_runs r WHERE g.owner=$1 AND g.run_id=$2 AND r.id=g.run_id AND r.owner=g.owner AND g.state IN ('pending','active')
+         AND NOT g.retained AND g.created_at<r.started_at RETURNING g.id").bind(owner).bind(run).fetch_all(&mut **tx).await?;
+    for id in kept {
+        // Nothing Mira saw or asked for holds in the operator's period of control.
+        sqlx::query("UPDATE mira_browser_consoles SET controller='human',epoch=$1,attempts='[]',frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL WHERE access_id=$2")
+            .bind(Uuid::now_v7()).bind(id).execute(&mut **tx).await?;
+        scrub_commands(tx, owner, id).await?;
+        crate::event(tx, owner, "browser.returned_to_operator", &id.to_string()).await?;
+    }
+    Ok(())
+}
 pub(super) async fn stop(
     db: &mut PgConnection,
     owner: &str,

@@ -20,7 +20,7 @@ const actions = {
     forward: "Go forward",
     navigate: "Open the address",
     reload: "Reload the page",
-    clear: "Clear data for this site",
+    clear: "Clear cookies or cache",
     devtools: "Open developer tools",
     viewport: "Resize the viewport",
     foreground: "Open on PC",

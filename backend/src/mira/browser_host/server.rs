@@ -126,6 +126,9 @@ async fn session(
             checkpoint.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
             let mut poll = time::interval(Duration::from_millis(160));
             poll.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
+            // The tab list of someone watching follows the page sooner than the checkpoint.
+            let mut strips = time::interval(Duration::from_millis(500));
+            strips.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     _=async { let _=retired.wait_for(|r|*r).await; }=>return Err(lost()),
@@ -148,7 +151,16 @@ async fn session(
                     _=poll.tick()=>{
                         if !io.synchronize().await? {continue;}
                         gestures.sync(&pool,&l,io,&endpoint.control,&view,&mut files).await?;
-                        if commands::step(&pool,&l,io,&mut tabs,&mut files,&downloads,&endpoint).await? {last_activity=Instant::now();}
+                        if commands::step(&pool,&l,io,&mut tabs,&mut files,&downloads,&endpoint).await? {
+                            last_activity=Instant::now();
+                            // What a command did to the tabs shows at once.
+                            strips.reset_immediately();
+                        }
+                    }
+                    _=strips.tick(),if view.requested()=>{
+                        if let Some(strip)=io.workspace().await? {
+                            view.publish(crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)?,tabs.epoch);
+                        }
                     }
                 }
             }

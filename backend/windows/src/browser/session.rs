@@ -50,7 +50,7 @@ pub struct Session {
     _profile: Option<Profile>,
     pub(super) window: Window,
     operator: super::operator::Operator,
-    remote_files_blocked: Option<Instant>,
+    files_blocked: Option<Instant>,
     menu: super::menu::Menu,
     saves: Downloads,
     files: super::upload::Uploads,
@@ -118,7 +118,7 @@ impl Session {
             _profile: None,
             window,
             operator: Default::default(),
-            remote_files_blocked: None,
+            files_blocked: None,
             menu: super::menu::Menu::new(),
             saves,
             files: Default::default(),
@@ -233,7 +233,9 @@ impl Session {
             self.graphics_reset.clone(),
             self.popups.0.clone(),
         )?;
-        // No document can invoke a native file picker before a matching local grant.
+        // No document opens a file picker of this PC: the browser holds a chooser back
+        // only while it reports on the page.
+        page::devtools(&page.view.core, "Page.enable", json!({}))?;
         page::devtools(
             &page.view.core,
             "Page.setInterceptFileChooserDialog",
@@ -584,7 +586,8 @@ impl Session {
                 | "navigate"
                 | "reload"
                 | "refresh"
-                | "clear"
+                | "cookies"
+                | "cache"
         ) {
             return Err(UNAVAILABLE.into());
         }
@@ -634,12 +637,12 @@ impl Session {
             "select" | "close" => {
                 self.select_or_close(guid(&cmd["tabId"])?, cmd["action"] == "close")
             }
-            action @ ("refresh" | "clear") => {
+            action @ ("refresh" | "cookies" | "cache") => {
                 let tab = self.selected()?.id.to_string();
-                if action == "clear" {
-                    homelab_browser::page::clear_site(self, &tab)?;
-                } else {
-                    homelab_browser::page::refresh(self, &tab)?;
+                match action {
+                    "cookies" => homelab_browser::page::clear_cookies(self, &tab)?,
+                    "cache" => homelab_browser::page::clear_cache(self, &tab)?,
+                    _ => homelab_browser::page::refresh(self, &tab)?,
                 }
                 Ok(())
             }
@@ -671,7 +674,7 @@ impl Session {
     }
     fn reset_local(&mut self) -> Result<()> {
         self.operator.cancel()?;
-        self.remote_files_blocked = None;
+        self.files_blocked = None;
         self.detach()?;
         self.release_files();
         self.inspector.close()?;
@@ -954,7 +957,7 @@ impl Session {
                 // control of the PC answers them.
                 if id == self.selected()?.id {
                     self.saves.present(id, None);
-                    self.remote_files_blocked =
+                    self.files_blocked =
                         Some(Instant::now() + Duration::from_millis(1800));
                 }
                 let held = self.gestures.held(self.chosen.as_ref());
@@ -1026,7 +1029,7 @@ impl Session {
             }
             "fileGesture" => {
                 if self
-                    .remote_files_blocked
+                    .files_blocked
                     .is_some_and(|until| Instant::now() < until)
                 {
                     return Ok(Value::Null);
@@ -1038,7 +1041,10 @@ impl Session {
                 // No grant lets the choices of a viewer who left go.
                 let epoch = data.get("epoch").filter(|e| !e.is_null());
                 let epoch = epoch.map(guid).transpose()?;
-                if epoch.is_some() && epoch != self.epoch() {
+                if epoch.is_some()
+                    && epoch != self.operator_epoch
+                    && epoch != self.epoch()
+                {
                     return Ok(Value::Null);
                 }
                 let mut gestures = std::mem::take(&mut self.gestures);
@@ -1293,8 +1299,6 @@ impl Session {
                 {
                     return Err(UNAVAILABLE.into());
                 }
-                // Input from afar is not a press on a file control of this PC.
-                self.gestures.reset();
                 self.chosen = None;
                 let idx = self.selected;
                 let page = &self.pages[idx];
@@ -1304,8 +1308,6 @@ impl Session {
                 let display = page.presentation.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
                 let doc = page.document.get();
-                self.remote_files_blocked =
-                    Some(Instant::now() + Duration::from_millis(1800));
                 self.saves.present(page.id, None);
                 let current = || {
                     page.document.get() == doc
@@ -1651,8 +1653,8 @@ impl Session {
                 Err(_) => self.detach()?,
             }
         }
-        let local_files = self
-            .remote_files_blocked
+        let files_free = self
+            .files_blocked
             .is_none_or(|until| Instant::now() >= until);
         let scope = self.input_epoch().filter(|_| {
             self.granted().is_ok() && !self.auth_pending() && !self.picking()
@@ -1665,7 +1667,7 @@ impl Session {
             )
         }))?;
         self.resize()?;
-        let files = local_files && self.granted().is_ok() && !self.auth_pending();
+        let files = files_free && self.granted().is_ok() && !self.auth_pending();
         if files
             && (self.uploads || self.downloads)
             && self

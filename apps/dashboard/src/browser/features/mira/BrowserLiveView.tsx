@@ -66,7 +66,6 @@ export function BrowserLiveView({
     );
     const { scale, changeZoom } = useBrowserViewControls(
         state === "connected",
-        interactive ? clipboard : null,
         onControlsChange,
         picture
     );

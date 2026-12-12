@@ -94,7 +94,6 @@ export function DesktopBrowserLiveView({
     const picture = useRef<(() => Promise<ImageBitmap>) | null>(null);
     const { scale, changeZoom } = useBrowserViewControls(
         !!observed,
-        control ? clipboard : null,
         onControlsChange,
         picture,
         control ? openWindow : null,
@@ -454,7 +453,6 @@ export function DesktopBrowserLiveView({
                             tabs={tabs}
                             navigate={navigate}
                             clipboard={clipboard}
-                            inspect={() => void openWindow.current?.("devtools")}
                         />
                     )}
                     {!native && (

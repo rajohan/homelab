@@ -240,7 +240,14 @@ pub(super) async fn step(
                 {
                     return Err(lost());
                 }
-                let strip = channel.request("workspace", json!({"input":input})).await?;
+                let mut strip =
+                    channel.request("workspace", json!({"input":input})).await?;
+                // A site may replace a tab while the browser lists them. The command is
+                // done by then, so the list is asked for again until it is whole.
+                while strip.is_null() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    strip = channel.workspace().await?.unwrap_or_default();
+                }
                 let strip = console::scoped_tabs(strip, &l.scope).ok_or_else(lost)?;
                 tabs.checkpoint(pool, l, Some(&strip), Duration::ZERO)
                     .await?;

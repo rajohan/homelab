@@ -152,11 +152,18 @@ fn packaging(before: &str, after: &str) -> &'static str {
         (None, None) => {}
         _ => return "unknown",
     }
-    if let (Some((a, old)), Some((b, new))) = (revision(before), revision(after))
-        && a == b
-        && compare(old, new) == Ordering::Less
-    {
-        return "patch";
+    if let (Some((a, old)), Some((b, new))) = (revision(before), revision(after)) {
+        if a == b && compare(old, new) == Ordering::Less {
+            return "patch";
+        }
+        // A distribution's own update of a package adds a number to its revision:
+        // `1ubuntu1` becomes `1ubuntu1.1`. The package it revises is the same.
+        if after
+            .strip_prefix(before)
+            .is_some_and(|more| regex!(r"^(?:\.[0-9]+)+$").is_match(more))
+        {
+            return "patch";
+        }
     }
     dotted(before)
         .zip(dotted(after))

@@ -1,19 +1,26 @@
-import { DropdownMenu, type DropdownMenuAction } from "@homelab/ui";
 import {
-    ClipboardPaste,
+    DropdownMenu,
+    type DropdownMenuAction,
+    type DropdownMenuStepper,
+} from "@homelab/ui";
+import {
     CodeXml,
-    Copy,
+    Cookie,
+    DatabaseZap,
     Download,
+    ExternalLink,
     Maximize,
     Minimize,
     MonitorSmartphone,
+    PenLine,
+    RefreshCw,
     Scan,
     Square,
     SquareTerminal,
     Upload,
     ZoomIn,
-    ZoomOut,
 } from "lucide-react";
+import type { RefObject } from "react";
 
 import type { BrowserViewControls } from "./useBrowserViewControls";
 
@@ -22,20 +29,22 @@ import type { BrowserViewControls } from "./useBrowserViewControls";
  */
 export function BrowserMenu({
     view,
-    control,
     busy,
     fullscreen,
     toggleFullscreen,
     files,
     manageDownloads,
     windows,
+    openOnPc,
+    annotate,
+    page,
     devtools,
     console,
     responsive,
     stop,
+    triggerRef,
 }: {
     readonly view: BrowserViewControls | null;
-    readonly control: boolean;
     readonly busy: boolean;
     readonly fullscreen: boolean;
     readonly toggleFullscreen: (() => void) | null;
@@ -44,26 +53,48 @@ export function BrowserMenu({
     readonly files: ((kind: "upload" | "download") => void) | null;
     readonly manageDownloads: (() => void) | null;
     readonly windows: boolean;
+    /** Opens all tabs in a window on the paired PC. Absent for a browser on the server. */
+    readonly openOnPc: { readonly open: (() => void) | null } | null;
+    /** Draws on the page as it is shown, for the chat. Absent where no chat takes it. */
+    readonly annotate: {
+        readonly active: boolean;
+        readonly toggle: (() => void) | null;
+    } | null;
+    /** What the operator does to the page of the tab on show. */
+    readonly page: ((action: "refresh" | "cookies" | "cache") => void) | null;
     readonly devtools: (() => void) | null;
     /** Opens or closes the panel with the page's console lines. */
     readonly console: { readonly open: boolean; readonly toggle: () => void };
     readonly responsive: (() => void) | null;
     readonly stop: () => void;
+    /** The menu's button, which takes the focus back when a drawing closes. */
+    readonly triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
-    const actions: DropdownMenuAction[] = [
+    const actions: (DropdownMenuAction | DropdownMenuStepper)[] = [];
+    if (openOnPc)
+        actions.push({
+            id: "open-on-pc",
+            label: "Open on PC",
+            icon: ExternalLink,
+            disabled: !openOnPc.open,
+            onSelect: () => openOnPc.open?.(),
+        });
+    if (annotate)
+        actions.push({
+            id: "annotate",
+            label: annotate.active ? "Stop annotating" : "Annotate",
+            icon: PenLine,
+            disabled: !annotate.toggle,
+            onSelect: () => annotate.toggle?.(),
+        });
+    actions.push(
         {
-            id: "zoom-in",
-            label: "Zoom in",
+            id: "zoom",
+            label: "Zoom",
             icon: ZoomIn,
-            disabled: !view?.zoomIn,
-            onSelect: () => view?.zoomIn?.(),
-        },
-        {
-            id: "zoom-out",
-            label: "Zoom out",
-            icon: ZoomOut,
-            disabled: !view?.zoomOut,
-            onSelect: () => view?.zoomOut?.(),
+            value: `${view?.zoom ?? 100}%`,
+            decrease: { label: "Zoom out", onSelect: view?.zoomOut ?? null },
+            increase: { label: "Zoom in", onSelect: view?.zoomIn ?? null },
         },
         {
             id: "fit",
@@ -71,8 +102,8 @@ export function BrowserMenu({
             icon: Scan,
             disabled: !view?.fit,
             onSelect: () => view?.fit?.(),
-        },
-    ];
+        }
+    );
     if (toggleFullscreen)
         actions.push({
             id: "fullscreen",
@@ -90,7 +121,7 @@ export function BrowserMenu({
         },
         {
             id: "devtools",
-            label: windows ? "Developer tools on paired PC" : "Developer tools",
+            label: "Open DevTools",
             icon: CodeXml,
             disabled: !devtools,
             onSelect: () => devtools?.(),
@@ -100,25 +131,29 @@ export function BrowserMenu({
             label: console.open ? "Hide console" : "Console",
             icon: SquareTerminal,
             onSelect: console.toggle,
+        },
+        {
+            id: "refresh",
+            label: "Hard reload",
+            icon: RefreshCw,
+            disabled: !page,
+            onSelect: () => page?.("refresh"),
+        },
+        {
+            id: "cookies",
+            label: "Clear cookies",
+            icon: Cookie,
+            disabled: !page,
+            onSelect: () => page?.("cookies"),
+        },
+        {
+            id: "cache",
+            label: "Clear cache",
+            icon: DatabaseZap,
+            disabled: !page,
+            onSelect: () => page?.("cache"),
         }
     );
-    if (control)
-        actions.push(
-            {
-                id: "copy",
-                label: "Copy",
-                icon: Copy,
-                disabled: !view?.copy,
-                onSelect: () => view?.copy?.(),
-            },
-            {
-                id: "paste",
-                label: "Paste",
-                icon: ClipboardPaste,
-                disabled: !view?.paste,
-                onSelect: () => view?.paste?.(),
-            }
-        );
     if (files)
         actions.push(
             {
@@ -155,6 +190,7 @@ export function BrowserMenu({
         <DropdownMenu
             label="Browser menu"
             actions={actions}
+            triggerRef={triggerRef}
             closeOnWindowBlur={windows}
         />
     );

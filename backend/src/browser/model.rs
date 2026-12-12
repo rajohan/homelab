@@ -170,7 +170,11 @@ async fn current(
         .await?
         .into_iter()
         .find(|r| matches!(r.get::<String, _>("state").as_str(), "pending" | "active"))
-        .ok_or_else(expired)?;
+        .ok_or_else(|| {
+            Error::conflict(
+                "This run has no browser. Request the browser first: one the operator has open in this chat is then yours to use.",
+            )
+        })?;
     if !row.try_get::<bool, _>("available")?
         || row.try_get::<Option<Uuid>, _>("run_lease")? != Some(principal.lease())
         || row.try_get::<String, _>("controller")? != "mira"

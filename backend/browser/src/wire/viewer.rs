@@ -38,7 +38,6 @@ string_choices!(SurfaceMode {
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Clipboard {
     Copy {},
-    Read {},
     Paste {
         #[schemars(with = "ClipboardText")]
         text: String,
