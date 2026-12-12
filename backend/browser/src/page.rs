@@ -303,6 +303,7 @@ pub fn gesture<E: Scene + ?Sized>(
                 Button::Right => ("right", 2),
                 Button::Middle => ("middle", 4),
             };
+            let before = loader(engine, session);
             engine.pointed(session, x, y);
             mouse(engine, "mouseMoved", x, y, json!({}))?;
             // A press would open the list outside the page, where neither the picture nor
@@ -325,20 +326,15 @@ pub fn gesture<E: Scene + ?Sized>(
                 focused?;
                 return Ok(());
             }
-            let document = |engine: &mut E| {
-                frame(engine, session)
-                    .ok()
-                    .and_then(|frame| frame["loaderId"].as_str().map(str::to_owned))
-            };
-            let before = document(engine);
             for click in 1..=count {
                 if click > 1 {
                     thread::sleep(Duration::from_millis(100));
-                    // The first click may have put another page under the pointer, or
-                    // opened a dialog: the next one was not meant for that.
-                    if before.is_none() || document(engine) != before {
-                        break;
-                    }
+                }
+                // The page hears the pointer move and may answer by loading another
+                // page, as the first click may, or a dialog may have opened: a press
+                // was not meant for that.
+                if before.is_none() || loader(engine, session) != before {
+                    break;
                 }
                 mouse(
                     engine,
@@ -377,8 +373,14 @@ pub fn gesture<E: Scene + ?Sized>(
         }
         Action::Drag { x, y, to_x, to_y } => {
             let (from, to) = (point(x, y)?, point(to_x, to_y)?);
+            let before = loader(engine, session);
             engine.pointed(session, from.0, from.1);
             mouse(engine, "mouseMoved", from.0, from.1, json!({}))?;
+            // The page hears the pointer move and may answer by loading another page:
+            // the press was not meant for that.
+            if before.is_none() || loader(engine, session) != before {
+                return Ok(());
+            }
             mouse(
                 engine,
                 "mousePressed",
@@ -846,6 +848,13 @@ fn frame<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<Value>
         engine.call(Some(session), "Page.getFrameTree", json!({}))?["frameTree"]["frame"]
             .take(),
     )
+}
+
+/// The document a tab shows, which changes with every page it loads.
+fn loader<E: Engine + ?Sized>(engine: &mut E, session: &str) -> Option<String> {
+    frame(engine, session)
+        .ok()
+        .and_then(|frame| frame["loaderId"].as_str().map(str::to_owned))
 }
 
 /// Loads the tab's page again from the network, without what the browser kept of it.
