@@ -178,20 +178,29 @@ impl Lease {
         }
         Ok(row)
     }
-    pub async fn renew(&self, pool: &PgPool) -> Result<Duration, Error> {
-        let mut tx = pool.begin().await?;
-        grants::lock(&mut tx, &self.owner).await?;
-        // A run that lets its lease or its time run out has lost Mira's authority over the
-        // browser. One the operator opened goes back to them here, before that end takes
-        // this process's permit with it: the recovery of the run comes after it.
+    /// A run that is being stopped, or that lets its lease or its time run out, has lost
+    /// Mira's authority over the browser. One the operator opened goes back to them here,
+    /// before that end takes this process's permit or a command of the run with it: the
+    /// run itself is settled after it.
+    pub async fn release(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<bool, Error> {
+        grants::lock(tx, &self.owner).await?;
         let run:Option<Uuid>=sqlx::query_scalar("SELECT g.run_id FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner
              WHERE g.owner=$1 AND g.id=$2 AND NOT g.retained AND g.policy ? 'operators' AND r.state='running'
-             AND (r.lease_expires_at<=clock_timestamp()+interval '1 second'
+             AND (r.cancel_requested OR r.lease_expires_at<=clock_timestamp()+interval '1 second'
                   OR (r.budget_seconds>0 AND r.started_at+r.budget_seconds*interval '1 second'<=clock_timestamp()+interval '1 second'))")
-            .bind(&self.owner).bind(self.access).fetch_optional(&mut *tx).await?.flatten();
-        if let Some(run) = run {
-            grants::hand_back(&mut tx, &self.owner, run).await?;
-        }
+            .bind(&self.owner).bind(self.access).fetch_optional(&mut **tx).await?.flatten();
+        let Some(run) = run else {
+            return Ok(false);
+        };
+        grants::hand_back(tx, &self.owner, run).await?;
+        Ok(true)
+    }
+    pub async fn renew(&self, pool: &PgPool) -> Result<Duration, Error> {
+        let mut tx = pool.begin().await?;
+        self.release(&mut tx).await?;
         let row = self.authority(&mut tx).await?;
         let remaining: Option<i64> = row.try_get("lease_millis")?;
         let n=sqlx::query("UPDATE mira_browser_processes SET lease_expires_at=clock_timestamp()+interval '15 seconds' WHERE id=$1 AND lease_token=$2 AND lease_expires_at>clock_timestamp()").bind(self.id).bind(self.token).execute(&mut *tx).await?;

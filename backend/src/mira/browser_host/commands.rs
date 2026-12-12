@@ -46,6 +46,11 @@ impl Command {
         }
         let start = Instant::now();
         let mut tx = pool.begin().await?;
+        // What a stopped run still had queued went with the browser's return.
+        if l.release(&mut tx).await? {
+            tx.commit().await?;
+            return Ok(None);
+        }
         let access = l.authority(&mut tx).await?;
         let paused = access.try_get::<String, _>("controller")? == "human";
         // The operator's tab commands, file transfers and reading of the page for its file
@@ -110,6 +115,10 @@ impl Command {
         file: Option<PendingFile<'_>>,
     ) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
+        if l.release(&mut tx).await? {
+            tx.commit().await?;
+            return Ok(false);
+        }
         let row = l.authority(&mut tx).await?;
         let paused = row.try_get::<String, _>("controller")? == "human";
         if row.try_get::<Uuid, _>("epoch")? != self.epoch
@@ -303,6 +312,10 @@ pub(super) async fn step(
             "act" if !c.human => {
                 // Spend the observation before dispatch, including when the host loses its reply.
                 let mut tx = pool.begin().await?;
+                if l.release(&mut tx).await? {
+                    tx.commit().await?;
+                    return Ok(true);
+                }
                 l.authority(&mut tx).await?;
                 receipt(&mut tx, l, c.id, method).await?;
                 let frame: Option<Value> = sqlx::query_scalar(
