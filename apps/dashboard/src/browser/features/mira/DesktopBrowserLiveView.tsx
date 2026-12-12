@@ -20,6 +20,7 @@ import {
 } from "react";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
+import { BrowserAgentPointer } from "./BrowserAgentPointer";
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
 import type { PageNavigation } from "./BrowserPageActions";
@@ -136,6 +137,9 @@ export function DesktopBrowserLiveView({
         error: Error;
     } | null>(null);
     const [securityPrompt, setSecurityPrompt] = useState(false);
+    const [agent, setAgent] = useState<{ x: number; y: number; serial: number } | null>(
+        null
+    );
     const [backgroundDocument, setBackgroundDocument] = useState<string | null>(null);
     useEffect(() => {
         if (!backgroundDocument) return;
@@ -243,6 +247,8 @@ export function DesktopBrowserLiveView({
                 setSecurityPrompt(prompt);
                 setDisconnected(disconnected);
             },
+            (next) =>
+                setAgent((prior) => (prior?.serial === next?.serial ? prior : next)),
             lifetime.signal
         );
         wakePreview.current = display.current.wake;
@@ -358,21 +364,28 @@ export function DesktopBrowserLiveView({
                     changeZoom(zoom);
                 }}
             >
-                <canvas
-                    ref={canvas}
-                    onPointerMove={
-                        disconnected ? () => wakePreview.current?.() : undefined
-                    }
-                    onFocus={disconnected ? () => wakePreview.current?.() : undefined}
-                    tabIndex={0}
-                    aria-label={
-                        control
-                            ? "Control the Windows browser page"
-                            : "Windows browser page"
-                    }
-                    className={`mx-auto max-w-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 ${native ? "hidden" : "block"} ${control ? "touch-none" : ""}`}
+                <div
+                    className={`relative mx-auto ${native ? "hidden" : "block"}`}
                     style={{ width: `min(${scale * 100}cqw, ${scale * 100 * ratio}cqh)` }}
-                />
+                >
+                    <canvas
+                        ref={canvas}
+                        onPointerMove={
+                            disconnected ? () => wakePreview.current?.() : undefined
+                        }
+                        onFocus={disconnected ? () => wakePreview.current?.() : undefined}
+                        tabIndex={0}
+                        aria-label={
+                            control
+                                ? "Control the Windows browser page"
+                                : "Windows browser page"
+                        }
+                        className={`block w-full max-w-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-300 ${control ? "touch-none" : ""}`}
+                    />
+                    {streamFrame && !disconnected && (
+                        <BrowserAgentPointer agent={agent} width={1} height={1} />
+                    )}
+                </div>
                 {control && streamFrame && !native && (
                     <textarea
                         ref={keyboard}

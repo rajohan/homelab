@@ -38,7 +38,11 @@ export interface BrowserStreamStatus {
     readonly dialog: BrowserStreamDialog | null;
     readonly menu: BrowserStreamMenu | null;
     /** Page actions for the viewer that asked with this number. */
-    readonly context: { readonly id: number; readonly link: string | null } | null;
+    readonly context: {
+        readonly id: number;
+        readonly link: string | null;
+        readonly image: string | null;
+    } | null;
     readonly crashed: boolean;
 }
 export type BrowserStreamInput =
@@ -171,7 +175,11 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
         menu: menu(value.menu),
         context:
             record(context) && count(context.id)
-                ? { id: context.id, link: text(context.link) ? context.link : null }
+                ? {
+                      id: context.id,
+                      link: text(context.link) ? context.link : null,
+                      image: text(context.image) ? context.image : null,
+                  }
                 : null,
         crashed: value.crashed === true,
     };

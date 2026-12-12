@@ -1349,6 +1349,10 @@ export interface TransportBrowserViewerContextInput {
     y: number;
 }
 export interface Context {
+    /**
+     * The address of the image at the point. An older Windows app names none.
+     */
+    image: string | null;
     link: string | null;
 }
 export interface TransportBrowserViewerDevtoolsInput {
@@ -2164,6 +2168,7 @@ export const httpOperations = {
     browserViewerInput: {
         discriminator: "input",
         frameHeaders: {
+            agent: "x-browser-agent",
             document: "x-browser-document",
             frame: "x-browser-frame",
             security: "x-browser-windows-security",
@@ -2243,6 +2248,7 @@ export const httpOperations = {
     browserViewerPreview: {
         discriminator: "preview",
         frameHeaders: {
+            agent: "x-browser-agent",
             document: "x-browser-document",
             frame: "x-browser-frame",
             security: "x-browser-windows-security",

@@ -464,6 +464,7 @@ export function BrowserInputLayer({
                         key={asked.id}
                         point={asked}
                         link={context.link}
+                        image={context.image}
                         tabId={tabs?.selectedId ?? null}
                         tabs={tabs}
                         navigate={navigate}

@@ -145,7 +145,8 @@ fn response(req: &Value, v: &Value, control: bool) -> Result<Response, Error> {
             json_response::<wire::ClipboardReply>(json!({"ok":true,"text":v["text"]}))
         }
         Some("context") if v.get("link").is_some_and(spec::link) => {
-            json_response::<wire::Context>(json!({"link":v["link"]}))
+            let image = v.get("image").filter(|i| spec::link(i));
+            json_response::<wire::Context>(json!({"link":v["link"],"image":image}))
         }
         Some("preview") => frame(v, &req["previousFrame"], control),
         Some("input") if v["effect"] == "unverified" => {
@@ -172,6 +173,8 @@ pub(super) const DOCUMENT: &str = "x-browser-document";
 pub(super) const TAB: &str = "x-browser-tab";
 pub(super) const FRAME: &str = "x-browser-frame";
 pub(super) const SECURITY: &str = "x-browser-windows-security";
+/// Where the model last acted: two fractions of the page and the action's number.
+pub(super) const AGENT: &str = "x-browser-agent";
 pub(super) const CURSOR: &str = "x-browser-cursor";
 fn frame(v: &Value, previous: &Value, control: bool) -> Result<Response, Error> {
     let mut h = HeaderMap::new();
@@ -190,6 +193,17 @@ fn frame(v: &Value, previous: &Value, control: bool) -> Result<Response, Error> 
     }
     if control && v["securityPrompt"] == true {
         h.insert(SECURITY, HeaderValue::from_static("pending"));
+    }
+    let agent = &v["agent"];
+    if let (Some(x), Some(y), Some(serial)) = (
+        agent["x"].as_f64(),
+        agent["y"].as_f64(),
+        agent["serial"].as_u64(),
+    ) && (0.0..=1.0).contains(&x)
+        && (0.0..=1.0).contains(&y)
+        && let Ok(value) = HeaderValue::from_str(&format!("{x:.4},{y:.4},{serial}"))
+    {
+        h.insert(AGENT, value);
     }
     if v["pending"] == true {
         return Ok((StatusCode::ACCEPTED, h).into_response());

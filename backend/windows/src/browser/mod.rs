@@ -14,6 +14,7 @@ mod menu;
 mod operator;
 mod page;
 mod preview;
+mod problems;
 mod readable;
 mod runtime;
 mod scroll;

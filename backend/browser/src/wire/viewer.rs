@@ -369,6 +369,10 @@ pub struct Context {
     #[serde(deserialize_with = "Option::<String>::deserialize")]
     #[schemars(schema_with = "nullable_link")]
     pub link: Option<String>,
+    /// The address of the image at the point. An older Windows app names none.
+    #[serde(default)]
+    #[schemars(schema_with = "nullable_link")]
+    pub image: Option<String>,
 }
 fn nullable_link(_: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"anyOf":[{"type":"string","format":"http-url-no-credentials","maxLength":2048},{"type":"null"}]})

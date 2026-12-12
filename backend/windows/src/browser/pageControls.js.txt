@@ -417,8 +417,14 @@ function pageControls(fieldPolicy, cardDrag, origin, observation, operation, inp
         item.role === "slider"
     )
         return null;
+    // Where the model acted, as fractions of the page, for the pointer a viewer draws.
+    const at = entry ? { x: entry.x / innerWidth, y: entry.y / innerHeight } : null;
     if (item.url)
-        return { url: item.url, newTab: item.targetName.toLowerCase() === "_blank" };
+        return {
+            url: item.url,
+            newTab: item.targetName.toLowerCase() === "_blank",
+            at,
+        };
     if (item.role === "combobox") {
         if (!entry?.choice) return null;
         const old = entry.choice,
@@ -431,9 +437,9 @@ function pageControls(fieldPolicy, cardDrag, origin, observation, operation, inp
             select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
             select.dispatchEvent(new Event("change", { bubbles: true }));
         }
-        return true;
+        return at ? { at } : true;
     }
     // HTMLElement activation is document-local and does not synthesize transient user activation.
     item.el.click();
-    return true;
+    return at ? { at } : true;
 }
