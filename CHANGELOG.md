@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.18.0](https://github.com/rajohan/homelab/compare/v1.17.0...v1.18.0) (2026-12-12)
+
+
+### Features
+
+* **ops:** let a release carry the host Compose file ([#608](https://github.com/rajohan/homelab/issues/608)) ([01dd28c](https://github.com/rajohan/homelab/commit/01dd28c319a85771a897858e618dc280732b3e27))
+
+
+### Bug Fixes
+
+* **browser:** operator sessions, file fields on Windows and the browser menu ([#605](https://github.com/rajohan/homelab/issues/605)) ([a416c5a](https://github.com/rajohan/homelab/commit/a416c5aaec66a3de98a609a2cae07f8e1bd6dd0e))
+
 ## [1.17.0](https://github.com/rajohan/homelab/compare/v1.16.2...v1.17.0) (2026-12-12)
 
 
