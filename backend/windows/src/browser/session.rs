@@ -935,10 +935,26 @@ impl Session {
                 let held = self.gestures.held(self.chosen.as_ref());
                 match self.seen.take() {
                     Some(seen) => {
+                        let before = person_input();
                         let done = seen.act(self, data.clone(), held)?;
-                        // Her own keys and presses are not the operator's.
+                        // Her own keys and presses are not the operator's. The page
+                        // counts both alike, but only a person's reach the PC itself:
+                        // if it saw any while this window was in front, the operator
+                        // used the tab during her action, and it stays theirs.
+                        let front = unsafe { GetForegroundWindow() };
+                        let operator = id == self.selected()?.id
+                            && person_input() != before
+                            && [self.window.pages, self.window.host]
+                                .iter()
+                                .any(|w| unsafe { GetAncestor(*w, GA_ROOT) } == front);
                         if let Some(page) = self.pages.iter().find(|p| p.id == id) {
                             page.inputs.set(page.received().map(|r| r.0));
+                            if operator {
+                                page.touch();
+                            }
+                        }
+                        if operator {
+                            self.touched = Some(Instant::now());
                         }
                         Ok(done)
                     }
@@ -1847,6 +1863,18 @@ fn failed(error: impl std::fmt::Display) -> std::io::Error {
     std::io::Error::other(error.to_string())
 }
 /// The session as the shared page code drives it. A session name is the id of a tab.
+/// When the PC last saw a key, a press or a pointer move of a person, in its own ticks.
+/// What Mira sends through the page is not among them.
+fn person_input() -> u32 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // A failed reading leaves zero, which compares equal before and after.
+    let _ = unsafe { GetLastInputInfo(&mut last) };
+    last.dwTime
+}
 impl homelab_browser::page::Engine for Session {
     fn call(
         &mut self,
