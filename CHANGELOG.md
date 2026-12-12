@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.17.0](https://github.com/rajohan/homelab/compare/v1.16.2...v1.17.0) (2026-12-12)
+
+
+### Features
+
+* **browser:** bring diagnostics, image address and Mira's pointer to Windows sessions ([#598](https://github.com/rajohan/homelab/issues/598)) ([6343b48](https://github.com/rajohan/homelab/commit/6343b4807220b7bd377a6edb26e683f25d82e51e))
+* **browser:** let Mira work in her own tab of the server browser ([#601](https://github.com/rajohan/homelab/issues/601)) ([f82c943](https://github.com/rajohan/homelab/commit/f82c943894df9ecd618ae342b1145bd9f5c6821b))
+* **browser:** one page logic and shared use for both browser hosts ([#602](https://github.com/rajohan/homelab/issues/602)) ([faaf7f8](https://github.com/rajohan/homelab/commit/faaf7f8748a9a32560718da06aa198aa3e4bb15d))
+* **browser:** run three server browsers at once and keep a working one awake ([#600](https://github.com/rajohan/homelab/issues/600)) ([279e85c](https://github.com/rajohan/homelab/commit/279e85c80b4fc3a99bbb9b54a20f847e5858cab1))
+* **browser:** show the page's console in a panel for both browsers ([#603](https://github.com/rajohan/homelab/issues/603)) ([b516093](https://github.com/rajohan/homelab/commit/b51609372e83fbf74eaa56393ab695f2c613deeb))
+* **browser:** stream the server browser as Chromium screencast ([#597](https://github.com/rajohan/homelab/issues/597)) ([8933c58](https://github.com/rajohan/homelab/commit/8933c5867b097e615387aa020c23c5769f5d589b))
+
+
+### Bug Fixes
+
+* **host:** clear the retry service's failed state when an apply finishes ([#596](https://github.com/rajohan/homelab/issues/596)) ([27f84ed](https://github.com/rajohan/homelab/commit/27f84ed9f056b64cb9a8133abb3c1d025c35539d))
+
+
+### Dependencies
+
+* **deps:** bump the application-minor-and-patch group with 3 updates ([#594](https://github.com/rajohan/homelab/issues/594)) ([e5b86b9](https://github.com/rajohan/homelab/commit/e5b86b963f929b2c2322090bf9229ecaf39d7d91))
+
 ## [1.16.2](https://github.com/rajohan/homelab/compare/v1.16.1...v1.16.2) (2026-12-11)
 
 
