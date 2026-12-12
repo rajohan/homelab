@@ -265,6 +265,8 @@ impl Session {
         self.release_files();
         self.preview = Preview::default();
         self.layout = None;
+        // The page is laid out anew: the points of Mira's last look no longer hold.
+        self.seen = None;
     }
     fn select(&mut self, n: usize) -> Result<()> {
         if n >= self.pages.len() {
@@ -313,6 +315,11 @@ impl Session {
             .position(|p| p.id == id)
             .ok_or(UNAVAILABLE)?;
         let followed = self.model_index() == self.selected;
+        // Keys in the window on the PC are counted when asked for: ask before judging
+        // whether the operator is at work in the tab on show.
+        if let Ok(shown) = self.selected().map(|shown| shown.id.to_string()) {
+            homelab_browser::page::Workspace::generation(self, &shown);
+        }
         let recent = |at: Option<Instant>, time| {
             at.is_some_and(|at: Instant| at.elapsed() < Duration::from_secs(time))
         };
@@ -1617,26 +1624,45 @@ impl Session {
                     event,
                     ready,
                 } => {
-                    if self.pages[self.selected].id == tab
-                        && self.pages[self.selected].document.get() == doc
-                        && active.is_some()
-                        && self.pages.len() < 8
+                    // A new window asked for from Mira's tab, with nothing of the
+                    // operator's in it since, is hers: it opens beside the tab on show.
+                    let source = self
+                        .pages
+                        .iter()
+                        .position(|p| p.id == tab && p.document.get() == doc);
+                    if let Some(page) = source.map(|i| self.pages[i].id.to_string()) {
+                        homelab_browser::page::Workspace::generation(self, &page);
+                    }
+                    let mira = source.is_some_and(|i| {
+                        i == self.model_index()
+                            && !self.pages[i].human.get()
+                            && !self.human
+                            && self.writable
+                            && self.verification.is_none()
+                            && !busy
+                            && !self.auth_pending()
+                    });
+                    let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
+                    if let Some(source) = source
+                        && (mira || source == self.selected && active.is_some())
+                        && let Ok(page) = self.new_page()
                     {
-                        let original = self.selected;
-                        let version =
-                            self.changes.load(std::sync::atomic::Ordering::Acquire);
-                        if self.add("about:blank").is_ok() {
-                            if self.pages[original].document.get() == doc
-                                && self.changes.load(std::sync::atomic::Ordering::Acquire)
-                                    == version
-                                && self.granted().is_ok()
-                            {
-                                unsafe {
-                                    event.SetNewWindow(&self.selected()?.view.core)
-                                }?;
+                        // Making the view pumps this thread: look again before it is used.
+                        if self
+                            .pages
+                            .get(source)
+                            .is_some_and(|p| p.id == tab && p.document.get() == doc)
+                            && self.changes.load(std::sync::atomic::Ordering::Acquire)
+                                == version
+                            && self.granted().is_ok()
+                        {
+                            unsafe { event.SetNewWindow(&page.view.core) }?;
+                            let id = page.id;
+                            self.pages.push(page);
+                            if mira {
+                                self.work(id)?;
                             } else {
-                                self.pages.pop();
-                                self.select(original)?;
+                                self.select(self.pages.len() - 1)?;
                             }
                         }
                     }
@@ -1900,12 +1926,18 @@ impl homelab_browser::page::Workspace for Session {
     }
     /// Every command of this browser runs on one thread, so nothing waits for her.
     fn released(&mut self) {}
-    fn sealed(&mut self, session: &str) -> Option<String> {
+    fn sealed(&mut self, session: &str) -> Option<(String, bool)> {
         self.page_of(session).ok()?.sealed.borrow().clone()
     }
-    fn seal(&mut self, session: &str, document: &str) {
+    fn seal(&mut self, session: &str, document: &str, opaque: bool) {
         if let Ok(page) = self.page_of(session) {
-            page.sealed.replace(Some(document.to_owned()));
+            let kept = page
+                .sealed
+                .borrow()
+                .as_ref()
+                .is_some_and(|(sealed, opaque)| sealed == document && *opaque);
+            page.sealed
+                .replace(Some((document.to_owned(), opaque || kept)));
         }
     }
     fn shield(&mut self, session: &str, on: bool) {

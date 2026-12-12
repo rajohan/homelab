@@ -72,11 +72,11 @@ impl Workspace for Tabs {
     fn released(&mut self) {
         self.browser.hub().released();
     }
-    fn sealed(&mut self, session: &str) -> Option<String> {
+    fn sealed(&mut self, session: &str) -> Option<(String, bool)> {
         self.browser.hub().sealed(session)
     }
-    fn seal(&mut self, session: &str, document: &str) {
-        self.browser.hub().seal(session, document);
+    fn seal(&mut self, session: &str, document: &str, opaque: bool) {
+        self.browser.hub().seal(session, document, opaque);
     }
     fn shield(&mut self, session: &str, on: bool) {
         self.browser.hub().shield(session, on);

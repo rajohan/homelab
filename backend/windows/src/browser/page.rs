@@ -53,8 +53,9 @@ pub struct Page {
     pub inputs: Cell<Option<u64>>,
     /// The focus was in a frame of the page when last read.
     pub framed: Cell<bool>,
-    /// The document whose secrets cannot be looked for, once the focus was in such a place.
-    pub sealed: std::cell::RefCell<Option<String>>,
+    /// The document where a secret was entered, and whether its secrets cannot be
+    /// looked for.
+    pub sealed: std::cell::RefCell<Option<(String, bool)>>,
     /// The view has the keyboard of the PC.
     pub focused: Rc<Cell<bool>>,
 }

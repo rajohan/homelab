@@ -44,9 +44,12 @@ pub trait Scene: Engine {
     fn dialog(&mut self, session: &str) -> Option<String>;
 }
 
-/// The focus of a page is in a field for a password or a one-time code. A frame of another
-/// site cannot be looked into, so focus inside one counts as such a field.
-pub const SECRET: &str = "(()=>{const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)};const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&s(e)&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(filled(document,0))return true;let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})()";
+/// Looks for a secret in a tab. Called with `false` it answers `"filled"` when a field for
+/// a password or a one-time code holds a value, `true` when such a field has the focus,
+/// and `"opaque"` when the focus is where the page cannot be looked into. Called with
+/// `true` it answers whether any field for text holds a value: a password that the page
+/// reveals, or moves to another field, is still on the page then.
+pub const SECRET: &str = "(h=>{const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)};const t=e=>e.tagName==='TEXTAREA'||/^(|text|search|email|tel|url|number|password)$/.test(String(e.getAttribute('type')||'').toLowerCase());const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(h?t(e):s(e))&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(h)return filled(document,0);if(filled(document,0))return 'filled';let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})";
 
 #[derive(Deserialize)]
 #[serde(
@@ -786,10 +789,12 @@ pub trait Workspace: Scene {
     fn taken(&mut self, session: &str, generation: u64) -> bool;
     /// Mira's action is over: the operator's input goes on.
     fn released(&mut self);
-    /// The document of this tab whose secrets cannot be looked for, if it has one.
-    fn sealed(&mut self, session: &str) -> Option<String>;
-    /// The operator's focus was where that document cannot be searched for a secret.
-    fn seal(&mut self, session: &str, document: &str);
+    /// The document of this tab where a secret was entered, and whether its secrets
+    /// cannot be looked for.
+    fn sealed(&mut self, session: &str) -> Option<(String, bool)>;
+    /// The operator entered a secret in this document, or (`opaque`) had the focus where
+    /// it cannot be searched for one.
+    fn seal(&mut self, session: &str, document: &str, opaque: bool);
     /// Tells the viewers whether Mira is kept out of this tab.
     fn shield(&mut self, session: &str, on: bool);
     /// The kind and message of the dialog this page waits in.
@@ -885,11 +890,15 @@ const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.act
 /// Whether a field for a secret has the focus in a tab or still holds what was entered.
 /// A closed shadow root and a frame of another site show neither their focus nor their
 /// fields once the focus has left them, so focus seen there closes the document to Mira
-/// until the tab loads another one.
+/// until the tab loads another one. A document where a secret was entered stays closed
+/// while any of its fields for text holds a value.
 fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
     let frame = frame(tabs, &tab.session)?;
     let document = frame["loaderId"].as_str().unwrap_or_default();
-    if tabs.sealed(&tab.session).as_deref() == Some(document) {
+    let sealed = tabs
+        .sealed(&tab.session)
+        .filter(|(sealed, _)| sealed == document);
+    if sealed.as_ref().is_some_and(|(_, opaque)| *opaque) {
         return Ok(true);
     }
     let world = tabs.call(
@@ -898,11 +907,21 @@ fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
         json!({"frameId":frame["id"],"worldName":"mira-input"}),
     )?;
     let context = &world["executionContextId"];
-    let found = tabs.call(
-        Some(&tab.session),
-        "Runtime.evaluate",
-        json!({"expression":SECRET,"returnByValue":true,"contextId":context}),
-    )?;
+    let mut look = |held: bool| {
+        tabs.call(
+            Some(&tab.session),
+            "Runtime.evaluate",
+            json!({"expression":format!("{SECRET}({held})"),"returnByValue":true,"contextId":context}),
+        )
+    };
+    if sealed.is_some() && look(true)?["result"]["value"] != false {
+        return Ok(true);
+    }
+    let found = look(false)?;
+    if found["result"]["value"] == "filled" {
+        tabs.seal(&tab.session, document, false);
+        return Ok(true);
+    }
     if found["result"]["value"] == false {
         let focused = tabs.call(
             Some(&tab.session),
@@ -923,9 +942,9 @@ fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
         {
             return Ok(false);
         }
-        tabs.seal(&tab.session, document);
+        tabs.seal(&tab.session, document, true);
     } else if found["result"]["value"] == "opaque" {
-        tabs.seal(&tab.session, document);
+        tabs.seal(&tab.session, document, true);
     }
     Ok(true)
 }
