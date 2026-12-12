@@ -129,7 +129,7 @@ pub(super) async fn open(
         let operators = match run {
             Some(_) if a.try_get::<bool, _>("retained")? => true,
             Some((rid, _)) if a.try_get::<Option<Uuid>, _>("run_id")? == Some(rid) => {
-                sqlx::query_scalar("SELECT g.created_at<r.started_at FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.owner=$1 AND g.id=$2")
+                sqlx::query_scalar("SELECT policy ? 'operators' FROM mira_browser_access WHERE owner=$1 AND id=$2")
                     .bind(owner).bind(id).fetch_optional(&mut *tx).await?.unwrap_or(false)
             }
             _ => false,
@@ -162,7 +162,9 @@ pub(super) async fn open(
                         "The operator is using a browser control.",
                     ));
                 }
-                sqlx::query("UPDATE mira_browser_access SET run_id=$1,run_lease=$2,retained=false,download_origin=NULL,download_approval=NULL WHERE id=$3").bind(rid).bind(lease).bind(id).execute(&mut *tx).await?;
+                // The session records that it is the operator's, so it goes back to them
+                // when this run ends.
+                sqlx::query("UPDATE mira_browser_access SET run_id=$1,run_lease=$2,retained=false,policy=policy||'{\"operators\":true}',download_origin=NULL,download_approval=NULL WHERE id=$3").bind(rid).bind(lease).bind(id).execute(&mut *tx).await?;
                 sqlx::query("UPDATE mira_browser_consoles SET controller='mira',epoch=$1,attempts='[]',frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL WHERE access_id=$2").bind(Uuid::now_v7()).bind(id).execute(&mut *tx).await?;
                 crate::event(&mut tx, owner, "browser.resumed_for_chat", &id.to_string())
                     .await?;
