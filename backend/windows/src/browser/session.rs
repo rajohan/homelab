@@ -84,6 +84,8 @@ pub struct Session {
     model: Option<Uuid>,
     /// What Mira last observed, spent by her next action.
     seen: Option<Observation>,
+    /// The size her tab was drawn at when she observed it.
+    seen_size: Option<(i32, i32)>,
     /// What the operator last observed or chose a file in, spent by its transfer.
     chosen: Option<Observation>,
     /// The page the last protocol call went to, for calls that name a frame of it.
@@ -145,6 +147,7 @@ impl Session {
             pointed: None,
             model: None,
             seen: None,
+            seen_size: None,
             chosen: None,
             called: None,
             touched: None,
@@ -295,6 +298,13 @@ impl Session {
         }
         self.resize()?;
         Ok(())
+    }
+    /// The size Mira's tab is drawn at.
+    fn model_size(&self) -> Option<(i32, i32)> {
+        let page = self.pages.get(self.model_index())?;
+        let mut bounds = Default::default();
+        unsafe { page.view.controller.Bounds(&mut bounds) }.ok()?;
+        Some((bounds.right - bounds.left, bounds.bottom - bounds.top))
     }
     /// Keeps Mira's tab drawn at the size of the one on show, without showing it.
     fn stage_model(&self) -> Result<()> {
@@ -748,6 +758,7 @@ impl Session {
         let (result, seen) = homelab_browser::page::observe(self, false)?;
         self.model_reading(queued, version)?;
         self.seen = seen;
+        self.seen_size = self.model_size();
         Ok(result)
     }
     fn page_of(&self, session: &str) -> std::io::Result<&Page> {
@@ -933,6 +944,11 @@ impl Session {
                         Some(Instant::now() + Duration::from_millis(1800));
                 }
                 let held = self.gestures.held(self.chosen.as_ref());
+                // A window or browser area that changed size since she looked lays the
+                // page out anew: what she saw is not where things are.
+                if self.model_size() != self.seen_size {
+                    self.seen = None;
+                }
                 match self.seen.take() {
                     Some(seen) => {
                         let before = person_input();
