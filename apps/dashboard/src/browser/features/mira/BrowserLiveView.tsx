@@ -1,37 +1,43 @@
-import { httpOperations } from "@homelab/contracts/generated/http";
-import {
-    type BrowserViewport,
-    serverBrowserScreen,
-} from "@homelab/contracts/miraBrowserViewport";
+import type { MiraBrowserTabs } from "@homelab/contracts/miraBrowser";
+import { serverBrowserScreen } from "@homelab/contracts/miraBrowserViewport";
 import { Button } from "@homelab/ui";
-import RFB from "@novnc/novnc";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { BrowserAgentPointer } from "./BrowserAgentPointer";
 import type { BrowserClipboardControls } from "./BrowserClipboard";
 import { BrowserInputLayer } from "./BrowserInputLayer";
+import type { PageNavigation } from "./BrowserPageActions";
+import { BrowserPageDialog } from "./BrowserPageDialog";
+import {
+    type BrowserStreamPicture,
+    type BrowserStreamStatus,
+    openBrowserStream,
+} from "./browserStream";
 import {
     type BrowserViewControls,
     useBrowserViewControls,
 } from "./useBrowserViewControls";
 
-/** Display the current Chromium window and route direct input only during operator control.
+/** Display the selected tab of the server browser and route direct input only during operator control.
  * @returns A live, keyboard-focusable browser viewport with explicit connection recovery.
  */
 export function BrowserLiveView({
     accessId,
     epoch,
     control,
-    viewport,
+    tabs,
+    navigate,
     onControlsChange,
 }: {
     readonly accessId: string;
     readonly epoch: string;
     readonly control: boolean;
-    readonly viewport: BrowserViewport | undefined;
+    readonly tabs: MiraBrowserTabs | null;
+    readonly navigate: PageNavigation;
     readonly onControlsChange: (controls: BrowserViewControls | null) => void;
 }) {
-    const container = useRef<HTMLDivElement>(null);
+    const canvas = useRef<HTMLCanvasElement>(null);
     const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
     const [attempt, setAttempt] = useState(0);
     const failures = useRef(0);
@@ -39,86 +45,114 @@ export function BrowserLiveView({
     const [state, setState] = useState<"connecting" | "connected" | "disconnected">(
         "connecting"
     );
+    const [status, setStatus] = useState<BrowserStreamStatus | null>(null);
+    const [frame, setFrame] = useState<{ width: number; height: number }>(
+        serverBrowserScreen
+    );
     const { scale, changeZoom } = useBrowserViewControls(
         state === "connected",
         control ? clipboard : null,
         onControlsChange
     );
-    const frame = !viewport || viewport.mode === "auto" ? serverBrowserScreen : viewport;
     useEffect(() => {
         failures.current = 0;
     }, [accessId]);
     useEffect(() => {
-        const target = container.current;
-        if (!target) return;
+        const target = canvas.current;
+        const context = target?.getContext("2d");
+        if (!target || !context) return;
         let active = true;
-        let painting = 0;
         let connectedAt = 0;
-        let retry: ReturnType<typeof setTimeout>;
-        let refused = false;
-        const url = new URL(httpOperations.browserDisplay.path, location.href);
-        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-        url.searchParams.set("id", accessId);
-        const display = new RFB(target, url.href);
-        display.scaleViewport = true;
-        display.viewOnly = true;
-        display.focusOnClick = false;
-        display.background = "var(--color-primary-950)";
-        const preserveEscape = (event: KeyboardEvent) => {
-            if (event.key === "Escape") event.stopPropagation();
+        let retry: ReturnType<typeof setTimeout> | undefined;
+        let silent: ReturnType<typeof setTimeout> | undefined;
+        let decoding = false;
+        let newest: BrowserStreamPicture | null = null;
+        const connected = () => {
+            if (connectedAt) return;
+            connectedAt = performance.now();
+            clearTimeout(silent);
+            setState("connected");
         };
-        target.addEventListener("keydown", preserveEscape);
-        const firstFrame = () => {
-            if (!active) return;
-            const canvas = target.querySelector("canvas");
-            const context = canvas?.getContext("2d");
-            if (
-                canvas &&
-                context &&
-                canvas.width > 0 &&
-                canvas.height > 0 &&
-                context.getImageData(
-                    Math.floor(canvas.width / 2),
-                    Math.floor(canvas.height / 2),
-                    1,
-                    1
-                ).data[3]
-            ) {
-                connectedAt = performance.now();
-                setState("connected");
-                return;
+        const draw = async (picture: BrowserStreamPicture) => {
+            decoding = true;
+            try {
+                const bitmap = await createImageBitmap(
+                    new Blob([picture.jpeg], { type: "image/jpeg" })
+                );
+                if (active) {
+                    if (
+                        target.width !== bitmap.width ||
+                        target.height !== bitmap.height
+                    ) {
+                        target.width = bitmap.width;
+                        target.height = bitmap.height;
+                        setFrame({ width: bitmap.width, height: bitmap.height });
+                    }
+                    context.drawImage(bitmap, 0, 0);
+                    connected();
+                }
+                bitmap.close();
+            } catch {
+                // A picture that cannot be decoded is skipped; the next one replaces it.
             }
-            painting = requestAnimationFrame(firstFrame);
+            stream.drawn(picture.sequence);
+            decoding = false;
+            if (newest && active) {
+                const next = newest;
+                newest = null;
+                void draw(next);
+            }
         };
-        display.addEventListener("connect", firstFrame);
-        display.addEventListener("disconnect", () => {
-            cancelAnimationFrame(painting);
-            if (!active) return;
-            if (connectedAt && performance.now() - connectedAt > 10_000)
-                failures.current = 0;
-            if (refused || failures.current >= 3) {
-                setState("disconnected");
-                return;
+        const stream = openBrowserStream(
+            { id: accessId },
+            {
+                hello: () => {
+                    // A browser that greets and then shows nothing is not a live view.
+                    silent = setTimeout(() => stream.close(), 10_000);
+                },
+                picture: (picture) => {
+                    if (!active) return;
+                    if (!decoding) {
+                        void draw(picture);
+                        return;
+                    }
+                    // Only the newest waits. The one it replaces still counts as received.
+                    if (newest) stream.drawn(newest.sequence);
+                    newest = picture;
+                },
+                status: (next) => {
+                    if (!active) return;
+                    setStatus(next);
+                    // A page that waits in a dialog draws nothing until it is answered.
+                    if (next.dialog) connected();
+                },
+                closed: () => {
+                    clearTimeout(silent);
+                    if (!active) return;
+                    if (connectedAt && performance.now() - connectedAt > 10_000)
+                        failures.current = 0;
+                    connectedAt = 0;
+                    if (failures.current >= 3) {
+                        setState("disconnected");
+                        return;
+                    }
+                    setState("connecting");
+                    retry = setTimeout(
+                        () => setAttempt((value) => value + 1),
+                        500 * 2 ** failures.current
+                    );
+                    failures.current++;
+                },
             }
-            setState("connecting");
-            retry = setTimeout(
-                () => setAttempt((value) => value + 1),
-                500 * 2 ** failures.current
-            );
-            failures.current++;
-        });
-        display.addEventListener("credentialsrequired", () => {
-            refused = true;
-            display.disconnect();
-        });
+        );
         return () => {
             active = false;
             clearTimeout(retry);
-            cancelAnimationFrame(painting);
-            target.removeEventListener("keydown", preserveEscape);
-            display.disconnect();
+            clearTimeout(silent);
+            stream.close();
         };
     }, [accessId, attempt]);
+    const size = status ?? frame;
     return (
         <section
             aria-label="Live Chromium browser"
@@ -164,31 +198,49 @@ export function BrowserLiveView({
                 }}
             >
                 <div
-                    className="relative mx-auto shrink-0 overflow-hidden bg-primary-950"
+                    className="relative mx-auto shrink-0 overflow-hidden bg-white"
                     style={{
                         width: `min(${scale * 100}cqw, ${(scale * 100 * frame.width) / frame.height}cqh)`,
                         aspectRatio: `${frame.width} / ${frame.height}`,
                     }}
                 >
                     <div className="absolute inset-0 grid grid-cols-1 grid-rows-1">
-                        <div
-                            ref={container}
+                        <canvas
+                            ref={canvas}
                             aria-label="Remote Chromium window"
-                            inert={control}
-                            className="pointer-events-none col-start-1 row-start-1 size-full overflow-hidden"
+                            className="pointer-events-none col-start-1 row-start-1 size-full"
                         />
                         {control && state === "connected" && (
                             <BrowserInputLayer
                                 key={epoch}
                                 onControlsChange={setClipboard}
                                 overlay={overlay}
+                                status={status}
+                                tabs={tabs}
+                                navigate={navigate}
+                                clipboard={clipboard}
                                 accessId={accessId}
                                 epoch={epoch}
                             />
                         )}
                     </div>
+                    {state === "connected" && status && (
+                        <BrowserAgentPointer
+                            agent={status.agent}
+                            width={size.width}
+                            height={size.height}
+                        />
+                    )}
+                    {state === "connected" && status?.dialog && !control && (
+                        <BrowserPageDialog dialog={status.dialog} answer={null} />
+                    )}
+                    {state === "connected" && status?.crashed && (
+                        <output className="absolute inset-x-0 top-3 mx-auto w-fit rounded-md border border-primary-700 bg-surface-panel px-3 py-1.5 text-sm text-primary-200 shadow">
+                            The page stopped. Opening it again…
+                        </output>
+                    )}
                     {state !== "connected" && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-inherit p-6 text-center">
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-primary-950 p-6 text-center">
                             <output className="text-sm text-primary-200">
                                 {state === "connecting"
                                     ? "Connecting to Chromium…"

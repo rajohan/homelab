@@ -66,7 +66,7 @@ impl Owner {
                 let _ = tx.try_send(Err(error));
             }
             drop(tx);
-            // Even an unresponsive native display tool must lose authority when its host leaves.
+            // Even an unresponsive Chromium must lose authority when its host leaves.
             thread::sleep(Duration::from_secs(if saved { 4 } else { 2 }));
             if !closed.load(Ordering::Acquire) {
                 std::process::exit(1);

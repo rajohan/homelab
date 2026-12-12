@@ -22,12 +22,15 @@ export interface BrowserClipboardControls {
  */
 export function BrowserClipboard({
     target,
+    keyboard,
     accessId,
     epoch,
     displayedPage,
     onControlsChange,
 }: {
-    readonly target: RefObject<HTMLDivElement | null>;
+    readonly target: RefObject<HTMLElement | null>;
+    /** A second element that takes the operator's keys for the page, beside the target. */
+    readonly keyboard?: RefObject<HTMLElement | null>;
     readonly accessId: string;
     readonly epoch: string;
     readonly displayedPage?: { tabId: string; documentId: string };
@@ -45,6 +48,7 @@ export function BrowserClipboard({
     useEffect(() => {
         const element = target.current;
         if (!element) return;
+        const sources = keyboard?.current ? [element, keyboard.current] : [element];
         const lifetime = new AbortController();
         let awaitingPaste: ReturnType<typeof setTimeout> | undefined;
         let busy = false;
@@ -99,7 +103,7 @@ export function BrowserClipboard({
             setFallback(null);
             setText("");
             setMessage("Pasted into browser.");
-            element.querySelector("canvas")?.focus({ preventScroll: true });
+            element.focus({ preventScroll: true });
         };
         const write = async (result: Promise<string>) => {
             try {
@@ -162,7 +166,7 @@ export function BrowserClipboard({
                 if (!event.repeat) void perform(() => copy("copy"));
             }
             if (name === "v") {
-                // Let the local browser emit its native paste event; noVNC must not consume it.
+                // Let the local browser emit its native paste event; the page must not get the key.
                 event.stopImmediatePropagation();
                 if (event.repeat) {
                     event.preventDefault();
@@ -172,7 +176,11 @@ export function BrowserClipboard({
                 // this specific paste gesture never produced clipboard text.
                 clearTimeout(awaitingPaste);
                 awaitingPaste = setTimeout(() => {
-                    if (!busy && element.contains(document.activeElement)) offerPaste();
+                    if (
+                        !busy &&
+                        sources.some((source) => source.contains(document.activeElement))
+                    )
+                        offerPaste();
                 }, 1000);
             }
         };
@@ -185,8 +193,10 @@ export function BrowserClipboard({
             if (value) void perform(() => send(value));
             else offerPaste();
         };
-        element.addEventListener("keydown", key, true);
-        element.addEventListener("paste", pasted, true);
+        for (const source of sources) {
+            source.addEventListener("keydown", key, true);
+            source.addEventListener("paste", pasted, true);
+        }
         sendText.current = (value) => void perform(() => send(value));
         onControlsChange({
             copy: () => void perform(() => copy("read")),
@@ -199,16 +209,18 @@ export function BrowserClipboard({
             sendText.current = null;
             lifetime.abort();
             onControlsChange(null);
-            element.removeEventListener("keydown", key, true);
-            element.removeEventListener("paste", pasted, true);
+            for (const source of sources) {
+                source.removeEventListener("keydown", key, true);
+                source.removeEventListener("paste", pasted, true);
+            }
         };
-    }, [target, accessId, epoch, displayedPage, onControlsChange]);
+    }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange]);
     if (!fallback) return <output className="sr-only">{message}</output>;
     const close = () => {
         setFallback(null);
         setText("");
         setMessage("");
-        target.current?.querySelector("canvas")?.focus({ preventScroll: true });
+        target.current?.focus({ preventScroll: true });
     };
     return (
         <section

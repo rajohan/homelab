@@ -22,7 +22,8 @@ import {
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { BrowserClipboard, type BrowserClipboardControls } from "./BrowserClipboard";
 import { browserDownloadRecipient } from "./browserDownloadRecipient";
-import { BrowserPageContextMenu, type PageNavigation } from "./BrowserPageContextMenu";
+import type { PageNavigation } from "./BrowserPageActions";
+import { BrowserPageContextMenu } from "./BrowserPageContextMenu";
 import type { ResizeWindowsViewport } from "./BrowserViewportControls";
 import { attachDesktopBrowserInput } from "./desktopBrowserInput";
 import { desktopBrowserInputQueue } from "./desktopBrowserInputQueue";
@@ -434,7 +435,7 @@ export function DesktopBrowserLiveView({
                         displayedPage={frame}
                         accessId={accessId}
                         epoch={epoch}
-                        target={viewport}
+                        target={canvas}
                         onControlsChange={setClipboard}
                     />
                 </Fragment>

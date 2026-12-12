@@ -28,7 +28,7 @@ enum Operation {
     Observe(Observe),
     Tabs(TabAction),
     Act(Value),
-    Clipboard(super::desktop::Clipboard),
+    Clipboard(super::input::Clipboard),
     FileGesture(Epoch),
     UploadBegin(super::files::Header),
     UploadPart(super::files::Part),
@@ -182,10 +182,16 @@ impl State {
                 .act(self.browser.as_mut().ok_or_else(invalid)?, p),
             Operation::Clipboard(command) => {
                 self.observation = None;
-                if !self.browser.as_ref().is_some_and(|t| t.control) {
+                let tabs = self.browser.as_mut().ok_or_else(invalid)?;
+                if !tabs.control {
                     return Err(invalid());
                 }
-                Ok(super::desktop::clipboard_result(command))
+                let tab = tabs.selected_tab()?;
+                Ok(super::input::clipboard(
+                    &mut tabs.browser,
+                    &tab.session,
+                    command,
+                ))
             }
         }
     }

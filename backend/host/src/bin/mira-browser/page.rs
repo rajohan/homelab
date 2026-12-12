@@ -2,12 +2,11 @@
 use super::{
     pipe::Browser,
     tabs::{Tab, Tabs, invalid},
-    viewport,
 };
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io, thread,
+    io,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -29,7 +28,11 @@ pub(super) struct Document {
     pub(super) url: String,
 }
 pub(super) fn document(tabs: &mut Tabs, tab: &Tab) -> io::Result<Option<Document>> {
-    let f = tab.frame(&mut tabs.browser)?;
+    let f = match tab.frame(&mut tabs.browser) {
+        // A page that waits in a dialog names no document until it is answered.
+        Err(error) if super::pipe::waits(&error) => return Ok(None),
+        frame => frame?,
+    };
     let url = f["url"].as_str().ok_or_else(invalid)?.to_owned()
         + f["urlFragment"].as_str().unwrap_or("");
     let Some(url) = homelab_browser::website(&url, &tabs.scope) else {
@@ -214,41 +217,38 @@ impl Outline {
     }
 }
 
-fn hide_inspectors(browser: &mut Browser) -> io::Result<()> {
-    let open = viewport::inspectors(browser)?;
-    if open.is_empty() {
-        return Ok(());
-    }
-    for inspector in open {
-        browser.call(
-            None,
-            "Target.closeTarget",
-            json!({"targetId":inspector["targetId"]}),
-        )?;
-    }
-    let until = Instant::now() + Duration::from_secs(2);
-    while !viewport::inspectors(browser)?.is_empty() {
-        if Instant::now() >= until {
-            return Err(io::Error::other("Developer tools are still open."));
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    Ok(())
-}
 pub(super) fn observe(
     tabs: &mut Tabs,
     operator: bool,
 ) -> io::Result<(Value, Option<Observation>)> {
-    if !operator {
-        hide_inspectors(&mut tabs.browser)?;
-    }
     for attempt in 0..2 {
         let tab = tabs.selected_tab()?;
         let doc = document(tabs, &tab)?;
-        let mut outline=doc.as_ref().and_then(|d|Outline::read(tabs,&tab,d,operator).ok()).unwrap_or_else(||Outline{
-            text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
-        });
-        let mut frame = super::stream::snapshot()?;
+        // A page that waits in a dialog answers nothing else, its outline included.
+        let dialog = tabs.browser.hub().dialog();
+        let mut outline = match &dialog {
+            Some(dialog) => Outline {
+                text: format!(
+                    "The page shows a {} dialog and waits for an answer: {}\nPress Return to accept it or Escape to dismiss it.",
+                    dialog.kind, dialog.message
+                ),
+                ..Default::default()
+            },
+            None => doc.as_ref().and_then(|d|Outline::read(tabs,&tab,d,operator).ok()).unwrap_or_else(||Outline{
+                text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
+            }),
+        };
+        if dialog.is_none()
+            && let Some(list) =
+                super::input::focused_choices(&mut tabs.browser, &tab.session)
+            && outline.text.encode_utf16().count() + list.encode_utf16().count() < 48000
+        {
+            if !outline.text.is_empty() {
+                outline.text.push('\n');
+            }
+            outline.text.push_str(&list);
+        }
+        let mut frame = super::stream::snapshot(&mut tabs.browser, &tab.session)?;
         let strip = tabs.workspace(None)?;
         let active = tabs.current()?;
         let end = document(tabs, &active)?;
@@ -256,9 +256,11 @@ pub(super) fn observe(
             .as_array()
             .and_then(|l| l.iter().find(|p| p["id"] == json!(active.id)))
             .ok_or_else(invalid)?;
+        // A page that waits in a dialog stays as it is until the dialog is answered.
         let stable = tab.id == active.id
-            && doc == end
-            && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str());
+            && (dialog.is_some()
+                || (doc == end
+                    && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str())));
         if !stable && attempt == 0 {
             continue;
         }
@@ -288,10 +290,17 @@ pub(super) fn observe(
             gesture: None,
         });
         let image = json!({"type":"image","mediaType":frame["mediaType"].take(),"data":frame["data"].take()});
-        return Ok((
-            json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}}),
-            state,
-        ));
+        let mut page = json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}});
+        // The operator's own observations leave them for the model.
+        let problems = if operator {
+            Vec::new()
+        } else {
+            tabs.browser.hub().problems(&tab.session)
+        };
+        if !problems.is_empty() {
+            page["diagnostics"] = json!(problems);
+        }
+        return Ok((page, state));
     }
     Err(invalid())
 }
@@ -304,19 +313,6 @@ impl Observation {
             || Instant::now() >= self.until
         {
             return Err(invalid());
-        }
-        if !self.operator {
-            hide_inspectors(&mut tabs.browser)?;
-            if action["action"] == "key"
-                && (action["key"] == "F12"
-                    || matches!(action["key"].as_str(), Some("i" | "j" | "c"))
-                        && action["modifiers"].as_array().is_some_and(|m| {
-                            m.iter().any(|s| s == "ctrl")
-                                && m.iter().any(|s| s == "shift")
-                        }))
-            {
-                return Err(invalid());
-            }
         }
         let tab = tabs.selected_tab()?;
         if tab.id != self.tab
@@ -359,17 +355,44 @@ impl Observation {
             )?;
             let target=tab.call(&mut tabs.browser,"DOM.resolveNode",json!({"backendNodeId":handle.node,"executionContextId":world["executionContextId"]}))?;
             let id = target["object"]["objectId"].as_str().ok_or_else(invalid)?;
+            // Shows the model's pointer on the element it acts on.
+            if let Ok(model) = tab.call(
+                &mut tabs.browser,
+                "DOM.getBoxModel",
+                json!({"backendNodeId":handle.node}),
+            ) && let Some(quad) = model["model"]["content"].as_array()
+                && let [Some(a), Some(b), Some(c), Some(d)] =
+                    [0, 1, 4, 5].map(|i| quad.get(i).and_then(Value::as_f64))
+            {
+                tabs.browser.hub().agent((a + c) / 2.0, (b + d) / 2.0);
+            }
             let result=tab.call(&mut tabs.browser,"Runtime.callFunctionOn",json!({"objectId":id,"userGesture":true,"returnByValue":true,"arguments":[{"value":action}],"functionDeclaration":homelab_browser::renderer::INPUT}));
             let _ = tab.call(
                 &mut tabs.browser,
                 "Runtime.releaseObject",
                 json!({"objectId":id}),
             );
-            if result?["result"]["value"] != true {
-                return Err(invalid());
+            match result {
+                // The action opened a dialog, and the page answers after it.
+                Err(error) if super::pipe::waits(&error) => (),
+                result => {
+                    if result?["result"]["value"] != true {
+                        return Err(invalid());
+                    }
+                }
             }
         } else {
-            super::desktop::gesture(action, self.width, self.height)?;
+            match super::input::gesture(
+                &mut tabs.browser,
+                &tab.session,
+                action,
+                self.width,
+                self.height,
+            ) {
+                // The input opened a dialog, and the page takes the rest after it.
+                Err(error) if super::pipe::waits(&error) => (),
+                result => result?,
+            }
         }
         Ok(json!({"effect":"unverified"}))
     }

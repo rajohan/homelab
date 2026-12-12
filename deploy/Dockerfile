@@ -100,11 +100,11 @@ CMD ["serve"]
 FROM ui-builder AS dashboard-ui
 RUN homelab-xtask web dashboard
 
-# Browser capture requires the Chromium/X11 tools from the Debian 13 runtime.
+# The browser worker starts the Chromium of the Debian 13 runtime.
 FROM debian:trixie-slim AS native-backend
 ARG PACKAGES_WEEK
 RUN echo "$PACKAGES_WEEK" >/dev/null && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client libssl3t64 \
-    chromium fonts-noto-color-emoji x11vnc xvfb openbox xauth x11-utils x11-xserver-utils xdotool scrot xclip && rm -rf /var/lib/apt/lists/*
+    chromium fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/*
 COPY --from=release-binaries /homelab-backend /homelab-db /usr/local/bin/
 COPY --from=release-binaries /mira-browser /usr/local/bin/mira-browser
 COPY deploy/browser/proxy-policy.json /opt/mira-browser/

@@ -1,4 +1,4 @@
-//! Each display runs a fixed, unprivileged RFB process inside the selected browser container.
+//! Each viewer is a fixed, unprivileged stream process inside the selected browser container.
 use super::{ContainerKind, Duplex, Engine, OwnedContainer, invalid};
 use hyper::{Method, StatusCode};
 use serde_json::json;
@@ -32,7 +32,7 @@ impl OwnedContainer<'_> {
         };
         let (status, value) = self.engine.json(Method::POST, &format!("/containers/{container}/exec"), Some(json!({
             "User":"1000:1000","AttachStdin":true,"AttachStdout":true,"AttachStderr":false,
-            "Tty":false,"Cmd":["/usr/local/bin/mira-browser","vnc",mode]
+            "Tty":false,"Cmd":["/usr/local/bin/mira-browser","stream",mode]
         }))).await?;
         let exec = value["Id"]
             .as_str()
@@ -89,8 +89,8 @@ impl Display {
     }
 }
 
-/// Strip Docker's eight-byte stdout headers while forwarding arbitrarily split frames with backpressure.
-pub async fn framebuffer(
+/// Strip Docker's eight-byte stdout headers while forwarding arbitrarily split stream bytes with backpressure.
+pub async fn output(
     source: &mut (impl AsyncRead + Unpin),
     target: &mut (impl AsyncWrite + Unpin),
 ) -> io::Result<()> {

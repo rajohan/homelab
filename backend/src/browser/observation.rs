@@ -43,6 +43,9 @@ struct Frame<'a> {
     fill_fields: Option<Vec<NamedReference<'a>>>,
     page_links: Option<Vec<PageLink<'a>>>,
     page_scroll: Option<Vec<&'a str>>,
+    /// Console and loading problems the page reported since the last observation.
+    #[schemars(length(max = 21))]
+    diagnostics: Option<Vec<&'a str>>,
 }
 #[derive(Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -157,6 +160,9 @@ pub(crate) fn validate(
             .url
             .is_some_and(|u| homelab_browser::website(u, scope).is_none())
         || (frame.url.is_none() && !frame.refs.is_empty())
+        || frame.diagnostics.as_ref().is_some_and(|lines| {
+            lines.len() > 21 || lines.iter().any(|l| l.encode_utf16().count() > 512)
+        })
     {
         return Err(invalid());
     }

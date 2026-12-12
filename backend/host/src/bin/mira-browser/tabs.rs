@@ -1,5 +1,5 @@
 //! Keep operator-visible tab IDs independent of Chromium's targets and attached sessions.
-use super::pipe::Browser;
+use super::{pipe::Browser, stream::Page};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -121,8 +121,12 @@ impl Tab {
             "Page.createIsolatedWorld",
             json!({"frameId":frame["id"],"worldName":"mira-browser-state"}),
         )?;
-        let state=self.call(browser,"Runtime.evaluate",json!({"contextId":world["executionContextId"],"returnByValue":true,
-            "expression":"({focus:document.hasFocus(),visible:document.visibilityState==='visible',ready:document.readyState})"}))?;
+        let state = self.call(
+            browser,
+            "Runtime.evaluate",
+            json!({"contextId":world["executionContextId"],"returnByValue":true,
+            "expression":"({ready:document.readyState})"}),
+        )?;
         Ok(state["result"]["value"].clone())
     }
 }
@@ -168,7 +172,7 @@ impl Tabs {
             }
         }
         let mut this = Self {
-            browser: Browser::open(network, saved)?,
+            browser: Browser::open(network, saved, grant.mode == Mode::Control)?,
             scope: scope.clone(),
             control: grant.mode == Mode::Control,
             uploads: grant.uploads == Some(true),
@@ -203,16 +207,56 @@ impl Tabs {
             .as_array()
             .map(|list| {
                 list.iter()
-                    .filter(|v| {
-                        v["type"] == "page"
-                            && !v["url"]
-                                .as_str()
-                                .is_some_and(|u| u.starts_with("devtools:"))
-                    })
+                    .filter(|v| v["type"] == "page")
                     .cloned()
                     .collect()
             })
             .ok_or_else(invalid)
+    }
+    /// Shows the selected tab to the viewers and sends the operator's input to it.
+    fn publish(&self) {
+        if let (Ok(tab), Ok((width, height))) =
+            (self.current(), self.viewport.current.dimensions())
+        {
+            self.browser.hub().select(Page {
+                session: tab.session,
+                width,
+                height,
+            });
+        }
+    }
+    /// Opens the page again in a tab whose process ended, under the same tab ID.
+    fn revive(&mut self, session: &str) -> io::Result<()> {
+        let Some(index) = self.tabs.iter().position(|t| t.session == session) else {
+            return Ok(());
+        };
+        let old = self.tabs.remove(index);
+        let url = self
+            .targets()?
+            .iter()
+            .find(|p| p["targetId"] == old.target)
+            .and_then(|p| p["url"].as_str())
+            .and_then(|u| homelab_browser::website(u, &self.scope));
+        let _ =
+            self.browser
+                .call(None, "Target.closeTarget", json!({"targetId":old.target}));
+        let result = self.browser.call(
+            None,
+            "Target.createTarget",
+            json!({"url":"about:blank"}),
+        )?;
+        let mut tab = self.attach(text(&result, "targetId")?)?;
+        // attach added it last under a new ID.
+        self.tabs.pop();
+        tab.id = old.id;
+        self.tabs.insert(index, tab.clone());
+        if self.selected == Some(tab.id) {
+            self.activate(&tab)?;
+        }
+        if let Some(url) = url {
+            self.navigate(&tab, url.as_str(), false)?;
+        }
+        Ok(())
     }
     fn attach(&mut self, target: String) -> io::Result<Tab> {
         let result = self.browser.call(
@@ -225,6 +269,11 @@ impl Tabs {
             target,
             session: text(&result, "sessionId")?,
         };
+        // Page events carry a page's dialogs, which nothing else would answer.
+        tab.call(&mut self.browser, "Page.enable", json!({}))?;
+        // Console and loading problems, which the model reads with its next observation.
+        tab.call(&mut self.browser, "Runtime.enable", json!({}))?;
+        tab.call(&mut self.browser, "Log.enable", json!({}))?;
         tab.call(
             &mut self.browser,
             "Page.setInterceptFileChooserDialog",
@@ -241,6 +290,7 @@ impl Tabs {
             json!({"targetId":tab.target}),
         )?;
         self.selected = Some(tab.id);
+        self.publish();
         Ok(())
     }
     fn add(&mut self, url: Option<&str>, wait: bool) -> io::Result<Tab> {
@@ -297,39 +347,32 @@ impl Tabs {
             .ok_or_else(invalid)
     }
     fn sync(&mut self, allow_empty: bool) -> io::Result<Vec<Value>> {
+        self.viewport.settle(&mut self.browser, &self.tabs);
+        for session in self.browser.hub().crashed() {
+            self.revive(&session)?;
+        }
+        let targets = self.survey(allow_empty)?;
+        self.browser
+            .hub()
+            .keep(|session| self.tabs.iter().any(|t| t.session == session));
+        self.publish();
+        Ok(targets)
+    }
+    fn survey(&mut self, allow_empty: bool) -> io::Result<Vec<Value>> {
         let mut targets = self.targets()?;
         self.tabs
             .retain(|t| targets.iter().any(|p| p["targetId"] == t.target));
         for page in &targets {
             let target = text(page, "targetId")?;
             if !self.tabs.iter().any(|tab| tab.target == target) {
-                self.attach(target)?;
+                // A tab the page opened comes to the front, as it would in a window.
+                let tab = self.attach(target)?;
+                self.activate(&tab)?;
             }
         }
         if self.tabs.is_empty() && !allow_empty {
             self.add(None, false)?;
             targets = self.targets()?;
-        }
-        if let [tab] = self.tabs.as_slice() {
-            self.selected = Some(tab.id);
-            return Ok(targets);
-        }
-        let mut visible = Vec::new();
-        for tab in &self.tabs {
-            if let Ok(frame) = tab.frame(&mut self.browser)
-                && let Ok(state) = tab.document_state(&mut self.browser, &frame)
-            {
-                if state["focus"] == true {
-                    self.selected = Some(tab.id);
-                    return Ok(targets);
-                }
-                if state["visible"] == true {
-                    visible.push(tab.id);
-                }
-            }
-        }
-        if !visible.is_empty() && !self.selected.is_some_and(|id| visible.contains(&id)) {
-            self.selected = visible.last().copied();
         }
         if !self.tabs.iter().any(|t| Some(t.id) == self.selected) {
             self.selected = self.tabs.first().map(|t| t.id);
@@ -405,6 +448,8 @@ impl Tabs {
                 if expected != tab.id {
                     return Ok(Some(CHANGED));
                 }
+                // Leaving or changing a page dismisses the dialog it waits in.
+                self.browser.hub().dismiss(&tab.session);
                 match cmd {
                     Navigate { url, .. } => {
                         let url = homelab_browser::website(&url, &self.scope)
@@ -443,18 +488,13 @@ impl Tabs {
                         )?;
                     }
                     Devtools { .. } => {
-                        return self.viewport.devtools(
-                            &mut self.browser,
-                            &self.tabs,
-                            &tab,
-                        );
+                        return Ok(Some(
+                            "Developer tools are available in a browser on the Windows PC.",
+                        ));
                     }
                     Viewport { viewport, .. } => {
-                        return self.viewport.set(
-                            &mut self.browser,
-                            &self.tabs,
-                            viewport,
-                        );
+                        self.viewport.set(&mut self.browser, &self.tabs, viewport)?;
+                        self.publish();
                     }
                     _ => unreachable!(),
                 }
@@ -542,6 +582,7 @@ impl Tabs {
         let url = homelab_browser::website(input, &self.scope).ok_or_else(invalid)?;
         self.sync(false)?;
         let tab = self.current()?;
+        self.browser.hub().dismiss(&tab.session);
         self.navigate(&tab, url.as_str(), true)?;
         let frame = tab.frame(&mut self.browser)?;
         let url = text(&frame, "url")? + frame["urlFragment"].as_str().unwrap_or("");
