@@ -44,6 +44,12 @@ pub trait Scene: Engine {
     fn dialog(&mut self, session: &str) -> Option<String>;
 }
 
+/// Remembers, out of the page's reach, that the focus went into a frame the page's own
+/// script cannot look into: a frame of another site. Such a frame shows neither its
+/// focus nor its fields once the focus has left it. A host runs this in every new
+/// document, in the world named `mira-input`.
+pub const WATCH: &str = "(()=>{let f=false;const seen=new WeakSet();const look=()=>{let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e||e.tagName!=='IFRAME'&&e.tagName!=='FRAME')return;try{if(!e.contentDocument){f=true;return}d=e.contentDocument;watch(d.defaultView)}catch(_){f=true;return}}};const watch=w=>{if(!w||seen.has(w))return;seen.add(w);w.addEventListener('blur',()=>setTimeout(look,0),{capture:true})};watch(globalThis);Object.defineProperty(globalThis,'miraForeign',{get:()=>f,set:()=>{f=false}})})()";
+
 /// Looks for a secret in a tab. A field for a secret is one for a password, a one-time
 /// code or a payment card by its type or its autocomplete purpose, and a field for text
 /// whose name, label or placeholder says it takes a password, a code, a recovery value,
@@ -52,7 +58,7 @@ pub trait Scene: Engine {
 /// and `"opaque"` when the focus is where the page cannot be looked into. Called with
 /// `true` it answers whether any field for text holds a value: a password that the page
 /// reveals, or moves to another field, is still on the page then.
-pub const SECRET: &str = "(h=>{const w=(...p)=>p.filter(Boolean).join(' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[^\\p{L}\\p{N}]+/gu,' ').toLowerCase();const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();if(e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password|cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year)(\\s|$)/.test(a))return true;if(e.tagName!=='INPUT'&&e.tagName!=='TEXTAREA'||!t(e))return false;let l='';try{for(const x of e.labels||[])l+=' '+String(x.textContent).slice(0,80)}catch(_){}return /(^| )(password|passcode|passord|passphrase|pin|otp|totp|one time|engangskode|verification code|security code|sikkerhetskode|recovery|secret|token|api key|cvv|cvc|csc|card number|kortnummer)( |$)/.test(w(e.name,e.id,e.getAttribute('aria-label'),e.getAttribute('placeholder'),l))};const t=e=>e.tagName==='TEXTAREA'||/^(|text|search|email|tel|url|number|password)$/.test(String(e.getAttribute('type')||'').toLowerCase());const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(h?t(e):s(e))&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(h)return filled(document,0);if(filled(document,0))return 'filled';let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})";
+pub const SECRET: &str = "(h=>{const w=(...p)=>p.filter(Boolean).join(' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[^\\p{L}\\p{N}]+/gu,' ').toLowerCase();const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();if(e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password|cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year)(\\s|$)/.test(a))return true;if(e.tagName!=='INPUT'&&e.tagName!=='TEXTAREA'||!t(e))return false;let l='';try{for(const x of e.labels||[])l+=' '+String(x.textContent).slice(0,80)}catch(_){}return /(^| )(password|passcode|passord|passphrase|pin|otp|totp|one time|engangskode|verification code|security code|sikkerhetskode|recovery|secret|token|api key|cvv|cvc|csc|card number|kortnummer)( |$)/.test(w(e.name,e.id,e.getAttribute('aria-label'),e.getAttribute('placeholder'),l))};const t=e=>e.tagName==='TEXTAREA'||/^(|text|search|email|tel|url|number|password)$/.test(String(e.getAttribute('type')||'').toLowerCase());const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(h?t(e):s(e))&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(h)return filled(document,0);if(filled(document,0))return 'filled';if(globalThis.miraForeign)return 'opaque';let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})";
 
 fn once() -> u8 {
     1
@@ -954,7 +960,8 @@ const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.act
 /// Whether a field for a secret has the focus in a tab or still holds what was entered.
 /// A closed shadow root and a frame of another site show neither their focus nor their
 /// fields once the focus has left them, so focus seen there closes the document to Mira
-/// until the tab loads another one. A document where a secret was entered stays closed
+/// until the tab loads another one. Focus in a frame of another site is remembered by
+/// [`WATCH`], also when it came and went between two looks. A document where a secret was entered stays closed
 /// while any of its fields for text holds a value.
 fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
     let frame = frame(tabs, &tab.session)?;
@@ -1016,7 +1023,25 @@ fn secret<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> io::Result<bool> {
 pub fn shielded<W: Workspace + ?Sized>(tabs: &mut W, tab: &Tab) -> bool {
     // A page that waits in a dialog cannot say where its focus is. It stays closed to
     // Mira while the operator typed there last.
-    let on = tabs.human(&tab.session)
+    let human = tabs.human(&tab.session);
+    if !human {
+        // Focus that went into a frame of another site before the operator typed here
+        // was Mira's own.
+        if let Ok(frame) = frame(tabs, &tab.session)
+            && let Ok(world) = tabs.call(
+                Some(&tab.session),
+                "Page.createIsolatedWorld",
+                json!({"frameId":frame["id"],"worldName":"mira-input"}),
+            )
+        {
+            let _ = tabs.call(
+                Some(&tab.session),
+                "Runtime.evaluate",
+                json!({"expression":"globalThis.miraForeign=false","contextId":world["executionContextId"]}),
+            );
+        }
+    }
+    let on = human
         && (tabs.dialog(&tab.session).is_some()
             // A page that cannot say where its focus is keeps Mira out.
             || secret(tabs, tab).unwrap_or(true));
