@@ -48,6 +48,13 @@ impl Settle {
         self.stop.send_replace(true);
     }
 }
+/// Every step that fails reads as unavailable to the run, so the log names the step.
+fn failed(step: &'static str) -> impl FnOnce(std::io::Error) -> StatusCode {
+    move |error| {
+        tracing::warn!("Main workspace could not {step}: {error}");
+        UNAVAILABLE
+    }
+}
 impl Live {
     pub async fn start(
         ctx: &Context,
@@ -56,14 +63,21 @@ impl Live {
     ) -> Result<Self, StatusCode> {
         let chat_key =
             retained::key(&ctx.target.owner, &permission.conversation.to_string());
-        let (room, checkpoint) = if permission.preparation.is_some() {
-            (None, None)
-        } else {
-            let room = ctx.store.reserve(&chat_key).map_err(|_| UNAVAILABLE)?;
-            (
-                Some(room),
-                ctx.store.load(&chat_key).map_err(|_| UNAVAILABLE)?,
-            )
+        let storage_key = match permission.preparation {
+            Some(preparation) => retained::task_key(&chat_key, preparation.task),
+            None => chat_key.clone(),
+        };
+        // Room is taken before the bootstrap, so a store that has none costs no bootstrap.
+        let room = ctx
+            .store
+            .reserve(&storage_key)
+            .map_err(failed("keep room for its saved edits"))?;
+        let checkpoint = match permission.preparation {
+            Some(_) => None,
+            None => ctx
+                .store
+                .load(&chat_key)
+                .map_err(failed("read the conversation's saved edits"))?,
         };
         let revision = checkpoint
             .as_ref()
@@ -71,7 +85,7 @@ impl Live {
         ctx.engine
             .recover_workspace(ctx.target.host_id, key.run)
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(failed("remove the run's earlier container"))?;
         let (guest, base) = ctx
             .engine
             .open_workspace(
@@ -82,23 +96,21 @@ impl Live {
                 revision,
             )
             .await
-            .map_err(|_| UNAVAILABLE)?;
+            .map_err(failed("start and bootstrap its container"))?;
         let guest = Arc::new(guest);
-        let (storage_key, checkpoint) = match permission.preparation {
+        let checkpoint = match permission.preparation {
             Some(preparation) => ctx
                 .store
                 .load_preparation(&chat_key, preparation.task, &base)
-                .map_err(|_| UNAVAILABLE)?,
-            None => (chat_key, checkpoint),
-        };
-        // A preparation saves under a key that names the commit it bootstrapped.
-        let room = match room {
-            Some(room) => room,
-            None => ctx.store.reserve(&storage_key).map_err(|_| UNAVAILABLE)?,
+                .map_err(failed("read the task's saved edits"))?,
+            None => checkpoint,
         };
         if let Some(checkpoint) = checkpoint {
             let mut reader = tokio::fs::File::from_std(checkpoint.archive);
-            guest.restore(&mut reader).await.map_err(|_| UNAVAILABLE)?;
+            guest
+                .restore(&mut reader)
+                .await
+                .map_err(failed("restore its saved edits"))?;
         }
         if access::grant(ctx, key).await? != permission {
             return Err(StatusCode::FORBIDDEN);
