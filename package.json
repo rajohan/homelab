@@ -93,7 +93,7 @@
         "@types/react-dom": "19.3.0",
         "ajv": "8.20.0",
         "ajv-formats": "3.0.1",
-        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261210.1",
+        "bun-lint-runtime": "npm:bun@1.4.5-canary.20261211.1",
         "eslint-plugin-jsdoc": "65.7.4",
         "eslint-plugin-react-you-might-not-need-an-effect": "1.4.0",
         "json-schema-to-typescript": "16.0.0",
@@ -129,8 +129,8 @@
                 "contentHash": "a1f42e4accca08ee974ca3ce4bcb3aeb007e4c9cecf747822c8f656be5ce7743"
             },
             "intent": {
-                "version": "1.7.5",
-                "revision": "1bc00bb55609dbecb3b1fe1a7114487dd0abd867",
+                "version": "1.7.6",
+                "revision": "1c892613256656df4afe90c220774562ebc7b8d8",
                 "update": {
                     "kind": "github",
                     "repository": "ghaida/intent",
@@ -150,7 +150,7 @@
                     "LICENSE"
                 ],
                 "entrypoint": "skills/intent/SKILL.md",
-                "contentHash": "88073775c1e8e7e87a12457658d3e6b3b78c93444955a83926a1c702e52dfb27"
+                "contentHash": "2442f378139ed134e1b4ebf5f6de3c602743dd6c725d8f92990a586516437e4a"
             }
         },
         "windows": {
