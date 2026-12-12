@@ -26,6 +26,8 @@ pub(super) struct Recipe {
     pub project: String,
     directory: String,
     compose_file: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compose_source: Option<String>,
     state_directory: String,
     compose_command: Vec<String>,
     backup_command: Vec<String>,
@@ -102,6 +104,10 @@ impl Recipe {
             || !connections.iter().any(|c| c.id == self.connection)
             || !regex!(r"^[a-z0-9][a-z0-9_-]{0,63}\z").is_match(&self.project)
             || !path(&self.directory)
+            || self
+                .compose_source
+                .as_deref()
+                .is_some_and(|s| !identifier(s))
             || !path(&self.state_directory)
             || files
                 .iter()

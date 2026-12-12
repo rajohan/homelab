@@ -17,6 +17,8 @@ use std::{
 };
 
 const AUTHORITIES: &str = "/etc/homelab-updates/release-targets.json";
+/// Names a Compose file for the Compose command to resolve in place of the installed one.
+pub(crate) const CANDIDATE: &str = "HOMELAB_COMPOSE_CANDIDATE";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -37,10 +39,13 @@ struct Authority {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Recipe {
+    id: String,
     mira: bool,
     directory: PathBuf,
     state_directory: PathBuf,
     compose_file: PathBuf,
+    /// The site whose Compose file each release carries for this target.
+    compose_source: Option<String>,
     project: String,
     compose_command: Vec<String>,
     backup_command: Vec<String>,
@@ -181,6 +186,11 @@ impl Recipe {
         Ok(text)
     }
     async fn config(&self) -> Result<Value> {
+        self.resolved(None).await
+    }
+    /// The resolved configuration of the installed Compose file, or of `candidate` in
+    /// its place: the Compose command reads the file named in `CANDIDATE`.
+    async fn resolved(&self, candidate: Option<&Path>) -> Result<Value> {
         let (path, pre) = self
             .compose_command
             .split_first()
@@ -196,7 +206,16 @@ impl Recipe {
                 "json",
             ])
             .collect();
-        let value: Value = serde_json::from_str(&self.command(path, &args).await?)?;
+        let mut command = command::prepared(path, args, false, Some(&self.directory))?;
+        if let Some(file) = candidate {
+            command.env(CANDIDATE, file);
+        }
+        let (status, text, _) =
+            command::capture_command(command, None, Duration::from_secs(25)).await?;
+        if !status.success() {
+            return Err("command_failed".into());
+        }
+        let value: Value = serde_json::from_str(&text)?;
         if value["name"] != self.project {
             return Err("project_changed".into());
         }

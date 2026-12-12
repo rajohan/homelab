@@ -103,12 +103,26 @@ fn with_secrets(name: &str, command: &[String]) -> Outcome<()> {
 /// environment, then become Compose.
 fn compose(name: &str, args: &[String]) -> Outcome<()> {
     application(name)?;
+    let directory = format!("/etc/homelab-{name}");
     let mut docker = Command::new(DOCKER);
-    docker.args([
-        "compose",
-        "-f",
-        &format!("/etc/homelab-{name}/compose.yaml"),
-    ]);
+    docker.arg("compose");
+    match std::env::var_os(crate::release::CANDIDATE) {
+        // A release resolves its own file before it replaces the installed one. Nothing
+        // is started from it.
+        Some(file) => {
+            if !args.iter().any(|word| word == "config") {
+                return fail("A candidate Compose file can only be resolved");
+            }
+            docker.args(["--project-directory", &directory]);
+            docker
+                .arg("-f")
+                .arg(file)
+                .env_remove(crate::release::CANDIDATE);
+        }
+        None => {
+            docker.args(["-f", &format!("{directory}/compose.yaml")]);
+        }
+    }
     docker.args(args);
     if name == "dashboard" {
         // The worker reads these from files; Compose and the containers never see them.
