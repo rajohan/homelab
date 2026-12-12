@@ -453,6 +453,7 @@ pub fn gesture<E: Scene + ?Sized>(
                 }
                 engine.call(Some(session), "Input.dispatchKeyEvent", event)
             };
+            let before = loader(engine, session);
             let mut down = 0;
             let result = (|| -> io::Result<()> {
                 for (key, code, number, mask) in &held {
@@ -462,6 +463,13 @@ pub fn gesture<E: Scene + ?Sized>(
                         json!({"key":key,"code":code,"windowsVirtualKeyCode":number,"modifiers":mask,"location":1}),
                     )?;
                     down += 1;
+                }
+                // The page hears each modifier go down and may answer by loading another
+                // page: the key itself was not meant for that.
+                if !held.is_empty()
+                    && (before.is_none() || loader(engine, session) != before)
+                {
+                    return Ok(());
                 }
                 let mut main = json!({"key":key,"code":code,"windowsVirtualKeyCode":number,"nativeVirtualKeyCode":number,"modifiers":mask});
                 let kind = if let Some(text) = &text {
