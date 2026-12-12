@@ -244,6 +244,11 @@ impl Session {
             "Page.addScriptToEvaluateOnNewDocument",
             json!({"source":page::INPUTS,"worldName":"mira-input"}),
         )?;
+        page::devtools(
+            &page.view.core,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":homelab_browser::page::WATCH,"worldName":"mira-input"}),
+        )?;
         super::shortcuts::listen(&page.view, Some(page.id), self.keys.0.clone())?;
         self.menu.listen(&page, self.window.pages)?;
         self.saves.listen(&page)?;

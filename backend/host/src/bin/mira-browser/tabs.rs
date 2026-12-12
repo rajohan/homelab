@@ -291,6 +291,12 @@ impl Tabs {
         // Console and loading problems, which the model reads with its next observation.
         tab.call(&mut self.browser, "Runtime.enable", json!({}))?;
         tab.call(&mut self.browser, "Log.enable", json!({}))?;
+        // Remembers focus in a frame of another site, which hides its fields.
+        tab.call(
+            &mut self.browser,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source":homelab_browser::page::WATCH,"worldName":"mira-input"}),
+        )?;
         tab.call(
             &mut self.browser,
             "Page.setInterceptFileChooserDialog",
