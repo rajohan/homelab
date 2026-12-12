@@ -36,17 +36,18 @@ export function DesktopBrowserConsoleFeed({
                 );
                 const reply: unknown = response.ok ? await response.json() : null;
                 if (browserViewerConsole.checkOutput(reply)) {
-                    const reset = reply.tabId !== tab;
-                    // Another tab came on show: its console is read from its start.
-                    if (reset && after > 0) {
-                        tab = reply.tabId;
+                    const moved = reply.tabId !== tab;
+                    if (moved && after > 0) {
+                        // Another tab came on show: its console is read from its start,
+                        // and the panel starts afresh with that reading.
+                        tab = null;
                         after = 0;
                         more = true;
                     } else {
                         tab = reply.tabId;
                         after = reply.entries.at(-1)?.n ?? after;
                         more = reply.entries.length >= 100;
-                        onLines({ reset, entries: reply.entries });
+                        onLines({ reset: moved, entries: reply.entries });
                     }
                 }
             } catch {
