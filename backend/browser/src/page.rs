@@ -313,9 +313,20 @@ pub fn gesture<E: Scene + ?Sized>(
                 focused?;
                 return Ok(());
             }
+            let document = |engine: &mut E| {
+                frame(engine, session)
+                    .ok()
+                    .and_then(|frame| frame["loaderId"].as_str().map(str::to_owned))
+            };
+            let before = document(engine);
             for click in 1..=count {
                 if click > 1 {
                     thread::sleep(Duration::from_millis(100));
+                    // The first click may have put another page under the pointer, or
+                    // opened a dialog: the next one was not meant for that.
+                    if before.is_none() || document(engine) != before {
+                        break;
+                    }
                 }
                 mouse(
                     engine,

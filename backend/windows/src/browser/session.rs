@@ -88,6 +88,8 @@ pub struct Session {
     called: Option<Uuid>,
     /// When the operator last gave input, and when a view of the browser was last asked for.
     touched: Option<Instant>,
+    /// When the view last moved to another tab for Mira.
+    moved: Option<Instant>,
     watched: Option<Instant>,
     keys: (mpsc::Sender<KeyEvent>, mpsc::Receiver<KeyEvent>),
     inspector: super::inspector::Inspector,
@@ -143,6 +145,7 @@ impl Session {
             chosen: None,
             called: None,
             touched: None,
+            moved: None,
             watched: None,
             keys: mpsc::channel(),
             inspector: Default::default(),
@@ -331,6 +334,9 @@ impl Session {
             || !watching
             || followed && !typing && !recent(self.touched, 10)
         {
+            if index != self.selected {
+                self.moved = Some(Instant::now());
+            }
             self.select(index)
         } else {
             self.stage_model()
@@ -1256,7 +1262,14 @@ impl Session {
                     self.granted()?;
                     data
                 };
-                if self.picking() || self.auth_pending() {
+                // What was copied or pasted at the old picture is not for a tab the view
+                // just moved to for Mira.
+                if self.picking()
+                    || self.auth_pending()
+                    || self
+                        .moved
+                        .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
+                {
                     return Err(UNAVAILABLE.into());
                 }
                 let page = self.selected()?;
@@ -1899,7 +1912,7 @@ impl homelab_browser::page::Workspace for Session {
             // Keys in a frame are not counted. Focus that enters one is a change; while
             // it stays there the tab is the operator's, but it is not a change each time.
             let framed = framed && page.focused.get();
-            let entered = framed && !page.framed.replace(framed);
+            let entered = !page.framed.replace(framed) && framed;
             if count > 0 && known != Some(count) || entered {
                 page.touch();
                 self.touched = Some(Instant::now());
