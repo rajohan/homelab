@@ -125,9 +125,17 @@ pub(super) async fn open(
         // A session that asked for the saved profile while another one held it runs on
         // temporary storage, and is still the saved choice when it is asked for again.
         // A browser the operator opened is used as they opened it, whichever profile a
-        // run asks for.
+        // run asks for, also when the run that took it over asks again.
+        let operators = match run {
+            Some(_) if a.try_get::<bool, _>("retained")? => true,
+            Some((rid, _)) if a.try_get::<Option<Uuid>, _>("run_id")? == Some(rid) => {
+                sqlx::query_scalar("SELECT g.created_at<r.started_at FROM mira_browser_access g JOIN mira_runs r ON r.id=g.run_id AND r.owner=g.owner WHERE g.owner=$1 AND g.id=$2")
+                    .bind(owner).bind(id).fetch_optional(&mut *tx).await?.unwrap_or(false)
+            }
+            _ => false,
+        };
         if request.profile.is_some()
-            && !(run.is_some() && a.try_get::<bool, _>("retained")?)
+            && !operators
             && (a.try_get::<Option<Uuid>, _>("profile_id")?.is_some()
                 || policy["savedRequested"] == true)
                 != saved
