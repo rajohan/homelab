@@ -14,7 +14,6 @@ import { pagePictureAsPng } from "./browserPicture";
 type Command = HttpContracts["browserClipboard"]["input"];
 
 export interface BrowserClipboardControls {
-    readonly copy: () => void;
     readonly copySelection: () => void;
     readonly copyLink: (url: string) => void;
     /** Copy an image the page shows, or its address when the image cannot be read. */
@@ -104,8 +103,8 @@ export function BrowserClipboard({
                 throw new Error("Clipboard transfer did not finish.");
             return result;
         };
-        const selection = async (kind: "copy" | "read") => {
-            const reply = await transfer({ kind });
+        const selection = async () => {
+            const reply = await transfer({ kind: "copy" });
             if (!("text" in reply)) throw new Error("Invalid clipboard response.");
             return reply.text;
         };
@@ -169,7 +168,7 @@ export function BrowserClipboard({
                 setMessage("Copy the selected text to your clipboard.");
             }
         };
-        const copy = (kind: "copy" | "read") => write(selection(kind));
+        const copy = () => write(selection());
         const copyImage = async (address: string) => {
             // The picture is promised to the clipboard within the gesture. Its bytes
             // arrive later, redrawn as the PNG every clipboard takes.
@@ -230,7 +229,7 @@ export function BrowserClipboard({
             if (name === "c" && !event.shiftKey) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                if (!event.repeat) void perform(() => copy("copy"));
+                if (!event.repeat) void perform(copy);
             }
             if (name === "v") {
                 // Let the local browser emit its native paste event; the page must not get the key.
@@ -266,8 +265,7 @@ export function BrowserClipboard({
         }
         sendText.current = (value) => void perform(() => send(value));
         onControlsChange({
-            copy: () => void perform(() => copy("read")),
-            copySelection: () => void perform(() => copy("copy")),
+            copySelection: () => void perform(copy),
             copyLink: (link) => void perform(() => write(Promise.resolve(link))),
             copyImage: (link) => void perform(() => copyImage(link)),
             paste: () => void perform(paste),

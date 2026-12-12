@@ -46,6 +46,11 @@ impl Command {
         }
         let start = Instant::now();
         let mut tx = pool.begin().await?;
+        // What a stopped run still had queued went with the browser's return.
+        if l.release(&mut tx).await? {
+            tx.commit().await?;
+            return Ok(None);
+        }
         let access = l.authority(&mut tx).await?;
         let paused = access.try_get::<String, _>("controller")? == "human";
         // The operator's tab commands, file transfers and reading of the page for its file
@@ -108,13 +113,23 @@ impl Command {
         mut result: Value,
         preview: Option<Value>,
         file: Option<PendingFile<'_>>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
+        if l.release(&mut tx).await? {
+            tx.commit().await?;
+            return Ok(false);
+        }
         let row = l.authority(&mut tx).await?;
         let paused = row.try_get::<String, _>("controller")? == "human";
         if row.try_get::<Uuid, _>("epoch")? != self.epoch
             || paused != (self.human && !self.shared)
         {
+            // The browser went back to the operator while this ran, at the end of
+            // Mira's run. The command is already answered as unknown: its result is
+            // dropped, and the operator keeps the browser.
+            if paused && row.try_get::<bool, _>("retained")? {
+                return Ok(false);
+            }
             return Err(lost());
         }
         if self.payload["method"] == "save_attachment" {
@@ -184,7 +199,7 @@ impl Command {
             sqlx::query("UPDATE mira_browser_consoles SET file_frame=$2,file_frame_at=clock_timestamp() WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
         }
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 }
 pub(super) async fn step(
@@ -240,7 +255,14 @@ pub(super) async fn step(
                 {
                     return Err(lost());
                 }
-                let strip = channel.request("workspace", json!({"input":input})).await?;
+                let mut strip =
+                    channel.request("workspace", json!({"input":input})).await?;
+                // A site may replace a tab while the browser lists them. The command is
+                // done by then, so the list is asked for again until it is whole.
+                while strip.is_null() {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    strip = channel.workspace().await?.unwrap_or_default();
+                }
                 let strip = console::scoped_tabs(strip, &l.scope).ok_or_else(lost)?;
                 tabs.checkpoint(pool, l, Some(&strip), Duration::ZERO)
                     .await?;
@@ -290,6 +312,10 @@ pub(super) async fn step(
             "act" if !c.human => {
                 // Spend the observation before dispatch, including when the host loses its reply.
                 let mut tx = pool.begin().await?;
+                if l.release(&mut tx).await? {
+                    tx.commit().await?;
+                    return Ok(true);
+                }
                 l.authority(&mut tx).await?;
                 receipt(&mut tx, l, c.id, method).await?;
                 let frame: Option<Value> = sqlx::query_scalar(
@@ -360,8 +386,9 @@ pub(super) async fn step(
             }
             _ => return Err(lost()),
         };
-        c.settle(pool, l, result, preview, stored).await?;
-        if let Some(bytes) = delivery {
+        if c.settle(pool, l, result, preview, stored).await?
+            && let Some(bytes) = delivery
+        {
             downloads.deliver(c.id, l, c.epoch, bytes);
         }
         Ok(true)

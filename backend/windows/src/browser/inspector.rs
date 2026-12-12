@@ -9,6 +9,7 @@ use std::{
 use uuid::Uuid;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
+    System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::*,
 };
 use windows::core::BOOL;
@@ -90,7 +91,27 @@ impl Inspector {
                 if new.next().is_some() {
                     return Err("Inspector identity ambiguous".into());
                 }
-                self.window = Some((HWND(*handle as _), pid, p.id));
+                let window = HWND(*handle as _);
+                // The tools are a window of this app in the taskbar, not of the engine
+                // that draws them.
+                if let Ok(icon) = unsafe {
+                    LoadIconW(
+                        Some(GetModuleHandleW(None)?.into()),
+                        windows::core::PCWSTR(1usize as _),
+                    )
+                } {
+                    for size in [ICON_SMALL, ICON_BIG] {
+                        let _ = unsafe {
+                            PostMessageW(
+                                Some(window),
+                                WM_SETICON,
+                                WPARAM(size as usize),
+                                LPARAM(icon.0 as isize),
+                            )
+                        };
+                    }
+                }
+                self.window = Some((window, pid, p.id));
                 return Ok(());
             }
             if Instant::now() >= deadline || !pump() {

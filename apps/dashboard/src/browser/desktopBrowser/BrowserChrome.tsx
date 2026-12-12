@@ -83,7 +83,7 @@ export function BrowserChrome({
                         <IconButton
                             size="sm"
                             icon={CodeXml}
-                            label="Developer tools (F12)"
+                            label="Open DevTools (F12)"
                             disabled={busy}
                             onClick={() =>
                                 send({ action: "devtools", tabId: tabs.selectedId })

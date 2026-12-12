@@ -61,13 +61,7 @@ impl Menu {
             for (name, label) in [
                 ("open", "Open link in new tab"),
                 ("before", ""),
-                ("back", "Back"),
-                ("forward", "Forward"),
                 ("reload", "Reload"),
-                ("refresh", "Hard reload"),
-                ("clear", "Clear data for this site"),
-                ("tools", ""),
-                ("devtools", "Developer tools"),
             ] {
                 let kind = if label.is_empty() {
                     COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR
@@ -108,84 +102,72 @@ impl Menu {
                 entries.push((name, item));
             }
             core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
-                &ContextMenuRequestedEventHandler::create(Box::new(
-                    move |sender, args| {
-                        let e = args.ok_or(E_POINTER)?;
-                        e.SetHandled(true)?;
-                        *selected.borrow_mut() = None;
-                        let Some(grant) = state.get() else {
-                            return Ok(());
-                        };
-                        if grant.tab != id
-                            || grant.document != generation.get()
-                            || GetForegroundWindow() != GetAncestor(container, GA_ROOT)
+                &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                    let e = args.ok_or(E_POINTER)?;
+                    e.SetHandled(true)?;
+                    *selected.borrow_mut() = None;
+                    let Some(grant) = state.get() else {
+                        return Ok(());
+                    };
+                    if grant.tab != id
+                        || grant.document != generation.get()
+                        || GetForegroundWindow() != GetAncestor(container, GA_ROOT)
+                    {
+                        return Ok(());
+                    }
+                    let target = e.ContextMenuTarget()?;
+                    let mut linked = Default::default();
+                    target.HasLinkUri(&mut linked)?;
+                    let link = if linked.as_bool() {
+                        Some(string(|p| target.LinkUri(p))?)
+                            .filter(|s| runtime::website(s))
+                    } else {
+                        None
+                    };
+                    let items = e.MenuItems()?;
+                    let mut count = 0;
+                    items.Count(&mut count)?;
+                    for i in (0..count).rev() {
+                        let item = items.GetValueAtIndex(i)?;
+                        let mut kind = Default::default();
+                        item.Kind(&mut kind)?;
+                        let name = string(|p| item.Name(p))?;
+                        if kind != COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND
+                            || !matches!(
+                                name.as_str(),
+                                "undo"
+                                    | "redo"
+                                    | "cut"
+                                    | "copy"
+                                    | "paste"
+                                    | "pasteAsPlainText"
+                                    | "selectAll"
+                                    | "copyLinkLocation"
+                                    | "copyLinkAddress"
+                                    | "copyImage"
+                                    | "copyImageLocation"
+                            )
                         {
-                            return Ok(());
+                            items.RemoveValueAtIndex(i)?;
                         }
-                        let target = e.ContextMenuTarget()?;
-                        let mut linked = Default::default();
-                        target.HasLinkUri(&mut linked)?;
-                        let link = if linked.as_bool() {
-                            Some(string(|p| target.LinkUri(p))?)
-                                .filter(|s| runtime::website(s))
-                        } else {
-                            None
-                        };
-                        let items = e.MenuItems()?;
-                        let mut count = 0;
+                    }
+                    for (key, item) in &entries {
                         items.Count(&mut count)?;
-                        for i in (0..count).rev() {
-                            let item = items.GetValueAtIndex(i)?;
-                            let mut kind = Default::default();
-                            item.Kind(&mut kind)?;
-                            let name = string(|p| item.Name(p))?;
-                            if kind != COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND
-                                || !matches!(
-                                    name.as_str(),
-                                    "undo"
-                                        | "redo"
-                                        | "cut"
-                                        | "copy"
-                                        | "paste"
-                                        | "pasteAsPlainText"
-                                        | "selectAll"
-                                        | "copyLinkLocation"
-                                        | "copyLinkAddress"
-                                        | "copyImage"
-                                        | "copyImageLocation"
-                                )
-                            {
-                                items.RemoveValueAtIndex(i)?;
-                            }
-                        }
-                        let c = sender.ok_or(E_POINTER)?;
-                        for (key, item) in &entries {
-                            items.Count(&mut count)?;
-                            match *key {
-                                "open" => {
-                                    if link.is_some() {
-                                        items.InsertValueAtIndex(0, item)?;
-                                    }
-                                    continue;
+                        match *key {
+                            "open" => {
+                                if link.is_some() {
+                                    items.InsertValueAtIndex(0, item)?;
                                 }
-                                "before" if count == 0 => continue,
-                                "forward" | "back" => {
-                                    let mut enabled = Default::default();
-                                    if *key == "back" {
-                                        c.CanGoBack(&mut enabled)?;
-                                    } else {
-                                        c.CanGoForward(&mut enabled)?;
-                                    }
-                                    item.SetIsEnabled(enabled.as_bool())?;
-                                }
-                                _ => {}
+                                continue;
                             }
-                            items.InsertValueAtIndex(count, item)?;
+                            "before" if count == 0 => continue,
+                            _ => {}
                         }
-                        *selected.borrow_mut() = Some((grant, link));
-                        e.SetHandled(false)
-                    },
-                )),
+                        items.InsertValueAtIndex(count, item)?;
+                    }
+                    *selected.borrow_mut() = Some((grant, link));
+                    e.SetHandled(false)
+                })),
                 &mut t,
             )?;
         }

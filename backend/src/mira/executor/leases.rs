@@ -119,6 +119,7 @@ pub(super) async fn reconcile(pool: &PgPool) -> Result<(), Error> {
         }
         sqlx::query("UPDATE mira_runs SET state='needs_attention',lease_expires_at=NULL,finished_at=clock_timestamp(),message='Mira disconnected before the run finished.' WHERE id=$1")
             .bind(id).execute(&mut *tx).await?;
+        crate::browser::grants::hand_back(&mut tx, &owner, id).await?;
         settle_receipts(&mut tx, id).await?;
         crate::mira::automations::request_continuation(&mut tx, id).await?;
         sqlx::query("UPDATE mira_messages SET state='failed' WHERE id=$1")
@@ -539,6 +540,7 @@ impl Claim {
             .await?;
         }
         sqlx::query("UPDATE mira_runs SET state=$3,message=$4,finished_at=clock_timestamp(),lease_expires_at=NULL WHERE id=$1 AND lease_token=$2").bind(self.id).bind(self.token).bind(state).bind(message).execute(&mut *tx).await?;
+        crate::browser::grants::hand_back(&mut tx, &self.owner, self.id).await?;
         // Only the operator's own conversation offers what to send next. An automation, a
         // task's turn and a delegated assignment answer no one who writes back.
         let suggestion = suggestion

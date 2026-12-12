@@ -65,8 +65,12 @@ pub(super) enum Command {
     Refresh {
         tab_id: Uuid,
     },
-    /// Remove what the site stored in the browser, then reload.
-    Clear {
+    /// Remove the site's cookies and stored data, then reload.
+    Cookies {
+        tab_id: Uuid,
+    },
+    /// Remove what the browser kept to load pages faster, then reload.
+    Cache {
         tab_id: Uuid,
     },
     Back {
@@ -540,7 +544,8 @@ impl Tabs {
                     Navigate { tab_id, .. }
                     | Reload { tab_id }
                     | Refresh { tab_id }
-                    | Clear { tab_id }
+                    | Cookies { tab_id }
+                    | Cache { tab_id }
                     | Back { tab_id }
                     | Forward { tab_id }
                     | Devtools { tab_id }
@@ -578,22 +583,17 @@ impl Tabs {
                             tab.call(&mut self.browser, "Page.reload", json!({}))?;
                         }
                     }
-                    Refresh { .. } | Clear { .. } => {
+                    Refresh { .. } | Cookies { .. } | Cache { .. } => {
                         let frame = tab.frame(&mut self.browser)?;
                         if text(&frame, "url").ok().is_some_and(|u| {
                             homelab_browser::website(&u, &self.scope).is_some()
                         }) {
-                            if matches!(cmd, Clear { .. }) {
-                                homelab_browser::page::clear_site(
-                                    &mut self.browser,
-                                    &tab.session,
-                                )?;
-                            } else {
-                                homelab_browser::page::refresh(
-                                    &mut self.browser,
-                                    &tab.session,
-                                )?;
-                            }
+                            let clean = match cmd {
+                                Cookies { .. } => homelab_browser::page::clear_cookies,
+                                Cache { .. } => homelab_browser::page::clear_cache,
+                                _ => homelab_browser::page::refresh,
+                            };
+                            clean(&mut self.browser, &tab.session)?;
                         }
                     }
                     Back { .. } | Forward { .. } => {
@@ -685,8 +685,11 @@ impl Tabs {
     fn strip(&mut self, warning: Option<&str>, operator: bool) -> io::Result<Value> {
         let pages = self.sync(false)?;
         let selected = self.held(operator)?;
-        let h =
-            selected.call(&mut self.browser, "Page.getNavigationHistory", json!({}))?;
+        // A tab between two documents answers no question about its history. It has
+        // none to step through until the new document is there, and the next look asks again.
+        let h = selected
+            .call(&mut self.browser, "Page.getNavigationHistory", json!({}))
+            .unwrap_or_default();
         let mut visible = self.tabs.iter().take(8).collect::<Vec<_>>();
         if visible.len() == 8 && !visible.iter().any(|t| t.id == selected.id) {
             visible[7] = &selected;

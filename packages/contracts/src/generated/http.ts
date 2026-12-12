@@ -6,9 +6,6 @@ export type Clipboard =
           kind: "copy";
       }
     | {
-          kind: "read";
-      }
-    | {
           kind: "paste";
           text: string;
       }
@@ -1345,9 +1342,6 @@ export interface TransportBrowserViewerClipboardInput {
     command:
         | {
               kind: "copy";
-          }
-        | {
-              kind: "read";
           }
         | {
               kind: "paste";

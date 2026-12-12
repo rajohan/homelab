@@ -7,7 +7,7 @@ import {
     MenuSection,
     MenuSeparator,
 } from "@headlessui/react";
-import { EllipsisVertical, type LucideIcon } from "lucide-react";
+import { EllipsisVertical, type LucideIcon, Minus, Plus } from "lucide-react";
 import {
     Fragment,
     type ReactElement,
@@ -20,6 +20,12 @@ import {
 import { cn } from "../../lib/classNames";
 import { buttonStyles } from "../Button/buttonStyles";
 import { DismissMenuOnWindowBlur } from "./DismissMenuOnWindowBlur";
+
+/** One end of a value the menu steps in place. `onSelect` is absent at that end. */
+type DropdownMenuStep = {
+    readonly label: string;
+    readonly onSelect: (() => void) | null;
+};
 
 export type DropdownMenuAction = {
     readonly id: string;
@@ -39,19 +45,66 @@ export type DropdownMenuAction = {
       }
 );
 
+/** A value stepped down and up in place, such as a zoom level. The menu stays open while
+ * it changes. */
+export type DropdownMenuStepper = {
+    readonly id: string;
+    readonly label: string;
+    readonly section?: string;
+    readonly icon?: LucideIcon;
+    readonly value: string;
+    readonly decrease: DropdownMenuStep;
+    readonly increase: DropdownMenuStep;
+};
+
+type Entry = DropdownMenuAction | DropdownMenuStepper;
+
 /**
  * Group actions that follow each other under the same section heading.
  * @param actions - The menu's actions in order.
  * @returns The runs of actions, each with its heading, if any.
  */
-function sections(actions: readonly DropdownMenuAction[]) {
-    const groups: { section: string | undefined; actions: DropdownMenuAction[] }[] = [];
+function sections(actions: readonly Entry[]) {
+    const groups: { section: string | undefined; actions: Entry[] }[] = [];
     for (const action of actions) {
         const last = groups.at(-1);
         if (last && last.section === action.section) last.actions.push(action);
         else groups.push({ section: action.section, actions: [action] });
     }
     return groups;
+}
+
+/**
+ * Draw one end of a stepped value as a menu item that leaves the menu open.
+ * @param id - The item's key in its row.
+ * @param end - What the step is called and does; it does nothing at that end.
+ * @param Icon - The step's sign.
+ * @returns A menu item for stepping the value once.
+ */
+function step(id: string, end: DropdownMenuStep, Icon: LucideIcon) {
+    return (
+        <MenuItem
+            as="button"
+            type="button"
+            key={id}
+            aria-label={end.label}
+            title={end.label}
+            disabled={!end.onSelect}
+            // A click that is not carried out as the default leaves the menu open.
+            onClick={(event) => {
+                event.preventDefault();
+                end.onSelect?.();
+            }}
+            className={buttonStyles({
+                variant: "ghost",
+                size: "sm",
+                className:
+                    "size-8 shrink-0 rounded-md p-0 data-focus:bg-primary-700 data-focus:text-primary-50",
+            })}
+        >
+            <Icon size={16} aria-hidden="true" />
+        </MenuItem>
+    );
 }
 
 /**
@@ -71,7 +124,7 @@ export function DropdownMenu({
     closeOnWindowBlur = false,
 }: {
     readonly label: string;
-    readonly actions: readonly DropdownMenuAction[];
+    readonly actions: readonly Entry[];
     readonly triggerRef?: RefObject<HTMLButtonElement | null>;
     readonly triggerText?: string | undefined;
     /** The trigger's icon, for menus that create something rather than act on it. */
@@ -89,7 +142,28 @@ export function DropdownMenu({
         if (point && trigger.current?.getAttribute("aria-expanded") !== "true")
             trigger.current?.click();
     }, [point, trigger]);
-    const item = (action: DropdownMenuAction) => {
+    const item = (action: Entry) => {
+        if ("value" in action)
+            return (
+                <fieldset
+                    key={action.id}
+                    aria-label={action.label}
+                    className="flex min-w-0 items-center gap-2 py-0.5 pr-1 pl-3 text-sm font-medium text-primary-300"
+                >
+                    {action.icon && (
+                        <action.icon size={16} className="shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="mr-auto pr-2">{action.label}</span>
+                    {step(`${action.id}:decrease`, action.decrease, Minus)}
+                    <span
+                        aria-live="polite"
+                        className="min-w-10 text-center text-primary-100 tabular-nums"
+                    >
+                        {action.value}
+                    </span>
+                    {step(`${action.id}:increase`, action.increase, Plus)}
+                </fieldset>
+            );
         const Icon = action.icon;
         const content = (
             <>

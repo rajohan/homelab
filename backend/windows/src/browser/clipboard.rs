@@ -22,9 +22,7 @@ pub fn command(
         .as_i64()
         .ok_or("No isolated document")?;
     let selected = match command["kind"].as_str() {
-        Some("copy" | "read") if command.as_object().is_some_and(|v| v.len() == 1) => {
-            true
-        }
+        Some("copy") if command.as_object().is_some_and(|v| v.len() == 1) => true,
         Some("paste") if command.as_object().is_some_and(|v| v.len() == 2) => false,
         _ => return Err("Invalid clipboard action".into()),
     };

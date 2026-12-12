@@ -116,11 +116,12 @@ impl Page {
         unsafe {
             view.controller
                 .cast::<ICoreWebView2Controller2>()?
+                // A page that sets no background of its own is white, as in any browser.
                 .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
                     A: 255,
-                    R: 11,
-                    G: 14,
-                    B: 19,
+                    R: 255,
+                    G: 255,
+                    B: 255,
                 })?;
         }
         let core = &view.core;

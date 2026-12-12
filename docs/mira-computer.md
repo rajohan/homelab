@@ -53,7 +53,7 @@ human takes control, **Open on PC** shows the same browser, including all open t
 and the address bar, in a separate Windows window. Open it before starting a security-key sign-in. When Windows reports
 a pending request from this browser, the chat points you to Windows Security.
 Use Alt+Tab on the paired PC to select a prompt behind another window.
-**Developer tools** opens the inspector for that tab. Returning control to Mira closes
+**Open DevTools** opens the inspector for that tab. Returning control to Mira closes
 the inspector and returns the tab to the chat panel.
 
 References: [Microsoft WebView2 distribution](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution),

@@ -17,7 +17,6 @@ export function BrowserPageContextMenu({
     tabs,
     navigate,
     clipboard,
-    inspect,
 }: {
     canvas: RefObject<HTMLCanvasElement | null>;
     frame: DesktopPageFrame;
@@ -25,7 +24,6 @@ export function BrowserPageContextMenu({
     tabs: MiraBrowserTabs | null;
     navigate: PageNavigation;
     clipboard: BrowserClipboardControls | null;
-    inspect: () => void;
 }) {
     const identity = useIdentityClient();
     const [point, setPoint] = useState<{
@@ -107,7 +105,6 @@ export function BrowserPageContextMenu({
             tabs={tabs}
             navigate={navigate}
             clipboard={clipboard}
-            inspect={inspect}
         />
     );
 }

@@ -60,8 +60,12 @@ enum Tab {
     Refresh {
         tab_id: Uuid,
     },
-    /// Remove what the site stored in the browser, then reload.
-    Clear {
+    /// Remove the site's cookies and stored data, then reload.
+    Cookies {
+        tab_id: Uuid,
+    },
+    /// Remove what the browser kept to load pages faster, then reload.
+    Cache {
         tab_id: Uuid,
     },
     Devtools {
@@ -108,7 +112,7 @@ impl Command {
             Tab::Back { .. } => (Navigation::Back, None),
             Tab::Forward { .. } => (Navigation::Forward, None),
             Tab::Reload { .. } | Tab::Refresh { .. } => (Navigation::Reload, None),
-            Tab::Clear { .. } => (Navigation::Clear, None),
+            Tab::Cookies { .. } | Tab::Cache { .. } => (Navigation::Clear, None),
             Tab::Devtools { .. } => (Navigation::Devtools, None),
             Tab::Viewport { .. } => (Navigation::Viewport, None),
         };

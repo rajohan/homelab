@@ -626,7 +626,7 @@ pub fn clipboard<E: Engine + ?Sized>(
                 }
                 String::new()
             }
-            Clipboard::Copy {} | Clipboard::Read {} => {
+            Clipboard::Copy {} => {
                 let text = selection(engine, session)?;
                 if text.encode_utf16().count() > 8192 {
                     return Err(invalid());
@@ -878,20 +878,42 @@ pub fn refresh<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<
         .map(|_| ())
 }
 
-/// Removes what the site in this tab stored in the browser (cookies, storage, caches and
-/// service workers of its origin) and loads the page again. Other sites keep theirs.
-pub fn clear_site<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<()> {
+/// The site of the page in this tab, which alone loses what is removed for it.
+fn site<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<String> {
     let frame = frame(engine, session)?;
-    let site = frame["url"]
+    frame["url"]
         .as_str()
         .and_then(|url| url::Url::parse(url).ok())
         .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .ok_or_else(invalid)?;
+        .map(|url| url.origin().ascii_serialization())
+        .ok_or_else(invalid)
+}
+
+/// Removes the cookies and the data the site in this tab stored in the browser, and loads
+/// the page again. It signs the operator out there. Other sites keep theirs.
+pub fn clear_cookies<E: Engine + ?Sized>(
+    engine: &mut E,
+    session: &str,
+) -> io::Result<()> {
+    let origin = site(engine, session)?;
     engine.call(
         Some(session),
         "Storage.clearDataForOrigin",
-        json!({"origin":site.origin().ascii_serialization(),"storageTypes":"all"}),
+        json!({"origin":origin,"storageTypes":"cookies,local_storage,indexeddb,websql,file_systems"}),
     )?;
+    refresh(engine, session)
+}
+
+/// Removes what the browser kept to load pages faster: the copies of fetched files, and
+/// the caches and service workers of the site in this tab. Then loads the page again.
+pub fn clear_cache<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<()> {
+    let origin = site(engine, session)?;
+    engine.call(
+        Some(session),
+        "Storage.clearDataForOrigin",
+        json!({"origin":origin,"storageTypes":"cache_storage,service_workers,shader_cache"}),
+    )?;
+    engine.call(Some(session), "Network.clearBrowserCache", json!({}))?;
     refresh(engine, session)
 }
 

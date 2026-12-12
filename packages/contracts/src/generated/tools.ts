@@ -3360,7 +3360,11 @@ export interface Command {
                         tabId: string;
                     }
                   | {
-                        action: "clear";
+                        action: "cookies";
+                        tabId: string;
+                    }
+                  | {
+                        action: "cache";
                         tabId: string;
                     }
                   | {
