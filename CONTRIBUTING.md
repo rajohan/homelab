@@ -44,12 +44,11 @@ check verifies that GitHub processed each selected CodeQL report for the PR merg
 Every PR, including a verified release version bump, must have zero open CodeQL alerts at
 every severity. An unavailable or unreadable response fails the check. Ordinary PRs run
 JavaScript/TypeScript CodeQL.
-PRs run native CodeQL for the affected products. Both Rust targets keep the
-`security-extended` suite. PRs omit selected internal consistency counts and
-summary metrics listed in [the Rust PR configuration](.github/codeql/rust-pr.yml).
-Full scans still collect these statistics. Documentation and frontend-only
+PRs run native CodeQL for the affected products. Documentation and frontend-only
 changes, including the generated JavaScript HTTP validators, can skip both
-native jobs. Shared code, build inputs and unclassified
+native jobs. Server SQL, database baseline signatures and selected configuration
+files embedded only by Linux services select Linux. A Windows change in the
+same PR still selects Windows. Shared code, build inputs and unclassified
 paths select both. Only the release app's verified version bump skips all scans and PR builds.
 Code changes merged to `main`, weekly scans and manual runs analyze all platforms.
 PR builds run before merge. Release tags build and qualify the distributable packages.

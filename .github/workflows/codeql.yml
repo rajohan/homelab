@@ -86,7 +86,11 @@ jobs:
                                   # A cfg that names Windows or negates a platform can hold code that only the Windows scan resolves.
                                   # Both revisions count: a change can remove the last such branch.
                                   if grep -qzE "$windows_cfg" -- "$path" 2>/dev/null || grep -qzE "$windows_cfg" <(git show "$BASE:$path" 2>/dev/null); then windows=true; fi ;;
-                              backend/sql/*.sql) linux=true ;;
+                              # Data embedded by Linux services, not by the Windows app or its build tools.
+                              backend/sql/*.sql|backend/sql/baseline/signatures.json|backend/src/*.sql) linux=true ;;
+                              apps/dashboard/config/host-inventory.json|apps/dashboard/config/update-targets.json|packages/contracts/src/miraActivityDisplay.json) linux=true ;;
+                              backend/host/files/*.service|backend/host/files/*.timer|backend/host/files/*.socket|backend/host/files/*.mount) linux=true ;;
+                              backend/host/files/*.conf|backend/host/files/*.json|backend/host/files/*.nft|backend/host/files/*.alloy|backend/host/files/*.yml|backend/host/files/*.yaml) linux=true ;;
                               *) linux=true; windows=true ;;
                           esac
                           if [[ "$linux" == true && "$windows" == true ]]; then break; fi
@@ -147,7 +151,6 @@ jobs:
                   languages: rust
                   build-mode: none
                   queries: security-extended
-                  config-file: ${{ github.event_name == 'pull_request' && '.github/codeql/rust-pr.yml' || '' }}
             - name: Analyze and upload results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
               env:
@@ -183,7 +186,6 @@ jobs:
                   languages: rust
                   build-mode: none
                   queries: security-extended
-                  config-file: ${{ github.event_name == 'pull_request' && '.github/codeql/rust-pr.yml' || '' }}
                   db-location: ${{ runner.temp }}/windows-codeql
             - name: Analyze and upload Windows results
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
