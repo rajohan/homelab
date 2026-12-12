@@ -155,7 +155,7 @@ impl Recipe {
                 && self.browser_config_file.is_none())
             || self.browser_proxy_units.as_ref().is_some_and(|v| {
                 self.browser_config_file.is_none()
-                    || !(1..=3).contains(&v.len())
+                    || !(1..=7).contains(&v.len())
                     || v.len() >= self.units.len()
                     || !valid_units(v)
                     || v.iter().any(|u| !self.units.contains(u))

@@ -1,0 +1,26 @@
+[Unit]
+Description=Homelab mira-browser-proxy-c - verified release service
+Requires=docker.service homelab-secrets.service
+After=docker.service network-online.target homelab-secrets.service
+Wants=network-online.target
+PartOf=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+RuntimeDirectory=homelab-dashboard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/libexec/homelab-host stack dashboard compose up --no-build --no-deps --abort-on-container-exit --exit-code-from mira-browser-proxy-c mira-browser-proxy-c
+ExecStopPost=/usr/local/libexec/homelab-host stack dashboard compose stop --timeout 35 mira-browser-proxy-c
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+TimeoutStopSec=60
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

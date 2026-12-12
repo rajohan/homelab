@@ -36,6 +36,60 @@ services:
             mira-browser-connected-outbound:
                 interface_name: external
                 gw_priority: 1
+    mira-browser-proxy-c:
+        command:
+            - connected
+            - ${HOMELAB_MIRA_BROWSER_DNS:?Set the private IPv4 resolver}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V4:?Set the routed LAN IPv4 subnet}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V6:?Set the routed LAN IPv6 subnet}
+            - ${HOMELAB_MIRA_BROWSER_DEV_HOST:-}
+        networks: !override
+            mira-browser-c:
+                aliases: [mira-egress]
+                interface_name: browser
+            mira-browser-connected-outbound:
+                interface_name: external
+                gw_priority: 1
+    mira-browser-proxy-d:
+        command:
+            - connected
+            - ${HOMELAB_MIRA_BROWSER_DNS:?Set the private IPv4 resolver}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V4:?Set the routed LAN IPv4 subnet}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V6:?Set the routed LAN IPv6 subnet}
+            - ${HOMELAB_MIRA_BROWSER_DEV_HOST:-}
+        networks: !override
+            mira-browser-d:
+                aliases: [mira-egress]
+                interface_name: browser
+            mira-browser-connected-outbound:
+                interface_name: external
+                gw_priority: 1
+    mira-browser-proxy-e:
+        command:
+            - internet
+            - ${HOMELAB_MIRA_BROWSER_DNS:?Set the private IPv4 resolver}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V4:?Set the routed LAN IPv4 subnet}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V6:?Set the routed LAN IPv6 subnet}
+        networks: !override
+            mira-browser-e:
+                aliases: [mira-egress]
+                interface_name: browser
+            mira-browser-connected-outbound:
+                interface_name: external
+                gw_priority: 1
+    mira-browser-proxy-f:
+        command:
+            - internet
+            - ${HOMELAB_MIRA_BROWSER_DNS:?Set the private IPv4 resolver}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V4:?Set the routed LAN IPv4 subnet}
+            - ${HOMELAB_MIRA_BROWSER_LAN_V6:?Set the routed LAN IPv6 subnet}
+        networks: !override
+            mira-browser-f:
+                aliases: [mira-egress]
+                interface_name: browser
+            mira-browser-connected-outbound:
+                interface_name: external
+                gw_priority: 1
 
 networks:
     mira-browser-connected-outbound:

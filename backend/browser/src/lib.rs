@@ -1,4 +1,7 @@
 pub mod diagnostics;
+
+/// The server browsers that may run at once, for one account and on the host in all.
+pub const SESSIONS: i64 = 3;
 pub mod wire;
 
 use url::Url;

@@ -134,7 +134,7 @@ async fn session(
                         let strip=io.workspace().await?
                             .map(|strip|crate::browser::console::scoped_tabs(strip,&l.scope).ok_or_else(lost)).transpose()?;
                         if view.requested(){last_activity=Instant::now();}
-                        if tabs.checkpoint(&pool,&l,strip.as_ref(),last_activity.elapsed()>=Duration::from_secs(30)).await?{return Ok(())}
+                        if tabs.checkpoint(&pool,&l,strip.as_ref(),last_activity.elapsed()).await?{return Ok(())}
                         if let Some(strip)=strip{view.publish(strip,tabs.epoch);}
                     }
                     Some(request)=viewer.recv(),if pc.is_some()=>{
