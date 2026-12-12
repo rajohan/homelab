@@ -4,7 +4,7 @@ import { CircleX, Download, ShieldCheck, ShieldMinus, X } from "lucide-react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 
-/** Choose which current site Mira may use for chat attachments during this browser session.
+/** Choose which current site the agent may use for chat attachments during this browser session.
  * @returns The shared operator dialog for granting or withdrawing access.
  */
 export function BrowserDownloadAccess({
@@ -30,19 +30,20 @@ export function BrowserDownloadAccess({
     );
     const same = origin !== null && origin === allowed;
     return (
-        <Modal title="Mira’s download access" icon={Download} onClose={onClose}>
+        <Modal title="Agent download access" icon={Download} onClose={onClose}>
             <div className="space-y-4">
                 {origin && (
                     <p className="text-sm wrap-anywhere text-primary-200">
                         {same ? (
                             <>
-                                Mira can save files from <strong>{origin}</strong> in this
-                                chat until this browser session ends.
+                                The agent can save files from <strong>{origin}</strong> in
+                                this chat until this browser session ends.
                             </>
                         ) : (
                             <>
-                                Allow Mira to save files from <strong>{origin}</strong> in
-                                this chat until this browser session ends?
+                                Allow the agent to save files from{" "}
+                                <strong>{origin}</strong> in this chat until this browser
+                                session ends?
                             </>
                         )}
                     </p>

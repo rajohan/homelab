@@ -172,7 +172,7 @@ export function BrowserMenu({
     actions.push(
         {
             id: "mira-downloads",
-            label: "Mira’s download access",
+            label: "Agent download access",
             icon: Download,
             disabled: !manageDownloads || busy,
             onSelect: () => manageDownloads?.(),
