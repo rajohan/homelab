@@ -844,6 +844,30 @@ fn frame<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<Value>
     )
 }
 
+/// Loads the tab's page again from the network, without what the browser kept of it.
+pub fn refresh<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<()> {
+    engine
+        .call(Some(session), "Page.reload", json!({"ignoreCache":true}))
+        .map(|_| ())
+}
+
+/// Removes what the site in this tab stored in the browser (cookies, storage, caches and
+/// service workers of its origin) and loads the page again. Other sites keep theirs.
+pub fn clear_site<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<()> {
+    let frame = frame(engine, session)?;
+    let site = frame["url"]
+        .as_str()
+        .and_then(|url| url::Url::parse(url).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .ok_or_else(invalid)?;
+    engine.call(
+        Some(session),
+        "Storage.clearDataForOrigin",
+        json!({"origin":site.origin().ascii_serialization(),"storageTypes":"all"}),
+    )?;
+    refresh(engine, session)
+}
+
 pub fn bounded(s: &str, max: usize) -> &str {
     let mut units = 0;
     for (at, c) in s.char_indices() {

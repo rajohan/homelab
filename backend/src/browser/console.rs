@@ -94,7 +94,7 @@ pub(super) async fn transfer(
     };
     if a.try_get::<String, _>("controller")? != controller {
         let epoch = Uuid::now_v7();
-        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL WHERE access_id=$3").bind(controller).bind(epoch).bind(t.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE mira_browser_consoles SET controller=$1,epoch=$2,frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL WHERE access_id=$3").bind(controller).bind(epoch).bind(t.id).execute(&mut *tx).await?;
         let event = if t.controller == Controller::Human {
             "browser.taken_over"
         } else {
@@ -252,8 +252,9 @@ impl Console {
 pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console, Error> {
     let mut tx = pool.begin().await?;
     let a = current(&mut tx, owner, id).await?;
-    let c=sqlx::query("SELECT k.epoch,k.controller,k.state, g.download_origin,k.frame_at,
+    let c=sqlx::query("SELECT k.epoch,k.controller,k.state, g.download_origin,k.frame_at,k.file_frame_at,
         CASE WHEN k.frame_at>clock_timestamp()-interval '60 seconds' THEN k.frame END AS frame,
+        CASE WHEN k.file_frame_at>clock_timestamp()-interval '60 seconds' THEN k.file_frame END AS file_frame,
         k.frame_at>clock_timestamp()-CASE WHEN k.controller='human' THEN interval '60 seconds' ELSE interval '10 seconds' END AS fresh
         FROM mira_browser_consoles k JOIN mira_browser_access g ON g.id=k.access_id WHERE k.access_id=$1 AND g.owner=$2").bind(id).bind(owner).fetch_one(&mut *tx).await?;
     let controller: Controller =
@@ -281,19 +282,21 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
         placement,
         verification: None,
     };
+    let policy = a
+        .try_get::<Option<Value>, _>("policy")?
+        .unwrap_or(Value::Null);
+    let permitted = |url: &str| {
+        policy["origins"].as_array().is_some_and(|all| {
+            all.iter()
+                .filter_map(Value::as_str)
+                .any(|o| reserve::checked_url(url, o).is_ok())
+        })
+    };
     if let Some(frame) = c.try_get::<Option<Value>, _>("frame")? {
         let p: Preview = serde_json::from_value(frame)?;
         let fresh = c.try_get::<Option<bool>, _>("fresh")? == Some(true);
         if let Some(url) = p.url {
-            let policy = a
-                .try_get::<Option<Value>, _>("policy")?
-                .unwrap_or(Value::Null);
-            let origins = policy["origins"].as_array();
-            if !origins.is_some_and(|all| {
-                all.iter()
-                    .filter_map(Value::as_str)
-                    .any(|o| reserve::checked_url(&url, o).is_ok())
-            }) {
+            if !permitted(&url) {
                 return Err(Error::precondition(
                     "Browser page is outside its approved scope.",
                 ));
@@ -307,11 +310,27 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
                 observed_at: c.try_get("frame_at")?,
             });
         }
-        if let Some(file) = p
-            .file_request
-            .filter(|f| human && idle && fresh && f.expires_at > Utc::now())
-        {
-            out.file_request = Some(file);
+    }
+    // The file control or link the operator pressed, in their own period of control or
+    // beside Mira's work. Without one it is what they read of the page beside her work,
+    // which lists its file controls for them.
+    if let Some(frame) = c.try_get::<Option<Value>, _>("file_frame")? {
+        let p: Preview = serde_json::from_value(frame)?;
+        match (p.file_request, p.url) {
+            (Some(request), _) => {
+                out.file_request =
+                    Some(request).filter(|f| idle && f.expires_at > Utc::now());
+            }
+            (None, Some(url)) if !human && permitted(&url) => {
+                out.preview = Some(ConsolePreview {
+                    observation_id: p.observation_id,
+                    url,
+                    title: p.title,
+                    refs: p.refs,
+                    observed_at: c.try_get("file_frame_at")?,
+                });
+            }
+            _ => (),
         }
     }
     tx.commit().await?;

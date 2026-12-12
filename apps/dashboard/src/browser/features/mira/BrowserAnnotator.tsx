@@ -79,6 +79,14 @@ export function BrowserAnnotator({
         keep(typed);
         setLabel(null);
     };
+    // Whether the drawing is still open: making the picture can outlast a Cancel.
+    const open = useRef(true);
+    useEffect(() => {
+        open.current = true;
+        return () => {
+            open.current = false;
+        };
+    }, []);
     const add = useMutation({
         mutationFn: async () => {
             const png = await annotatedPng(
@@ -86,6 +94,7 @@ export function BrowserAnnotator({
                 typed && !full ? [...marks, typed] : marks,
                 httpOperations.attachmentUpload.maxBytes
             );
+            if (!open.current) return;
             const name = `annotated-page-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
             if (
                 !addToChat(

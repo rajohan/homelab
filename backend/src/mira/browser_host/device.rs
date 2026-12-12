@@ -119,7 +119,7 @@ impl Host {
         let owner = req.owner.to_string();
         let q = live::QueryParams::new(req.access_id, Some(req.epoch));
         let route = live::route(&self.db, &owner, &q).await?;
-        if !route.control || route.host != self.host || route.process != req.process_id {
+        if !route.input || route.host != self.host || route.process != req.process_id {
             return Err(lost());
         }
         let binding = Binding {

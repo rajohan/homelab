@@ -146,7 +146,7 @@ async fn retire(
             UPDATE mira_messages m SET state='interrupted' FROM ended e WHERE m.id=e.assistant_message_id AND e.state='interrupted'",
         "UPDATE mira_messages SET state='interrupted' WHERE conversation_id=$2 AND role='user' AND state='queued'
             AND EXISTS (SELECT 1 FROM mira_conversations WHERE owner=$1 AND id=$2)",
-        "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL
+        "UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL
             WHERE access_id IN (SELECT id FROM mira_browser_access WHERE owner=$1 AND conversation_id=$2)",
         "UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp()
             WHERE owner=$1 AND state IN ('queued','claimed','completed')

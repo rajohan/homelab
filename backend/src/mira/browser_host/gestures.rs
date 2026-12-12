@@ -54,8 +54,9 @@ impl Gestures {
         }
         let mut tx = pool.begin().await?;
         let row = l.authority(&mut tx).await?;
-        let valid = row.try_get::<String, _>("controller")? == "human"
-            && row.try_get::<Option<Uuid>, _>("epoch")? == Some(viewer.epoch);
+        // The operator's file controls work in their own period of control and beside
+        // Mira's work alike.
+        let valid = row.try_get::<Option<Uuid>, _>("epoch")? == Some(viewer.epoch);
         tx.commit().await?;
         if !valid || l.mode != "control" || view.operator() != Some(viewer) {
             return Ok(());
@@ -83,10 +84,10 @@ async fn forget(
     if files.pending_gesture() {
         let mut tx = pool.begin().await?;
         l.authority(&mut tx).await?;
-        sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE access_id=$1 AND epoch=$2 AND controller='human' AND frame ? 'fileRequest'")
+        sqlx::query("UPDATE mira_browser_consoles SET file_frame=NULL,file_frame_at=NULL WHERE access_id=$1 AND epoch=$2 AND file_frame ? 'fileRequest'")
             .bind(l.access).bind(viewer.epoch).execute(&mut *tx).await?;
         tx.commit().await?;
-        files.clear();
+        files.forget();
     }
     Ok(())
 }
@@ -105,7 +106,7 @@ async fn publish(
     l.authority(&mut tx).await?;
     if result.get("cleared").is_some() {
         let id = serde_json::from_value::<Cleared>(result)?.cleared;
-        sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL WHERE access_id=$1 AND epoch=$2 AND controller='human' AND state='idle' AND frame->'fileRequest'->>'id'=$3")
+        sqlx::query("UPDATE mira_browser_consoles SET file_frame=NULL,file_frame_at=NULL WHERE access_id=$1 AND epoch=$2 AND file_frame->'fileRequest'->>'id'=$3")
             .bind(l.access).bind(viewer.epoch).bind(id.to_string()).execute(&mut *tx).await?;
         tx.commit().await?;
         files.clear_gesture(id);
@@ -114,11 +115,11 @@ async fn publish(
             return Err(lost());
         }
         let frame = console::file_gesture(result, &l.scope, viewer.recipient)?;
-        let n=sqlx::query("UPDATE mira_browser_consoles SET frame=$3,frame_at=clock_timestamp() WHERE access_id=$1 AND epoch=$2 AND controller='human' AND state='idle'")
+        let n=sqlx::query("UPDATE mira_browser_consoles SET file_frame=$3,file_frame_at=clock_timestamp() WHERE access_id=$1 AND epoch=$2")
             .bind(l.access).bind(viewer.epoch).bind(&frame).execute(&mut *tx).await?;
         tx.commit().await?;
         if n.rows_affected() == 1 {
-            files.observed(viewer.epoch, true, frame, Instant::now());
+            files.requested(viewer.epoch, frame, Instant::now());
         }
     }
     Ok(())

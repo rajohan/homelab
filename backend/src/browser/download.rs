@@ -89,7 +89,7 @@ async fn deliver(
         return Err(unavailable());
     }
     let r = live::route(pool, &who.owner, &q).await?;
-    if !r.control {
+    if !r.input {
         return Err(unavailable());
     }
     who.revalidate(true).await?;

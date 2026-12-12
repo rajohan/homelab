@@ -8,6 +8,7 @@ import { ActionGroup, Button, FormField, Textarea } from "@homelab/ui";
 import { ClipboardPaste, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
+import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { pagePictureAsPng } from "./browserPicture";
 
 type Command = HttpContracts["browserClipboard"]["input"];
@@ -41,6 +42,7 @@ export function BrowserClipboard({
     readonly displayedPage?: { tabId: string; documentId: string };
     readonly onControlsChange: (controls: BrowserClipboardControls | null) => void;
 }) {
+    const identity = useIdentityClient();
     const sendText = useRef<((text: string) => void) | null>(null);
     const field = useRef<HTMLTextAreaElement>(null);
     const [message, setMessage] = useState("");
@@ -69,14 +71,31 @@ export function BrowserClipboard({
             const url = new URL(route.path, location.href);
             url.searchParams.set("id", accessId);
             url.searchParams.set("epoch", epoch);
-            const response = await fetch(url, {
-                method: route.method,
-                credentials: "same-origin",
-                cache: "no-store",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload),
-                signal: lifetime.signal,
-            });
+            const request = (signal: AbortSignal) =>
+                fetch(url, {
+                    method: route.method,
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                    signal,
+                });
+            // The Windows browser asks for the sign-in to be verified anew before it
+            // takes input beside Mira's work.
+            const response = displayedPage
+                ? await identity.verifiedOperation(
+                      async (active) => {
+                          const reply = await request(
+                              AbortSignal.any([active, lifetime.signal])
+                          );
+                          if (reply.status === 412) throw new Error("STEP_UP_REQUIRED");
+                          return reply;
+                      },
+                      (error) =>
+                          error instanceof Error && error.message === "STEP_UP_REQUIRED",
+                      lifetime.signal
+                  )
+                : await request(lifetime.signal);
             const result: unknown = await response.json();
             if (!operation.checkOutput(result))
                 throw new Error("Invalid clipboard response.");
@@ -264,7 +283,7 @@ export function BrowserClipboard({
                 source.removeEventListener("paste", pasted, true);
             }
         };
-    }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange]);
+    }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange, identity]);
     if (!fallback) return <output className="sr-only">{message}</output>;
     const close = () => {
         setFallback(null);

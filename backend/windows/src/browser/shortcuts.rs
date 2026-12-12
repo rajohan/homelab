@@ -55,6 +55,10 @@ pub fn listen(
                     (true, false, false, 0x52) | (false, false, false, 0x74) => {
                         Key::Action("reload")
                     }
+                    // Ctrl+Shift+R, Ctrl+F5 and Shift+F5 load the page anew from the network.
+                    (true, false, true, 0x52)
+                    | (true, false, false, 0x74)
+                    | (false, false, true, 0x74) => Key::Action("refresh"),
                     (true, false, back, 9) => Key::Cycle(if back { -1 } else { 1 }),
                     (true, false, false, 0x31..=0x39) => {
                         Key::Number((key - 0x31) as usize)

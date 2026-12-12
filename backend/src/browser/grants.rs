@@ -138,11 +138,10 @@ pub(super) async fn uploads(
     let valid = a.try_get::<bool, _>("available")?
         && a.try_get::<String, _>("state")? == "active"
         && a.try_get::<String, _>("mode")? == "control"
-        && a.try_get::<String, _>("controller")? == "human"
         && a.try_get::<Option<Value>, _>("policy")?
             .is_some_and(|p| p["origins"].as_array().is_some_and(|v| v.len() == 1));
     if !valid {
-        return Err(Error::precondition("Pause Mira before selecting a file."));
+        return Err(Error::precondition("This browser cannot take a file."));
     }
     let files = choices(&mut tx, owner, a.try_get("conversation_id")?).await?;
     tx.commit().await?;

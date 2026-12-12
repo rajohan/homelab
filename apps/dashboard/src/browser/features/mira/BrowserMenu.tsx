@@ -37,7 +37,9 @@ export function BrowserMenu({
     readonly busy: boolean;
     readonly fullscreen: boolean;
     readonly toggleFullscreen: (() => void) | null;
-    readonly files: (kind: "upload" | "download") => void;
+    /** Opens a file transfer, also beside Mira's work. Absent while the operator has no
+     * use of the browser. */
+    readonly files: ((kind: "upload" | "download") => void) | null;
     readonly manageDownloads: (() => void) | null;
     readonly windows: boolean;
     readonly devtools: (() => void) | null;
@@ -107,20 +109,18 @@ export function BrowserMenu({
                 onSelect: () => view?.paste?.(),
             }
         );
-    if (control)
+    if (files)
         actions.push(
             {
                 id: "upload",
                 label: "Upload file",
                 icon: Upload,
-                disabled: busy,
                 onSelect: () => files("upload"),
             },
             {
                 id: "download",
                 label: "Save file to chat",
                 icon: Download,
-                disabled: busy,
                 onSelect: () => files("download"),
             }
         );

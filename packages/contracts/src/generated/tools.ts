@@ -46,6 +46,7 @@ export type Nullable_Verification = {
         | "back"
         | "forward"
         | "reload"
+        | "clear"
         | "devtools"
         | "viewport";
     destination: string | null;
@@ -3352,6 +3353,14 @@ export interface Command {
                     }
                   | {
                         action: "reload";
+                        tabId: string;
+                    }
+                  | {
+                        action: "refresh";
+                        tabId: string;
+                    }
+                  | {
+                        action: "clear";
                         tabId: string;
                     }
                   | {

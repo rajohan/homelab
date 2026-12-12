@@ -122,7 +122,8 @@ impl Endpoint {
             Ok(())
         };
         let relay = async {
-            // File controls are armed for a handover only.
+            // A handover waits for the file controls to be armed. Beside Mira's work
+            // they are armed while the connection is already in use.
             match &operator {
                 Some(operator) if route.control => operator.ready().await?,
                 Some(operator) => operator.arm(),

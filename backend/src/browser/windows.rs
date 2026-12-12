@@ -107,6 +107,7 @@ pub(super) enum Navigation {
     Back,
     Forward,
     Reload,
+    Clear,
     Devtools,
     Viewport,
 }

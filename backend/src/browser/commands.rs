@@ -56,6 +56,14 @@ enum Tab {
     Reload {
         tab_id: Uuid,
     },
+    /// Reload without what the browser kept of the page.
+    Refresh {
+        tab_id: Uuid,
+    },
+    /// Remove what the site stored in the browser, then reload.
+    Clear {
+        tab_id: Uuid,
+    },
     Devtools {
         tab_id: Uuid,
     },
@@ -99,7 +107,8 @@ impl Command {
             Tab::Select { .. } => (Navigation::Select, None),
             Tab::Back { .. } => (Navigation::Back, None),
             Tab::Forward { .. } => (Navigation::Forward, None),
-            Tab::Reload { .. } => (Navigation::Reload, None),
+            Tab::Reload { .. } | Tab::Refresh { .. } => (Navigation::Reload, None),
+            Tab::Clear { .. } => (Navigation::Clear, None),
             Tab::Devtools { .. } => (Navigation::Devtools, None),
             Tab::Viewport { .. } => (Navigation::Viewport, None),
         };
@@ -213,10 +222,21 @@ async fn enqueue_to(
 ) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
     let access = console::current(&mut tx, owner, req.id).await?;
-    // The operator's tab commands run beside Mira's work, without a handover.
-    let shared = matches!(req.operation, Operation::Tabs { .. })
-        && access.try_get::<&str, _>("controller")? == "mira";
-    let row = sqlx::query("SELECT CASE WHEN frame_at>clock_timestamp()-interval '60 seconds' THEN frame END AS frame
+    // The operator's tab commands, file transfers and the reading of the page that
+    // lists its file controls run beside Mira's work, without a handover.
+    let transfer = matches!(
+        req.operation,
+        Operation::Download { .. } | Operation::Upload { .. }
+    );
+    let beside = access.try_get::<&str, _>("controller")? == "mira";
+    let shared = beside
+        && (transfer
+            || matches!(
+                req.operation,
+                Operation::Tabs { .. } | Operation::Observe {}
+            ));
+    let row = sqlx::query("SELECT CASE WHEN frame_at>clock_timestamp()-interval '60 seconds' THEN frame END AS frame,
+        CASE WHEN file_frame_at>clock_timestamp()-interval '60 seconds' THEN file_frame END AS file_frame
         FROM mira_browser_consoles WHERE access_id=$1 AND epoch=$2 AND state='idle' AND (controller='human' OR $3) FOR UPDATE")
         .bind(req.id).bind(req.epoch).bind(shared).fetch_optional(&mut *tx).await?
         .ok_or_else(|| Error::precondition("Browser control changed. Refresh before continuing."))?;
@@ -230,7 +250,17 @@ async fn enqueue_to(
     }
     let policy: Value = access.try_get("policy")?;
     let frame: Option<Value> = row.try_get("frame")?;
-    let frame = frame.as_ref().unwrap_or(&Value::Null);
+    let pressed: Option<Value> = row.try_get("file_frame")?;
+    // A transfer names the file control or link the operator pressed, or an element of
+    // their own reading of the page. Beside Mira's work both are kept apart from what she
+    // observed, which is never theirs to name.
+    let chosen = |input: &Element| {
+        pressed
+            .as_ref()
+            .filter(|p| p["observationId"] == json!(input.observation_id))
+            .or(frame.as_ref().filter(|_| !beside))
+            .unwrap_or(&Value::Null)
+    };
     let method = match &mut req.operation {
         Operation::Observe {} => "observe",
         Operation::Tabs { input } => {
@@ -258,7 +288,7 @@ async fn enqueue_to(
             if !download::valid_name(name) {
                 return Err(Error::bad("Choose a valid file name."));
             }
-            confirm_element(frame, &policy, origin, input, "download")?;
+            confirm_element(chosen(input), &policy, origin, input, "download")?;
             "download"
         }
         Operation::Upload {
@@ -266,7 +296,7 @@ async fn enqueue_to(
             input,
             file,
         } => {
-            confirm_element(frame, &policy, origin, input, "upload")?;
+            confirm_element(chosen(input), &policy, origin, input, "upload")?;
             let files =
                 grants::choices(&mut tx, owner, access.try_get("conversation_id")?)
                     .await?;
@@ -290,9 +320,11 @@ async fn enqueue_to(
     }
     let updated=sqlx::query("UPDATE mira_browser_consoles SET command_id=$2, state='queued', method=$3, payload=$4,
         expires_at=clock_timestamp()+interval '25 seconds', frame=CASE WHEN controller='human' THEN NULL ELSE frame END,
-        frame_at=CASE WHEN controller='human' THEN NULL ELSE frame_at END, attempts=attempts||$5
+        frame_at=CASE WHEN controller='human' THEN NULL ELSE frame_at END,
+        file_frame=CASE WHEN $6 THEN NULL ELSE file_frame END,
+        file_frame_at=CASE WHEN $6 THEN NULL ELSE file_frame_at END, attempts=attempts||$5
         WHERE access_id=$1 AND jsonb_array_length(attempts)<128 AND NOT attempts @> $5")
-        .bind(req.id).bind(req.command_id).bind(method).bind(payload).bind(json!([req.command_id])).execute(&mut *tx).await?;
+        .bind(req.id).bind(req.command_id).bind(method).bind(payload).bind(json!([req.command_id])).bind(method != "observe").execute(&mut *tx).await?;
     if updated.rows_affected() != 1 {
         return Err(Error::conflict("This browser action cannot be repeated."));
     }

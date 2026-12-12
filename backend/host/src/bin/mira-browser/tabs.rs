@@ -61,6 +61,14 @@ pub(super) enum Command {
     Reload {
         tab_id: Uuid,
     },
+    /// Reload without what the browser kept of the page.
+    Refresh {
+        tab_id: Uuid,
+    },
+    /// Remove what the site stored in the browser, then reload.
+    Clear {
+        tab_id: Uuid,
+    },
     Back {
         tab_id: Uuid,
     },
@@ -525,6 +533,8 @@ impl Tabs {
                 let expected = match &cmd {
                     Navigate { tab_id, .. }
                     | Reload { tab_id }
+                    | Refresh { tab_id }
+                    | Clear { tab_id }
                     | Back { tab_id }
                     | Forward { tab_id }
                     | Devtools { tab_id }
@@ -560,6 +570,24 @@ impl Tabs {
                             homelab_browser::website(&u, &self.scope).is_some()
                         }) {
                             tab.call(&mut self.browser, "Page.reload", json!({}))?;
+                        }
+                    }
+                    Refresh { .. } | Clear { .. } => {
+                        let frame = tab.frame(&mut self.browser)?;
+                        if text(&frame, "url").ok().is_some_and(|u| {
+                            homelab_browser::website(&u, &self.scope).is_some()
+                        }) {
+                            if matches!(cmd, Clear { .. }) {
+                                homelab_browser::page::clear_site(
+                                    &mut self.browser,
+                                    &tab.session,
+                                )?;
+                            } else {
+                                homelab_browser::page::refresh(
+                                    &mut self.browser,
+                                    &tab.session,
+                                )?;
+                            }
                         }
                     }
                     Back { .. } | Forward { .. } => {

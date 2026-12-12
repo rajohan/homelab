@@ -73,6 +73,8 @@ pub struct Session {
     selected: usize,
     viewport: Viewport,
     layout: Option<(Viewport, RECT, bool)>,
+    /// The tab Mira works in behind the one on show, and the view it was given.
+    staged: Cell<Option<(Uuid, Viewport)>>,
     native: bool,
     toolbar: bool,
     preview: Preview,
@@ -136,6 +138,7 @@ impl Session {
             selected: 0,
             viewport: Viewport::default(),
             layout: None,
+            staged: Cell::new(None),
             native: false,
             toolbar: false,
             preview: Preview::default(),
@@ -268,6 +271,7 @@ impl Session {
         self.release_files();
         self.preview = Preview::default();
         self.layout = None;
+        self.staged.set(None);
         // The page is laid out anew: the points of Mira's last look no longer hold.
         self.seen = None;
     }
@@ -279,6 +283,7 @@ impl Session {
         self.release_files();
         self.selected = n;
         self.layout = None;
+        self.staged.set(None);
         self.preview = Preview::default();
         let model = self.pages.get(self.model_index()).map(|p| p.id);
         for (i, p) in self.pages.iter().enumerate() {
@@ -306,6 +311,13 @@ impl Session {
                 page.view.controller.SetBounds(bounds)?;
                 page.view.controller.SetIsVisible(true)?;
             }
+            if self.staged.get() != Some((page.id, self.viewport)) {
+                self.viewport
+                    .emulate(page, self.epoch().is_some() && self.native)?;
+                self.staged.set(Some((page.id, self.viewport)));
+            }
+        } else {
+            self.staged.set(None);
         }
         Ok(())
     }
@@ -540,7 +552,15 @@ impl Session {
         }
         if !matches!(
             action,
-            "open" | "close" | "select" | "back" | "forward" | "navigate" | "reload"
+            "open"
+                | "close"
+                | "select"
+                | "back"
+                | "forward"
+                | "navigate"
+                | "reload"
+                | "refresh"
+                | "clear"
         ) {
             return Err(UNAVAILABLE.into());
         }
@@ -590,6 +610,15 @@ impl Session {
             "select" | "close" => {
                 self.select_or_close(guid(&cmd["tabId"])?, cmd["action"] == "close")
             }
+            action @ ("refresh" | "clear") => {
+                let tab = self.selected()?.id.to_string();
+                if action == "clear" {
+                    homelab_browser::page::clear_site(self, &tab)?;
+                } else {
+                    homelab_browser::page::refresh(self, &tab)?;
+                }
+                Ok(())
+            }
             action => {
                 let core = &self.selected()?.view.core;
                 unsafe {
@@ -613,6 +642,7 @@ impl Session {
         }
         self.native = false;
         self.layout = None;
+        self.staged.set(None);
         Ok(())
     }
     fn reset_local(&mut self) -> Result<()> {

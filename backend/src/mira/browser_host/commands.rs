@@ -48,9 +48,9 @@ impl Command {
         let mut tx = pool.begin().await?;
         let access = l.authority(&mut tx).await?;
         let paused = access.try_get::<String, _>("controller")? == "human";
-        // The operator's tab commands run beside Mira's work. Everything else of theirs
-        // waits for a handover.
-        let own = sqlx::query("SELECT command_id AS id,method,payload,floor(extract(epoch FROM expires_at-clock_timestamp())*1000)::bigint AS ms FROM mira_browser_consoles WHERE access_id=$1 AND state='queued' AND (controller='human' OR method='tabs') FOR UPDATE")
+        // The operator's tab commands, file transfers and reading of the page for its file
+        // controls run beside Mira's work. Everything else of theirs waits for a handover.
+        let own = sqlx::query("SELECT command_id AS id,method,payload,floor(extract(epoch FROM expires_at-clock_timestamp())*1000)::bigint AS ms FROM mira_browser_consoles WHERE access_id=$1 AND state='queued' AND (controller='human' OR method IN ('tabs','upload','download','observe')) FOR UPDATE")
             .bind(l.access)
             .fetch_optional(&mut *tx)
             .await?;
@@ -162,7 +162,7 @@ impl Command {
             .await?;
         }
         let n = if self.human {
-            sqlx::query("UPDATE mira_browser_consoles SET state='idle',payload=NULL,expires_at=NULL,method=NULL WHERE access_id=$1 AND command_id=$2 AND epoch=$3 AND (controller='human' OR method='tabs') AND state='claimed' AND expires_at>clock_timestamp()").bind(l.access).bind(self.id).bind(self.epoch).execute(&mut *tx).await?
+            sqlx::query("UPDATE mira_browser_consoles SET state='idle',payload=NULL,expires_at=NULL,method=NULL WHERE access_id=$1 AND command_id=$2 AND epoch=$3 AND (controller='human' OR method IN ('tabs','upload','download','observe')) AND state='claimed' AND expires_at>clock_timestamp()").bind(l.access).bind(self.id).bind(self.epoch).execute(&mut *tx).await?
         } else {
             receipt(
                 &mut tx,
@@ -178,6 +178,10 @@ impl Command {
         }
         if !self.shared {
             sqlx::query("UPDATE mira_browser_consoles SET frame=$2,frame_at=CASE WHEN $2::jsonb IS NOT NULL THEN clock_timestamp() END WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
+        } else if preview.is_some() {
+            // What the operator read of the page beside Mira's work is kept apart from
+            // what she observed.
+            sqlx::query("UPDATE mira_browser_consoles SET file_frame=$2,file_frame_at=clock_timestamp() WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -222,6 +226,10 @@ pub(super) async fn step(
         if !(matches!(method, "upload" | "download" | "save_attachment") || c.shared) {
             files.clear();
         }
+        // The operator's tab command leaves the page whose file control they pressed.
+        if c.human && method == "tabs" {
+            files.forget();
+        }
 
         let result = match method {
             "tabs" if c.human => {
@@ -257,7 +265,11 @@ pub(super) async fn step(
                 let (result, frame) = observation::validate(result, &l.scope)?;
                 tabs.checkpoint(pool, l, result.get("tabs"), Duration::ZERO)
                     .await?;
-                files.observed(c.epoch, c.human, frame.clone(), started);
+                if c.shared {
+                    files.requested(c.epoch, frame.clone(), started);
+                } else {
+                    files.observed(c.epoch, c.human, frame.clone(), started);
+                }
                 preview = Some(frame);
                 result
             }
@@ -311,11 +323,12 @@ pub(super) async fn step(
                 result
             }
             "upload" if c.human => {
-                let expires = files.consume(l, c.epoch, &c.payload, "upload")?;
+                let expires =
+                    files.consume(l, c.epoch, &c.payload, "upload", c.shared)?;
                 files::upload(pool, l, channel, &c.payload, expires).await?
             }
             "download" | "save_attachment" => {
-                files.consume(l, c.epoch, &c.payload, "download")?;
+                files.consume(l, c.epoch, &c.payload, "download", c.shared)?;
                 let mut input = input.clone();
                 if !c.human {
                     let mut tx = pool.begin().await?;

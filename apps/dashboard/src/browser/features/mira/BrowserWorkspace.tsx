@@ -231,7 +231,15 @@ export function BrowserWorkspace({
         : !fresh || transfer.isPending || command.isPending || stop.isPending;
     const preview = fresh ? state?.preview : null;
     const send = (operation: ToolContracts["browser_command"]["input"]["operation"]) => {
-        const beside = interactive && !human && operation.method === "tabs";
+        // Tabs, file transfers and the reading of the page that lists its file controls
+        // run beside Mira's work.
+        const beside =
+            interactive &&
+            !human &&
+            (operation.method === "tabs" ||
+                operation.method === "observe" ||
+                operation.method === "upload" ||
+                operation.method === "download");
         if (!state || (!beside && (!human || busy))) return;
         const commandId = crypto.randomUUID();
         const accepted = command.mutate({
@@ -254,7 +262,9 @@ export function BrowserWorkspace({
         new URL(currentAddress).protocol === "https:"
             ? new URL(currentAddress).origin
             : null;
-    const reported = control ? state?.fileRequest : null;
+    // A file control or download link pressed in the page asks for a file, also while
+    // Mira works.
+    const reported = interactive ? state?.fileRequest : null;
     const incoming =
         reported &&
         (!reported.recipient || reported.recipient === browserDownloadRecipient())
@@ -269,7 +279,7 @@ export function BrowserWorkspace({
     }
     // Keep a submitted transfer's receipt open after the host consumes its target.
     const fileRequest =
-        control &&
+        interactive &&
         lastClick &&
         lastClick.epoch === state?.epoch &&
         lastClick.request.id !== closedRequest
@@ -282,7 +292,7 @@ export function BrowserWorkspace({
         fileRequest?.destination === "chat" ||
         (fileChoice?.epoch === state?.epoch && fileChoice?.kind === "download");
     const openFiles = (kind: "upload" | "download") => {
-        if (!control || !state || busy) return;
+        if (!interactive || !state || blocked) return;
         if (fileRequest) setClosedRequest(fileRequest.id);
         setFileChoice({ epoch: state.epoch, kind });
         send({ method: "observe" });
@@ -360,6 +370,12 @@ export function BrowserWorkspace({
             tabs.items.length > 1
         ) {
             tabAction({ action: "close", tabId });
+        } else if (
+            (modifier && !event.altKey && event.shiftKey && key === "r") ||
+            (!event.altKey && modifier !== event.shiftKey && key === "f5")
+        ) {
+            // Ctrl+Shift+R, Ctrl+F5 and Shift+F5 load the page anew from the network.
+            tabAction({ action: "refresh", tabId });
         } else if (
             (modifier && !event.altKey && key === "r") ||
             (!modifier && !event.altKey && !event.shiftKey && key === "f5")
@@ -475,7 +491,7 @@ export function BrowserWorkspace({
             busy={Boolean(busy)}
             fullscreen={fullscreen}
             toggleFullscreen={document.fullscreenEnabled ? toggleFullscreen : null}
-            files={openFiles}
+            files={interactive && !blocked ? openFiles : null}
             manageDownloads={
                 state &&
                 access.state !== "held" &&
@@ -571,16 +587,19 @@ export function BrowserWorkspace({
                 />
             )}
             {query.error && !displayAvailable && <ErrorNotice error={query.error} />}
-            {state && control && fileRequest?.kind === "download" && !downloadToChat && (
-                <BrowserDeviceDownload
-                    key={fileRequest.id}
-                    accessId={access.id}
-                    epoch={state.epoch}
-                    request={fileRequest}
-                    automatic={fileRequest.recipient === browserDownloadRecipient()}
-                    onClose={() => setClosedRequest(fileRequest.id)}
-                />
-            )}
+            {state &&
+                interactive &&
+                fileRequest?.kind === "download" &&
+                !downloadToChat && (
+                    <BrowserDeviceDownload
+                        key={fileRequest.id}
+                        accessId={access.id}
+                        epoch={state.epoch}
+                        request={fileRequest}
+                        automatic={fileRequest.recipient === browserDownloadRecipient()}
+                        onClose={() => setClosedRequest(fileRequest.id)}
+                    />
+                )}
             {actionError && <ErrorNotice error={actionError} />}
             {state && displayAvailable && (windows || state.placement === "server") ? (
                 <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -626,7 +645,7 @@ export function BrowserWorkspace({
                 !query.error && <LoadingState label="Connecting to browser…" />
             )}
             {state &&
-                control &&
+                interactive &&
                 fileKind &&
                 (fileKind !== "download" || downloadToChat) && (
                     <BrowserFileDialog
@@ -638,7 +657,7 @@ export function BrowserWorkspace({
                         preview={preview ?? null}
                         now={now}
                         refreshing={command.pendingAction === "observe"}
-                        disabled={Boolean(busy)}
+                        disabled={Boolean(blocked)}
                         onCommand={send}
                         onClose={() => {
                             if (fileRequest) setClosedRequest(fileRequest.id);

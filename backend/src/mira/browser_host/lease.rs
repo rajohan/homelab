@@ -261,7 +261,7 @@ pub(super) async fn stop(
     tx: &mut Transaction<'_, Postgres>,
     access: Uuid,
 ) -> Result<(), Error> {
-    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1").bind(access).execute(&mut **tx).await?;
+    sqlx::query("UPDATE mira_browser_consoles SET frame=NULL,frame_at=NULL,file_frame=NULL,file_frame_at=NULL,payload=NULL,state='idle',method=NULL,expires_at=NULL WHERE access_id=$1").bind(access).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_browser_commands SET state=CASE WHEN state='queued' THEN 'refused' ELSE 'unknown' END,payload=NULL,result=NULL,finished_at=clock_timestamp() WHERE access_id=$1 AND state IN ('queued','claimed','completed')").bind(access).execute(&mut **tx).await?;
     sqlx::query("UPDATE mira_browser_access SET state='stopping',policy=NULL WHERE id=$1 AND state='active'").bind(access).execute(&mut **tx).await?;
     Ok(())

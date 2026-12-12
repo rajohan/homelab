@@ -64,6 +64,8 @@ impl Menu {
                 ("back", "Back"),
                 ("forward", "Forward"),
                 ("reload", "Reload"),
+                ("refresh", "Hard reload"),
+                ("clear", "Clear data for this site"),
                 ("tools", ""),
                 ("devtools", "Developer tools"),
             ] {
