@@ -312,25 +312,24 @@ pub(super) async fn read(pool: &PgPool, owner: &str, id: Uuid) -> Result<Console
         }
     }
     // The file control or link the operator pressed, in their own period of control or
-    // beside Mira's work. Without one it is what they read of the page beside her work,
-    // which lists its file controls for them.
+    // beside Mira's work, with the reading of the page it belongs to. Without one it is
+    // what they read of the page beside her work, which lists its file controls for them.
     if let Some(frame) = c.try_get::<Option<Value>, _>("file_frame")? {
         let p: Preview = serde_json::from_value(frame)?;
-        match (p.file_request, p.url) {
-            (Some(request), _) => {
-                out.file_request =
-                    Some(request).filter(|f| idle && f.expires_at > Utc::now());
-            }
-            (None, Some(url)) if !human && permitted(&url) => {
-                out.preview = Some(ConsolePreview {
-                    observation_id: p.observation_id,
-                    url,
-                    title: p.title,
-                    refs: p.refs,
-                    observed_at: c.try_get("file_frame_at")?,
-                });
-            }
-            _ => (),
+        let request = p.file_request.filter(|f| idle && f.expires_at > Utc::now());
+        let wanted = request.is_some() || !human;
+        out.file_request = request;
+        if wanted
+            && let Some(url) = p.url
+            && permitted(&url)
+        {
+            out.preview = Some(ConsolePreview {
+                observation_id: p.observation_id,
+                url,
+                title: p.title,
+                refs: p.refs,
+                observed_at: c.try_get("file_frame_at")?,
+            });
         }
     }
     tx.commit().await?;

@@ -1071,6 +1071,9 @@ impl Session {
                                 .upload_part(&*self, serde_json::from_value(input)?),
                             "uploadFinish" if input == json!({}) => {
                                 let seen = self.chosen.take();
+                                // A file given to the page can change it without a
+                                // navigation: what Mira saw before no longer holds.
+                                self.seen = None;
                                 transfers.finish_upload(
                                     self,
                                     seen.ok_or_else(homelab_browser::page::invalid)?,

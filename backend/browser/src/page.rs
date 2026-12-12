@@ -90,6 +90,7 @@ enum Action {
     },
     Key {
         key: String,
+        #[serde(default)]
         modifiers: Vec<String>,
     },
     TypeText {

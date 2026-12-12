@@ -132,10 +132,16 @@ impl State {
             Operation::UploadPart(p) => self
                 .transfers
                 .upload_part(self.browser.as_ref().ok_or_else(invalid)?, p),
-            Operation::UploadFinish(_) => self.transfers.finish_upload(
-                self.browser.as_mut().ok_or_else(invalid)?,
-                self.chosen.take().ok_or_else(invalid)?,
-            ),
+            Operation::UploadFinish(_) => {
+                let done = self.transfers.finish_upload(
+                    self.browser.as_mut().ok_or_else(invalid)?,
+                    self.chosen.take().ok_or_else(invalid)?,
+                );
+                // A file given to the page can change it without a navigation: what
+                // Mira saw before no longer holds, and she observes again.
+                self.seen = None;
+                done
+            }
             Operation::DownloadBegin(p) => {
                 // Mira saves a link she observed, the operator one they chose.
                 let seen = if p.approved() {
