@@ -8,7 +8,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{self, File, Permissions},
     io::{self, Read, Write},
     net::Shutdown,
@@ -127,6 +127,8 @@ struct Status {
     menu: Option<Menu>,
     context: Option<Context>,
     crashed: bool,
+    /// Mira was kept out of this tab because the operator is entering a secret in it.
+    shield: bool,
 }
 struct State {
     selected: Option<Page>,
@@ -145,12 +147,28 @@ struct State {
     crashed: Vec<String>,
     serial: u64,
     closed: bool,
+    /// How often the operator has changed each tab. What Mira saw of a tab holds only
+    /// while its number stands.
+    touched: HashMap<String, u64>,
+    /// The tabs whose last key or press came from the operator.
+    human: HashSet<String>,
+    /// Tabs with a document where a secret was entered, by that document, and whether
+    /// its secrets cannot be looked for.
+    sealed: HashMap<String, (String, bool)>,
+    /// The tab Mira acts in now. The operator's input for it waits until she is done.
+    acting: Option<String>,
+    /// When the operator last gave input.
+    input_at: Option<Instant>,
+    /// When the view last moved to another tab for Mira.
+    moved_at: Option<Instant>,
 }
 pub(super) struct Hub {
     cdp: Arc<Cdp>,
     control: bool,
     state: Mutex<State>,
     changed: Condvar,
+    /// Told when Mira's action in a tab is over.
+    released: Condvar,
     acks: Mutex<mpsc::Sender<(String, i64)>>,
     connections: AtomicU32,
     /// What each tab reported to its console since the model last looked.
@@ -251,13 +269,21 @@ impl Hub {
                     menu: None,
                     context: None,
                     crashed: false,
+                    shield: false,
                 },
                 notice: 0,
                 crashed: Vec::new(),
                 serial: 0,
                 closed: false,
+                touched: HashMap::new(),
+                human: HashSet::new(),
+                sealed: HashMap::new(),
+                acting: None,
+                input_at: None,
+                moved_at: None,
             }),
             changed: Condvar::new(),
+            released: Condvar::new(),
             acks: Mutex::new(acks),
             connections: AtomicU32::new(0),
             problems: Mutex::default(),
@@ -535,6 +561,7 @@ impl Hub {
             state.status.context = None;
             state.status.agent = None;
             state.status.crashed = false;
+            state.status.shield = false;
         }
         state.status.width = page.width;
         state.status.height = page.height;
@@ -554,6 +581,106 @@ impl Hub {
     pub(super) fn dialog(&self) -> Option<Dialog> {
         self.lock().status.dialog.clone()
     }
+    /// The dialog a tab waits in, on show or not.
+    pub(super) fn dialog_of(&self, session: &str) -> Option<Dialog> {
+        self.lock().dialogs.get(session).cloned()
+    }
+    /// The viewers that receive pictures now.
+    pub(super) fn watching(&self) -> u32 {
+        self.watching.load(Ordering::Acquire)
+    }
+    /// Whether the operator has given no input for this long.
+    /// The operator used the tab strip, which counts as presence but changes no page.
+    pub(super) fn present(&self) {
+        self.lock().input_at = Some(Instant::now());
+    }
+    /// The view moves to another tab without the operator having asked for it.
+    pub(super) fn moving(&self) {
+        self.lock().moved_at = Some(Instant::now());
+    }
+    /// Whether that happened so recently that a key may still be meant for the old tab.
+    pub(super) fn moved(&self) -> bool {
+        self.lock()
+            .moved_at
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(1500))
+    }
+    pub(super) fn quiet(&self, time: Duration) -> bool {
+        self.lock().input_at.is_none_or(|at| at.elapsed() >= time)
+    }
+    /// The operator changed a tab: what Mira saw of it no longer holds.
+    pub(super) fn touch(&self, session: &str) {
+        self.touched(session, false);
+    }
+    /// Counts the operator's input in a tab and, in the same step, marks typing there.
+    pub(super) fn touched(&self, session: &str, typed: bool) {
+        let mut state = self.lock();
+        if typed {
+            state.human.insert(session.to_owned());
+        }
+        *state.touched.entry(session.to_owned()).or_default() += 1;
+        state.input_at = Some(Instant::now());
+    }
+    /// The operator entered a secret in this document, or (`opaque`) had the focus where
+    /// the page cannot be searched for one.
+    pub(super) fn seal(&self, session: &str, document: &str, opaque: bool) {
+        let mut state = self.lock();
+        let kept = state
+            .sealed
+            .get(session)
+            .is_some_and(|(sealed, opaque)| sealed == document && *opaque);
+        state
+            .sealed
+            .insert(session.to_owned(), (document.to_owned(), opaque || kept));
+    }
+    pub(super) fn sealed(&self, session: &str) -> Option<(String, bool)> {
+        self.lock().sealed.get(session).cloned()
+    }
+    pub(super) fn generation(&self, session: &str) -> u64 {
+        self.lock().touched.get(session).copied().unwrap_or(0)
+    }
+    /// Mira takes the tab as she saw it: the mark of the operator's typing goes only when
+    /// nothing has reached the tab since. Input that arrived meanwhile keeps the mark.
+    /// From here until `released` the operator's input for the tab waits.
+    pub(super) fn taken(&self, session: &str, generation: u64) -> bool {
+        let mut state = self.lock();
+        if state.touched.get(session).copied().unwrap_or(0) != generation {
+            return false;
+        }
+        state.human.remove(session);
+        state.acting = Some(session.to_owned());
+        true
+    }
+    /// Mira's action is over: the operator's input for that tab goes on.
+    pub(super) fn released(&self) {
+        self.lock().acting = None;
+        self.released.notify_all();
+    }
+    /// Holds the operator's input for a tab back while Mira acts in it, so it reaches the
+    /// page after her action and makes her next one stale, instead of landing inside it.
+    pub(super) fn after_action(&self, session: &str) {
+        let state = self.lock();
+        let _ =
+            self.released
+                .wait_timeout_while(state, Duration::from_secs(3), |state| {
+                    state.acting.as_deref() == Some(session)
+                });
+    }
+    pub(super) fn human(&self, session: &str) -> bool {
+        self.lock().human.contains(session)
+    }
+    /// Tells the viewers of a tab that Mira is kept out of it, or no longer is.
+    pub(super) fn shield(&self, session: &str, on: bool) {
+        let mut state = self.lock();
+        if state
+            .selected
+            .as_ref()
+            .is_some_and(|p| p.session == session)
+            && state.status.shield != on
+        {
+            state.status.shield = on;
+            self.notify(state);
+        }
+    }
     fn waits(&self, session: &str) -> bool {
         self.lock().dialogs.contains_key(session)
     }
@@ -568,6 +695,8 @@ impl Hub {
         }
         let mut state = self.lock();
         state.stills.retain(|session, _| open(session));
+        state.touched.retain(|session, _| open(session));
+        state.human.retain(|session| open(session));
         let before = state.dialogs.len();
         state.dialogs.retain(|session, _| {
             let kept = open(session);
@@ -601,9 +730,13 @@ impl Hub {
                 .0;
         }
     }
-    /// Where the model's pointer is, in CSS pixels of the selected tab.
-    pub(super) fn agent(&self, x: f64, y: f64) {
+    /// Where the model's pointer is, in CSS pixels of its tab. Only the viewers of that
+    /// tab see it.
+    pub(super) fn agent(&self, session: &str, x: f64, y: f64) {
         let mut state = self.lock();
+        if state.selected.as_ref().is_none_or(|p| p.session != session) {
+            return;
+        }
         state.serial += 1;
         state.status.agent = Some(Pointer {
             x,
@@ -779,7 +912,12 @@ fn send(socket: &mut UnixStream, kind: u8, parts: &[&[u8]]) -> io::Result<()> {
     socket.write_all(&bytes)
 }
 
-/// A still of the selected tab for the model, as PNG or, when that is too large, JPEG.
+/// A picture that shows nothing, for a tab the model may not see now.
+pub(super) fn blank() -> io::Result<Value> {
+    Ok(json!({"width":1,"height":1,"mediaType":"image/png","data":BLANK}))
+}
+
+/// A still of a tab for the model, as PNG or, when that is too large, JPEG.
 pub(super) fn snapshot(
     browser: &mut super::pipe::Browser,
     session: &str,

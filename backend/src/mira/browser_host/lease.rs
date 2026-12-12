@@ -64,7 +64,8 @@ impl Lease {
         let scope = scopes[0].as_str().ok_or_else(lost)?;
         let initial = policy["initialUrl"].as_str().ok_or_else(lost)?;
         let connected = scope == "connected-web";
-        let mut desktop = if connected && grants::connected(&owner) {
+        let windows = connected && grants::connected(&owner);
+        let mut desktop = if windows {
             devices.reserve(&owner, access)
         } else {
             None
@@ -79,7 +80,7 @@ impl Lease {
         let pc = desktop.as_ref().map(|link| link.connection());
         // Presence and the browser's outbound poll reconnect independently. Give an
         // online Windows app a bounded chance to claim a new session before fallback.
-        if pc.is_none() && connected && grants::connected(&owner)
+        if pc.is_none() && windows
             && sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT FROM mira_browser_access g JOIN mira_computers c ON c.owner=g.owner
                  WHERE g.id=$1 AND g.created_at>clock_timestamp()-interval '8 seconds'

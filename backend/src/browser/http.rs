@@ -117,7 +117,7 @@ async fn clipboard(
             return Err(Error::bad("Clipboard text is too long."));
         }
         let r = live::route(&pool, &who.owner, &q).await?;
-        if !r.control {
+        if !r.input {
             return Err(Error::forbidden("Take control to use the clipboard."));
         }
         let value = r

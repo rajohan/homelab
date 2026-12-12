@@ -191,9 +191,25 @@ export function BrowserWorkspace({
         access.mode === "control" &&
         !transfer.isPending &&
         !stop.isPending;
+    // On the server the operator uses the browser while Mira works. A Windows session
+    // still changes hands.
+    const interactive =
+        control ||
+        (displayAvailable &&
+            !human &&
+            state?.placement !== "windows" &&
+            Boolean(fresh) &&
+            access.mode === "control" &&
+            !transfer.isPending &&
+            !stop.isPending);
+    // Mira's own work does not hold back the operator's tabs and address bar.
+    const blocked = human
+        ? Boolean(busy)
+        : !fresh || transfer.isPending || command.isPending || stop.isPending;
     const preview = fresh ? state?.preview : null;
     const send = (operation: ToolContracts["browser_command"]["input"]["operation"]) => {
-        if (!state || !human || busy) return;
+        const beside = interactive && !human && operation.method === "tabs";
+        if (!state || (!beside && (!human || busy))) return;
         const commandId = crypto.randomUUID();
         const accepted = command.mutate({
             id: access.id,
@@ -283,7 +299,7 @@ export function BrowserWorkspace({
             address.current?.select();
             return;
         }
-        if (!control || busy) return;
+        if (!interactive || blocked) return;
         const tabId = tabs.selectedId;
         const tabAction = (
             input: Extract<
@@ -338,9 +354,13 @@ export function BrowserWorkspace({
             tabAction({ action: "forward", tabId });
         }
     };
-    const ownerLabel = human ? "You have control" : "Mira has control";
+    const sharedLabel = interactive
+        ? "Mira is working. You can use the browser too."
+        : "Mira has control";
+    const ownerLabel = human ? "Mira is paused. You have control." : sharedLabel;
     const controllerLabel = fresh ? ownerLabel : "Checking connection";
-    const takeover = access.mode === "view" ? "Pause Mira" : "Take control";
+    const takeover = access.mode === "view" || !windows ? "Pause Mira" : "Take control";
+    const resume = windows ? "Return to Mira" : "Resume Mira";
     const HostIcon = windows ? Monitor : Server;
     const hostLabel = state?.placement && (
         <span
@@ -387,7 +407,7 @@ export function BrowserWorkspace({
                         })
                     }
                 >
-                    {human ? "Return to Mira" : takeover}
+                    {human ? resume : takeover}
                 </Button>
             )}
             <IconButton
@@ -447,8 +467,8 @@ export function BrowserWorkspace({
                             );
                         }
                     }}
-                    control={control}
-                    busy={Boolean(busy)}
+                    control={interactive}
+                    busy={blocked}
                     pendingAction={command.pendingAction}
                     onCommand={(input) => {
                         openingFrom.current =
@@ -529,8 +549,8 @@ export function BrowserWorkspace({
                         key={access.id}
                         accessId={access.id}
                         epoch={state.epoch}
-                        control={control}
-                        tabs={busy ? null : (tabs ?? null)}
+                        interactive={interactive}
+                        tabs={blocked ? null : (tabs ?? null)}
                         navigate={(input) => send({ method: "tabs", input })}
                         onControlsChange={setViewControls}
                     />

@@ -19,20 +19,21 @@ import {
     useBrowserViewControls,
 } from "./useBrowserViewControls";
 
-/** Display the selected tab of the server browser and route direct input only during operator control.
+/** Display the selected tab of the server browser and send the operator's input to it, beside Mira's work or during a pause.
  * @returns A live, keyboard-focusable browser viewport with explicit connection recovery.
  */
 export function BrowserLiveView({
     accessId,
     epoch,
-    control,
+    interactive,
     tabs,
     navigate,
     onControlsChange,
 }: {
     readonly accessId: string;
     readonly epoch: string;
-    readonly control: boolean;
+    /** Keys, pointer and clipboard reach the page. */
+    readonly interactive: boolean;
     readonly tabs: MiraBrowserTabs | null;
     readonly navigate: PageNavigation;
     readonly onControlsChange: (controls: BrowserViewControls | null) => void;
@@ -51,7 +52,7 @@ export function BrowserLiveView({
     );
     const { scale, changeZoom } = useBrowserViewControls(
         state === "connected",
-        control ? clipboard : null,
+        interactive ? clipboard : null,
         onControlsChange
     );
     useEffect(() => {
@@ -162,9 +163,9 @@ export function BrowserLiveView({
                 className={`@container-size flex min-h-24 min-w-0 flex-1 flex-col overscroll-contain bg-primary-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-400 ${scale <= 1 ? "overflow-hidden" : "overflow-auto"}`}
                 aria-label="Browser viewport"
                 data-browser-viewport=""
-                tabIndex={control ? -1 : 0}
+                tabIndex={interactive ? -1 : 0}
                 onPointerDownCapture={(event) => {
-                    if (!control) event.currentTarget.focus({ preventScroll: true });
+                    if (!interactive) event.currentTarget.focus({ preventScroll: true });
                 }}
                 onKeyDownCapture={(event) => {
                     if (
@@ -210,7 +211,7 @@ export function BrowserLiveView({
                             aria-label="Remote Chromium window"
                             className="pointer-events-none col-start-1 row-start-1 size-full"
                         />
-                        {control && state === "connected" && (
+                        {interactive && state === "connected" && (
                             <BrowserInputLayer
                                 key={epoch}
                                 onControlsChange={setClipboard}
@@ -231,8 +232,13 @@ export function BrowserLiveView({
                             height={size.height}
                         />
                     )}
-                    {state === "connected" && status?.dialog && !control && (
+                    {state === "connected" && status?.dialog && !interactive && (
                         <BrowserPageDialog dialog={status.dialog} answer={null} />
+                    )}
+                    {state === "connected" && status?.shield && (
+                        <output className="absolute inset-x-0 top-3 mx-auto w-fit rounded-md border border-primary-700 bg-surface-panel px-3 py-1.5 text-sm text-primary-200 shadow">
+                            Mira cannot see this tab while you enter a password or code.
+                        </output>
                     )}
                     {state === "connected" && status?.crashed && (
                         <output className="absolute inset-x-0 top-3 mx-auto w-fit rounded-md border border-primary-700 bg-surface-panel px-3 py-1.5 text-sm text-primary-200 shadow">

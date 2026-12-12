@@ -342,8 +342,34 @@ impl Operator {
         if self.held.as_ref().is_some_and(|held| held.0 != page) {
             self.release();
         }
+        self.hub.after_action(&page.session);
+        // A pointer that only moves changes nothing Mira saw. Anything else may, also a
+        // move with a button down, which drags.
+        if !matches!(
+            event,
+            Event::Pointer {
+                phase: Phase::Move,
+                buttons: 0,
+                ..
+            }
+        ) {
+            self.hub.touched(
+                &page.session,
+                matches!(
+                    event,
+                    Event::Pointer { .. } | Event::Key { .. } | Event::Text { .. }
+                ),
+            );
+        }
         if self.keys.iter().any(|held| held.0 != page.session) {
             self.lift();
+        }
+        // The view just moved to another tab for Mira. What was typed at the old picture
+        // is not given to the new page.
+        if matches!(event, Event::Key { down: true, .. } | Event::Text { .. })
+            && self.hub.moved()
+        {
+            return Ok(());
         }
         let dialog = self.hub.dialog();
         match event {
@@ -728,7 +754,7 @@ pub(super) fn gesture(
         Ok((f64::from(x), f64::from(y)))
     };
     let hub = browser.hub().clone();
-    if let Some(dialog) = hub.dialog() {
+    if let Some(dialog) = hub.dialog_of(session) {
         // Only an answer reaches a page that waits in a dialog.
         let accept = match &action {
             Action::Key { key, modifiers } if modifiers.is_empty() => {
@@ -757,7 +783,7 @@ pub(super) fn gesture(
     match action {
         Action::Move { x, y } => {
             let (x, y) = point(x, y)?;
-            hub.agent(x, y);
+            hub.agent(session, x, y);
             mouse(browser, "mouseMoved", x, y, json!({}))?;
         }
         Action::ClickAt {
@@ -775,7 +801,7 @@ pub(super) fn gesture(
                 Button::Right => ("right", 2),
                 Button::Middle => ("middle", 4),
             };
-            hub.agent(x, y);
+            hub.agent(session, x, y);
             mouse(browser, "mouseMoved", x, y, json!({}))?;
             // A press would open the list outside the page, where neither the picture nor
             // the next observation shows it. The list gets the keyboard instead, and the
@@ -828,7 +854,7 @@ pub(super) fn gesture(
             if delta_x.unsigned_abs() > 2400 || delta_y.unsigned_abs() > 2400 {
                 return Err(invalid());
             }
-            hub.agent(x, y);
+            hub.agent(session, x, y);
             mouse(
                 browser,
                 "mouseWheel",
@@ -839,7 +865,7 @@ pub(super) fn gesture(
         }
         Action::Drag { x, y, to_x, to_y } => {
             let (from, to) = (point(x, y)?, point(to_x, to_y)?);
-            hub.agent(from.0, from.1);
+            hub.agent(session, from.0, from.1);
             mouse(browser, "mouseMoved", from.0, from.1, json!({}))?;
             mouse(
                 browser,
@@ -855,7 +881,7 @@ pub(super) fn gesture(
                         from.0 + (to.0 - from.0) * part,
                         from.1 + (to.1 - from.1) * part,
                     );
-                    hub.agent(at.0, at.1);
+                    hub.agent(session, at.0, at.1);
                     mouse(
                         browser,
                         "mouseMoved",

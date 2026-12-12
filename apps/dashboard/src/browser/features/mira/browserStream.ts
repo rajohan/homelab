@@ -44,6 +44,8 @@ export interface BrowserStreamStatus {
         readonly image: string | null;
     } | null;
     readonly crashed: boolean;
+    /** Mira was kept out of the tab on show while the operator enters a secret. */
+    readonly shield: boolean;
 }
 export type BrowserStreamInput =
     | {
@@ -182,6 +184,7 @@ function status(bytes: Uint8Array): BrowserStreamStatus | null {
                   }
                 : null,
         crashed: value.crashed === true,
+        shield: value.shield === true,
     };
 }
 

@@ -101,6 +101,8 @@ pub(crate) struct Location<'a> {
 #[serde(tag = "effect", rename_all = "lowercase", deny_unknown_fields)]
 pub(crate) enum InputOutcome {
     Unverified,
+    /// The operator changed the page after it was observed. Nothing was done.
+    Stale,
 }
 
 /// Raw domain results, before MCP wraps the value in its structured response.

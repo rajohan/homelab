@@ -166,7 +166,8 @@ pub(super) async fn open(
                 "Finish another browser session or wait for the browser request limit.",
             ));
         }
-        // A new temporary public task uses the isolated server guest even for a Windows owner.
+        // The operator's own chats reach the home network and the internet alike. A new
+        // temporary public task runs in the isolated server guest, without the home network.
         let connected = entitled && !public_temporary;
         let scope = if connected {
             "connected-web"

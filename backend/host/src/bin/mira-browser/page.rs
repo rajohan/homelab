@@ -60,6 +60,101 @@ pub(super) struct Observation {
     pub(super) height: u16,
     pub(super) handles: HashMap<String, Handle>,
     pub(super) gesture: Option<super::gestures::Binding>,
+    /// The tab's change count when it was observed.
+    pub(super) generation: u64,
+}
+
+/// Looks for a secret in a tab. Called with `false` it answers `"filled"` when a field for
+/// a password or a one-time code holds a value, `true` when such a field has the focus,
+/// and `"opaque"` when the focus is where the page cannot be looked into. Called with
+/// `true` it answers whether any field for text holds a value: a password that the page
+/// reveals, or moves to another field, is still on the page then.
+const SECRET: &str = "(h=>{const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)};const t=e=>e.tagName==='TEXTAREA'||/^(|text|search|email|tel|url|number|password)$/.test(String(e.getAttribute('type')||'').toLowerCase());const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(h?t(e):s(e))&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(h)return filled(document,0);if(filled(document,0))return 'filled';let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})";
+
+/// The element that has the focus, as deep as the page's own script can follow it.
+const FOCUSED: &str = "(()=>{let d=document,e=null;for(let i=0;i<16;i++){e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(e&&(e.tagName==='IFRAME'||e.tagName==='FRAME')){try{if(e.contentDocument){d=e.contentDocument;continue}}catch(_){}}break}return e})()";
+
+/// Whether a field for a secret has the focus in a tab or still holds what was entered.
+/// A closed shadow root and a frame of another site show neither their focus nor their
+/// fields once the focus has left them, so focus seen there closes the document to Mira
+/// until the tab loads another one. A document where a secret was entered stays closed
+/// while any of its fields for text holds a value.
+fn secret(tabs: &mut Tabs, tab: &Tab) -> io::Result<bool> {
+    let hub = tabs.browser.hub().clone();
+    let frame = tab.frame(&mut tabs.browser)?;
+    let document = frame["loaderId"].as_str().unwrap_or_default();
+    let sealed = hub
+        .sealed(&tab.session)
+        .filter(|(sealed, _)| sealed == document);
+    if sealed.as_ref().is_some_and(|(_, opaque)| *opaque) {
+        return Ok(true);
+    }
+    let world = tab.call(
+        &mut tabs.browser,
+        "Page.createIsolatedWorld",
+        json!({"frameId":frame["id"],"worldName":"mira-input"}),
+    )?;
+    let context = &world["executionContextId"];
+    let mut look = |held: bool| {
+        tab.call(
+            &mut tabs.browser,
+            "Runtime.evaluate",
+            json!({"expression":format!("{SECRET}({held})"),"returnByValue":true,"contextId":context}),
+        )
+    };
+    if sealed.is_some() && look(true)?["result"]["value"] != false {
+        return Ok(true);
+    }
+    let found = look(false)?;
+    if found["result"]["value"] == "filled" {
+        hub.seal(&tab.session, document, false);
+        return Ok(true);
+    }
+    let mut opaque = found["result"]["value"] == "opaque";
+    if found["result"]["value"] == false {
+        let focused = tab.call(
+            &mut tabs.browser,
+            "Runtime.evaluate",
+            json!({"expression":FOCUSED,"contextId":context}),
+        )?;
+        let Some(object) = focused["result"]["objectId"].as_str() else {
+            return Ok(false);
+        };
+        let node = tab.call(
+            &mut tabs.browser,
+            "DOM.describeNode",
+            json!({"objectId":object,"depth":0}),
+        )?;
+        opaque = node["node"]["shadowRoots"]
+            .as_array()
+            .is_some_and(|roots| roots.iter().any(|r| r["shadowRootType"] == "closed"));
+        if !opaque {
+            return Ok(false);
+        }
+    }
+    if opaque {
+        hub.seal(&tab.session, document, true);
+    }
+    Ok(true)
+}
+
+/// Whether Mira is kept out of a tab: the operator typed there last, and a field for a
+/// secret has the focus or still holds what was entered.
+pub(super) fn shielded(tabs: &mut Tabs, tab: &Tab) -> bool {
+    let hub = tabs.browser.hub().clone();
+    // A page that waits in a dialog cannot say where its focus is. It stays closed to
+    // Mira while the operator typed there last.
+    let on = hub.human(&tab.session)
+        && (hub.dialog_of(&tab.session).is_some()
+            // A page that cannot say where its focus is keeps Mira out.
+            || secret(tabs, tab).unwrap_or(true));
+    hub.shield(&tab.session, on);
+    on
+}
+
+/// What the model is told when an action met a page other than the one it observed.
+fn stale() -> Value {
+    json!({"effect":"stale"})
 }
 fn property<'a>(node: &'a Value, name: &str) -> Option<&'a Value> {
     node["properties"]
@@ -222,10 +317,12 @@ pub(super) fn observe(
     operator: bool,
 ) -> io::Result<(Value, Option<Observation>)> {
     for attempt in 0..2 {
-        let tab = tabs.selected_tab()?;
+        let tab = tabs.tab_for(operator)?;
+        let generation = tabs.browser.hub().generation(&tab.session);
         let doc = document(tabs, &tab)?;
         // A page that waits in a dialog answers nothing else, its outline included.
-        let dialog = tabs.browser.hub().dialog();
+        let dialog = tabs.browser.hub().dialog_of(&tab.session);
+        let hidden = !operator && shielded(tabs, &tab);
         let mut outline = match &dialog {
             Some(dialog) => Outline {
                 text: format!(
@@ -238,7 +335,8 @@ pub(super) fn observe(
                 text:"Use the Chromium screenshot for native input. Website element refs are unavailable.".into(),..Default::default()
             }),
         };
-        if dialog.is_none()
+        if !hidden
+            && dialog.is_none()
             && let Some(list) =
                 super::input::focused_choices(&mut tabs.browser, &tab.session)
             && outline.text.encode_utf16().count() + list.encode_utf16().count() < 48000
@@ -248,23 +346,37 @@ pub(super) fn observe(
             }
             outline.text.push_str(&list);
         }
-        let mut frame = super::stream::snapshot(&mut tabs.browser, &tab.session)?;
-        let strip = tabs.workspace(None)?;
-        let active = tabs.current()?;
+        let mut frame = if hidden {
+            super::stream::blank()?
+        } else {
+            super::stream::snapshot(&mut tabs.browser, &tab.session)?
+        };
+        // The secret may have been reached while the picture was taken.
+        let hidden = hidden || (!operator && shielded(tabs, &tab));
+        if hidden {
+            frame = super::stream::blank()?;
+            outline = Outline {
+                text: "The operator is entering a password or a code in this tab. It is hidden until they have finished. Work in another tab, or wait and observe again.".into(),
+                ..Default::default()
+            };
+        }
+        let strip = tabs.listing(operator)?;
+        let active = tabs.held(operator)?;
         let end = document(tabs, &active)?;
         let item = strip["items"]
             .as_array()
             .and_then(|l| l.iter().find(|p| p["id"] == json!(active.id)))
             .ok_or_else(invalid)?;
         // A page that waits in a dialog stays as it is until the dialog is answered.
-        let stable = tab.id == active.id
+        let stable = !hidden
+            && tab.id == active.id
             && (dialog.is_some()
                 || (doc == end
                     && item["url"].as_str() == doc.as_ref().map(|d| d.url.as_str())));
         if !stable && attempt == 0 {
             continue;
         }
-        if !stable {
+        if !stable && !hidden {
             outline.text =
                 "The page is navigating. Observe again before using input.".into();
             outline.refs.clear();
@@ -288,11 +400,17 @@ pub(super) fn observe(
             height,
             handles: outline.handles,
             gesture: None,
+            generation,
         });
         let image = json!({"type":"image","mediaType":frame["mediaType"].take(),"data":frame["data"].take()});
         let mut page = json!({"observationId":id,"url":item["url"],"title":item["title"],"outline":outline.text,"complete":false,"refs":outline.refs,"width":width,"height":height,"tabs":strip,"content":{"content":[image]}});
         // The operator's own observations leave them for the model.
-        let problems = if operator {
+        let problems = if operator || hidden {
+            Vec::new()
+        } else if tabs.browser.hub().human(&tab.session) {
+            // A page can write what its operator typed to the console. None of what it
+            // reported since they typed is kept for the model.
+            tabs.browser.hub().problems(&tab.session);
             Vec::new()
         } else {
             tabs.browser.hub().problems(&tab.session)
@@ -305,21 +423,35 @@ pub(super) fn observe(
     Err(invalid())
 }
 impl Observation {
-    pub(super) fn act(self, tabs: &mut Tabs, mut action: Value) -> io::Result<Value> {
+    pub(super) fn act(self, tabs: &mut Tabs, action: Value) -> io::Result<Value> {
+        let hub = tabs.browser.hub().clone();
+        let result = self.perform(tabs, action);
+        hub.released();
+        result
+    }
+    fn perform(self, tabs: &mut Tabs, mut action: Value) -> io::Result<Value> {
         let input = action.as_object_mut().ok_or_else(invalid)?;
-        if self.gesture.is_some()
-            || !tabs.control
-            || input.remove("observationId") != Some(json!(self.id))
-            || Instant::now() >= self.until
-        {
+        if self.gesture.is_some() || !tabs.control {
             return Err(invalid());
         }
-        let tab = tabs.selected_tab()?;
+        // The operator may use the browser too, so the page may no longer be the one that
+        // was observed. That is told, and the model observes again.
+        if input.remove("observationId") != Some(json!(self.id))
+            || Instant::now() >= self.until
+        {
+            return Ok(stale());
+        }
+        let tab = tabs.tab_for(self.operator)?;
         if tab.id != self.tab
             || document(tabs, &tab)? != self.document
             || Instant::now() >= self.until
+            || tabs.browser.hub().generation(&tab.session) != self.generation
+            || (!self.operator && shielded(tabs, &tab))
         {
-            return Err(invalid());
+            return Ok(stale());
+        }
+        if !tabs.browser.hub().taken(&tab.session, self.generation) {
+            return Ok(stale());
         }
         if let Some(reference) = action.get("ref") {
             let handle = self
@@ -364,7 +496,9 @@ impl Observation {
                 && let [Some(a), Some(b), Some(c), Some(d)] =
                     [0, 1, 4, 5].map(|i| quad.get(i).and_then(Value::as_f64))
             {
-                tabs.browser.hub().agent((a + c) / 2.0, (b + d) / 2.0);
+                tabs.browser
+                    .hub()
+                    .agent(&tab.session, (a + c) / 2.0, (b + d) / 2.0);
             }
             let result=tab.call(&mut tabs.browser,"Runtime.callFunctionOn",json!({"objectId":id,"userGesture":true,"returnByValue":true,"arguments":[{"value":action}],"functionDeclaration":homelab_browser::renderer::INPUT}));
             let _ = tab.call(

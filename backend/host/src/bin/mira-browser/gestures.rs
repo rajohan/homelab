@@ -234,6 +234,7 @@ impl Gestures {
         *seen = Some(Observation {
             id: observation,
             operator: true,
+            generation: 0,
             until: Instant::now() + Duration::from_secs(60),
             document: Some(doc),
             tab: tab.id,

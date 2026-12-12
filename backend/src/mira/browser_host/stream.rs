@@ -77,7 +77,8 @@ impl Endpoint {
         if route.process != self.process || *closed.borrow() {
             return Err(lost());
         }
-        let (view, operator, mode) = if route.control {
+        // One connection carries input at a time, with or without a handover.
+        let (view, operator, mode) = if route.control || (route.input && q.input()) {
             let viewer = self
                 .control
                 .connect(q.epoch.ok_or_else(lost)?, q.recipient(), q.claim_input())
@@ -121,7 +122,12 @@ impl Endpoint {
             Ok(())
         };
         let relay = async {
-            if let Some(ref operator)=operator { operator.ready().await?; }
+            // File controls are armed for a handover only.
+            match &operator {
+                Some(operator) if route.control => operator.ready().await?,
+                Some(operator) => operator.arm(),
+                None => (),
+            }
             authorized().await?;
             let renew = async {
                 loop {
