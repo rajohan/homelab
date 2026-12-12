@@ -108,13 +108,19 @@ impl Command {
         mut result: Value,
         preview: Option<Value>,
         file: Option<PendingFile<'_>>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let mut tx = pool.begin().await?;
         let row = l.authority(&mut tx).await?;
         let paused = row.try_get::<String, _>("controller")? == "human";
         if row.try_get::<Uuid, _>("epoch")? != self.epoch
             || paused != (self.human && !self.shared)
         {
+            // The browser went back to the operator while this ran, at the end of
+            // Mira's run. The command is already answered as unknown: its result is
+            // dropped, and the operator keeps the browser.
+            if paused && row.try_get::<bool, _>("retained")? {
+                return Ok(false);
+            }
             return Err(lost());
         }
         if self.payload["method"] == "save_attachment" {
@@ -184,7 +190,7 @@ impl Command {
             sqlx::query("UPDATE mira_browser_consoles SET file_frame=$2,file_frame_at=clock_timestamp() WHERE access_id=$1").bind(l.access).bind(preview).execute(&mut *tx).await?;
         }
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 }
 pub(super) async fn step(
@@ -367,8 +373,9 @@ pub(super) async fn step(
             }
             _ => return Err(lost()),
         };
-        c.settle(pool, l, result, preview, stored).await?;
-        if let Some(bytes) = delivery {
+        if c.settle(pool, l, result, preview, stored).await?
+            && let Some(bytes) = delivery
+        {
             downloads.deliver(c.id, l, c.epoch, bytes);
         }
         Ok(true)
