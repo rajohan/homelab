@@ -75,6 +75,7 @@ jobs:
                               README.md|CONTRIBUTING.md|SECURITY.md|CHANGELOG.md|docs/*.md|.github/dependabot.yml) ;;
                               apps/dashboard/src/browser/*.ts|apps/dashboard/src/browser/*.tsx|apps/dashboard/src/*.css) ;;
                               apps/auth/src/*.ts|apps/auth/src/*.tsx|apps/auth/src/*.css|packages/contracts/src/*.ts) ;;
+                              packages/contracts/src/generated/httpValidators.js) ;;
                               packages/ui/src/*.ts|packages/ui/src/*.tsx|packages/ui/src/*.css|packages/markdown/src/*.ts|packages/markdown/src/*.tsx|packages/markdown/src/*.css) ;;
                               # These files are also compiled into a crate that ships on the other platform.
                               backend/windows/src/installation.rs|backend/src/ops/source_pin.rs|backend/src/mira/skill_source.rs|backend/src/ops/dependencies/webview2/url.rs) linux=true; windows=true ;;
@@ -85,7 +86,11 @@ jobs:
                                   # A cfg that names Windows or negates a platform can hold code that only the Windows scan resolves.
                                   # Both revisions count: a change can remove the last such branch.
                                   if grep -qzE "$windows_cfg" -- "$path" 2>/dev/null || grep -qzE "$windows_cfg" <(git show "$BASE:$path" 2>/dev/null); then windows=true; fi ;;
-                              backend/sql/*.sql) linux=true ;;
+                              # Data embedded by Linux services, not by the Windows app or its build tools.
+                              backend/sql/*.sql|backend/sql/baseline/signatures.json|backend/src/*.sql) linux=true ;;
+                              apps/dashboard/config/host-inventory.json|apps/dashboard/config/update-targets.json|packages/contracts/src/miraActivityDisplay.json) linux=true ;;
+                              backend/host/files/*.service|backend/host/files/*.timer|backend/host/files/*.socket|backend/host/files/*.mount) linux=true ;;
+                              backend/host/files/*.conf|backend/host/files/*.json|backend/host/files/*.nft|backend/host/files/*.alloy|backend/host/files/*.yml|backend/host/files/*.yaml) linux=true ;;
                               *) linux=true; windows=true ;;
                           esac
                           if [[ "$linux" == true && "$windows" == true ]]; then break; fi
