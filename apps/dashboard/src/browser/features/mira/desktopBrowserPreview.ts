@@ -11,6 +11,8 @@ import {
 } from "@homelab/contracts/generated/httpValidators";
 import type { DesktopBrowserViewerRequest } from "@homelab/contracts/miraDesktopBrowserView";
 
+import type { useIdentityClient } from "../../identity/IdentityClientContext";
+
 const frameHeaders = httpOperations.browserViewerPreview.frameHeaders;
 const operations = {
     preview: browserViewerPreview,
@@ -272,4 +274,33 @@ export function watchDesktopBrowserPreview(
     }
     canvas.addEventListener("contextrestored", resync, { signal });
     return { wake, input, resync, afterResize };
+}
+
+/** Send an operator request that changes the browser, asking for the sign-in to be
+ * verified anew when the server requires it.
+ * @param identity - The dashboard's sign-in, which shows the verification.
+ * @param url - Session-scoped dashboard endpoint.
+ * @param request - One validated viewer operation.
+ * @param signal - Current session or gesture lifetime.
+ * @returns The response, after verification where it was asked for.
+ */
+export function verifiedViewerRequest(
+    identity: ReturnType<typeof useIdentityClient>,
+    url: string,
+    request: DesktopBrowserViewerRequest,
+    signal?: AbortSignal
+) {
+    return identity.verifiedOperation(
+        async (active) => {
+            const response = await viewerRequest(
+                url,
+                request,
+                signal ? AbortSignal.any([active, signal]) : active
+            );
+            if (response.status === 412) throw new Error("STEP_UP_REQUIRED");
+            return response;
+        },
+        (error) => error instanceof Error && error.message === "STEP_UP_REQUIRED",
+        signal
+    );
 }

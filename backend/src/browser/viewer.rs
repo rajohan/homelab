@@ -77,6 +77,10 @@ async fn viewer_inner(
     if r.desktop.is_none() || (req["kind"] != "preview" && !r.input) {
         return Err(Error::forbidden("The Windows browser is unavailable."));
     }
+    // Taking control proves the sign-in anew. Input beside Mira asks the same of it.
+    if !r.control && req["kind"] != "preview" {
+        windows::beside(&who, q.id, epoch).await?;
+    }
     if req["kind"] == "foreground" {
         let reply = windows::foreground(pool, who, q.id, epoch, &r, req).await?;
         if reply["status"] == "verify" {

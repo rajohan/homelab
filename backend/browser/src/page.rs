@@ -51,6 +51,10 @@ pub trait Scene: Engine {
 /// reveals, or moves to another field, is still on the page then.
 pub const SECRET: &str = "(h=>{const s=e=>{const a=String(e.getAttribute('autocomplete')||'').toLowerCase();return e.tagName==='INPUT'&&String(e.type).toLowerCase()==='password'||/(^|\\s)(one-time-code|current-password|new-password)(\\s|$)/.test(a)};const t=e=>e.tagName==='TEXTAREA'||/^(|text|search|email|tel|url|number|password)$/.test(String(e.getAttribute('type')||'').toLowerCase());const filled=(r,n)=>{if(n>8)return true;for(const e of r.querySelectorAll('*')){if((e.tagName==='INPUT'||e.tagName==='TEXTAREA')&&(h?t(e):s(e))&&e.value!=='')return true;if(e.shadowRoot&&filled(e.shadowRoot,n+1))return true;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(e.contentDocument&&filled(e.contentDocument,n+1))return true}catch(_){}}}return false};if(h)return filled(document,0);if(filled(document,0))return 'filled';let d=document;for(let i=0;i<16;i++){let e=d.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;if(!e)return false;if(e.tagName==='IFRAME'||e.tagName==='FRAME'){try{if(!e.contentDocument)return 'opaque';d=e.contentDocument;continue}catch(_){return 'opaque'}}return s(e)}return 'opaque'})";
 
+fn once() -> u8 {
+    1
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "action",
@@ -59,10 +63,13 @@ pub const SECRET: &str = "(h=>{const s=e=>{const a=String(e.getAttribute('autoco
     deny_unknown_fields
 )]
 enum Action {
+    /// Without a button or a count it is one press of the left button.
     ClickAt {
         x: u16,
         y: u16,
+        #[serde(default)]
         button: Button,
+        #[serde(default = "once")]
         count: u8,
     },
     Move {
@@ -89,9 +96,10 @@ enum Action {
         text: String,
     },
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Button {
+    #[default]
     Left,
     Middle,
     Right,

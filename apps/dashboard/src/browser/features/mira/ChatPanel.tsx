@@ -111,7 +111,7 @@ export function ChatPanel({
     readonly onMemory: () => void;
 }) {
     const client = useQueryClient();
-    const { text, attachments, setText, setAttachments, addFile, clear } =
+    const { text, attachments, setText, appendText, setAttachments, addFile, clear } =
         useChatDraft(id);
     const [display, setDisplay] = useState(readChatDisplay);
     const [uploading, setUploading] = useState(false);
@@ -463,8 +463,7 @@ export function ChatPanel({
                               // The picture goes the way a dropped file does. Its words
                               // join the draft, which the operator sends when ready.
                               if (!composerFiles.current?.add([file])) return false;
-                              const draft = text ? `${text}\n\n${note}` : note;
-                              if (draft.length <= MESSAGE_LIMIT) setText(draft);
+                              appendText(note, MESSAGE_LIMIT);
                               return true;
                           }
                 }

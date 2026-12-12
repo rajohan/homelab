@@ -172,6 +172,37 @@ struct Window {
     pending: Option<Pending>,
 }
 
+/// The sign-ins that proved themselves anew for input beside Mira, by session and by
+/// period of control.
+static BESIDE: LazyLock<std::sync::Mutex<Vec<(Uuid, Uuid, String)>>> =
+    LazyLock::new(Default::default);
+
+/// Lets a sign-in use the Windows browser while Mira controls it once it has been
+/// verified recently. One proof holds for the period of control it was given in.
+pub(super) async fn beside(
+    who: &Browser,
+    access: Uuid,
+    epoch: Uuid,
+) -> Result<(), Error> {
+    let key = (access, epoch, who.login_id());
+    let known = |key: &(Uuid, Uuid, String)| {
+        BESIDE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(key)
+    };
+    if known(&key) {
+        return Ok(());
+    }
+    who.revalidate(true).await?;
+    let mut proven = BESIDE.lock().unwrap_or_else(|e| e.into_inner());
+    if proven.len() >= 64 {
+        proven.remove(0);
+    }
+    proven.push(key);
+    Ok(())
+}
+
 async fn fresh(who: &Browser) -> Result<bool, Error> {
     match who.revalidate(true).await {
         Ok(()) => Ok(true),
