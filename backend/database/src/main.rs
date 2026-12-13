@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use sqlx::{Connection, PgConnection};
 use std::{collections::BTreeMap, env, error::Error};
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 const FINGERPRINT: &str = include_str!("../../sql/schema-fingerprint.sql");
 const SIGNATURES: &str = include_str!("../../sql/baseline/signatures.json");
 
@@ -158,7 +158,7 @@ async fn vectors(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 
-async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
+async fn update(kind: &str, action: &str, tx: &mut PgConnection) -> Result<String> {
     let signatures: BTreeMap<String, Signature> = serde_json::from_str(SIGNATURES)?;
     let sig = signatures
         .get(kind)
@@ -175,7 +175,11 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
             "signatures.json and the migration list name different revisions.".into(),
         );
     }
-    let mut tx = db.begin().await?;
+    if action == "inspect" {
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query("SET LOCAL search_path TO public")
         .execute(&mut *tx)
         .await?;
@@ -185,7 +189,7 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
             .execute(&mut *tx)
             .await?;
     }
-    let versioned = has_revision(&mut tx).await?;
+    let versioned = has_revision(tx).await?;
     let (revision, start) = if versioned {
         // Older identity databases at revision 1 have no fingerprint column.
         let (revision, recorded): (i32, Option<String>) = sqlx::query_as(
@@ -196,7 +200,7 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         if revision < sig.baseline {
             return Err(format!("Revision {revision} predates the {kind} baseline {}. Upgrade with Homelab 1.18.0 before continuing.", sig.baseline).into());
         }
-        let hash = fingerprint(&mut tx).await?;
+        let hash = fingerprint(tx).await?;
         // A converted 1.x dashboard can differ from a fresh install. Preserve its
         // exact recorded fingerprint without accepting an unverified older revision.
         let converted = kind == "dashboard" && recorded.as_deref() == Some(hash.as_str());
@@ -212,15 +216,13 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
                 .await?;
         }
         if revision == sig.revision {
-            println!("{kind}: verified schema revision {}", sig.revision);
-            return Ok(());
+            return Ok(format!("{kind}: verified schema revision {revision}"));
         }
         if action == "inspect" {
-            println!(
+            return Ok(format!(
                 "{kind}: verified revision {revision}; revision {} is available",
                 sig.revision
-            );
-            return Ok(());
+            ));
         }
         if action != "adopt" {
             return Err(format!(
@@ -231,11 +233,10 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         (revision, hash)
     } else {
         if action == "inspect" {
-            println!(
+            return Ok(format!(
                 "{kind}: unversioned or empty schema ({})",
-                fingerprint(&mut tx).await?
-            );
-            return Ok(());
+                fingerprint(tx).await?
+            ));
         }
         if action != "init" {
             return Err("No versioned database found. Convert older installations with Homelab 1.18.0 before upgrading.".into());
@@ -252,13 +253,13 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         let baseline = match kind {
             "identity" => include_str!("../../sql/baseline/identity.sql"),
             "dashboard" => {
-                vectors(&mut tx).await?;
+                vectors(tx).await?;
                 include_str!("../../sql/baseline/dashboard.sql")
             }
             _ => unreachable!(),
         };
         sqlx::raw_sql(baseline).execute(&mut *tx).await?;
-        let created = fingerprint(&mut tx).await?;
+        let created = fingerprint(tx).await?;
         if sig.fresh != created {
             return Err(
                 format!("Unexpected {kind} baseline fingerprint {created}.").into()
@@ -266,7 +267,7 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         }
         (sig.baseline, created)
     };
-    let (reached, after) = migrate(kind, sig, revision, start, &mut tx).await?;
+    let (reached, after) = migrate(kind, sig, revision, start, tx).await?;
     if versioned {
         sqlx::raw_sql(
             "ALTER TABLE homelab_meta.schema_revision ADD COLUMN IF NOT EXISTS fingerprint text",
@@ -275,18 +276,16 @@ async fn update(kind: &str, action: &str, db: &mut PgConnection) -> Result<()> {
         .await?;
         sqlx::query("UPDATE homelab_meta.schema_revision SET version=$1,fingerprint=$3,applied_at=now() WHERE singleton AND component=$2 AND version=$4")
             .bind(reached).bind(kind).bind(&after).bind(revision).execute(&mut *tx).await?;
-        tx.commit().await?;
-        println!("{kind}: upgraded to revision {reached}");
-        return Ok(());
+        return Ok(format!("{kind}: upgraded to revision {reached}"));
     }
     sqlx::raw_sql("CREATE SCHEMA homelab_meta;
         CREATE TABLE homelab_meta.schema_revision(singleton boolean PRIMARY KEY CHECK(singleton),
         component text NOT NULL,version integer NOT NULL,applied_at timestamptz NOT NULL DEFAULT now(),
         fingerprint text);").execute(&mut *tx).await?;
     sqlx::query("INSERT INTO homelab_meta.schema_revision(singleton,component,version,fingerprint) VALUES (true,$1,$2,$3)").bind(kind).bind(reached).bind(&after).execute(&mut *tx).await?;
-    tx.commit().await?;
-    println!("{kind}: verified and recorded schema revision {reached}");
-    Ok(())
+    Ok(format!(
+        "{kind}: verified and recorded schema revision {reached}"
+    ))
 }
 
 #[tokio::main]
@@ -299,5 +298,13 @@ async fn main() -> Result<()> {
         return Err("Usage: homelab-db <identity|dashboard> <inspect|init|adopt>. Connection comes from DATABASE_URL.".into());
     }
     let mut db = PgConnection::connect(&env::var("DATABASE_URL")?).await?;
-    update(&args[0], &args[1], &mut db).await
+    let result = db
+        .transaction(move |tx| {
+            Box::pin(async move { update(&args[0], &args[1], tx).await })
+        })
+        .await;
+    // Terminate the session explicitly. The transaction outcome is authoritative.
+    let _ = db.close().await;
+    println!("{}", result?);
+    Ok(())
 }
