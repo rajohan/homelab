@@ -3,10 +3,7 @@ use super::{ContainerKind, Duplex, Engine, OwnedContainer, invalid};
 use hyper::{Method, StatusCode};
 use serde_json::json;
 use std::{io, time::Duration};
-use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 
 pub enum Mode {
     View,
@@ -86,34 +83,5 @@ impl Display {
         })
         .await
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
-    }
-}
-
-/// Strip Docker's eight-byte stdout headers while forwarding arbitrarily split stream bytes with backpressure.
-pub async fn output(
-    source: &mut (impl AsyncRead + Unpin),
-    target: &mut (impl AsyncWrite + Unpin),
-) -> io::Result<()> {
-    let mut header = [0; 8];
-    let mut bytes = [0; 16384];
-    loop {
-        if source.read(&mut header[..1]).await? == 0 {
-            return Ok(());
-        }
-        source.read_exact(&mut header[1..]).await?;
-        if header[..4] != [1, 0, 0, 0] {
-            return Err(invalid());
-        }
-        let mut remaining =
-            u32::from_be_bytes(header[4..].try_into().expect("frame length")) as usize;
-        if remaining > 4 << 20 {
-            return Err(invalid());
-        }
-        while remaining > 0 {
-            let size = remaining.min(bytes.len());
-            source.read_exact(&mut bytes[..size]).await?;
-            target.write_all(&bytes[..size]).await?;
-            remaining -= size;
-        }
     }
 }

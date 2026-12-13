@@ -4,10 +4,7 @@ use super::{
     unavailable,
 };
 use crate::{Error, browser::live};
-use homelab_workspace::engine::{
-    ContainerKind, Engine,
-    display::{self, Mode},
-};
+use homelab_workspace::engine::{ContainerKind, Engine, display::Mode, stdout};
 use sqlx::PgPool;
 use std::sync::Arc;
 use tokio::{
@@ -142,7 +139,7 @@ impl Endpoint {
                 _ = async { if let Some(ref operator) = operator { operator.displaced().await; } else { std::future::pending::<()>().await; } } => Ok(()),
                 result = renew => result,
                 result = tokio::io::copy(&mut client, &mut input) => result.map(|_| ()).map_err(unavailable),
-                result = display::output(&mut output, &mut screen) => result.map_err(unavailable),
+                result = stdout::copy(&mut output, &mut screen, stdout::Limit::Frame(4 << 20)) => result.map_err(unavailable),
             }
         }
         .await;

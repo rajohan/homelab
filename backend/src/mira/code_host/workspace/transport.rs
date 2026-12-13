@@ -72,7 +72,7 @@ async fn tool(
     headers: HeaderMap,
     body: Bytes,
 ) -> ResultReply {
-    use homelab_workspace::{engine::guest::stdout_to, tool};
+    use homelab_workspace::{engine::stdout, tool};
     use tokio::io::AsyncWriteExt;
     // The request is one line, and the helper's input stays open while the call runs. The
     // helper ends the command, and everything it started, once its input closes.
@@ -93,7 +93,12 @@ async fn tool(
     let answered = async {
         dst.write_all(&body).await?;
         dst.write_all(b"\n").await?;
-        stdout_to(&mut src, &mut reply, tool::REPLY_BYTES as u64).await
+        stdout::copy(
+            &mut src,
+            &mut reply,
+            stdout::Limit::Total(tool::REPLY_BYTES),
+        )
+        .await
     };
     let outcome = tokio::select! {
         _ = stop.wait_for(|s| *s) => None,
