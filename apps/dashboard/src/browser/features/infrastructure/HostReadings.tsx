@@ -26,24 +26,30 @@ export function HostReadings({
     const cpu = stale ? null : host.cpuPercent;
     const readings = [cpu, memory, disk, host.cores];
     if (!stale) readings.push(host.memoryTotal, volume?.size ?? null);
-    if (detailed) readings.push(host.uptime, ...host.load);
+    if (detailed && !stale) readings.push(host.uptime, ...host.load);
     if (!readings.some((value) => Number.isFinite(value))) {
         return <p className="text-sm text-primary-400">No current resource readings.</p>;
     }
-    const loads = detailed
-        ? [1, 5, 15].flatMap((minutes, index) => {
-              const value = host.load[index];
-              return typeof value === "number" && Number.isFinite(value)
-                  ? [{ minutes, value: formatMetric(value) }]
-                  : [];
-          })
-        : [];
+    const loads =
+        detailed && !stale
+            ? [1, 5, 15].flatMap((minutes, index) => {
+                  const value = host.load[index];
+                  return typeof value === "number" && Number.isFinite(value)
+                      ? [{ minutes, value: formatMetric(value) }]
+                      : [];
+              })
+            : [];
     return (
         <ResourceReadings
             name={host.name}
             runtime={
                 detailed
-                    ? [{ label: "Uptime", value: formatMetric(host.uptime, "seconds") }]
+                    ? [
+                          {
+                              label: "Uptime",
+                              value: formatMetric(stale ? null : host.uptime, "seconds"),
+                          },
+                      ]
                     : undefined
             }
             cpuNote={

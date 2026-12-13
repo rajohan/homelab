@@ -9,9 +9,11 @@ import { ResourceUsage } from "./ResourceUsage";
  * @returns A name-ordered list of storage pools with measured capacity bars.
  */
 export function StoragePools({
+    stale,
     pools,
     anchor,
 }: {
+    readonly stale: boolean;
     readonly pools: readonly StoragePoolMetric[];
     readonly anchor?: string;
 }) {
@@ -30,9 +32,12 @@ export function StoragePools({
                 <DetailEntry
                     name={row.name}
                     description={`${row.node} · ${row.type}`}
-                    accessory={<ResourceStatus state={row.state} />}
+                    accessory={<ResourceStatus state={stale ? "unknown" : row.state} />}
                 >
-                    <ResourceUsage used={row.used} total={row.size} />
+                    <ResourceUsage
+                        used={stale ? null : row.used}
+                        total={stale ? null : row.size}
+                    />
                 </DetailEntry>
             )}
         />
