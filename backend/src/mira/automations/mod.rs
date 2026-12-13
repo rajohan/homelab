@@ -188,7 +188,11 @@ async fn save(
             list.validate(&mut tx, Some(&saved)).await?;
         }
         let schedule = json!(d.schedule);
-        sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,next_run_at=$8,version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models) WHERE id=$1")
+        // Editing a title or run limit must not postpone a future occurrence.
+        // Recalculate missed occurrences just as on resume.
+        sqlx::query("UPDATE mira_automations SET title=$2,prompt=$3,kind=$4,delivery=$5,schedule=$6,budget_seconds=$7,
+            next_run_at=CASE WHEN schedule=$6 AND next_run_at>statement_timestamp() THEN next_run_at ELSE $8 END,
+            version=version+1,settings=COALESCE($9,settings),fallback_models=COALESCE($10,fallback_models) WHERE id=$1")
           .bind(id).bind(bounded(&d.title,1,160)?).bind(bounded(&d.prompt,1,32000)?).bind(d.kind.value()).bind(d.delivery.value()).bind(&schedule).bind(d.budget_seconds).bind(next).bind(settings).bind(fallbacks).execute(&mut *tx).await?;
         if old["event"] != schedule["event"] {
             sqlx::query("WITH changed AS (UPDATE mira_runs r SET state='interrupted',message='Automation trigger changed before execution.',finished_at=now() WHERE r.owner=$1 AND r.automation_id=$2 AND NOT r.manual AND r.state='queued' AND EXISTS(SELECT 1 FROM mira_event_deliveries d WHERE d.run_id=r.id) RETURNING assistant_message_id) UPDATE mira_messages SET state='interrupted' FROM changed WHERE id=changed.assistant_message_id").bind(owner).bind(id).execute(&mut *tx).await?;

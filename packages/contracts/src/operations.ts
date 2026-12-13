@@ -3,7 +3,11 @@ import * as v from "valibot";
 import type { ToolContracts } from "./generated/tools";
 
 export { capabilityDetails, type Capability } from "./permissions";
-export { describeSchedule, type ScheduleConfiguration } from "./schedules";
+export {
+    describeDuration,
+    describeSchedule,
+    type ScheduleConfiguration,
+} from "./schedules";
 
 export const idSchema = v.pipe(v.string(), v.uuid());
 
