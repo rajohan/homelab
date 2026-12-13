@@ -6,7 +6,6 @@ import {
     Card,
     ErrorNotice,
     formatMetric,
-    Modal,
     SectionHeader,
 } from "@homelab/ui";
 import { CircleX, Mail, Paperclip, Send } from "lucide-react";
@@ -14,6 +13,7 @@ import { CircleX, Mail, Paperclip, Send } from "lucide-react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AttachmentFileActions } from "./AttachmentFileActions";
+import { ReviewModal } from "./ReviewModal";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -22,9 +22,11 @@ import { miraStatusTone } from "./statusTone";
  */
 export function MailReview({
     draft,
+    refreshError,
     onClose,
 }: {
     readonly draft: MiraMailDraft;
+    readonly refreshError: Error | null;
     readonly onClose: () => void;
 }) {
     const cancel = useOperation(() =>
@@ -40,13 +42,13 @@ export function MailReview({
         })
     );
     return (
-        <Modal
+        <ReviewModal
+            refreshError={refreshError}
             title={
                 draft.state === "draft" ? "Review email before sending" : "Email delivery"
             }
             onClose={onClose}
-            dismissible={!approve.isPending && !cancel.isPending}
-            size="wide"
+            busy={approve.isPending || cancel.isPending}
         >
             <div className="space-y-4">
                 <Card className="space-y-4">
@@ -176,6 +178,6 @@ export function MailReview({
                     )}
                 </ActionGroup>
             </div>
-        </Modal>
+        </ReviewModal>
     );
 }

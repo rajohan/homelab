@@ -15,14 +15,14 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import { CodeReview } from "./CodeReview";
+import { ActionReview } from "./ActionReview";
 import { miraStatusTone } from "./statusTone";
 
 /** Show publication drafts and delivery outcomes in Jobs.
  * @returns Owner-scoped history with review and cancellation actions.
  */
 export function CodeLibrary() {
-    const [reviewing, setReviewing] = useState<MiraCodePublication>();
+    const [reviewing, setReviewing] = useState<string>();
     const [cancelling, setCancelling] = useState<MiraCodePublication>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "code"],
@@ -64,7 +64,7 @@ export function CodeLibrary() {
                                         ? "Review and create PR"
                                         : "View proposal",
                                 icon: Eye,
-                                onSelect: () => setReviewing(draft),
+                                onSelect: () => setReviewing(draft.id),
                             },
                             ...(["draft", "queued"].includes(draft.state)
                                 ? [
@@ -103,7 +103,10 @@ export function CodeLibrary() {
                 }}
             />
             {reviewing && (
-                <CodeReview draft={reviewing} onClose={() => setReviewing(undefined)} />
+                <ActionReview
+                    action={{ kind: "code", id: reviewing }}
+                    onClose={() => setReviewing(undefined)}
+                />
             )}
             {cancelling && (
                 <ConfirmDialog

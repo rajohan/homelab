@@ -6,40 +6,30 @@ import {
     Card,
     ErrorNotice,
     formatDateTime,
-    Modal,
     SectionHeader,
 } from "@homelab/ui";
-import { useQuery } from "@tanstack/react-query";
 import { File, Play, ScrollText, Server, Square } from "lucide-react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
-import {
-    codeJobCleanupLabels,
-    codeJobPhaseLabels,
-    codeJobTones,
-} from "./codeJobPresentation";
+import { codeJobCleanupLabels, codeJobLabels, codeJobPhase } from "./codeJobPresentation";
 import { MessageAttachments } from "./MessageAttachments";
+import { ReviewModal } from "./ReviewModal";
+import { miraStatusTone } from "./statusTone";
 
 /**
  * Review exact code execution or follow its durable status after reconnecting.
  * @returns Bounded status, logs, results and cancellation controls.
  */
 export function CodeJobDetails({
-    job: initial,
+    job,
+    refreshError,
     onClose,
 }: {
     readonly job: MiraCodeJob;
+    readonly refreshError: Error | null;
     readonly onClose: () => void;
 }) {
-    const query = useQuery({
-        queryKey: ["operations", "mira", "code_jobs", initial.id],
-        queryFn: () => api.mira.codeJobs.read.query({ id: initial.id }),
-        initialData: initial,
-        refetchInterval: 3000,
-    });
-    const job = initial.state === "draft" ? initial : query.data;
-    const changed = initial.state === "draft" && query.data.version !== initial.version;
     const approve = useOperation(() =>
         api.mira.codeJobs.approve.mutate({
             id: job.id,
@@ -53,8 +43,7 @@ export function CodeJobDetails({
     );
     const cancelJob = async () => {
         await cancel.mutateAsync(undefined);
-        if (initial.state === "draft") onClose();
-        else await query.refetch();
+        if (job.state === "draft") onClose();
     };
     const busy = approve.isPending || cancel.isPending;
     const canCancel =
@@ -62,15 +51,15 @@ export function CodeJobDetails({
         ["not_needed", "pending"].includes(job.cleanup) &&
         ["draft", "queued", "running", "needs_attention"].includes(job.state);
     return (
-        <Modal
+        <ReviewModal
+            refreshError={refreshError}
             title={
                 job.state === "draft"
                     ? "Approve code execution"
                     : "Code execution details"
             }
             onClose={onClose}
-            size="detail"
-            dismissible={!busy}
+            busy={busy}
         >
             <div className="space-y-4">
                 <Card className="space-y-4">
@@ -78,8 +67,8 @@ export function CodeJobDetails({
                         title={job.content.title}
                         icon={Server}
                         badge={
-                            <Badge tone={codeJobTones[job.state]}>
-                                {job.state.replaceAll("_", " ")}
+                            <Badge tone={miraStatusTone(job.state)}>
+                                {codeJobLabels[job.state]}
                             </Badge>
                         }
                     />
@@ -90,7 +79,7 @@ export function CodeJobDetails({
                         </div>
                         <div>
                             <dt className="text-primary-400">Progress</dt>
-                            <dd>{codeJobPhaseLabels[job.phase] ?? "Unknown"}</dd>
+                            <dd>{codeJobPhase(job)}</dd>
                         </div>
                         <div>
                             <dt className="text-primary-400">Sandbox cleanup</dt>
@@ -113,7 +102,9 @@ export function CodeJobDetails({
                         </p>
                     )}
                     {job.message && (
-                        <p className="text-sm text-primary-300">{job.message}</p>
+                        <p className="text-sm wrap-anywhere text-primary-300">
+                            {job.message}
+                        </p>
                     )}
                     <pre className="max-h-72 overflow-auto rounded-lg border border-primary-700 bg-surface-card p-3 text-sm wrap-anywhere whitespace-pre-wrap">
                         {job.content.command}
@@ -170,14 +161,8 @@ export function CodeJobDetails({
                             ))}
                     </Card>
                 )}
-                {changed && (
-                    <p className="text-sm text-primary-300">
-                        This job changed. Close it and review the current version before
-                        starting.
-                    </p>
-                )}
-                {(query.error || approve.error || cancel.error) && (
-                    <ErrorNotice error={query.error ?? approve.error ?? cancel.error} />
+                {(approve.error || cancel.error) && (
+                    <ErrorNotice error={approve.error ?? cancel.error} />
                 )}
                 {(job.state === "draft" || canCancel) && (
                     <ActionGroup>
@@ -196,7 +181,7 @@ export function CodeJobDetails({
                             <Button
                                 icon={Play}
                                 busy={approve.isPending}
-                                disabled={busy || changed}
+                                disabled={busy}
                                 onClick={() =>
                                     void approve
                                         .mutateAsync(undefined)
@@ -210,6 +195,6 @@ export function CodeJobDetails({
                     </ActionGroup>
                 )}
             </div>
-        </Modal>
+        </ReviewModal>
     );
 }

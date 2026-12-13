@@ -7,7 +7,6 @@ import {
     Card,
     ErrorNotice,
     formatMetric,
-    Modal,
     SectionHeader,
 } from "@homelab/ui";
 import { CircleX, ExternalLink, Globe, Upload } from "lucide-react";
@@ -15,6 +14,7 @@ import { CircleX, ExternalLink, Globe, Upload } from "lucide-react";
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
 import { AttachmentFileActions } from "./AttachmentFileActions";
+import { ReviewModal } from "./ReviewModal";
 import { miraStatusTone } from "./statusTone";
 
 /**
@@ -23,9 +23,11 @@ import { miraStatusTone } from "./statusTone";
  */
 export function PublicationReview({
     draft,
+    refreshError,
     onClose,
 }: {
     readonly draft: MiraPublication;
+    readonly refreshError: Error | null;
     readonly onClose: () => void;
 }) {
     const cancel = useOperation(() =>
@@ -40,11 +42,11 @@ export function PublicationReview({
         })
     );
     return (
-        <Modal
+        <ReviewModal
+            refreshError={refreshError}
             title={draft.state === "draft" ? "Review publication" : "Publication details"}
             onClose={onClose}
-            dismissible={!approve.isPending && !cancel.isPending}
-            size="wide"
+            busy={approve.isPending || cancel.isPending}
         >
             <div className="space-y-4">
                 <Card className="space-y-4">
@@ -150,6 +152,6 @@ export function PublicationReview({
                     )}
                 </ActionGroup>
             </div>
-        </Modal>
+        </ReviewModal>
     );
 }
