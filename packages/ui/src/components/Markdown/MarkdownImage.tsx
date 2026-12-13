@@ -55,19 +55,29 @@ export function MarkdownImage({
                 className={cn(
                     "markdown-image-placeholder max-w-full items-center rounded-lg border border-dashed border-primary-600 align-middle",
                     layout === "block" ? "flex w-fit" : "inline-flex",
-                    compact ? "gap-2 px-2 py-1" : "gap-3 px-4 py-3"
+                    compact ? "gap-2 px-2 py-1" : "flex-wrap gap-3 px-4 py-3"
                 )}
             >
-                <Image
-                    size={compact ? 18 : 22}
-                    aria-hidden="true"
-                    className="shrink-0 text-primary-400"
-                />
-                <span className={compact ? "sr-only" : "grid min-w-0 text-sm leading-5"}>
-                    <span className="truncate text-primary-100">
-                        {alt || "External image"}
+                <span className="flex min-w-0 items-center gap-3">
+                    <Image
+                        size={compact ? 18 : 22}
+                        aria-hidden="true"
+                        className="shrink-0 text-primary-400"
+                    />
+                    <span
+                        className={
+                            compact
+                                ? "sr-only"
+                                : "grid min-w-0 grid-cols-1 text-sm leading-5"
+                        }
+                    >
+                        <span className="truncate text-primary-100">
+                            {alt || "External image"}
+                        </span>
+                        <span className="wrap-anywhere whitespace-normal text-primary-400">
+                            {host}
+                        </span>
                     </span>
-                    <span className="truncate text-primary-400">{host}</span>
                 </span>
                 {actionAnchor ? (
                     <span
