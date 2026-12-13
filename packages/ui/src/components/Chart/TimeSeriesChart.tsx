@@ -64,7 +64,8 @@ export function TimeSeriesChart({
             aria-label={label}
             className={`relative min-w-0 text-xs time-series-chart ${fill ? "min-h-44 self-stretch" : height}`}
         >
-            <div className="absolute inset-0">
+            {/* Contain the old width until resize, leaving room for the focus outline. */}
+            <div className="absolute inset-0 overflow-clip [overflow-clip-margin:8px]">
                 <ResponsiveContainer
                     width="100%"
                     height="100%"

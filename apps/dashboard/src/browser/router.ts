@@ -1,4 +1,10 @@
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import {
+    createRootRoute,
+    createRoute,
+    createRouter,
+    notFound,
+    SearchParamError,
+} from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { incidentLocation } from "./features/alerts/incidentLocation";
@@ -26,6 +32,21 @@ import { Settings } from "./pages/Settings";
 import { Tasks } from "./pages/Tasks";
 import { Terminal } from "./pages/Terminal";
 import { Updates } from "./pages/Updates";
+
+// Retrying an invalid URL repeats the same validation error. Keep the page
+// unmounted until the operator chooses to open it without those parameters.
+function linkedView<T extends v.GenericSchema<unknown, Record<string, unknown>>>(
+    schema: T
+) {
+    return {
+        validateSearch: (raw: Record<string, unknown>) => v.parse(schema, raw),
+        onError(error: unknown) {
+            if (error instanceof SearchParamError && v.isValiError(error.cause))
+                notFound({ throw: true });
+        },
+        notFoundComponent: NotFound,
+    };
+}
 
 /**
  * Build the dashboard route tree with shared layout and error handling.
@@ -71,13 +92,13 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/calendar",
-                validateSearch: (raw) => v.parse(calendarLocation, raw),
+                ...linkedView(calendarLocation),
                 component: Calendar,
             }),
             createRoute({
                 getParentRoute: () => root,
                 path: "/tasks",
-                validateSearch: (raw) => v.parse(taskLocation, raw),
+                ...linkedView(taskLocation),
                 component: Tasks,
             }),
             createRoute({
@@ -110,7 +131,7 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/alerts",
-                validateSearch: (raw) => v.parse(incidentLocation, raw),
+                ...linkedView(incidentLocation),
                 component: Alerts,
             }),
             createRoute({
@@ -126,7 +147,7 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/updates",
-                validateSearch: (raw) => v.parse(restartLocation, raw),
+                ...linkedView(restartLocation),
                 component: Updates,
             }),
             overview,
@@ -134,13 +155,13 @@ export function createDashboardRouter() {
             createRoute({
                 getParentRoute: () => root,
                 path: "/jobs",
-                validateSearch: (raw) => v.parse(jobLocation, raw),
+                ...linkedView(jobLocation),
                 component: Jobs,
             }),
             createRoute({
                 getParentRoute: () => root,
                 path: "/logs",
-                validateSearch: (raw) => v.parse(logLocation, raw),
+                ...linkedView(logLocation),
                 component: Logs,
             }),
             createRoute({
