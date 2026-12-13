@@ -11,8 +11,9 @@ import {
     browserViewerViewport,
 } from "@homelab/contracts/generated/httpValidators";
 import type { DesktopBrowserViewerRequest } from "@homelab/contracts/miraDesktopBrowserView";
+import type { IdentityClient } from "@homelab/ui/identity/client";
 
-import type { useIdentityClient } from "../../identity/IdentityClientContext";
+import { verifiedBrowserRequest } from "./verifiedBrowserRequest";
 
 const frameHeaders = httpOperations.browserViewerPreview.frameHeaders;
 const operations = {
@@ -287,22 +288,14 @@ export function watchDesktopBrowserPreview(
  * @returns The response, after verification where it was asked for.
  */
 export function verifiedViewerRequest(
-    identity: ReturnType<typeof useIdentityClient>,
+    identity: IdentityClient,
     url: string,
     request: DesktopBrowserViewerRequest,
     signal?: AbortSignal
 ) {
-    return identity.verifiedOperation(
-        async (active) => {
-            const response = await viewerRequest(
-                url,
-                request,
-                signal ? AbortSignal.any([active, signal]) : active
-            );
-            if (response.status === 412) throw new Error("STEP_UP_REQUIRED");
-            return response;
-        },
-        (error) => error instanceof Error && error.message === "STEP_UP_REQUIRED",
+    return verifiedBrowserRequest(
+        identity,
+        (active) => viewerRequest(url, request, active),
         signal
     );
 }

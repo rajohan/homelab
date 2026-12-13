@@ -50,7 +50,7 @@ export function BrowserDownloadAccess({
                 )}
                 {allowed && !same && (
                     <p className="text-sm wrap-anywhere text-primary-300">
-                        Current site · {allowed}
+                        Currently allowed · {allowed}
                     </p>
                 )}
                 {change.error && <ErrorNotice error={change.error} />}

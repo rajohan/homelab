@@ -6,6 +6,7 @@ import {
     FormField,
     Input,
     LoadingState,
+    Notice,
     RefreshButton,
 } from "@homelab/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -74,10 +75,10 @@ export function BrowserDownloadControls({
                 )}
                 {!file && files.error && <ErrorNotice error={files.error} />}
                 {!file && !files.error && timedOut && (
-                    <p className="text-sm text-primary-300">
+                    <Notice tone="warning">
                         This file has not appeared in the chat. Check its status before
                         requesting another download.
-                    </p>
+                    </Notice>
                 )}
                 {!file && !files.error && !timedOut && (
                     <LoadingState label={`Waiting for ${receipt.name}…`} />
@@ -137,9 +138,7 @@ export function BrowserDownloadControls({
             <p className="text-sm leading-relaxed text-primary-400">
                 Mira can read files you save in this chat.
             </p>
-            {notice && (
-                <output className="block text-sm text-primary-300">{notice}</output>
-            )}
+            {notice && <Notice tone="warning">{notice}</Notice>}
             <ActionGroup>
                 <Button icon={CircleX} variant="secondary" onClick={onClose}>
                     Cancel

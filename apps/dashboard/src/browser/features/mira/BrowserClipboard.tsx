@@ -16,6 +16,7 @@ import {
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { pagePictureAsPng } from "./browserPicture";
+import { verifiedBrowserRequest } from "./verifiedBrowserRequest";
 
 type Command = HttpContracts["browserClipboard"]["input"];
 
@@ -90,18 +91,7 @@ export function BrowserClipboard({
             // The Windows browser asks for the sign-in to be verified anew before it
             // takes input beside Mira's work.
             const response = displayedPage
-                ? await identity.verifiedOperation(
-                      async (active) => {
-                          const reply = await request(
-                              AbortSignal.any([active, lifetime.signal])
-                          );
-                          if (reply.status === 412) throw new Error("STEP_UP_REQUIRED");
-                          return reply;
-                      },
-                      (error) =>
-                          error instanceof Error && error.message === "STEP_UP_REQUIRED",
-                      lifetime.signal
-                  )
+                ? await verifiedBrowserRequest(identity, request, lifetime.signal)
                 : await request(lifetime.signal);
             const result: unknown = await response.json();
             if (!operation.checkOutput(result))

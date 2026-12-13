@@ -4,13 +4,15 @@ import {
     browserDownloadName,
     type MiraBrowserFileRequest,
 } from "@homelab/contracts/miraBrowser";
-import { Button, ErrorNotice } from "@homelab/ui";
+import { Button, ErrorNotice, IconButton } from "@homelab/ui";
+import { IdentityError } from "@homelab/ui/identity/client";
 import { Download, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useIdentityClient } from "../../identity/IdentityClientContext";
 import { useOperation } from "../operations/useOperation";
 import { attachBrowserFile } from "./attachBrowserFile";
+import { verifiedBrowserRequest } from "./verifiedBrowserRequest";
 
 /** Hand a clicked remote file to this client's download manager without importing it into chat.
  * @returns Brief progress and a download link for browsers that require another user gesture.
@@ -31,7 +33,7 @@ export function BrowserDeviceDownload({
     const identity = useIdentityClient();
     const [started, setStarted] = useState(automatic);
     const [result, setResult] = useState<
-        { url: string; file: File; fileId: string } | { error: true } | null
+        { url: string; file: File; fileId: string } | { error: Error } | null
     >(null);
     const attach = useOperation((download: { file: File; fileId: string }, signal) =>
         attachBrowserFile(download.file, download.fileId, accessId, epoch, signal)
@@ -42,32 +44,30 @@ export function BrowserDeviceDownload({
         const lifetime = new AbortController();
         let resource: string | undefined;
         const receive = async () => {
-            const response = await identity.verifiedOperation(
-                async (signal) => {
-                    const download = {
-                        observationId: request.observationId,
-                        ref: request.ref,
-                        origin: request.origin,
-                        name,
-                    };
-                    if (!checkBrowserDownloadInput(download))
-                        throw new Error("Invalid browser download.");
-                    const response = await fetch(
-                        httpOperations.browserDownload.path +
-                            "?" +
-                            new URLSearchParams({ id: accessId, epoch }).toString(),
-                        {
-                            method: httpOperations.browserDownload.method,
-                            credentials: "same-origin",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify(download),
-                            signal: AbortSignal.any([signal, lifetime.signal]),
-                        }
-                    );
-                    if (response.status === 412) throw new Error("STEP_UP_REQUIRED");
-                    return response;
-                },
-                (error) => error instanceof Error && error.message === "STEP_UP_REQUIRED"
+            const download = {
+                observationId: request.observationId,
+                ref: request.ref,
+                origin: request.origin,
+                name,
+            };
+            if (!checkBrowserDownloadInput(download))
+                throw new Error("Invalid browser download.");
+            const route = httpOperations.browserDownload;
+            const url =
+                route.path +
+                "?" +
+                new URLSearchParams({ id: accessId, epoch }).toString();
+            const response = await verifiedBrowserRequest(
+                identity,
+                (signal) =>
+                    fetch(url, {
+                        method: route.method,
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(download),
+                        signal,
+                    }),
+                lifetime.signal
             );
             if (!response.ok) throw new Error("Download unavailable.");
             const file = await response.blob();
@@ -88,8 +88,16 @@ export function BrowserDeviceDownload({
         // A Strict Mode probe mount must not dispatch an irreversible file transfer.
         const timer = setTimeout(
             () =>
-                void receive().catch(() => {
-                    if (!lifetime.signal.aborted) setResult({ error: true });
+                void receive().catch((error: unknown) => {
+                    if (lifetime.signal.aborted) return;
+                    setResult({
+                        error:
+                            error instanceof IdentityError && error.code === "CANCELLED"
+                                ? error
+                                : new Error(
+                                      "Download unavailable. Click the file on the page to try again."
+                                  ),
+                    });
                 }),
             0
         );
@@ -111,18 +119,15 @@ export function BrowserDeviceDownload({
     const url = result && "url" in result ? result.url : null;
     const dismiss = useEffectEvent(onClose);
     useEffect(() => {
-        if (!url) return;
+        if (!url || attach.isPending || attach.error) return;
         const timer = setTimeout(dismiss, 60_000);
         return () => clearTimeout(timer);
-    }, [url]);
-    let message = name;
-    if (result && "error" in result)
-        message = "Download unavailable. Click the file on the page to try again.";
-    else if (started && !url) message = `Downloading ${name}…`;
+    }, [url, attach.isPending, attach.error]);
+    const error = result && "error" in result ? result.error : null;
     return (
         <div
             data-browser-overlay=""
-            className="shrink-0 border-b border-primary-700 bg-surface-panel px-3 py-2 text-sm"
+            className="shrink-0 space-y-2 border-b border-primary-700 bg-surface-panel px-3 py-2 text-sm"
         >
             <div className="flex items-center gap-2">
                 <Download size={16} aria-hidden="true" className="shrink-0" />
@@ -137,7 +142,7 @@ export function BrowserDeviceDownload({
                     </a>
                 ) : (
                     <output className="min-w-0 flex-1 truncate" title={name}>
-                        {message}
+                        {started && !error ? `Downloading ${name}…` : name}
                     </output>
                 )}
                 {!started && (
@@ -165,15 +170,14 @@ export function BrowserDeviceDownload({
                             Save to chat
                         </Button>
                     ))}
-                <Button
+                <IconButton
                     size="sm"
-                    variant="ghost"
-                    aria-label="Dismiss download"
+                    label="Dismiss download"
+                    icon={X}
                     onClick={onClose}
-                >
-                    <X size={16} />
-                </Button>
+                />
             </div>
+            {error && <ErrorNotice error={error} />}
             {attach.error && <ErrorNotice error={attach.error} />}
         </div>
     );
