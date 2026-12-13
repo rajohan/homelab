@@ -114,6 +114,11 @@ fn inside(path: &str) -> Answer<PathBuf> {
     if !real.starts_with(&base) {
         return Err(outside());
     }
+    // A named pipe in the checkout can block a read or write indefinitely.
+    let kind = real.metadata().map_err(|e| failed(path, &e))?.file_type();
+    if !kind.is_file() && !kind.is_dir() {
+        return Err(format!("{path} is not a regular file or directory."));
+    }
     Ok(out)
 }
 
@@ -127,14 +132,16 @@ fn failed(path: &str, error: &io::Error) -> String {
 
 /// A file's text, when it is a text file small enough to work with.
 fn text(path: &str, file: &Path) -> Answer<String> {
-    let size = fs::metadata(file).map_err(|e| failed(path, &e))?.len();
-    if size > FILE_BYTES as u64 {
+    let mut bytes = Vec::new();
+    fs::File::open(file)
+        .and_then(|file| file.take(FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| failed(path, &e))?;
+    if bytes.len() > FILE_BYTES {
         return Err(format!(
             "{path} is larger than {} MiB. Read parts of it with a command.",
             FILE_BYTES >> 20
         ));
     }
-    let bytes = fs::read(file).map_err(|e| failed(path, &e))?;
     if bytes[..bytes.len().min(8192)].contains(&0) {
         return Err(format!("{path} is not a text file."));
     }
@@ -460,14 +467,13 @@ fn exec(call: Exec) -> Answer<Ran> {
 
 fn read(call: ReadFile) -> Answer<Lines> {
     let content = text(&call.path, &inside(&call.path)?)?;
-    let lines: Vec<&str> = content.lines().collect();
     let from = call.offset.unwrap_or(1).max(1);
     let limit = call.limit.unwrap_or(READ_LINES).clamp(1, READ_LINES);
     let mut numbered = String::new();
     let mut size = 0;
     let mut shown = 0;
     let mut shortened = Vec::new();
-    for (index, line) in lines.iter().enumerate().skip(from - 1).take(limit) {
+    for (index, line) in content.lines().enumerate().skip(from - 1).take(limit) {
         let cut = line.char_indices().nth(LINE_CHARS).map(|(end, _)| end);
         let entry = format!("{:>6}\t{}\n", index + 1, &line[..cut.unwrap_or(line.len())]);
         let cost = entry.chars().map(escaped).sum::<usize>();
@@ -482,7 +488,7 @@ fn read(call: ReadFile) -> Answer<Lines> {
         }
     }
     Ok(Lines {
-        total_lines: lines.len(),
+        total_lines: content.lines().count(),
         path: call.path,
         content: numbered,
         from_line: from,
@@ -510,31 +516,28 @@ fn edit(call: Edit) -> Answer<Edited> {
     let file = inside(&call.path)?;
     let content = text(&call.path, &file)?;
     let found = content.matches(&call.old_text).count();
-    let every = call.replace_all == Some(true);
     if found == 0 {
         return Err(format!("The text to replace is not in {}.", call.path));
     }
-    if found > 1 && !every {
+    if found > 1 && call.replace_all != Some(true) {
         return Err(format!(
             "The text to replace occurs {found} times in {}. Include more of the text around it, or set replaceAll.",
             call.path
         ));
     }
-    let changed = if every {
-        content.replace(&call.old_text, &call.new_text)
-    } else {
-        content.replacen(&call.old_text, &call.new_text, 1)
-    };
-    if changed.len() > FILE_BYTES {
+    // Check expansion before allocating. Even a short input can repeat many times.
+    let growth = call.new_text.len().saturating_sub(call.old_text.len());
+    if growth > (FILE_BYTES - content.len()) / found {
         return Err(format!(
             "The edited file would be larger than {} MiB.",
             FILE_BYTES >> 20
         ));
     }
+    let changed = content.replace(&call.old_text, &call.new_text);
     fs::write(&file, changed).map_err(|e| failed(&call.path, &e))?;
     Ok(Edited {
         path: call.path,
-        replacements: if every { found } else { 1 },
+        replacements: found,
     })
 }
 

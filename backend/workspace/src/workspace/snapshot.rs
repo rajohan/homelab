@@ -1,4 +1,4 @@
-use super::{Result, configure_git};
+use super::{GIT, Result, configure_git};
 use homelab_workspace::{FileEdit, Plan, commit_id, repo_path, text_ok};
 use serde::Serialize;
 use std::{
@@ -35,7 +35,7 @@ fn issue(reason: &'static str, path: Option<&str>) -> Issue {
 }
 fn output(root: &Path, args: &[&str], limit: usize) -> Result<Option<Vec<u8>>> {
     let mut command = std::process::Command::new("/usr/bin/timeout");
-    command.args(["--signal=KILL", "15s", "/usr/bin/git"]);
+    command.args(["--signal=KILL", "15s", GIT]);
     configure_git(&mut command, root);
     let mut child = command
         .env("GIT_OPTIONAL_LOCKS", "0")

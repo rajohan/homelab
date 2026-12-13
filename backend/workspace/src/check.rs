@@ -24,6 +24,23 @@ pub const BUN_REVISION: &str = include_str!("../../../.bun-revision");
 pub const ARTIFACT_BYTES: usize = 1 << 20;
 pub const REPOSITORY: &str = "https://github.com/rajohan/homelab.git";
 
+// The interactive checkout and fixed verifier must use the same Git policy.
+pub const GIT: &str = "/usr/bin/git";
+pub const GIT_OPTIONS: &[&str] = &[
+    "--no-replace-objects",
+    "--literal-pathspecs",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "credential.helper=",
+    "-c",
+    "protocol.file.allow=never",
+    "-c",
+    "http.followRedirects=false",
+];
+
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
 pub enum Request {

@@ -1,11 +1,7 @@
 mod toolchains;
-use super::{
-    Result,
-    process::Commands,
-    repository::{Checkout, GIT, OPTIONS},
-};
+use super::{Result, process::Commands, repository::Checkout};
 use homelab_workspace::check::{
-    ARTIFACT_BYTES, Artifact, Input, Outcome, REPOSITORY, Request,
+    ARTIFACT_BYTES, Artifact, GIT, GIT_OPTIONS, Input, Outcome, REPOSITORY, Request,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -103,7 +99,7 @@ impl Report {
             repo.root,
             label,
             GIT,
-            &[OPTIONS, args].concat(),
+            &[GIT_OPTIONS, args].concat(),
             true,
         )
         .await?;
@@ -158,8 +154,7 @@ impl Report {
             &["checkout-index", "--all"],
         )
         .await?;
-        let rust = repo.root.join("Cargo.toml").is_file();
-        let commands = toolchains::select(self, repo, rust).await?;
+        let commands = toolchains::select(self, repo).await?;
         let repo = &Checkout {
             root: repo.root,
             cmds: &commands,
@@ -173,42 +168,32 @@ impl Report {
             true,
         )
         .await?;
-        let mut tasks = vec!["check"];
-        if repo.root.join("apps/auth/drizzle.config.ts").is_file() {
-            tasks.push("db:check:auth");
-        }
-        if repo.root.join("apps/dashboard/drizzle.config.ts").is_file() {
-            tasks.push("db:check:dashboard");
-        }
-        tasks.push("build");
-        for task in tasks {
+        for task in ["check", "build"] {
             self.step(repo.cmds, repo.root, task, "bun", &["run", task], false)
                 .await?;
         }
-        if rust {
-            for args in [
-                &["fmt", "--all", "--", "--check"][..],
-                &[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--locked",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-                &["build", "--workspace", "--locked"],
-            ] {
-                self.step(
-                    repo.cmds,
-                    repo.root,
-                    &format!("cargo {}", args[0]),
-                    "cargo",
-                    args,
-                    false,
-                )
-                .await?;
-            }
+        for args in [
+            &["fmt", "--all", "--", "--check"][..],
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--locked",
+                "--",
+                "-D",
+                "warnings",
+            ],
+            &["build", "--workspace", "--locked"],
+        ] {
+            self.step(
+                repo.cmds,
+                repo.root,
+                &format!("cargo {}", args[0]),
+                "cargo",
+                args,
+                false,
+            )
+            .await?;
         }
         self.git(
             repo,

@@ -764,6 +764,14 @@ form. Old task, calendar, memory and command proposals cannot execute.
 
 Main runs reviewed code jobs in an isolated container. Chat and Jobs retain command history, logs and selected output attachments. The Code changes view binds a checked diff and source revision to the reviewed GitHub draft. See the [deployment configuration](../deploy/README.md#optional-local-code-execution).
 
+Source inspection can read earlier revisions without installing dependencies.
+A build check needs a regular `Cargo.toml`, one exact Rust version in
+`rust-toolchain.toml` and the two Bun pins. It runs Bun check and build, Rust
+formatting, Clippy with warnings denied and a locked workspace build. Database
+verification runs separately in CI. Workspace file reads and edits accept
+regular text files up to 4 MiB. Larger changes need smaller steps or a command
+in the isolated checkout.
+
 Main approval explicitly confirms the target, exact fixed-profile content, input digests and current `code:main` consent. Consent is tied to the owner, original host UUID, immutable image and dedicated network. The host must maintain its nonsecret heartbeat while dispatching; a missing heartbeat or changed consent stops execution. Automatic improvements use their own Main grant.
 
 Main admits one active code job at a time. The local dispatcher renews a fenced lease while running, rechecks pause/cancellation and records each lifecycle transition conditionally. Interrupted attempts reconcile against the original host and image without rerunning the check. Uncertain cleanup keeps capacity reserved. Results are stored only after confirmed container removal, and a lost final commit response cannot downgrade committed results.
