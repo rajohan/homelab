@@ -1,7 +1,6 @@
 @import "../../../packages/ui/src/styles/index.css";
 @import "@xterm/xterm/css/xterm.css" layer(base);
 @source "./browser";
-@source not "./browser/**/*.test.tsx";
 
 @theme {
     --spacing-shell-header: 3.5rem;

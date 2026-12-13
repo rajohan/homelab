@@ -1,3 +1,2 @@
 @import "../../../packages/ui/src/styles/index.css";
 @source "./browser";
-@source not "./browser/**/*.test.tsx";

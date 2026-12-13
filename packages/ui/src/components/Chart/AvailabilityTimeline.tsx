@@ -122,13 +122,9 @@ function minuteCounts(data: string, size: number) {
 export function AvailabilityTimeline({
     history,
 }: {
-    readonly history: Pick<
-        ResourceAvailability,
-        "capturedAt" | "periods" | "firstSampleAt" | "monitorUnavailable"
-    > &
-        Partial<Pick<ResourceAvailability, "recentMinutes" | "longHistory">>;
+    readonly history: ResourceAvailability;
 }) {
-    const { capturedAt, recentMinutes = "", longHistory } = history;
+    const { capturedAt, recentMinutes, longHistory } = history;
     const trackRef = useRef<HTMLFieldSetElement>(null);
     const detailsId = useId();
     const [focusIndex, setFocusIndex] = useState<number | null>(null);
@@ -143,11 +139,9 @@ export function AvailabilityTimeline({
             : Math.ceil(Date.parse(history.firstSampleAt) / 60_000);
     const first = end - (window.minutes - 1) * 60_000;
     const long = range === "month" || range === "year";
-    const data = recentMinutes.slice(-window.minutes);
-    const counts =
-        range === "month" || range === "year"
-            ? (longHistory?.[range] ?? [])
-            : minuteCounts(data, window.size);
+    const counts = long
+        ? longHistory[range]
+        : minuteCounts(recentMinutes.slice(-window.minutes), window.size);
     const buckets = counts.map(({ available, observed }, i) => {
         const start = first + i * window.size * 60_000;
         const end = start + (window.size - 1) * 60_000;
@@ -226,8 +220,8 @@ export function AvailabilityTimeline({
             aria-label="Availability timeline"
             className="min-w-0 rounded-lg border border-primary-700 bg-surface-card p-3 sm:p-4"
         >
-            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-                <div className="flex min-w-0 items-center gap-3 whitespace-nowrap sm:gap-3.5">
+            <div className="@container/status flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 whitespace-nowrap sm:gap-x-3.5">
                     <span
                         aria-label={"Current status: " + current.label}
                         className="inline-flex items-center gap-2 text-base leading-none font-medium text-primary-100"
@@ -238,7 +232,10 @@ export function AvailabilityTimeline({
                         />
                         {current.label}
                     </span>
-                    <span aria-hidden="true" className="h-4 w-px bg-primary-600" />
+                    <span
+                        aria-hidden="true"
+                        className="hidden h-4 w-px bg-primary-600 @min-[16rem]/status:block"
+                    />
                     <p
                         aria-label="Period uptime"
                         className="inline-flex items-baseline gap-1.5 leading-none"
@@ -252,11 +249,7 @@ export function AvailabilityTimeline({
                 <ChoiceBar
                     label="Status history range"
                     value={range}
-                    options={
-                        recentMinutes
-                            ? ranges
-                            : ranges.filter((option) => option.value !== "hour")
-                    }
+                    options={ranges}
                     onChange={(value) => {
                         setRange(value);
                         setFocusIndex(null);

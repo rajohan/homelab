@@ -2,6 +2,7 @@ import {
     Area,
     CartesianGrid,
     ComposedChart,
+    type DotType,
     Legend,
     Line,
     ResponsiveContainer,
@@ -37,6 +38,16 @@ export function TimeSeriesChart({
     readonly capacityKey?: string | undefined;
 }) {
     const data = chartData(series);
+    // An isolated sample has no line segment. Keep dense series free of point elements.
+    function isolatedDots(key: string): DotType {
+        const isolated = (index: number) =>
+            typeof data[index]?.[key] === "number" &&
+            typeof data[index - 1]?.[key] !== "number" &&
+            typeof data[index + 1]?.[key] !== "number";
+        if (!data.some((_, index) => isolated(index))) return false;
+        return ({ index, cx, cy, stroke }) =>
+            isolated(index) ? <circle cx={cx} cy={cy} r={3} fill={stroke} /> : null;
+    }
     const valueAxis = chartValueAxis(series, capacityKey);
     const firstTime = data[0]?.time ?? 0;
     const lastTime = data.at(-1)?.time ?? 0;
@@ -113,7 +124,7 @@ export function TimeSeriesChart({
                                 fill="var(--chart-accent)"
                                 fillOpacity={0.15}
                                 strokeWidth={2}
-                                dot={false}
+                                dot={isolatedDots(series[0].key)}
                                 isAnimationActive={false}
                                 connectNulls={false}
                             />
@@ -126,7 +137,7 @@ export function TimeSeriesChart({
                                     type="linear"
                                     stroke={colors[index % colors.length] ?? "#60a5fa"}
                                     strokeWidth={2}
-                                    dot={false}
+                                    dot={isolatedDots(entry.key)}
                                     isAnimationActive={false}
                                     connectNulls={false}
                                 />
