@@ -1,0 +1,15 @@
+// Only storage-related kernel faults enter the existing sanitization pipeline.
+loki.source.journal "storage_kernel" {
+  matches = "_TRANSPORT=kernel"
+  max_age = "30m"
+  format_as_json = false
+  labels = {host = "pve", service = "storage-kernel"}
+  forward_to = [loki.process.storage_kernel.receiver]
+}
+loki.process "storage_kernel" {
+  stage.match {
+    selector = "{service=\"storage-kernel\"} !~ \"(?i)(I/O error|Buffer I/O|blk_update_request.*error|critical medium error|EXT4-fs (error|warning)|XFS.*(corruption|metadata I/O error)|mmc[0-9].*(timeout|timed out|error)|nvme.*(I/O.*timeout|reset controller|Device not ready))\""
+    action = "drop"
+  }
+  forward_to = [loki.process.sanitized.receiver]
+}

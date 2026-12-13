@@ -216,6 +216,15 @@ Bootstrap does not install packages or third-party programs, does not restore da
 
 To change a file, edit it under `backend/host/files`. To add one, add the file and its row to the table.
 
+For Alloy, the `alloy!` rows in [the table](../backend/host/src/host_files/table.rs)
+assemble one `/etc/alloy/config.alloy` per host at compile time. Edit the
+host's `etc/alloy/journal.alloy` for allowed services and labels. Edit the
+[shared output](../backend/host/files/all/etc/alloy/output.alloy) for journal
+redaction, rate limits and delivery. Main and Edge also have `compose.alloy`
+for application logs. PVE and Sentinel have `storage.alloy` for kernel events.
+The fragments are never installed separately. The host runs `alloy validate`
+on the complete file before replacing an existing configuration.
+
 For a Linux release host, generate that host's recipe with `homelab-backend release-host-config CONNECTION` using the dashboard's configured deployment targets. Install its JSON output as a root-owned file at `/etc/homelab-updates/release-targets.json` with mode 0600. The deployment check passes the recipe hash, release manifest and requested check to the host over SSH. The host gets its Compose command and paths from its installed recipe. Regenerate the file when you change that recipe.
 
 Container updates and applications installed on Linux need no file on the host. The host tool has the [target registry](../apps/dashboard/config/update-targets.json) of its release built in and accepts the Docker and native targets whose `source` is its own host name, and those with another source name that connect to the same address. The worker sends the hash of the selected target and the confirmed versions, and the host looks the target up by that hash. A target that was added or changed in a release is therefore unknown to a host until its host tool is updated to that release, and the update is refused with `unregistered_update_target` until then. The host tool's own target is the exception: when its hash is unknown, the installed tool updates itself by the recipe it was built with, so a release that changes that target can still be installed.

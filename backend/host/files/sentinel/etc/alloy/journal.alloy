@@ -1,0 +1,177 @@
+// Managed by homelab monitoring/logging. Contains no credential value.
+
+// One journal reader; source relabeling drops non-allowlisted entries.
+
+logging {
+  level = "warn"
+  format = "logfmt"
+}
+
+loki.relabel "selected_journal" {
+  forward_to = []
+
+  // Retain a service identity for every already-allowlisted unit.
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "(.+)[.]service"
+    target_label = "service"
+    replacement = "$1"
+  }
+
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "storage-detail[.]service|smartctl-exporter[.]service|homelab-secrets[.]service|AdGuardHome\\.service|adguard\\-web\\-access\\.service|alloy\\.service|chrony\\.service|homelab\\-log\\-canary\\.service|keepalived\\.service|meshnet\\-dns\\.service|nordvpnd\\.service|nut\\-driver\\.service|nut\\-driver@apc\\.service|nut\\-monitor\\.service|nut\\-server\\.service|qemu\\-guest\\-agent\\.service|sentinel\\-backup\\.service|sentinel\\-watch\\.service|systemd\\-timesyncd\\.service"
+    action = "keep"
+  }
+
+  rule {
+    source_labels = ["__journal__comm"]
+    regex = "sudo|su|sshd|login"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    regex = "sudo|su|sshd|login"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal_priority"]
+    regex = "7"
+    action = "drop"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "AdGuardHome\\.service"
+    target_label = "service"
+    replacement = "adguard"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "adguard\\-web\\-access\\.service"
+    target_label = "service"
+    replacement = "adguard-web-access"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "alloy\\.service"
+    target_label = "service"
+    replacement = "alloy"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "chrony\\.service"
+    target_label = "service"
+    replacement = "time-sync"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "homelab\\-log\\-canary\\.service"
+    target_label = "service"
+    replacement = "log-canary"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "keepalived\\.service"
+    target_label = "service"
+    replacement = "keepalived"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "meshnet\\-dns\\.service"
+    target_label = "service"
+    replacement = "meshnet-dns"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nordvpnd\\.service"
+    target_label = "service"
+    replacement = "nordvpn"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nut\\-driver\\.service"
+    target_label = "service"
+    replacement = "ups"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nut\\-driver@apc\\.service"
+    target_label = "service"
+    replacement = "ups"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nut\\-monitor\\.service"
+    target_label = "service"
+    replacement = "ups"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "nut\\-server\\.service"
+    target_label = "service"
+    replacement = "ups"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "qemu\\-guest\\-agent\\.service"
+    target_label = "service"
+    replacement = "guest-agent"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "sentinel\\-backup\\.service"
+    target_label = "service"
+    replacement = "sentinel-backup"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "sentinel\\-watch\\.service"
+    target_label = "service"
+    replacement = "watcher"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "systemd\\-timesyncd\\.service"
+    target_label = "service"
+    replacement = "time-sync"
+  }
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    regex = "storage-detail[.]service|smartctl-exporter[.]service"
+    target_label = "service"
+    replacement = "disk-health"
+  }
+
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label = "level"
+  }
+}
+
+loki.source.journal "system" {
+  forward_to = [loki.process.sanitized.receiver]
+  relabel_rules = loki.relabel.selected_journal.rules
+  max_age = "2h"
+  format_as_json = false
+  labels = {host = "sentinel"}
+}
