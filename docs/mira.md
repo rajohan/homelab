@@ -51,7 +51,7 @@ server-side jobs continue independently.
 
 The dashboard, Mira executor, durable state, scheduler, integrations and files run
 on the server. A browser closing or a personal computer going offline must not stop
-server-side work. OpenAI inference remains provider-hosted.
+server-side work. The selected provider runs inference.
 
 Windows computer control needs a separately paired companion in the user's desktop
 session. That companion runs locally; it does not host the assistant's scheduler or
@@ -681,7 +681,7 @@ and does not use production credentials.
   Preserve immutable Markdown snapshots, pagination, search, type/source/status/date
   filters and stable links. Archive/deletion preserves execution/audit history.
   A quiet check need not create a report; scheduled brief/summary do.
-  Every run still needs a final answer. An automation with nothing to report ends
+  An automation needs a final answer. When it has nothing to report it ends
   with the answer `Nothing to report.`, whatever its notification setting. An empty
   reply fails the run, and so does that answer after a write that failed, unless the
   same call with the same input succeeded afterwards.
@@ -712,8 +712,7 @@ optional timed resume; provider permissions remain separate. Skills work the sam
 every provider: each run's instructions list the enabled packages it may read, and a
 `$name` mention brings the named skill's SKILL.md with the message, through Codex's own
 skill items on Codex and from Mira on any other provider. Bundled scripts do not run.
-The catalog is implemented and tested in disposable development state, with production
-activation still pending.
+Check the eight bundled packages with `bun run check` before publishing a release.
 
 ## Computer control acceptance
 
@@ -728,14 +727,14 @@ Verify that revocation persists across reconnects and no input is replayed.
 
 ## Updates and cutover
 
-| Component                                              | Owner                                                                                |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Mira application, companion, hooks and bundled helpers | Homelab PR, checks, release and deployment                                           |
-| npm application dependencies and CI dependencies       | Existing Dependabot groups and release policy                                        |
-| Separately installed Codex                             | Existing native Codex update target; no competing installer                          |
-| Selected desktop driver / sandbox tools                | Explicit qualified update target, or pinned image dependency before activation       |
-| Third-party skills                                     | Source/version/hash manifest and reviewed update PR; preserve policy overrides       |
-| Hosted provider services                               | Provider-managed; show adapter compatibility rather than inventing an install action |
+| Component                                              | Owner                                                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Mira application, companion, hooks and bundled helpers | Homelab PR, checks, release and deployment                                            |
+| npm application dependencies and CI dependencies       | Existing Dependabot groups and release policy                                         |
+| Codex and Claude Code                                  | [Bundled in Main](../xtask/src/skills/runtime.rs) from the root manifest and lockfile |
+| Windows computer driver                                | [Windows build](../xtask/src/windows/worker.rs) from the pinned native package        |
+| Third-party skills                                     | Source/version/hash manifest and reviewed update PR; preserve policy overrides        |
+| Hosted provider services                               | Provider-managed; show adapter compatibility rather than inventing an install action  |
 
 Self-update must use exact verified release artifacts and a finite host runner that
 survives replacement of its own dashboard/worker. Persist intent and receipts,
@@ -943,8 +942,9 @@ creation time and reply boundaries. Message previews initially show eight files,
 more files** for the rest. The separate eight-file input limit and provider image-context
 limits are unchanged.
 
-Automation presets and new automation forms default to 15 minutes. The editor allows up
-to 60 minutes. Review the saved budget on existing schedules before enabling them.
+New automation forms and five of the six [presets](../backend/src/mira/automations/presets.json)
+default to 15 minutes. **Memory review** has a 10-minute budget. The editor
+allows up to 60 minutes. Review the saved budget on existing schedules before enabling them.
 
 ## File library
 

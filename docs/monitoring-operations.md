@@ -1,9 +1,9 @@
 # Monitoring, backups and update observations
 
 Overview reuses the same inventory, queue and domain query caches as the detailed
-pages. It does not add guest allocations to physical host totals. Alerts, Backups
-and Updates are separate read-only integrations; neither Auth nor application
-lifecycle access depends on them.
+pages. It does not add guest allocations to physical host totals. Alerts and Backups read upstream metadata. Updates separates observations from
+[installation authority](update-management.md). Auth and application lifecycle
+control work independently of those integrations.
 
 ## Incidents
 
@@ -120,16 +120,19 @@ Non-APT appliances require a publisher implementing the same validated report
 contract. Unsupported sources remain absent/unknown, not falsely current.
 Install the native binary from the reviewed release on each publisher host. Native entries use explicit nonsecret installation
 paths and fixed provider-owned version arguments, not arbitrary command arrays.
-Supported providers are AdGuard Home/Sync, Node/SMART/Blackbox exporters,
-Alertmanager, VictoriaMetrics (also vmalert/vmbackup using distinct `id` and `name`),
-Alloy, Loki, Traefik, Code Server and Codex CLI. `pgadmin` reads
-the installed Python distribution's `METADATA`, and `pve-exporter` reads the `METADATA`
-of every package in its virtual environment; `nextcloud` reads `version.php`
-without executing PHP or loading credentials. A failed native observation retains
-an unknown row and marks the report incomplete; it does not hide the installation.
+The [collector](../backend/host/src/inventory.rs) checks AdGuard Home and Sync,
+Node, SMART and Blackbox exporters, Alertmanager, VictoriaMetrics, Prometheus,
+Alloy, Loki, Traefik and NUT. Give VictoriaMetrics tools such as vmalert and
+vmbackup distinct IDs and names. The collector reads code-server's package
+metadata without starting it. It reads Python distribution metadata for pgAdmin
+and the PVE exporter environment, and Nextcloud's version from `version.php`.
+Raspberry Pi bootloader candidates come from the installed package.
+Nextcloud app updates depend on the app store response. A failed app listing
+marks the report incomplete and may leave out the apps. A failed version check
+for an individual registered binary retains an unknown row.
 APT observations already include PostgreSQL, PgBouncer, Valkey and other installed
 packages when APT owns them. The default attention filter hides current packages;
-select **All observed software** to see them. A successful report only asserts
+select **All software** to see them. A successful report only asserts
 coverage of its configured sources, not discovery of every possible private binary,
 appliance, Python environment or application extension.
 The native publisher reports success only after the API explicitly accepts the observation.
@@ -165,15 +168,13 @@ per-target patch/minor automatic policies and production qualification requireme
 
 ## Deployment and acceptance
 
-This change requires one new dashboard migration; published migration history
-is retained. Stop workers, migrate the dedicated dashboard database, then start
-web and worker using the same release digest. No production integration is
-activated merely by checking out this branch.
+Use the [dashboard baseline and upgrade procedure](operations.md#schema-migrations).
+Run web and worker from the same release digest.
 
-The disposable preview seeds synthetic incidents and package lists. Without an
-explicit preview metrics URL it also supplies synthetic backup metrics. Existing
-read-only telemetry may be used in preview without real identity/control data.
-Stop normally to remove the preview's database and fixture listeners.
+The [development launcher](../xtask/src/dev/mod.rs) registers five sample sources.
+The [fixtures](../xtask/src/dev/fixture.rs) include four software reports and
+leave Preview E without a report. A stale host and probe exercise the unavailable
+monitoring path. No live incident feed or backup metrics are supplied.
 
 Production qualification still needs scoped source accounts/tokens, collector
 timers, a read-only Alertmanager route and verified log selectors. Existing
@@ -210,8 +211,7 @@ neither is inferred from firing incidents or backup task history.
   not replace a previously complete catalog. Maximum 5,000 snapshots and 2 MB per
   upstream response; exceeding a bound fails visibly rather than truncating counts.
 
-These scopes require separate deployment provisioning. The interactive preview
-uses an isolated synthetic PBS catalog and rule service. It does not create API
-tokens or alter production routing. See the official
+These scopes require separate deployment provisioning. The development launcher supplies
+neither a PBS catalog nor a rule service. Qualify both separately. See the official
 [vmalert API](https://docs.victoriametrics.com/victoriametrics/url-examples/) and
 [PBS access-control reference](https://pbs.proxmox.com/docs/user-management.html).

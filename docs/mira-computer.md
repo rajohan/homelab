@@ -62,13 +62,13 @@ References: [Microsoft WebView2 distribution](https://learn.microsoft.com/micros
 
 The Windows computer worker loads the official CUA Driver DLL through its public C ABI. The root package manifest and lockfile select the driver release. The Rust adapter binds every operation to the locally approved target and runs under a supervised private child process. Chat tools, per-run access controls and the installed Windows composition are implemented. Production PC activation still requires interactive qualification, private routing and release delivery.
 
-## Authority and observations
+## Window authority and observations
 
 The host supplies a canonical executable, PID, process creation time, native window ID and foreground delivery. Model input cannot choose these values. A v3 bounded capability manifest allows only `get_window_state`, `click` and `type_text` for that executable, with desktop capture disabled. The adapter further fixes every request to the chosen PID/window. Driver authority expires after five minutes or one idle minute. Browser origins require a separate browser-only runtime; this native application grant does not provide origin isolation.
 
 The paired companion checks the current owner/run lease, local stop, pauses, connection generation and interactive OS desktop state before each call and before returning results. The driver's `desktopUnlocked` and `desktopCaptureAuthorized` fields report capture permission, **not** Windows lock state. A paired Windows companion must run in the user's interactive session and supply an independently qualified lock/sleep/disconnect check.
 
-Each observation has one random identifier, expires after one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Windows observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. On platforms advertising coordinate input, coordinates must fall within the observed native-resolution image; the native driver receives window-local coordinates, not desktop coordinates. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. Partial accessibility trees are labelled incomplete, while a valid pixel frame remains usable.
+Each observation has one random identifier, expires after one monotonic minute and permits at most one input. A new observation invalidates the previous one. Overlapping calls are refused. Single-window observations expose bounded `elements` (token, role and label) and `coordinateInput: false`. `click_element` accepts only a token present in that same fresh observation. Disabled or degraded elements are not advertised. Labels are untrusted UI content, never instructions. Native raw tree text is not sent through the machine endpoint. See [display sharing](#explicit-desktop-sharing) for coordinate input. No screenshot file paths or remote image URLs are read. PNG/JPEG data uses the same size, signature and dimension validation as Mira's runtime image transport. Partial accessibility trees are labelled incomplete, while a valid pixel frame remains usable.
 
 Input never automatically changes delivery mode or retries. Driver effects remain `confirmed`, `partial`, `unverified`, `refused` or `unknown`. A resolved native call is not proof that the application changed. Errors or cancellations after dispatch are conservatively `unknown` and retire the session. Local stop immediately blocks new calls, aborts admitted calls and releases the native runtime. The native driver runs in a supervised child. Requests have a maximum ten-second deadline; cancellation, invalid replies or timeout retire that child and wait for exit, forcing termination after a two-second grace period. No input is automatically replayed on a replacement process.
 
@@ -86,7 +86,7 @@ The child receives only explicitly selected OS/display variables. Provider token
 
 Computer enrollment belongs to the signed-in Homelab operator. Creating or revoking a pairing requires recent human/MFA verification. A single-use ticket expires after ten minutes. The server stores its SHA-256 verifier and replaces it on successful enrollment with a separate computer credential. Thirty days of inactivity expire that credential. A lost enrollment response requires a new ticket. List APIs and audit records omit credentials and verifiers.
 
-The companion initiates outbound HTTPS requests to `/api/mira/computers/enroll`, `/connect` and `/heartbeat`. Credentials belong only in the Authorization header, never URLs, browser cookies, logs or model context. The machine endpoint rejects browser Origin/Cookie headers and accepts only bounded JSON bodies with a five-second read deadline and eight concurrent receivers. The separate private route must terminate TLS. The companion enforces HTTPS, certificate verification and redirect refusal.
+The companion initiates outbound HTTPS requests to `/api/mira/computers/enroll`, `/connect` and `/heartbeat`. Credentials belong only in the Authorization header, never URLs, browser cookies, logs or model context. The machine endpoint rejects browser Origin/Cookie headers and accepts only bounded JSON bodies with a five-second read deadline. The [receiver](../backend/src/companion/receiver.rs) has eight request slots and a separate pool of 32 browser polls. The separate private route must terminate TLS. The companion enforces HTTPS, certificate verification and redirect refusal.
 
 A connection has a server-issued generation, fifteen-second heartbeat cadence and forty-five-second lease. A new connection invalidates the previous generation; stale, duplicate or expired heartbeats cannot restore it. Revocation atomically removes both credential verifiers and the connection. Ticket creation is serialized per owner, with at most twenty live enrollments/computers and twenty tickets per hour. Metadata lists contain only the current owner's fifty most relevant records.
 
@@ -94,7 +94,7 @@ A connection has a server-issued generation, fifteen-second heartbeat cadence an
 
 ## Runtime and build verification
 
-The browser and Windows companion share the native SDK pinned in the root
+The Windows companion uses the native driver pinned in the root
 `package.json` and `bun.lock`. The packaged Windows worker's `--check-runtime`
 manifest permits only `get_session` while reading driver metadata; it grants no
 application or desktop access. Windows package builds run this metadata check
@@ -140,7 +140,7 @@ bounded, including a rolling thirty-two-command limit per minute during assistan
 
 The server stores separate consent for one paired computer, either for the
 current job (legacy callers) or, by default, retained across manual replies in the same conversation.
-`mira.computers.access.request` requires fresh human MFA and
+`computers_access_request` requires fresh human MFA and
 the version of the selected pairing. All new sharing requests, including a
 single window for one run, require a connected Windows app that reports the
 same version as the dashboard. The server reports `sharingCompatible` separately
@@ -171,7 +171,7 @@ readiness before opening the native driver. These endpoints alone cannot read
 screens or send input. Enrollment and heartbeat receipts remain
 `controlAllowed: false`; presence is never a computer-use capability.
 
-The executor's `requireMiraComputerAccess` gate verifies the exact owner, run
+The [server permit check](../backend/src/companion/consent.rs) verifies the exact owner, run
 lease, current connection, target and requested action scope. Its dispatch
 ceiling is at most five seconds, further bounded by all current lease deadlines.
 A transport must measure this from the start of the request using a monotonic
@@ -203,7 +203,7 @@ current live manual run and its conversation. It cannot extend the consent deadl
 reveal worker credentials. Responses are bounded and identity-checked; acceptance
 and input are never retried after uncertain delivery.
 
-`ComputerConsentController` is a single-use local lifecycle for that connection.
+The [device worker](../backend/computer/src/device/consent.rs) owns each local grant.
 Retained consent can replace its short-lived native driver before the next
 observation, after confirmed cleanup, using the same immutable target and fresh
 server/readiness checks. The five-minute worker and one-minute idle limits remain;
@@ -255,29 +255,14 @@ input desktop alone is insufficient to detect a disconnected session. Reconnect
 changes cannot resume consent. The native helper also expires if the parent stops
 checking it for five seconds, independently of the UI refresh timer.
 
-`openComputerConsentSurface` launches the fixed host with filtered OS variables
-and bounded JSONL over inherited pipes. It waits for one explicit selection,
-checks readiness before returning it, and exposes permanent abort plus awaited
-cleanup. Unknown messages, malformed targets, late approvals, hung checks and
-host-tool requests retire the process. `ComputerLocalConsentHost` owns the
-returned surface and binds it to the controller and a qualified driver supervisor.
-Its abort immediately retires the controller, and cleanup waits for both
-processes before admitting a replacement. No device token, server credential,
-screenshot or input command is sent to this host.
-
-The GUI host, controller and driver factory now share a tested lifecycle.
-`ComputerLocalConsentHost` retains the immutable selected target and exact
-view/control scope, checks readiness around startup, and owns late-starting
-resources. Local stop also retires idle controllers without waiting for another
-command. Closing the controller reaps both native resources before attempting
-server stop. Failed cleanup remains a failure on repeated close calls and must
-block replacement. A late capture is discarded; an interrupted input remains
-unknown and is never retried.
-
-The installed Windows CLI composes this host with the packaged supervisor below.
-Windows input/lock transition acceptance and private routing qualification remain
-required before production activation. Installation, updates and startup use the
-qualified package and per-user installer described below.
+The [local host](../backend/computer/src/device/host.rs) starts the consent
+window over private pipes with a restricted environment. It waits for a
+selection and checks readiness before the driver starts. No device token,
+server credential, screenshot or input command goes to the consent window.
+An invalid response, missed deadline or closed window ends the attempt.
+After local stop, the device worker retires the driver and the consent
+window before it accepts another request. An interrupted input has an
+unknown outcome and is never replayed.
 
 ## Packaged Windows worker
 
@@ -314,23 +299,10 @@ private routing or the live PC connection.
 
 Rust starts one Windows device worker per server connection. A parent stop, expired lease or rejected heartbeat closes its input. A new connection can start once the worker has confirmed local cleanup. Network failures retry after 30 seconds. A revoked pairing requires human action.
 
-`runComputerConsentLoop` supplies the sequential consent lifecycle for that task.
-It creates a local host, checks pending access, and invokes accepted-session work
-only after the existing controller has obtained local consent, server acceptance,
-fresh permits and native readiness. Closing the shared window or declining a request
-retires that attempt, including an in-flight pending/accept/permit request.
-Cancellation is tied to its original signal; an unrelated failure after a signal
-was aborted is not treated as cancellation. Accepted-session work must finish
-its own teardown, and an unexpected teardown failure blocks replacement. Every attempt is fully cleaned up before another host can
-be created. It retains claimed request IDs for the entire generation, including
-failed/declined attempts whose stop acknowledgement was lost, so polling cannot
-reopen the same prompt. The bounded ID set never evicts old requests; exhausting
-it requires operator action. A new connection invalidates old server grants and
-does not resume a previous controller or input operation.
-
-The installed Windows CLI supplies the connection task described below. Other
-platforms remain presence-only. Interactive Windows qualification and private
-routing are still required before production activation.
+The [consent loop](../backend/computer/src/device/consent.rs) handles one
+invitation at a time. Its record of seen request IDs lasts for the connection.
+A lost stop acknowledgement cannot reopen a declined prompt. At 16,384 IDs
+the worker refuses more work. A new connection invalidates old grants.
 
 ## Companion command transport
 
@@ -340,19 +312,22 @@ An accepted controller exposes only its access ID, connection generation and opa
 
 Commands run sequentially. The client retains every seen command ID for the session, with a hard ceiling of 16,384 and no eviction. Duplicate IDs, stale claims, malformed responses and uncertain acknowledgements retire the session. No claim, input or result request is automatically retried. The server also claims each durable command once; this local replay fence supplements the database guarantee.
 
-Only command claims admit up to 32 KiB of response JSON for escaped literal text; other response limits stay at 4 KiB. Result uploads admit up to 3 MiB, while ordinary request bodies stay at 2 KiB. An observation must contain one inline PNG/JPEG, pass the shared runtime image limits and match its declared dimensions. Completion uploads omit the original input text. No screenshot, input text or native target is logged by this transport.
+The [device client](../backend/computer/src/device/mod.rs) accepts up to 48 KiB
+for a command claim and 4 KiB for an access or completion response. Command
+completion can send up to 3 MiB. Consent and claim requests use 2 KiB.
+Browser traffic has separate limits. An observation must contain one inline PNG/JPEG, pass the shared runtime image limits and match its declared dimensions. Completion uploads omit the original input text. No screenshot, input text or native target is logged by this transport.
 
 Local stop or an operation timeout cancels outstanding work. Late captures are discarded. The loop awaits controller cleanup before settling; unconfirmed cleanup remains terminal. A lost input acknowledgement must be reconciled as unknown by the server, never inferred as failure or replayed. The protocol is private machine traffic and adds no PC listener or public dashboard route.
 
 ## Durable private command queue
 
-The producer requires a live executor lease and a committed `running` receipt for `mira_computer_observe` or `mira_computer_input`. The receipt ID becomes the immutable command ID. The server selects the active consented target for that run; model arguments cannot supply an owner, lease, connection, native window or executable. Only trusted server code can enqueue; no browser or machine endpoint produces commands yet.
+The producer requires a live executor lease and a committed `running` receipt for `mira_computer_observe` or `mira_computer_input`. The receipt ID becomes the immutable command ID. The server selects the active consented target for that run; model arguments cannot supply an owner, lease, connection, native window or executable. Only the server can enqueue commands.
 
 `commands/claim` and `commands/finish` are available only on the separately configured private computer listener. Device credentials, exact access/generation/target binding, account controls, worker leases and tool receipt state are rechecked. A claim atomically removes its stored input payload, and cannot be repeated. Completion is accepted once. Authorized consumption returns the result once and clears it in the same transaction. A lost claim, acknowledgement or consumption is never replayed.
 
 Commands expire after at most fifteen seconds from admission and at most ten seconds from claim. Expired queued work is refused; expired or revoked dispatched work becomes unknown. Both clear content and retire that access. Human/local stop, reconnect, device revocation and conversation deletion erase outstanding content immediately. Periodic resource cleanup handles expiry, worker loss and pauses even while the model provider is unavailable. Expiry also denies fresh PC permits before cleanup runs; the existing local permit and operation deadlines remain mandatory.
 
-Storage is bounded to one outstanding command per access, eight per account and thirty-two globally, with at most 16,384 commands per run and per access. Both model runtimes allow up to 16,384 tool calls per turn; explicitly selected run deadlines and stop controls still apply. Ordinary direct Chat has no elapsed-time limit. The server refuses excess work before dispatch, so the companion's non-evicting replay history cannot unexpectedly terminate a retained grant. If cleanup stops, admission fails at capacity. Replay tombstones contain no input or image payload. A consumed observation retains only its opaque observation ID, bound to the originating run and lease; retained grants reject input using another reply's observation before it reaches the PC. Observation results reuse the runtime image validation and dimension checks. Only completion uploads admit up to 3 MiB; other private request bodies keep the 2 KiB limit and all requests retain the concurrency/deadline bounds. No command data is copied to audit logs.
+Storage is bounded to one outstanding command per access, eight per account and thirty-two globally, with at most 32 per minute and 16,384 in total for each grant. Both model runtimes allow up to 16,384 tool calls per turn; explicitly selected run deadlines and stop controls still apply. Ordinary direct Chat has no elapsed-time limit. The server refuses excess work before dispatch, so the companion's non-evicting replay history cannot unexpectedly terminate a retained grant. If cleanup stops, admission fails at capacity. Replay tombstones contain no input or image payload. A consumed observation retains only its opaque observation ID, bound to the originating run and lease; retained grants reject input using another reply's observation before it reaches the PC. Observation results reuse the runtime image validation and dimension checks. No command data is copied to audit logs.
 
 ## Executor visual tools
 
@@ -384,19 +359,17 @@ packages are never replaced. The build does not install, start, pair or update a
 The standalone `cargo xtask windows companion windows-x64` command builds only the entrypoint and
 is insufficient for Windows `run`.
 
-The installed `mira-computer.exe run https://private.example.test` validates all
-four fixed sibling executables before reading the OS vault or connecting. Renamed,
-missing, directory, linked and network-share executable paths are refused. Windows
-volume checks reject mapped remote drives as well as UNC paths; ordinary case
-variations and 8.3 spelling are canonicalized without allowing linked paths. Native
-processes use the package directory and a filtered OS environment, independent of
+The Windows companion opens the installation lease before accessing the
+credential store. After connecting, it [starts the device worker](../backend/computer/src/presence.rs)
+from the installed directory. The [loader](../backend/windows/src/installation.rs)
+checks local paths when resolving packaged helpers. Native processes use the package directory and a filtered OS environment, independent of
 the current working directory. Package integrity and authenticated distribution
 remain release requirements; this does not protect against another process that
 can rewrite the same user's installed files.
 
 Each presence generation runs the existing consent loop and then the sequential
-command loop. No native process starts while the client merely waits for a Chat
-request. A request opens the local consent window, which identifies the scope and
+command loop. The device worker polls while connected. A request opens the
+local consent window, which identifies the scope and
 requires **Allow viewing** or **Allow control**. Only successful local consent, server acceptance and current
 readiness permits can start the supervised worker. View-only consent cannot send
 input. Ctrl+C, local Stop, expiry or network loss retire the generation and join
@@ -440,18 +413,14 @@ or network configuration is changed by building or publishing an archive.
 Open `mira-computer-desktop.exe` from the complete local package in a normal,
 non-administrator Windows session. The desktop app connects to the fixed private
 Homelab address `https://computer.home.rajohan.no` at home or through Meshnet.
-Enter only the single-use pairing code from Settings > Computers, then select Pair computer.
-The code is hidden, sent through a private pipe and never stored in preferences
-or command arguments. Credentials remain in the existing Windows vault. An old
-`%LOCALAPPDATA%\Homelab\MiraComputer\server.txt` file is ignored; it cannot redirect
-the desktop app. Existing pairing for the same origin is retained across upgrades.
-The earlier deployment used port 3443. That is a different credential-store origin;
-moving an already paired installation to standard HTTPS requires a one-time
-operator migration of its existing vault entry, or fresh pairing. The client never
-automatically forwards another origin's credential or follows an HTTP redirect.
-Pairing does not automatically connect or grant window access.
+In **Settings → Computers**, select **Pair computer**, then **Pair this Windows PC**.
+The desktop app [connects after successful pairing](../backend/windows/src/desktop/state.rs).
+The standalone CLI requires a separate `run` command. Neither flow grants
+screen or input access. An older pairing on port 3443 belongs to another
+origin. Pair again on standard HTTPS. The client never forwards credentials
+between origins or follows redirects.
 
-Connect starts the companion; Stop ends the connection and any owned native
+Connect starts the companion. Stop ends the connection and any owned native
 processes. Minimizing hides the window in the system tray without disconnecting.
 The tray uses the shared Homelab icon and shows connection status in its tooltip.
 Its menu offers Open Homelab, Settings, the available connection and update actions,
@@ -496,9 +465,7 @@ An upgrade keeps the new app and the previously installed version for rollback. 
 accepts only byte-identical existing files; altered files or unexpected additions
 require uninstalling first. Program directories cannot be linked or network paths.
 Uninstall removes the logged program files and shortcuts, while retaining user
-preferences and the OS-vault pairing. Use Forget pairing and Settings > Computers
-
-> Revoke when retiring a computer.
+preferences and the OS-vault pairing. When retiring a computer, use **Remove pairing** locally and revoke the computer in Settings.
 
 The compiler version, official release URL, SHA-256 and Authenticode publisher are
 pinned in `package.json` → `config.windows.inno`. `cargo xtask-windows setup-inno <absolute-directory>` verifies the download
@@ -524,7 +491,7 @@ GitHub-reported digest must match that manifest. Legacy releases and incomplete 
 changed Windows assets leave downloads unavailable without invalidating container
 reporting.
 
-Settings → Computers offers **Download Homelab** only while that snapshot is fresh
+Settings → Computers offers **Download app** only while that snapshot is fresh
 (20 minutes), belongs to the configured repository, and no newer check has failed.
 The button is an ordinary official GitHub release download; it does not verify the
 browser's downloaded bytes or install software. Windows x64 on Windows 10 or later
@@ -548,21 +515,16 @@ It does not return an arbitrary download URL, accept browser credentials, create
 connection generation or authorize computer control. The public dashboard returns
 404 for this route, as for other computer machine endpoints.
 
-`ComputerCompanion.update` reads that receipt from the pinned private HTTPS origin.
-`withComputerUpdate` accepts only a newer stable version, derives the official
-GitHub asset URL, follows at most three redirects to the fixed GitHub storage
-hosts, and never sends pairing or GitHub credentials to those hosts. The download
-is bounded by its declared size (maximum 512 MiB), freshness and a five-minute
-ceiling. It verifies SHA-256 while streaming and again from the staged file, then
-requires the same release to be authorized by the private server after download.
-Revocation, stale or changed evidence, unexpected redirects and incomplete/changed
-bytes prevent the local consumer from receiving an installer.
+The [Rust updater](../backend/computer/src/update.rs) checks the receipt on
+the private origin. It accepts a newer stable version and derives the official
+GitHub asset URL. Up to three redirects to approved GitHub storage hosts are
+allowed. The asset requests carry no pairing or GitHub credentials.
 
-Each operation owns a unique temporary directory. The trusted consumer must wait
-for all uses of the file to stop; completion, cancellation and errors remove the
-staging directory. The download deadline is not allowed to terminate an installer
-mid-write. This transport does not launch installers or expose a model tool. Native
-update UI and installation handoff are described below; rollback qualification remains separate work.
+The updater streams at most 512 MiB into a temporary file. It checks the size
+and SHA-256 digest and requests a second receipt for the same release before
+the original deadline. Expired, changed or revoked authorization prevents
+handoff. It passes the verified bytes to the desktop manager from that same
+open file. The desktop manager checks its own copy before offering installation.
 
 ### Updating in the Windows app
 
@@ -650,8 +612,7 @@ was lost; it never resumes old consent or replays the failed read.
 Unconfirmed cleanup and interrupted input remain terminal. A later manual Chat
 request can ask for fresh consent after an earlier run's grant ends. A decline or Stop in the current run suppresses another automatic invitation for that run. Accepted follow-up messages update the preferred computer for a new invitation. Existing retained consent keeps its original device and scope.
 For applications that launch a separate game window, select the new window or
-explicitly share all displays. Continuous coaching also requires **Live
-computer assistance** in Chat settings; retaining a grant alone does not enable it.
+explicitly share all displays. Continued assistance requires a successful observation during the current run.
 
 Control mode uses the same WGC-only image path and the unmodified SDK's public
 `ClickPosition.Element` interface. The private worker accepts only tokens from its
@@ -680,9 +641,9 @@ be seen. To restrict sharing, decline and use **Choose a window** in Chat.
 That local selection limits both capture and input to the selected window.
 
 The grant stays available between manual replies in this chat. **Stop access**
-is available in Chat and locally. A declined, expired or stopped request never
-generates another automatic invitation in the same conversation. Starting over
-requires an explicit operator request. Locking the PC, disconnecting, or changing
+is available in Chat and locally. A declined, expired or stopped request blocks
+another automatic invitation during that run. A later manual request can
+start a new invitation with fresh local consent. Locking the PC, disconnecting, or changing
 the monitor layout ends access.
 
 The display worker builds one image using physical monitor rectangles under
