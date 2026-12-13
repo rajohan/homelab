@@ -33,6 +33,32 @@ export function incompleteRestart(plan: RestartPlan): boolean {
     );
 }
 
+/** Name the exact service and host at both selection and confirmation.
+ * @param plan - The server's service or host plan.
+ * @returns The service and host without repeating an existing location suffix.
+ */
+export function restartTargetName(plan: RestartPlan) {
+    if (plan.kind === "host") return plan.host.label;
+    const located = plan.label
+        .toLowerCase()
+        .endsWith(` on ${plan.host.label.toLowerCase()}`);
+    return located ? plan.label : `${plan.label} on ${plan.host.label}`;
+}
+
+/** Compare the reviewed fleet with the current server selection regardless of display order.
+ * @param reviewed - Services frozen when confirmation opened.
+ * @param eligible - Services currently eligible across all hosts, before filtering.
+ * @returns True only for the same target IDs and observation revisions.
+ */
+export function sameRestartBatch(
+    reviewed: readonly RestartPlan[],
+    eligible: readonly RestartPlan[]
+) {
+    if (reviewed.length !== eligible.length) return false;
+    const revisions = new Map(eligible.map(({ target, revision }) => [target, revision]));
+    return reviewed.every(({ target, revision }) => revisions.get(target) === revision);
+}
+
 /** Describe pending fleet work independently of the operator's current list filters.
  * @param plans - Current plans from the configured hosts and their service reports.
  * @returns Eligible services, outstanding manual items and whole-host reboots.

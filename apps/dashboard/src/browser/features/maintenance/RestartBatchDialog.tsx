@@ -1,4 +1,4 @@
-import { ConfirmDialog } from "@homelab/ui";
+import { ConfirmDialog, Notice } from "@homelab/ui";
 import { useState } from "react";
 
 import { api } from "../../api/client";
@@ -12,8 +12,12 @@ import { restartGroups, type restartWorkload } from "./restartNavigation";
  */
 export function RestartBatchDialog({
     workload,
+    current,
+    hiddenCount,
     onClose,
 }: {
+    readonly current: boolean;
+    readonly hiddenCount: number;
     readonly workload: ReturnType<typeof restartWorkload>;
     readonly onClose: () => void;
 }) {
@@ -38,6 +42,7 @@ export function RestartBatchDialog({
         <ConfirmDialog
             title={`Restart ${total} ${total === 1 ? "service" : "services"}?`}
             description="Each service may be briefly unavailable. Independent hosts can progress together. Recovery is checked before the next restart on the same host."
+            confirmDisabled={!current}
             confirmLabel={total === 1 ? "Restart service" : "Restart services"}
             onClose={onClose}
             onConfirm={async () => {
@@ -46,13 +51,26 @@ export function RestartBatchDialog({
             }}
         >
             <div className="space-y-3">
+                {!current && (
+                    <Notice tone="warning" urgent>
+                        This batch changed or is unavailable. Close the dialog and review
+                        the latest service list.
+                    </Notice>
+                )}
+                {current && hiddenCount > 0 && (
+                    <Notice tone="warning">
+                        This includes {hiddenCount}{" "}
+                        {hiddenCount === 1 ? "service" : "services"} hidden by your
+                        filters.
+                    </Notice>
+                )}
                 {groups.map(({ host, plans }) => (
                     <section
                         key={host.id}
                         aria-label={host.label}
                         className="rounded-lg border border-primary-700 bg-surface-card p-3"
                     >
-                        <h3 className="mb-2 font-semibold text-primary-100">
+                        <h3 className="mb-2 font-semibold wrap-anywhere text-primary-100">
                             {host.label}
                         </h3>
                         <ul className="divide-y divide-primary-700">
@@ -64,7 +82,7 @@ export function RestartBatchDialog({
                                     <div className="font-medium wrap-anywhere text-primary-100">
                                         {plan.label}
                                     </div>
-                                    <p className="mt-1 leading-relaxed text-primary-400">
+                                    <p className="mt-1 leading-relaxed wrap-anywhere text-primary-400">
                                         {plan.impact}
                                     </p>
                                 </li>
