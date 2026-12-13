@@ -8,7 +8,10 @@ session data or user data.
 
 Each target references a connection by ID. Keep the update source separate from
 the connection. Home Assistant uses PVE's SSH connection and its own guest, source
-and approvals. Check every referencing target when changing a connection. See the
+and approvals. Each Docker target names a Compose project on its connection.
+The project owns the directory, Compose file and optional environment loader.
+The service owns its image file and individual checks. Review every referencing
+target when a project or connection changes. See the
 [2.0 conversion example](../../../docs/update-management.md#deployment-owned-targets).
 
 The dashboard/worker image includes the registry at `/app/config/update-targets.json`.

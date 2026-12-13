@@ -35,9 +35,7 @@ pub(crate) struct Request {
 struct Driver {
     item: String,
     release: String,
-    inspect: Option<Vec<String>>,
-    install: Option<Vec<String>>,
-    recipe: Option<Value>,
+    recipe: Value,
     health: Vec<String>,
 }
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -180,7 +178,7 @@ pub(crate) async fn nextcloud_offer(
     installed: &str,
 ) -> Result<Option<String>> {
     let driver: Driver = software::native_program("nextcloud")?;
-    let recipe = driver.recipe.as_ref().ok_or("invalid_installer_recipe")?;
+    let recipe = &driver.recipe;
     let dir = Path::new(text(recipe, "directory")?);
     if version_file != dir.join("version.php") {
         return Err("native_recipe_changed".into());
@@ -207,8 +205,7 @@ pub(crate) async fn first_install(name: &str, version: &str) -> Result<()> {
         return Err("Run as root".into());
     }
     let driver: Driver = software::native_program(name)?;
-    let recipe = driver.recipe.as_ref();
-    let path = recipe.and_then(|recipe| recipe["binary"].as_str());
+    let path = driver.recipe["binary"].as_str();
     let Some(path) = path.filter(|_| name != "homelab-host" && binary::supported(name))
     else {
         return Err("unsupported_native_provider".into());
@@ -236,17 +233,14 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
         }
         found => found?,
     };
-    let payload = driver.recipe.as_ref();
+    let recipe = &driver.recipe;
     let item = match driver.item.strip_suffix('*') {
         // One target updates every app Nextcloud installed from its app store.
         Some(nextcloud_apps::PREFIX) => req.item.starts_with(nextcloud_apps::PREFIX),
         Some(_) => false,
         None => driver.item == req.item,
     };
-    if !item
-        || driver.release != req.release
-        || payload.is_some_and(|r| r["application"] != req.release)
-    {
+    if !item || driver.release != req.release || recipe["application"] != req.release {
         return Err("native_recipe_changed".into());
     }
     let old = req.installed.strip_prefix('v').unwrap_or(&req.installed);
@@ -281,82 +275,49 @@ pub(crate) async fn install(req: Request) -> Result<Value> {
             return Err("native_version_requires_review".into());
         }
     } else {
-        let (base, preview) = old
-            .split_once('-')
-            .map_or((old, None), |(n, p)| (n, Some(p)));
-        if preview.is_some_and(|p| {
-            payload.is_some()
-                || req.automatic
-                || p.is_empty()
-                || !p
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-        }) {
+        if old.contains('-') {
             return Err("native_version_requires_review".into());
         }
-        let a = stable(base)?;
+        let a = stable(old)?;
         let b = stable(new)?;
-        if b < a
-            || b == a && preview.is_none() && !relocked
-            || req.automatic && a[0] != b[0]
-        {
+        if b < a || b == a && !relocked || req.automatic && a[0] != b[0] {
             return Err("native_version_requires_review".into());
         }
     }
     let before = report::service_snapshot().await;
     let fetch = Fetch::new(req.github_token.as_deref())?;
-    let activation = match payload {
-        None => {
-            let inspect = driver.inspect.as_deref().ok_or("invalid_native_inspect")?;
-            if version_output(&invoke(inspect, &[], 120).await?)? != old {
-                return Err("native_version_changed".into());
-            }
-            let command = driver
-                .install
-                .as_ref()
-                .ok_or("invalid_native_install")?
-                .iter()
-                .map(|s| s.replace("{version}", new))
-                .collect::<Vec<_>>();
-            invoke(&command, &[], 1200).await?;
-            if version_output(&invoke(inspect, &[], 120).await?)? != new {
-                return Err("native_activation_failed".into());
-            }
-            Active::Probe
+    let activation = match req.release.as_str() {
+        "nextcloud" => packages::nextcloud(recipe, old, new, &fetch).await?,
+        "pve-exporter" => {
+            let (old, new, _) = labels.ok_or("native_recipe_changed")?;
+            packages::exporter(recipe, old, new).await?
         }
-        Some(r) => match req.release.as_str() {
-            "nextcloud" => packages::nextcloud(r, old, new, &fetch).await?,
-            "pve-exporter" => {
-                let (old, new, _) = labels.ok_or("native_recipe_changed")?;
-                packages::exporter(r, old, new).await?
-            }
-            "code-server" => packages::package(r, old, new, &fetch).await?,
-            "rpi-eeprom" => bootloader::install(r, old, new).await?,
-            "nextcloud-app" => nextcloud_apps::install(r, &req.item, old, new).await?,
-            "bun" | "node" | "github-cli" => {
-                runtime::install(r, &req.release, old, new, &fetch, &driver.health)
-                    .await?
-            }
-            _ => {
-                let component = r["component"].as_str().unwrap_or(&req.release);
-                if !binary::supported(component) {
-                    return Err("unsupported_native_provider".into());
-                }
-                binary::install(
-                    component,
-                    program(text(r, "binary")?)?,
-                    binary::Activation {
-                        service: r["service"].as_str(),
-                        health: &driver.health,
-                        automatic: req.automatic,
-                    },
-                    old,
-                    new,
-                    &fetch,
-                )
+        "code-server" => packages::package(recipe, old, new, &fetch).await?,
+        "rpi-eeprom" => bootloader::install(recipe, old, new).await?,
+        "nextcloud-app" => nextcloud_apps::install(recipe, &req.item, old, new).await?,
+        "bun" | "node" | "github-cli" => {
+            runtime::install(recipe, &req.release, old, new, &fetch, &driver.health)
                 .await?
+        }
+        _ => {
+            let component = recipe["component"].as_str().unwrap_or(&req.release);
+            if !binary::supported(component) {
+                return Err("unsupported_native_provider".into());
             }
-        },
+            binary::install(
+                component,
+                program(text(recipe, "binary")?)?,
+                binary::Activation {
+                    service: recipe["service"].as_str(),
+                    health: &driver.health,
+                    automatic: req.automatic,
+                },
+                old,
+                new,
+                &fetch,
+            )
+            .await?
+        }
     };
     let health = match activation {
         Active::NoService => "not-checked",
