@@ -1,7 +1,7 @@
 import type { MiraModel } from "@homelab/contracts/mira";
 import { FormField, Select } from "@homelab/ui";
 
-import { keptChoice } from "./modelChoices";
+import { keptChoice, modelOptions } from "./modelChoices";
 import { useAgents } from "./useAgents";
 import { useChatModels } from "./useChatModels";
 
@@ -50,22 +50,13 @@ export function FallbackModel({
     const current = value[0] ?? "";
     // Mira's is the default for all work, which the field says without a heading.
     const label = owner === "mira" ? "Default fallback model" : "Fallback model";
-    const options: {
-        value: string;
-        label: string;
-        selected?: string;
-        disabled?: boolean;
-    }[] = [
+    const options = modelOptions(
+        models,
+        current,
         inherits
             ? keptChoice(inherits.models.map(named).join(", ") || "None", inherits.from)
-            : { value: "", label: "None" },
-        ...models.map((entry) => ({
-            value: entry.model,
-            label: entry.displayName || entry.model,
-        })),
-    ];
-    if (current && !models.some((entry) => entry.model === current))
-        options.push({ value: current, label: `${current} (unavailable)` });
+            : { value: "", label: "None" }
+    );
     return (
         <FormField label={label}>
             <Select

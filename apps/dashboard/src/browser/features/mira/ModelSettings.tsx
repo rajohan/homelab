@@ -4,13 +4,15 @@ import {
     type MiraModel,
 } from "@homelab/contracts/mira";
 import { Badge, ErrorNotice, FormField, Select } from "@homelab/ui";
+import { useRef } from "react";
 
 import {
     clearedModel,
+    compatibleEffort,
     inheritedModel,
     keptChoice,
     keptShown,
-    ownThinking,
+    modelOptions,
     thinkingName,
     thinkingOptions,
 } from "./modelChoices";
@@ -37,6 +39,7 @@ export function ModelSettings({
     readonly disabled?: boolean;
     readonly label?: string;
 }) {
+    const modelButton = useRef<HTMLButtonElement>(null);
     const agent = useAgents().data?.find((entry) => entry.id === draft.agent);
     const query = useChatModels();
     const catalog = query.data;
@@ -49,19 +52,9 @@ export function ModelSettings({
     // Thinking left open uses the inherited level with the inherited model, else the
     // model's own.
     const keptEffort = draft.model ? null : kept.effort;
-    const thinking = selected?.supportedReasoningEfforts.find(
-        (entry) =>
-            entry.reasoningEffort ===
-            (draft.effort ?? keptEffort ?? selected.defaultReasoningEffort)
-    );
-    // The thinking option left open names the level it uses and whose it is.
-    let keptThinking: { value: string; label: string; selected?: string } = {
-        value: "",
-        label: ownThinking(selected),
-    };
-    if (keptEffort) keptThinking = keptChoice(thinkingName(keptEffort), kept.effortFrom);
-    else if (selected?.defaultReasoningEffort)
-        keptThinking = keptChoice(ownThinking(selected), "model's own");
+    const keptThinking = keptEffort
+        ? keptChoice(thinkingName(keptEffort), kept.effortFrom)
+        : undefined;
     const speed = selected?.serviceTiers.find(
         (entry) => entry.id === (draft.serviceTier ?? selected.defaultServiceTier)
     );
@@ -71,21 +64,11 @@ export function ModelSettings({
             ?.name ??
         selected?.defaultServiceTier ??
         "Standard";
-    const modelOptions = [
-        keptChoice(
-            automatic
-                ? automatic.displayName || automatic.model
-                : `${open.model ?? "Model"} (unavailable)`,
-            open.modelFrom
-        ),
-        ...models.map((model) => ({
-            value: model.model,
-            label: model.displayName || model.model,
-        })),
-    ];
-    if (draft.model && !models.some((model) => model.model === draft.model))
-        modelOptions.push({ value: draft.model, label: `${draft.model} (unavailable)` });
-
+    const unavailable = open.model ? `${open.model} (unavailable)` : "Unavailable";
+    const inherited = keptChoice(
+        automatic ? automatic.displayName || automatic.model : unavailable,
+        open.modelFrom
+    );
     return (
         <>
             {query.error && <ErrorNotice error={query.error} />}
@@ -100,10 +83,11 @@ export function ModelSettings({
                 }
             >
                 <Select
+                    triggerRef={modelButton}
                     label={label}
                     value={draft.model ?? ""}
                     disabled={!fresh || disabled}
-                    options={modelOptions}
+                    options={modelOptions(models, draft.model, inherited)}
                     onChange={(model) => {
                         if (!model) {
                             setDraft(cleared.settings);
@@ -113,11 +97,7 @@ export function ModelSettings({
                         setDraft({
                             ...draft,
                             model,
-                            effort: next?.supportedReasoningEfforts.some(
-                                (entry) => entry.reasoningEffort === draft.effort
-                            )
-                                ? draft.effort
-                                : null,
+                            effort: compatibleEffort(next, draft.effort),
                             serviceTier: next?.serviceTiers.some(
                                 (entry) => entry.id === draft.serviceTier
                             )
@@ -127,27 +107,20 @@ export function ModelSettings({
                     }}
                 />
             </FormField>
-            <div className="grid gap-4 empty:hidden sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 empty:hidden sm:grid-cols-2">
                 {selected &&
                     (selected.supportedReasoningEfforts.length > 0 || !!draft.effort) && (
                         <FormField label="Thinking">
                             <Select
+                                returnFocusRef={modelButton}
                                 label="Thinking level"
                                 value={draft.effort ?? ""}
                                 disabled={!fresh || disabled || !selected}
-                                options={[
-                                    keptThinking,
-                                    ...thinkingOptions(selected),
-                                    ...(draft.effort && !thinking
-                                        ? [
-                                              {
-                                                  value: draft.effort,
-                                                  label: `${draft.effort} (unavailable)`,
-                                                  disabled: true,
-                                              },
-                                          ]
-                                        : []),
-                                ]}
+                                options={thinkingOptions(
+                                    selected,
+                                    draft.effort,
+                                    keptThinking
+                                )}
                                 onChange={(effort) =>
                                     setDraft(
                                         keptShown(
@@ -165,6 +138,7 @@ export function ModelSettings({
                     (selected.serviceTiers.length > 0 || !!draft.serviceTier) && (
                         <FormField label="Speed">
                             <Select
+                                returnFocusRef={modelButton}
                                 label="Response speed"
                                 value={draft.serviceTier ?? ""}
                                 disabled={!fresh || disabled || !selected}
@@ -209,7 +183,7 @@ export function ModelSettings({
                     value={draft.contextLimit ? String(draft.contextLimit) : ""}
                     disabled={disabled}
                     options={[
-                        { value: "", label: "Provider's own point" },
+                        { value: "", label: "Provider default" },
                         ...miraContextLimits.map((limit) => ({
                             value: String(limit),
                             label: `At ${limit}%`,
