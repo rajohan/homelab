@@ -14,10 +14,12 @@ import { MiraVoiceConnection } from "./voiceConnection";
 export function DraftChatSettings({
     id,
     settings,
+    channelThread,
     onSave,
     onClose,
 }: {
     readonly id: string;
+    readonly channelThread: boolean;
     readonly settings: MiraChatSettings;
     readonly onSave: (settings: MiraChatSettings) => void;
     readonly onClose: () => void;
@@ -34,6 +36,7 @@ export function DraftChatSettings({
         <ChatSettings
             destination={{ saveDraft: onSave }}
             settings={settings}
+            channelThread={channelThread}
             models={catalog.data?.models ?? []}
             fresh={!catalog.isError && !!catalog.data?.fresh}
             display={display}

@@ -48,6 +48,8 @@ export function ChatSettings({
     | { readonly modelOnly: true }
     | {
           readonly modelOnly?: false;
+          /** A new thread always starts with the channel leader. */
+          readonly channelThread?: boolean;
           readonly voice: MiraVoiceConnection;
           readonly display: ChatDisplaySettings;
           readonly onDisplayChange: (display: ChatDisplaySettings) => void;
@@ -61,11 +63,8 @@ export function ChatSettings({
         draft.model !== original.settings.model ||
         draft.effort !== original.settings.effort ||
         draft.serviceTier !== original.settings.serviceTier;
-    const selectedId = inheritedModel(
-        draft,
-        agents.data?.find((agent) => agent.id === draft.agent),
-        catalog
-    ).model;
+    const agent = agents.data?.find((entry) => entry.id === draft.agent);
+    const selectedId = inheritedModel(draft, agent, catalog).model;
     const selected = models.find((model) => model.model === selectedId);
     const supported =
         selected &&
@@ -131,12 +130,19 @@ export function ChatSettings({
                 </>
             ) : (
                 <>
-                    <AgentField
-                        scope="Conversation"
-                        settings={draft}
-                        onChange={setDraft}
-                        disabled={save.isPending}
-                    />
+                    {options.channelThread ? (
+                        <p className="text-sm wrap-anywhere text-primary-300">
+                            Channel leader ·{" "}
+                            {draft.agent ? (agent?.name ?? "Agent unavailable") : "Mira"}
+                        </p>
+                    ) : (
+                        <AgentField
+                            scope="Conversation"
+                            settings={draft}
+                            onChange={setDraft}
+                            disabled={save.isPending}
+                        />
+                    )}
                     <VoiceSettings voice={options.voice} />
                     <div className="space-y-3 border-t border-primary-700 pt-4">
                         <RecallSettings

@@ -19,7 +19,7 @@ import {
 } from "@homelab/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, Monitor, Square } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api } from "../../api/client";
 import { useOperation } from "../operations/useOperation";
@@ -60,8 +60,13 @@ export function ComputerAccessDialog({
         refetchInterval: 5000,
         retry: false,
     });
-    const accessQuery = useComputerAccess(run);
-    const access = accessQuery.data?.[0];
+    const { query: accessQuery, queryKey, access, fresh } = useComputerAccess(run);
+    // Only the open PC picker needs a clock for the paired devices' expiry.
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, []);
     const request = useOperation((input: MiraComputerAccessRequest, signal) =>
         api.mira.computers.access.request.mutate(input, { signal })
     );
@@ -69,7 +74,6 @@ export function ComputerAccessDialog({
         api.mira.computers.access.stop.mutate({ id }, { signal })
     );
     const running = run?.state === "running" && !run.cancelRequested && !run.automationId;
-    const { fresh, now } = accessQuery;
     const current = access && ["pending", "active"].includes(access.state);
     const stoppable = access && !["stopped", "expired"].includes(access.state);
     const status = computerAccessLabel(access, run, fresh);
@@ -108,7 +112,7 @@ export function ComputerAccessDialog({
             {
                 onSuccess: (accepted) => {
                     cache.setQueryData<MiraComputerAccessSummary[]>(
-                        accessQuery.queryKey,
+                        queryKey,
                         (prior = []) =>
                             prior.some((item) => item.id === accepted.id)
                                 ? prior

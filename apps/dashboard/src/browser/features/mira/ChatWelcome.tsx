@@ -1,5 +1,9 @@
-import { miraDefaultChatSettings, type MiraWorkspaceTab } from "@homelab/contracts/mira";
-import { DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
+import {
+    type MiraChatSettings,
+    miraDefaultChatSettings,
+    type MiraWorkspaceTab,
+} from "@homelab/contracts/mira";
+import { Button, DropdownMenu, EmptyState, ErrorNotice, LoadingState } from "@homelab/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -34,7 +38,7 @@ import { canSendMessage } from "./messageSend";
 import { shownChoice } from "./modelChoices";
 import { ProviderQuota } from "./ProviderQuota";
 import { useAgents } from "./useAgents";
-import { chatStart, useOpenChatBrowser } from "./useBrowserAccess";
+import { useOpenChatBrowser } from "./useBrowserAccess";
 import { useChannels } from "./useChannels";
 import { useChatDraft } from "./useChatDraft";
 import type { ChatgptConnectionState } from "./useChatgptConnection";
@@ -75,6 +79,31 @@ export function ChatWelcome({
     useLayoutEffect(() => {
         client.setQueryData(["mira-new-chat-id"], conversationId);
     }, [client, conversationId]);
+    const draft = useChatDraft(conversationId);
+    const channels = useChannels();
+    const room = channels.data?.find((entry) => entry.id === channel);
+    const profiles = useAgents();
+    const agents = profiles.data;
+    // The route owns the recipient. Switching between Mira, a specialist and a
+    // channel keeps the shared draft without carrying its last recipient along.
+    const lead = channel ? room?.leader : agent;
+    const speaker = agents?.find((entry) => entry.id === lead);
+    const { agent: _, ...settings }: MiraChatSettings =
+        draft.settings ?? miraDefaultChatSettings;
+    const begin = lead ? { ...settings, agent: lead } : settings;
+    const initial = {
+        initialSettings: begin,
+        ...(channel ? { channelId: channel } : {}),
+    };
+    function saveDraft({ agent: next, ...rest }: MiraChatSettings) {
+        draft.setSettings(rest);
+        if (!channel && next !== agent)
+            void navigate({
+                to: "/mira",
+                search: { new: true, ...(next ? { agent: next } : {}) },
+                replace: true,
+            });
+    }
     const open = useOpenChatBrowser(
         conversationId,
         (grant) => {
@@ -86,10 +115,8 @@ export function ChatWelcome({
                 search: {},
             });
         },
-        true,
-        { channel, agent }
+        initial
     );
-    const draft = useChatDraft(conversationId);
     const { text, setText } = draft;
     const [selectingFile, setSelectingFile] = useState(false);
     const [uploading, setUploading] = useState(false);
@@ -100,32 +127,17 @@ export function ChatWelcome({
     }
     const trigger = useRef<HTMLButtonElement>(null);
     const [showSettings, setShowSettings] = useState(false);
-    const room = useChannels().data?.find((entry) => entry.id === channel);
-    const agents = useAgents().data;
-    const person = agents?.find((entry) => entry.id === agent);
-    // A thread's leader answers it; otherwise the agent, or Mira.
-    const answering = room ? agents?.find((entry) => entry.id === room.leader) : person;
     let title = "New chat";
     let heading = "How can Mira help?";
     if (room) {
         title = `New thread in #${room.name}`;
         heading = `#${room.name}`;
-    } else if (person) {
-        title = `New chat with ${person.name}`;
-        heading = `How can ${person.name} help?`;
-    }
-    const settings = draft.settings ?? miraDefaultChatSettings;
-    // The chat starts with whoever answers it: a thread's leader, the agent it is with, or
-    // the one Chat settings chose. The header's model settings show what that one runs on.
-    // A thread takes its channel's leader as the backend does, and no agent when Mira leads.
-    let begin = chatStart(settings, { channel, agent });
-    if (room) {
-        const { agent: _, ...rest } = begin;
-        begin = room.leader ? { ...rest, agent: room.leader } : rest;
+    } else if (speaker) {
+        title = `New chat with ${speaker.name}`;
+        heading = `How can ${speaker.name} help?`;
     }
     const catalog = useChatModels();
     const fresh = !catalog.isError && !!catalog.data?.fresh;
-    const speaker = agents?.find((entry) => entry.id === begin.agent);
     const shown = shownChoice(begin, speaker, catalog.data);
     const model = catalog.data?.models.find((entry) => entry.model === shown.model);
 
@@ -138,8 +150,7 @@ export function ChatWelcome({
                 requestId: conversationId,
                 text,
                 attachmentIds: draft.attachments.map((file) => file.id),
-                initialSettings: begin,
-                ...(channel ? { channelId: channel } : {}),
+                ...initial,
             },
             { signal }
         );
@@ -187,6 +198,38 @@ export function ChatWelcome({
               },
           ]
         : [];
+    if ((channel && !room) || (lead && !speaker)) {
+        const missing = channel && !room ? channels : profiles;
+        if (missing.isPending) return <LoadingState label="Loading chat…" />;
+        return (
+            <div className="mx-auto grid max-w-lg min-w-0 auto-rows-min gap-3 overflow-y-auto p-4">
+                <ErrorNotice
+                    error={
+                        missing.error ??
+                        new Error(
+                            channel && !room
+                                ? "Channel unavailable."
+                                : "Agent unavailable."
+                        )
+                    }
+                />
+                <Button
+                    icon={RotateCcw}
+                    busy={missing.isFetching}
+                    onClick={() => void missing.refetch()}
+                >
+                    Try again
+                </Button>
+                <Button
+                    icon={Bot}
+                    variant="secondary"
+                    onClick={() => void navigate({ to: "/mira", search: { new: true } })}
+                >
+                    New chat with Mira
+                </Button>
+            </div>
+        );
+    }
     const browserContent = open.error ? (
         <ErrorNotice error={open.error} />
     ) : (
@@ -210,6 +253,7 @@ export function ChatWelcome({
                             />
                             <div className="@container/chat-tools flex min-w-36 flex-1 items-center gap-x-1 [&>div]:max-w-full">
                                 <ChatModelControl
+                                    key={lead}
                                     model={model}
                                     modelId={shown.model ?? null}
                                     settings={shown}
@@ -222,19 +266,7 @@ export function ChatWelcome({
                                     {({ close }) => (
                                         <ChatSettings
                                             modelOnly
-                                            destination={{
-                                                // New chats share one draft, so it keeps its
-                                                // own agent, not the one this start implies.
-                                                saveDraft: (next) => {
-                                                    const own = draft.settings?.agent;
-                                                    const { agent: _, ...rest } = next;
-                                                    draft.setSettings(
-                                                        own
-                                                            ? { ...rest, agent: own }
-                                                            : rest
-                                                    );
-                                                },
-                                            }}
+                                            destination={{ saveDraft }}
                                             settings={begin}
                                             models={catalog.data?.models ?? []}
                                             fresh={fresh}
@@ -289,11 +321,11 @@ export function ChatWelcome({
                                         <Bot size={26} aria-hidden="true" />
                                     )}
                                 </div>
-                                <h2 className="text-3xl font-semibold tracking-tight text-primary-50 sm:text-4xl">
+                                <h2 className="max-w-full text-3xl font-semibold tracking-tight wrap-anywhere text-primary-50 sm:text-4xl">
                                     {heading}
                                 </h2>
                                 {room?.purpose && (
-                                    <p className="max-w-prose text-sm text-primary-300">
+                                    <p className="max-w-prose text-sm wrap-anywhere text-primary-300">
                                         {room.purpose}
                                     </p>
                                 )}
@@ -309,11 +341,11 @@ export function ChatWelcome({
                                 onBrowse={() => setSelectingFile(true)}
                                 onSend={() => start.mutateAsync(undefined)}
                                 onSetup={() => setShowSettings(true)}
-                                to={answering?.name ?? MIRA.name}
+                                to={speaker?.name ?? MIRA.name}
                                 channel={room?.name}
                                 voices={
                                     room && {
-                                        leader: answering?.id ?? null,
+                                        leader: room.leader,
                                         members: room.members,
                                     }
                                 }
@@ -336,9 +368,11 @@ export function ChatWelcome({
                             )}
                             {showSettings && (
                                 <DraftChatSettings
+                                    key={lead}
                                     id={conversationId}
-                                    settings={settings}
-                                    onSave={draft.setSettings}
+                                    settings={begin}
+                                    channelThread={Boolean(channel)}
+                                    onSave={saveDraft}
                                     onClose={() => setShowSettings(false)}
                                 />
                             )}
