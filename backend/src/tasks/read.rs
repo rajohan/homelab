@@ -78,14 +78,19 @@ pub(super) async fn list(
     let search = bounded_text(&f.search, 0, MAX_SEARCH)?;
     let status = f.status.map(Status::as_str);
     let assignee = f.assignee.map(Assignee::as_str);
-    let by_column = status.is_some() && !matches!(&f.before, Some(Cursor::Id(_)));
-    let (id, rank, at) = match f.before {
-        None => (None, None, None),
-        Some(Cursor::Id(id)) => (Some(id), None, None),
-        Some(Cursor::Board { id, rank, at }) if by_column && (0..=3).contains(&rank) => {
+    let (id, rank, at) = match (status, f.before) {
+        (_, None) => (None, None, None),
+        (None, Some(Cursor::Id(id))) => (Some(id), None, None),
+        (Some(column), Some(Cursor::Board { id, rank, at }))
+            if (0..=3).contains(&rank) && (column != "done" || rank == 0) =>
+        {
             (Some(id), Some(rank), Some(at))
         }
-        _ => return Err(Error::bad("Invalid board cursor for this task list.")),
+        _ => {
+            return Err(Error::bad(
+                "Invalid task cursor. Restart the list with the same filters.",
+            ));
+        }
     };
     macro_rules! list_query {
         ($rank:literal,$date:literal,$continuation:literal) => { concat!(
@@ -103,13 +108,13 @@ pub(super) async fn list(
         ($rank:literal, $date:literal) => { list_query!($rank, $date,
             "($6::uuid IS NULL OR (sort_rank,sort_at,id)<($7,$8,$6)) ORDER BY sort_rank DESC,sort_at DESC,id DESC") };
     }
-    let query = match (by_column, status) {
-        (true, Some("done")) => column_query!("0", "completed_at"),
-        (true, _) => column_query!(
+    let query = match status {
+        Some("done") => column_query!("0", "completed_at"),
+        Some(_) => column_query!(
             "array_position(ARRAY['low','normal','high','urgent'],priority)-1",
             "created_at"
         ),
-        (false, _) => list_query!(
+        None => list_query!(
             "0",
             "created_at",
             "($6::uuid IS NULL OR id<$6) ORDER BY id DESC"
@@ -122,7 +127,7 @@ pub(super) async fn list(
         .bind(assignee)
         .bind(f.due)
         .bind(id);
-    if by_column {
+    if status.is_some() {
         q = q.bind(rank).bind(at);
     }
     let records = q.fetch_all(pool).await?;
@@ -131,7 +136,7 @@ pub(super) async fn list(
     for (index, record) in records.iter().take(30).enumerate() {
         let Json(row): Json<Task> = record.try_get("body")?;
         if index == 29 && records.len() > 30 {
-            next_cursor = Some(if by_column {
+            next_cursor = Some(if status.is_some() {
                 Cursor::Board {
                     id: row.id,
                     rank: record.try_get("sort_rank")?,

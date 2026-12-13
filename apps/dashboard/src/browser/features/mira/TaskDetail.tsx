@@ -74,7 +74,7 @@ export function TaskDetail({
     const externalImages = task.operatorAuthored === true ? "show" : "ask";
     const [progress, setProgress] = useState("");
     const [deleting, setDeleting] = useState<number>();
-    const [starting, setStarting] = useState<number>();
+    const [starting, setStarting] = useState<MiraTask>();
     const query = useInfiniteQuery({
         queryKey: ["operations", "mira", "task", task.id, "progress"],
         initialPageParam: undefined as string | undefined,
@@ -99,9 +99,9 @@ export function TaskDetail({
     if (starting)
         return (
             <TaskRunDialog
-                id={task.id}
-                title={task.title}
-                version={starting}
+                id={starting.id}
+                title={starting.title}
+                version={starting.version}
                 onClose={() => setStarting(undefined)}
                 onStarted={(conversationId) => {
                     onClose();
@@ -115,7 +115,7 @@ export function TaskDetail({
     if (deleting !== undefined)
         return (
             <ConfirmDialog
-                title="Delete task"
+                title={`Delete task #${task.number}?`}
                 description="Remove task content and progress. Historical runs retain an audit reference."
                 onClose={() => setDeleting(undefined)}
                 confirmLabel="Delete task"
@@ -306,17 +306,16 @@ export function TaskDetail({
                         </Button>
                     </ActionGroup>
                 </DetailSection>
-                {task.status !== "done" && task.assignee === "mira" && (
-                    <SourceTaskRefresh id={task.id} />
+                {current.isSuccess && !done && task.assignee === "mira" && (
+                    <SourceTaskRefresh id={task.id} taskVersion={task.version} />
                 )}
                 <TaskExecution
                     id={task.id}
+                    version={current.isSuccess ? task.version : undefined}
                     canStart={
-                        task.assignee === "mira" &&
-                        task.status !== "done" &&
-                        task.status !== "blocked"
+                        task.assignee === "mira" && !done && task.status !== "blocked"
                     }
-                    onStart={setStarting}
+                    onStart={() => setStarting(task)}
                 />
 
                 {!done && !comment && progressSection}
