@@ -1,6 +1,19 @@
 // One row per file and per set of hosts that share its content.
 use super::{Entry, Rollout};
 
+// These services require homelab-secrets and start after it.
+// pgAdmin also needs its own sandbox settings and keeps a separate file.
+const fn requires_secrets(path: &'static str, hosts: &'static [&'static str]) -> Entry {
+    Entry {
+        path,
+        mode: 0o644,
+        group: "root",
+        hosts,
+        body: include_bytes!("../../files/all/etc/systemd/system/requires-secrets.conf"),
+        rollout: Rollout::Plain,
+    }
+}
+
 // Assemble a single file at compile time. Validate the complete configuration
 // on the host before replacing it, including any extra sources.
 macro_rules! alloy {
@@ -86,26 +99,14 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/adguardhome-sync.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["adguard"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/adguardhome-sync.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/systemd/system/alertmanager.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/alertmanager.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/adguardhome-sync.service.d/homelab-secrets.conf",
+        &["adguard"],
+    ),
+    requires_secrets(
+        "/etc/systemd/system/alertmanager.service.d/homelab-secrets.conf",
+        &["monitor"],
+    ),
     Entry {
         path: "/etc/systemd/system/alloy.service",
         mode: 0o644,
@@ -126,11 +127,9 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/systemd/system/alloy.service"),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/alloy.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &[
+    requires_secrets(
+        "/etc/systemd/system/alloy.service.d/homelab-secrets.conf",
+        &[
             "adguard",
             "db",
             "edge",
@@ -143,21 +142,11 @@ pub(super) const FILES: &[Entry] = &[
             "pve",
             "sentinel",
         ],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/alloy.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/systemd/system/grafana-server.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/grafana-server.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    ),
+    requires_secrets(
+        "/etc/systemd/system/grafana-server.service.d/homelab-secrets.conf",
+        &["monitor"],
+    ),
     Entry {
         path: "/etc/systemd/system/homelab-host-files.service",
         mode: 0o644,
@@ -226,36 +215,18 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/systemd/system/loki.service"),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/nextcloud-cron.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["nextcloud"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/nextcloud-cron.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/systemd/system/nextcloud-shared-scan.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["nextcloud"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/nextcloud-shared-scan.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
-    Entry {
-        path: "/etc/systemd/system/php8.4-fpm.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["nextcloud"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/php8.4-fpm.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/nextcloud-cron.service.d/homelab-secrets.conf",
+        &["nextcloud"],
+    ),
+    requires_secrets(
+        "/etc/systemd/system/nextcloud-shared-scan.service.d/homelab-secrets.conf",
+        &["nextcloud"],
+    ),
+    requires_secrets(
+        "/etc/systemd/system/php8.4-fpm.service.d/homelab-secrets.conf",
+        &["nextcloud"],
+    ),
     Entry {
         path: "/etc/systemd/system/pve-exporter.service",
         mode: 0o644,
@@ -264,16 +235,10 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/systemd/system/pve-exporter.service"),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/pve-exporter.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/pve-exporter.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/pve-exporter.service.d/homelab-secrets.conf",
+        &["monitor"],
+    ),
     Entry {
         path: "/etc/systemd/system/smartctl-exporter.service",
         mode: 0o644,
@@ -292,16 +257,10 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/systemd/system/traefik-edge.service"),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/traefik-edge.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["edge"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/traefik-edge.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/traefik-edge.service.d/homelab-secrets.conf",
+        &["edge"],
+    ),
     Entry {
         path: "/etc/systemd/system/traefik-edge.service.d/identity.conf",
         mode: 0o644,
@@ -521,16 +480,10 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/homelab-dashboard-worker.service.d/release-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/homelab-dashboard-worker.service.d/release-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/homelab-dashboard-worker.service.d/release-secrets.conf",
+        &["main"],
+    ),
     Entry {
         path: "/etc/systemd/system/homelab-dashboard.service",
         mode: 0o644,
@@ -551,16 +504,10 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/homelab-dashboard.service.d/release-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["main"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/homelab-dashboard.service.d/release-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/homelab-dashboard.service.d/release-secrets.conf",
+        &["main"],
+    ),
     Entry {
         path: "/etc/systemd/system/homelab-database-backup-health.service",
         mode: 0o644,
@@ -651,16 +598,10 @@ pub(super) const FILES: &[Entry] = &[
         ),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/homelab-edge-ddns.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["edge"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/homelab-edge-ddns.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/homelab-edge-ddns.service.d/homelab-secrets.conf",
+        &["edge"],
+    ),
     Entry {
         path: "/etc/systemd/system/homelab-edge-ddns.timer",
         mode: 0o644,
@@ -1286,16 +1227,10 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/systemd/system/sentinel-watch.service"),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/sentinel-watch.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["sentinel"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/sentinel-watch.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/sentinel-watch.service.d/homelab-secrets.conf",
+        &["sentinel"],
+    ),
     Entry {
         path: "/etc/systemd/system/sentinel-watch.timer",
         mode: 0o644,
@@ -1320,16 +1255,10 @@ pub(super) const FILES: &[Entry] = &[
         body: include_bytes!("../../files/all/etc/systemd/system/storage-detail.timer"),
         rollout: Rollout::Plain,
     },
-    Entry {
-        path: "/etc/systemd/system/victoriametrics.service.d/homelab-secrets.conf",
-        mode: 0o644,
-        group: "root",
-        hosts: &["monitor"],
-        body: include_bytes!(
-            "../../files/all/etc/systemd/system/victoriametrics.service.d/homelab-secrets.conf"
-        ),
-        rollout: Rollout::Plain,
-    },
+    requires_secrets(
+        "/etc/systemd/system/victoriametrics.service.d/homelab-secrets.conf",
+        &["monitor"],
+    ),
     Entry {
         path: "/usr/local/lib/homelab-pgadmin/run_wsgi.py",
         mode: 0o644,
@@ -1387,7 +1316,7 @@ pub(super) const FILES: &[Entry] = &[
         mode: 0o640,
         group: "alertmanager",
         hosts: &["monitor"],
-        body: include_bytes!("../../files/all/etc/alertmanager/alertmanager-live.yml"),
+        body: include_bytes!("../../files/all/etc/alertmanager/alertmanager.yml"),
         rollout: Rollout::Plain,
     },
     Entry {
