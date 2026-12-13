@@ -126,7 +126,7 @@ export function BrowserClipboard({
                     setText("");
                     setFallback("error");
                     setMessage(
-                        "Clipboard transfer did not finish. Check the browser before trying again. Text is limited to 8,192 characters."
+                        "Clipboard transfer failed. Check the browser before retrying or selecting less text."
                     );
                 }
             } finally {
@@ -173,7 +173,7 @@ export function BrowserClipboard({
                 if (lifetime.signal.aborted) return;
                 setText(value);
                 setFallback("copy");
-                setMessage("Copy the selected text to your clipboard.");
+                setMessage("Copy this text to your clipboard");
             }
         };
         const copy = () => write(selection());
@@ -216,7 +216,7 @@ export function BrowserClipboard({
             if (!lifetime.signal.aborted) {
                 setText("");
                 setFallback("paste");
-                setMessage("Paste plain text to send it to the remote browser.");
+                setMessage("Text to paste into the remote browser");
             }
         };
         const paste = async () => {
@@ -299,6 +299,9 @@ export function BrowserClipboard({
         };
     }, [target, keyboard, accessId, epoch, displayedPage, onControlsChange, identity]);
     if (!fallback) return <output className="sr-only">{message}</output>;
+    // Native maxLength silently cuts pasted text before the operator can review it.
+    const invalidPaste =
+        fallback === "paste" && !browserClipboard.checkInput({ kind: "paste", text });
     const close = () => {
         setFallback(null);
         setText("");
@@ -315,19 +318,20 @@ export function BrowserClipboard({
         <section
             data-browser-overlay=""
             aria-label="Browser clipboard"
-            className="pointer-events-auto absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%-1rem)] max-w-sm space-y-3 overflow-y-auto rounded-lg border border-primary-700 bg-surface-panel p-3 shadow-xl shadow-black/40"
+            className="pointer-events-auto absolute inset-x-2 bottom-2 mx-auto max-h-[calc(100%-1rem)] max-w-sm space-y-2 overflow-y-auto rounded-lg border border-primary-700 bg-surface-panel p-3 shadow-xl shadow-black/40"
         >
             {fallback === "error" ? (
                 <Notice tone="danger">{message}</Notice>
             ) : (
-                <output className="block text-sm text-primary-200">{message}</output>
-            )}
-            {fallback !== "error" && (
-                <FormField label="Clipboard text">
+                <FormField
+                    label={message}
+                    error={
+                        invalidPaste ? "Text too long. Shorten it to paste." : undefined
+                    }
+                >
                     <Textarea
                         ref={field}
                         onKeyDown={dismiss}
-                        maxLength={8192}
                         value={text}
                         readOnly={fallback === "copy" || sending}
                         onChange={(event) => setText(event.target.value)}
@@ -351,7 +355,7 @@ export function BrowserClipboard({
                         size="sm"
                         busy={sending}
                         onKeyDown={dismiss}
-                        disabled={!text}
+                        disabled={!text || invalidPaste}
                         onClick={() => sendText.current?.(text)}
                     >
                         Paste into browser

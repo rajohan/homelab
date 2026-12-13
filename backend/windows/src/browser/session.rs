@@ -1356,12 +1356,12 @@ impl Session {
                 let page = self.selected()?;
                 let doc = page.document.get();
                 let version = self.changes.load(std::sync::atomic::Ordering::Acquire);
+                let command = Clipboard::deserialize(command)
+                    .ok()
+                    .filter(Clipboard::valid)
+                    .ok_or("Invalid clipboard action")?;
                 // Selecting all and reading an image need no window on this PC.
-                if matches!(command["kind"].as_str(), Some("select" | "image")) {
-                    let command = Clipboard::deserialize(command)
-                        .ok()
-                        .filter(Clipboard::valid)
-                        .ok_or("Invalid clipboard action")?;
+                if matches!(command, Clipboard::Select {} | Clipboard::Image { .. }) {
                     let tab = page.id.to_string();
                     page.touch();
                     let reply = homelab_browser::page::clipboard(self, &tab, command);

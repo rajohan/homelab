@@ -174,6 +174,7 @@ export function DropdownMenu({
         );
         return (
             <MenuItem
+                key={action.id}
                 as={action.renderLink ? Fragment : "button"}
                 {...(action.renderLink
                     ? {}
@@ -181,7 +182,6 @@ export function DropdownMenu({
                           type: "button" as const,
                           onClick: action.onSelect,
                       })}
-                key={action.id}
                 disabled={action.disabled ?? false}
                 className={buttonStyles({
                     variant: "ghost",

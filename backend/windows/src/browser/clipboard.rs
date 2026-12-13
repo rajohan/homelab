@@ -1,12 +1,18 @@
 //! The dashboard clipboard exchanges a user's selection with the focused website renderer.
 use super::page::{Page, Result, devtools};
+use homelab_browser::wire::viewer::{CLIPBOARD_UNITS, Clipboard};
 use serde_json::{Value, json};
 
 pub fn command(
     page: &Page,
-    command: &Value,
+    command: Clipboard,
     still_current: impl Fn() -> bool,
 ) -> Result<Value> {
+    let incoming = match command {
+        Clipboard::Copy {} => None,
+        Clipboard::Paste { text } if !text.contains('\0') => Some(text),
+        _ => return Err("Invalid clipboard action".into()),
+    };
     let core = &page.view.core;
     let tree = devtools(core, "Page.getFrameTree", json!({}))?;
     let frame = tree
@@ -21,18 +27,16 @@ pub fn command(
     let context = world["executionContextId"]
         .as_i64()
         .ok_or("No isolated document")?;
-    let selected = match command["kind"].as_str() {
-        Some("copy") if command.as_object().is_some_and(|v| v.len() == 1) => true,
-        Some("paste") if command.as_object().is_some_and(|v| v.len() == 2) => false,
-        _ => return Err("Invalid clipboard action".into()),
-    };
     // The desktop clipboard and password fields never enter the browser protocol.
-    const CHECK: &str = r#"function(copy) {
+    const CHECK: &str = r#"function(copy, limit) {
         if(!document.hasFocus() || !navigator.userActivation.isActive) return null;
         let el=document.activeElement;
         while(el?.shadowRoot?.activeElement) el=el.shadowRoot.activeElement;
         if(el?.matches('input[type=password],input[autocomplete=one-time-code]')) return null;
-        if(copy)return String(window.getSelection()||'').slice(0,8192);
+        if(copy) {
+            const text = String(window.getSelection() || '');
+            return text.length <= limit ? text : null;
+        }
         if(el?.isContentEditable || el instanceof HTMLTextAreaElement && !el.readOnly && !el.disabled ||
             el instanceof HTMLInputElement && !el.readOnly && !el.disabled && ['text','search','url','email','tel'].includes(el.type))return '';
         return null;
@@ -40,25 +44,21 @@ pub fn command(
     let value = devtools(
         core,
         "Runtime.callFunctionOn",
-        json!({"executionContextId":context,"functionDeclaration":CHECK,"arguments":[{"value":selected}],"returnByValue":true}),
+        json!({"executionContextId":context,"functionDeclaration":CHECK,"arguments":[{"value":incoming.is_none()},{"value":CLIPBOARD_UNITS}],"returnByValue":true}),
     )?;
     let text = value
         .pointer("/result/value")
         .and_then(Value::as_str)
-        .filter(|v| v.encode_utf16().count() <= 8192);
+        .filter(|v| v.encode_utf16().count() <= CLIPBOARD_UNITS);
     let Some(text) = text else {
         return Ok(json!({"ok":false}));
     };
     if !still_current() {
         return Err("Browser control changed".into());
     }
-    if selected {
+    let Some(incoming) = incoming else {
         return Ok(json!({"ok":true,"text":text}));
-    }
-    let incoming = command["text"]
-        .as_str()
-        .filter(|s| !s.contains('\0') && s.encode_utf16().count() <= 8192)
-        .ok_or("Invalid pasted text")?;
+    };
     devtools(core, "Input.insertText", json!({"text":incoming}))?;
     Ok(json!({"ok":true,"text":""}))
 }

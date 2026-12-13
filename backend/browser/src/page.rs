@@ -4,7 +4,9 @@
 //! protocol, so what Mira does to a page and what is read out of one is written once, here.
 //! Each host supplies the connection and what only it can know: where a pointer is drawn
 //! and which page waits in a dialog.
-use crate::wire::viewer::{Button, Clipboard, Context, Coord, Input, Modifier};
+use crate::wire::viewer::{
+    Button, CLIPBOARD_UNITS, Clipboard, Context, Coord, Input, Modifier,
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -468,7 +470,24 @@ fn gesture<E: Scene + ?Sized>(
 
 /// The text the operator copies out of the page: the selection of its focused document.
 /// `inner` says the focus is in a frame of another site, which this document cannot read.
-const SELECTION: &str = "(()=>{let d=document;for(let i=0;i<8;i++){const f=d.activeElement;if(!f||(f.tagName!=='IFRAME'&&f.tagName!=='FRAME'))break;let c=null;try{c=f.contentDocument}catch{}if(!c)return{inner:true,focused:d.hasFocus(),text:''};d=c}const e=d.activeElement;const text=e&&(e.tagName==='TEXTAREA'||(e.tagName==='INPUT'&&e.type!=='password'))&&typeof e.selectionStart==='number'?e.value.slice(e.selectionStart,e.selectionEnd):String(d.getSelection()||'');return{inner:false,focused:document.hasFocus(),text}})()";
+const SELECTION: &str = r#"(limit => {
+    let d = document;
+    for (let i = 0; i < 8; i++) {
+        const frame = d.activeElement;
+        if (!frame || !['IFRAME', 'FRAME'].includes(frame.tagName)) break;
+        let child;
+        try { child = frame.contentDocument; } catch {}
+        if (!child) return {inner: true, focused: d.hasFocus(), text: ''};
+        d = child;
+    }
+    const field = d.activeElement;
+    const input = field && (field.tagName === 'TEXTAREA' ||
+        (field.tagName === 'INPUT' && field.type !== 'password'));
+    const text = input && typeof field.selectionStart === 'number'
+        ? field.value.slice(field.selectionStart, field.selectionEnd)
+        : String(d.getSelection() || '');
+    return {inner: false, focused: document.hasFocus(), text: text.length <= limit ? text : null};
+})"#;
 
 /// The selection of the document that has the keyboard. A frame of another site runs in a
 /// process of its own, so it is asked there: the frames under this page are attached for
@@ -478,7 +497,7 @@ fn selection<E: Engine + ?Sized>(engine: &mut E, session: &str) -> io::Result<St
         let found = engine.call(
             Some(session),
             "Runtime.evaluate",
-            json!({"expression":SELECTION,"returnByValue":true}),
+            json!({"expression":format!("{SELECTION}({CLIPBOARD_UNITS})"),"returnByValue":true}),
         )?;
         Ok(found["result"]["value"].clone())
     };
@@ -562,7 +581,7 @@ pub fn clipboard<E: Engine + ?Sized>(
     let result = (|| -> io::Result<Value> {
         let text = match command {
             Clipboard::Paste { text } => {
-                if text.encode_utf16().count() > 8192 {
+                if text.encode_utf16().count() > CLIPBOARD_UNITS {
                     return Err(invalid());
                 }
                 if !text.is_empty() {
@@ -576,7 +595,7 @@ pub fn clipboard<E: Engine + ?Sized>(
             }
             Clipboard::Copy {} => {
                 let text = selection(engine, session)?;
-                if text.encode_utf16().count() > 8192 {
+                if text.encode_utf16().count() > CLIPBOARD_UNITS {
                     return Err(invalid());
                 }
                 text
