@@ -1,6 +1,6 @@
 # Mira skills
 
-The Automations page lists the release-owned skill packages. Impeccable and
+Open **Automations → Skills** to see the release-owned packages. Impeccable and
 Intent contain the complete original upstream skill trees at the root-manifest
 revisions. Their instructions, references, agent definitions, templates, helper
 script sources, licenses and attribution are preserved as exact UTF-8 bytes with
@@ -46,7 +46,7 @@ same mentions from Mira. The shared parser in `backend/src/mira/runtime/skills.r
 and `$impeccable:impeccable` aliases. It resolves a skill by the name its SKILL.md front
 matter gives it, alone or after its package id, so `$impeccable`, `$intent:evaluate`
 and `$homelab-task-tracking` all work; a name two packages share selects neither. Each
-named SKILL.md comes with the message as its first 24,000 characters, paged as
+named SKILL.md comes with the message as its first 24,000 UTF-16 code units, paged as
 `mira_skills_read` pages it, with the package hash and next offset to read on. One
 message brings at most four files and lists any further skills it names. Unknown names
 and packages paused before the run select nothing.
@@ -132,7 +132,7 @@ current pause control. A run or external MCP client receives only permitted
 package IDs, descriptions, entrypoints and hashes. Paused packages disappear
 from both external discovery paths, including their pause reasons.
 `mira_skills_read` defaults to the original entrypoint and returns at most
-24,000 UTF-16 characters. Follow `nextOffset` until null before treating a
+24,000 UTF-16 code units. Follow `nextOffset` until null before treating a
 document as fully read; the returned hash always describes the entire file.
 Every segment rechecks the exact package hash, owner's pause, original run scope
 and lease. Loading remains passive: no filesystem discovery or code execution.
@@ -182,7 +182,7 @@ URL. For Main, use the configured browser bridge with
 `HOMELAB_MIRA_BROWSER_DEV_HOST` on the connected browser proxy. This exposes only
 3100, 3101 and 8400 on that private bridge for the lifetime of the dev process.
 See `docs/mira-browser.md` for provisioning. An SSH tunnel remains optional for
-a browser on another PC. Use the disposable account documented above to sign in yourself. The helper
+a browser on another PC. Sign in with the [disposable development account](../README.md#develop). The helper
 must report port 8400; resolve a port conflict before opening the overlay rather
 than broadening the CSP.
 
