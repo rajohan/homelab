@@ -5,7 +5,8 @@ import { Clock3, Gauge, Layers, Server } from "lucide-react";
 import { type LogLocation, logRanges, logSeverities } from "./logLocation";
 
 // Two per row where the toolbar is narrow, their own width beside the search otherwise.
-const fill = "w-full @min-[36rem]/logs:w-auto";
+const fill =
+    "w-full @max-[22rem]/logs:gap-1.5 @max-[22rem]/logs:px-2 @max-[22rem]/logs:[&>svg:first-child]:hidden @min-[36rem]/logs:w-auto";
 const severityLabels = {
     all: "All levels",
     warnings: "Warnings and errors",

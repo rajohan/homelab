@@ -143,7 +143,10 @@ Loki log ranges include `start` and exclude `end`. A complete same-timestamp gro
 `[timestamp, timestamp + 1 ns)`; the next page ends at that timestamp so it cannot repeat the group.
 
 Live updates poll every five seconds. Loading older history pauses live updates to preserve the
-reading position; enabling live updates returns to the newest page. Only an open log view queries
+reading position. Enabling live updates returns to the newest page. A refresh
+error appears with the filters above the previous results. An error while
+loading older rows stays at the end of the list. Retry preserves the Live
+switch in both log views. Only an open log view queries
 Loki. Browser HTTP responses remain private and non-cacheable through the existing API boundary.
 An empty range is not itself an ingestion failure: quiet applications may have no
 retained events. Widen the range to distinguish this from a wrong selector, failed
