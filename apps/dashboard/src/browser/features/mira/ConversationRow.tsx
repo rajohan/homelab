@@ -110,6 +110,15 @@ export function ConversationRow({
               icon: Mail,
               onSelect: () => sidebar.mark(chat, false),
           };
+    const move: DropdownMenuAction = {
+        id: "move",
+        label: archived ? "Restore to…" : "Move to…",
+        icon: ArrowRightLeft,
+        onSelect: () => {
+            setMoving(true);
+            menu.reopen(link.current);
+        },
+    };
     const actions: DropdownMenuAction[] = archived
         ? [
               open,
@@ -120,6 +129,7 @@ export function ConversationRow({
                   icon: ArchiveRestore,
                   onSelect: () => sidebar.restore(chat),
               },
+              move,
               remove,
           ]
         : [
@@ -131,15 +141,7 @@ export function ConversationRow({
                   icon: Pencil,
                   onSelect: () => sidebar.setRenaming(key),
               },
-              {
-                  id: "move",
-                  label: "Move to…",
-                  icon: ArrowRightLeft,
-                  onSelect: () => {
-                      setMoving(true);
-                      menu.reopen(link.current);
-                  },
-              },
+              move,
               {
                   id: "archive",
                   label: "Archive",
@@ -247,7 +249,11 @@ export function ConversationRow({
             {menu.point && (
                 <DropdownMenu
                     point={menu.point}
-                    label={moving ? `Move ${chat.title} to` : `Actions for ${chat.title}`}
+                    label={
+                        moving
+                            ? `${archived ? "Restore" : "Move"} ${chat.title} to`
+                            : `Actions for ${chat.title}`
+                    }
                     actions={moving ? destinations : actions}
                 />
             )}

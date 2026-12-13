@@ -506,9 +506,10 @@ isolated synthetic preview before production deployment.
   Dragging a conversation onto a channel, an agent or Mira moves it there, and onto
   Archived archives it; an archived conversation dragged onto a channel, an agent or
   Mira is restored there. A mouse drags once it moves, and a finger after a short
-  hold. Move to does the same from the keyboard, with the channels, then Mira and the
-  agents, and Archive and Restore are in each conversation's menu. Moving, archiving
-  and restoring by dragging offer Undo.
+  hold. The keyboard menu offers **Move to** for active conversations and
+  **Restore to** for archived ones. **Restore** keeps the current placement.
+  A restore to a destination and its Undo each commit the placement and archive
+  status together, including the previous responder when undoing a move.
 - The operator has a read marker in each conversation, set while it is open and
   visible: the dashboard tab is shown, its window has focus and the end of the newest
   message is in view, for a moment and without counting as activity that keeps the
@@ -548,7 +549,10 @@ isolated synthetic preview before production deployment.
   names the agent, or null for Mira; Undo names whoever answered it there. Out of a
   channel, it goes to the agent named, or to Mira when none is; that agent answers
   next, and the earlier messages keep their writers. A thread that leaves its channel keeps its
-  messages. It returns the conversation's new version, channel and agent. A move that
+  messages. Optional `archived: false` restores an archived chat while moving
+  it. `archived: true` archives an active chat during the move. Omit the field
+  to keep the current archive status. The ordinary lifecycle checks apply to
+  each transition. It returns the conversation's final version, channel and agent. A move that
   changes who answers, into another channel or to another agent, is refused while a
   run of the conversation is queued or running. Deleting a channel keeps its threads,
   no longer in it, and deleting an agent takes it out of every channel; its

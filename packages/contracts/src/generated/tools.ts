@@ -4953,6 +4953,10 @@ export interface FileInput {
      */
     agent?: string | null;
     /**
+     * Restore (false) or archive (true) as part of the move. Omit to preserve archive status.
+     */
+    archived?: boolean | null;
+    /**
      * Make the conversation a thread of this channel. Leave out to take it out of any
      * channel.
      */
