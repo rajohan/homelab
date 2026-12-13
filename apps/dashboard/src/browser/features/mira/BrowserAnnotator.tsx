@@ -11,7 +11,7 @@ import {
     Undo2,
     X,
 } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
     annotatedPng,
@@ -53,6 +53,7 @@ export function BrowserAnnotator({
     readonly addToChat: (file: File, note: string) => boolean;
     readonly onClose: () => void;
 }) {
+    const textTool = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const [tool, setTool] = useState<Tool>("pen");
@@ -75,9 +76,14 @@ export function BrowserAnnotator({
     const keep = (mark: AnnotationMark | null) => {
         if (mark && !full) setMarks([...marks, mark]);
     };
-    const enterLabel = () => {
+    const enterLabel = (next?: AnnotationPoint) => {
         keep(typed);
-        setLabel(null);
+        if (next && marks.length + (typed ? 1 : 0) < most.marks)
+            setLabel({ at: next, text: "" });
+        else {
+            setLabel(null);
+            if (next) textTool.current?.focus({ preventScroll: true });
+        }
     };
     // Whether the drawing is still open: making the picture can outlast a Cancel.
     const open = useRef(true);
@@ -105,24 +111,24 @@ export function BrowserAnnotator({
                 throw new Error(
                     "The chat takes no file right now. Wait for its uploads, or remove a file, and try again."
                 );
+            onClose();
         },
-        onSuccess: onClose,
     });
-    const closing = useRef({ label, onClose });
-    useEffect(() => {
-        closing.current = { label, onClose };
+    const cancel = useEffectEvent(() => {
+        if (!label) return onClose();
+        setLabel(null);
+        textTool.current?.focus({ preventScroll: true });
     });
     useEffect(() => {
         const element = panel.current;
         if (!element) return;
         element.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
         const key = (event: KeyboardEvent) => {
-            if (event.key !== "Escape") return;
+            if (event.key !== "Escape" || event.isComposing) return;
             event.stopPropagation();
             event.preventDefault();
             // Escape first leaves a label that is being typed, then the drawing.
-            if (closing.current.label) setLabel(null);
-            else closing.current.onClose();
+            cancel();
         };
         element.addEventListener("keydown", key);
         return () => element.removeEventListener("keydown", key);
@@ -149,16 +155,15 @@ export function BrowserAnnotator({
         };
     };
     const press = (event: PointerEvent<HTMLCanvasElement>) => {
-        if (event.button !== 0 || add.isPending) return;
+        if (!event.isPrimary || event.button !== 0 || add.isPending || full) return;
         event.preventDefault();
         const at = place(event);
         if (tool === "text") {
-            keep(typed);
-            setLabel({ at, text: "" });
+            enterLabel(at);
             return;
         }
         enterLabel();
-        if (full) return;
+        panel.current?.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
         setDrawing(
             tool === "pen"
@@ -166,21 +171,24 @@ export function BrowserAnnotator({
                 : { kind: tool, color, from: at, to: at }
         );
     };
-    const move = (event: PointerEvent<HTMLCanvasElement>) => {
-        if (!drawing) return;
+    const stroke = (event: PointerEvent<HTMLCanvasElement>) => {
+        if (!drawing || !event.isPrimary) return null;
         const at = place(event);
-        if (drawing.kind !== "pen") setDrawing({ ...drawing, to: at });
-        else if (drawing.points.length < most.points)
-            setDrawing({ ...drawing, points: [...drawing.points, at] });
+        if (drawing.kind !== "pen") return { ...drawing, to: at };
+        const last = drawing.points.at(-1);
+        if (drawing.points.length >= most.points || (last?.x === at.x && last.y === at.y))
+            return drawing;
+        return { ...drawing, points: [...drawing.points, at] };
     };
-    const lift = () => {
+    const lift = (event: PointerEvent<HTMLCanvasElement>) => {
+        const mark = stroke(event);
+        if (!mark) return;
         // A rectangle or an arrow without a size is a slip of the hand.
-        const sized =
-            drawing &&
-            (drawing.kind === "pen" ||
-                Math.hypot(drawing.to.x - drawing.from.x, drawing.to.y - drawing.from.y) >
-                    3);
-        if (sized) keep(drawing);
+        if (
+            mark.kind === "pen" ||
+            Math.hypot(mark.to.x - mark.from.x, mark.to.y - mark.from.y) > 3
+        )
+            keep(mark);
         setDrawing(null);
     };
     return (
@@ -200,6 +208,7 @@ export function BrowserAnnotator({
                 {tools.map(({ kind, label: name, icon }) => (
                     <IconButton
                         key={kind}
+                        ref={kind === "text" ? textTool : null}
                         size="sm"
                         icon={icon}
                         label={name}
@@ -207,15 +216,13 @@ export function BrowserAnnotator({
                         variant={tool === kind ? "secondary" : "ghost"}
                         className="size-9 min-h-9"
                         onClick={(event) => {
-                            enterLabel();
                             setTool(kind);
-                            // Chosen with the keyboard, a label starts in the middle of
-                            // the picture, where no pointer has to place it.
-                            if (kind === "text" && event.detail === 0)
-                                setLabel({
-                                    at: { x: picture.width / 4, y: picture.height / 2 },
-                                    text: "",
-                                });
+                            // Place a keyboard label without requiring a pointer.
+                            enterLabel(
+                                kind === "text" && event.detail === 0
+                                    ? { x: picture.width / 4, y: picture.height / 2 }
+                                    : undefined
+                            );
                         }}
                     />
                 ))}
@@ -297,9 +304,14 @@ export function BrowserAnnotator({
                         height={picture.height}
                         className={`block size-full touch-none ${tool === "text" ? "cursor-text" : "cursor-crosshair"}`}
                         onPointerDown={press}
-                        onPointerMove={move}
+                        onPointerMove={(event) => {
+                            const mark = stroke(event);
+                            if (mark) setDrawing(mark);
+                        }}
                         onPointerUp={lift}
-                        onPointerCancel={lift}
+                        onPointerCancel={(event) => {
+                            if (event.isPrimary) setDrawing(null);
+                        }}
                     />
                     {label && (
                         <Input
@@ -308,10 +320,10 @@ export function BrowserAnnotator({
                             aria-label="Label text"
                             maxLength={120}
                             value={label.text}
-                            className="absolute h-8 w-56 max-w-full -translate-y-1 text-sm"
+                            className="absolute h-form-control w-56 max-w-[calc(100%-1rem)] text-sm"
                             style={{
-                                left: `min(${(100 * label.at.x) / picture.width}%, calc(100% - 14rem))`,
-                                top: `min(${(100 * label.at.y) / picture.height}%, calc(100% - 2rem))`,
+                                left: `clamp(.5rem, ${(100 * label.at.x) / picture.width}%, calc(100% - 14.5rem))`,
+                                top: `clamp(.5rem, ${(100 * label.at.y) / picture.height}%, calc(100% - var(--spacing-form-control) - .5rem))`,
                                 // The letters take the colour they are drawn in.
                                 color,
                             }}
@@ -319,9 +331,13 @@ export function BrowserAnnotator({
                                 setLabel({ at: label.at, text: event.target.value })
                             }
                             onKeyDown={(event) => {
-                                if (event.key === "Enter") {
+                                if (
+                                    event.key === "Enter" &&
+                                    !event.nativeEvent.isComposing
+                                ) {
                                     event.preventDefault();
                                     enterLabel();
+                                    textTool.current?.focus({ preventScroll: true });
                                 }
                             }}
                         />

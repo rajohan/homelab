@@ -33,6 +33,63 @@ export type AnnotationMark =
           readonly text: string;
       };
 
+// Keep a label together near an edge. Wrap at words and split oversized
+// words at grapheme boundaries so combined characters stay intact.
+function drawLabel(
+    context: CanvasRenderingContext2D,
+    picture: ImageBitmap,
+    mark: Extract<AnnotationMark, { kind: "text" }>
+) {
+    const size = Math.max(16, Math.round(picture.height / 32));
+    const pad = Math.ceil(size / 4);
+    const width = Math.max(1, picture.width - 2 * pad);
+    context.font = `600 ${size}px system-ui, sans-serif`;
+    context.textAlign = "left";
+    context.textBaseline = "top";
+    context.lineWidth = Math.max(3, size / 6);
+    context.strokeStyle = "#0f172a";
+    const measure = (text: string) => context.measureText(text).width;
+    const lines: string[] = [];
+    let line = "";
+    for (const word of mark.text.split(/\s+/u)) {
+        const next = line ? `${line} ${word}` : word;
+        if (measure(next) <= width) {
+            line = next;
+            continue;
+        }
+        if (line) lines.push(line);
+        if (measure(word) <= width) {
+            line = word;
+            continue;
+        }
+        line = "";
+        for (const { segment } of new Intl.Segmenter().segment(word)) {
+            if (line && measure(line + segment) > width) {
+                lines.push(line);
+                line = "";
+            }
+            line += segment;
+        }
+    }
+    lines.push(line);
+    const step = Math.min(size * 1.3, (picture.height - 2 * pad) / lines.length);
+    const x = Math.max(
+        pad,
+        Math.min(
+            mark.at.x,
+            picture.width - pad - Math.max(...lines.map((value) => measure(value)))
+        )
+    );
+    const y = Math.max(
+        pad,
+        Math.min(mark.at.y, picture.height - pad - step * lines.length)
+    );
+    for (const [index, text] of lines.entries()) {
+        context.strokeText(text, x, y + index * step, width);
+        context.fillText(text, x, y + index * step, width);
+    }
+}
+
 /** Draw the frozen picture and the operator's marks over the whole of a canvas.
  * @param canvas - The canvas to fill, of any size with the picture's proportions.
  * @param picture - The frozen picture of the page.
@@ -57,7 +114,6 @@ export function paintAnnotation(
         0
     );
     const line = Math.max(3, Math.hypot(picture.width, picture.height) / 400);
-    const letter = Math.max(16, Math.round(picture.height / 32));
     context.lineCap = "round";
     context.lineJoin = "round";
     for (const mark of marks) {
@@ -65,13 +121,7 @@ export function paintAnnotation(
         context.fillStyle = mark.color;
         context.lineWidth = line;
         if (mark.kind === "text") {
-            context.font = `600 ${letter}px system-ui, sans-serif`;
-            context.textBaseline = "top";
-            // A dark edge keeps the label readable on any page.
-            context.lineWidth = Math.max(3, letter / 6);
-            context.strokeStyle = "#0f172a";
-            context.strokeText(mark.text, mark.at.x, mark.at.y);
-            context.fillText(mark.text, mark.at.x, mark.at.y);
+            drawLabel(context, picture, mark);
         } else if (mark.kind === "pen") {
             const [first, ...rest] = mark.points;
             if (!first) continue;
